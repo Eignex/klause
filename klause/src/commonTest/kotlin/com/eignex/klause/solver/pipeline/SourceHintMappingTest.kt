@@ -26,6 +26,14 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SourceHintMappingTest {
+    private fun columns(count: Int) = Problem(0, count, Array(count) { IntDomain(-10, 10) }, emptyArray())
+
+    private fun rebuilt(source: Problem, vararg steps: RebuildStep, target: Problem = source) =
+        SourceMapping(source, target, TransformationGuarantees.IDENTITY, SourceRebuilds(steps.asList()))
+
+    private fun nonpositive(coefficient: Long) = DefinitionHint.Comparison(0, longArrayOf(coefficient),
+        arrayOf(DefinitionHint.Operand.Variable(0)), 0, LinearOp.LE)
+
     @Test
     fun `comparison projection should preserve strict translated predicate truth`() {
         val hint = DefinitionHint.Comparison(0, longArrayOf(2, -1, 1), arrayOf(
@@ -52,8 +60,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `comparison projection should decline overflowing reconstructed coefficients`() {
-        val hint = DefinitionHint.Comparison(0, longArrayOf(Long.MAX_VALUE),
-            arrayOf(DefinitionHint.Operand.Variable(0)), 0, LinearOp.LE)
+        val hint = nonpositive(Long.MAX_VALUE)
         val reconstruction = AffineReconstruction(0, intArrayOf(1), longArrayOf(2), 1)
 
         val projected = hint.reconstructed(mapOf(0 to reconstruction), ExecutionControl.Never)
@@ -63,8 +70,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `comparison projection should withhold an interrupted expansion`() {
-        val hint = DefinitionHint.Comparison(0, longArrayOf(1),
-            arrayOf(DefinitionHint.Operand.Variable(0)), 0, LinearOp.LE)
+        val hint = nonpositive(1)
         val reconstruction = AffineReconstruction(0, intArrayOf(1, 2), longArrayOf(1, 1), 1)
         val budget = PresolveBudget(2)
 
@@ -75,8 +81,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `comparison projection should withhold a divided input`() {
-        val hint = DefinitionHint.Comparison(0, longArrayOf(1),
-            arrayOf(DefinitionHint.Operand.Variable(0)), 0, LinearOp.LE)
+        val hint = nonpositive(1)
         val reconstruction = AffineReconstruction(0, intArrayOf(1), longArrayOf(1), 2)
 
         val projected = hint.reconstructed(mapOf(0 to reconstruction), ExecutionControl.Never)
@@ -86,13 +91,15 @@ class SourceHintMappingTest {
 
     @Test
     fun `ordered minimum and maximum tiers should follow translated aliases through mapping stages`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(-10, 10) }, emptyArray())
+        val source = columns(3)
         val middle = Problem(0, 3, source.finiteIntDomains(), emptyArray())
         val target = Problem(0, 3, source.finiteIntDomains(), emptyArray())
-        val first = SourceMapping(source, middle, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1))))
-        val second = SourceMapping(middle, target, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.AffineValue(1, -2, intArrayOf(2), longArrayOf(-1), -1))))
+        val first = rebuilt(
+            source, RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1), target = middle,
+        )
+        val second = rebuilt(
+            middle, RebuildStep.AffineValue(1, -2, intArrayOf(2), longArrayOf(-1), -1), target = target,
+        )
         val mapping = first.then(second)
         val hints = SearchHints(listOf(
             SearchGroup(intArrayOf(), intArrayOf(0, 2, 1)),
@@ -111,7 +118,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `search projection should exclude affine rebuilds that are not integer translations`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(-10, 10) }, emptyArray())
+        val source = columns(3)
         val rebuilds = listOf(
             RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(-1), 1),
             RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(2), 1),
@@ -120,8 +127,7 @@ class SourceHintMappingTest {
         )
         val hints = SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(0, 2))))
         for (rebuild in rebuilds) {
-            val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY,
-                SourceRebuilds(listOf(rebuild)))
+            val mapping = rebuilt(source, rebuild)
 
             val projected = assertNotNull(hints.remapped(mapping, ExecutionControl.Never))
 
@@ -131,9 +137,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `source bound and midpoint preferences should keep only direct coordinates`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(-10, 10) }, emptyArray())
-        val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1))))
+        val mapping = rebuilt(columns(2), RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1))
         val tiers = listOf(
             SearchGroup(intArrayOf(), intArrayOf(0, 1), VariableSelection.SmallestLowerBound),
             SearchGroup(intArrayOf(), intArrayOf(0, 1), VariableSelection.LargestUpperBound),
@@ -148,9 +152,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `linear definitions should substitute divided reconstructions and pass a rebuilt output to its partner`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(-10, 10) }, emptyArray())
-        val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.AffineValue(1, 1, intArrayOf(2), longArrayOf(3), 2))))
+        val mapping = rebuilt(columns(3), RebuildStep.AffineValue(1, 1, intArrayOf(2), longArrayOf(3), 2))
         val retained = assertNotNull(mapping.retainedCoordinates())
         val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
         val row = arrayOf<DefinitionHint.Operand>(
@@ -170,11 +172,11 @@ class SourceHintMappingTest {
 
     @Test
     fun `an integer rebuilt more than once should not expose an affine reconstruction`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(-10, 10) }, emptyArray())
-        val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY, SourceRebuilds(listOf(
+        val mapping = rebuilt(
+            columns(3),
             RebuildStep.AffineValue(0, 0, intArrayOf(1), longArrayOf(1), 1),
             RebuildStep.AffineValue(0, 0, intArrayOf(2), longArrayOf(1), 1),
-        )))
+        )
         val retained = assertNotNull(mapping.retainedCoordinates())
 
         val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
@@ -184,9 +186,7 @@ class SourceHintMappingTest {
 
     @Test
     fun `linear definitions should decline an output the reconstruction cancels`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(-10, 10) }, emptyArray())
-        val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY,
-            SourceRebuilds(listOf(RebuildStep.AffineValue(1, 2, intArrayOf(0), longArrayOf(1), 1))))
+        val mapping = rebuilt(columns(2), RebuildStep.AffineValue(1, 2, intArrayOf(0), longArrayOf(1), 1))
         val hint = DefinitionHint.Linear(0, longArrayOf(1, -1),
             arrayOf(DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1)), -2)
         val retained = assertNotNull(mapping.retainedCoordinates())

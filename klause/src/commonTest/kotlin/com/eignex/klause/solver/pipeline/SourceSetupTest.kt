@@ -10,6 +10,7 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
@@ -47,7 +48,6 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.io.StringCharSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -58,6 +58,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceSetupTest {
+    private fun indexedElement() = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
+        arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
+
+    // The built-in encoders, counting the selections of each target into [selections].
+    private fun countingEncoders(selections: MutableMap<EncodingTarget, Int>) = FactorProjectionProviders(
+        encoder = EncoderProvider { factor, target ->
+            selections[target] = (selections[target] ?: 0) + 1
+            BuiltInEncoderProvider.select(factor, target)
+        },
+    )
+
     @Test
     fun `one product source should isolate optional bounds and assumptions across preparations`() {
         val source = admitSmt(
@@ -247,24 +258,17 @@ class SourceSetupTest {
 
     @Test
     fun `captured integer orientations should survive caller mutation until heuristic construction`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
-            arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
+        val source = indexedElement()
         val outputs = intArrayOf(1)
         val attachment = SourceAttachment(source, outputs, emptyList())
         outputs[0] = 0
         val invocation = prepareSource(attachment, engine = FiniteEngine.LOCAL_SEARCH)
-        val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-            shape.problem, FiniteEngine.LOCAL_SEARCH, null, PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
-        ))
+        val preparation = invocation.prepareFinite()
         val assignment = Assignment(0, 2)
         assignment.setInt(0, 1)
         assignment.setInt(1, 10)
 
-        val view = assertNotNull(invocation.heuristicHints(
-            preparation.problem, null, preparation.sourceMapping, ExecutionControl.Never,
-            setOf(ExecutionStrategy.LOCAL_SEARCH), assertNotNull(preparation.executionPlan).capabilities,
-        ))
+        val view = assertNotNull(invocation.heuristicHints(preparation))
         assertNotNull(view.sweep).sweep(assignment, source.finiteIntDomains(), source.factors)
 
         assertEquals(20L, assignment.intValue(1))
@@ -286,18 +290,11 @@ class SourceSetupTest {
         val invocation = prepareSource(
             attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective = canonical,
         )
-        val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-            shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective, PresolveConfig.NONE,
-            preparedPlan = shape.preparedPlan,
-        ))
+        val preparation = invocation.prepareFinite()
         val assignment = Assignment(3, 0)
         assignment.setBool(1, true)
 
-        val view = assertNotNull(invocation.heuristicHints(
-            preparation.problem, preparation.objective, preparation.sourceMapping, ExecutionControl.Never,
-            setOf(ExecutionStrategy.LOCAL_SEARCH), assertNotNull(preparation.executionPlan).capabilities,
-        ))
+        val view = assertNotNull(invocation.heuristicHints(preparation))
 
         assertNull(view.sweep)
         assertEquals(1.0, assertNotNull(view.objective).deltaIfApplied(assignment, Move.BoolFlip(0)))
@@ -305,20 +302,12 @@ class SourceSetupTest {
 
     @Test
     fun `complete only construction should not spend work inferring captured definitions`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
-            arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
-        val invocation = prepareSource(SourceAttachment(source, intArrayOf(1), emptyList()))
-        val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-            shape.problem, FiniteEngine.BACKTRACK, null, PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
-        ))
+        val invocation = prepareSource(SourceAttachment(indexedElement(), intArrayOf(1), emptyList()))
+        val preparation = invocation.prepareFinite()
         var charged = 0L
         val stop = ExecutionControl(accounting = WorkMeter { charged += it })
 
-        val view = invocation.heuristicHints(
-            preparation.problem, null, preparation.sourceMapping, stop,
-            setOf(ExecutionStrategy.COMPLETE), assertNotNull(preparation.executionPlan).capabilities,
-        )
+        val view = invocation.heuristicHints(preparation, ExecutionStrategy.COMPLETE, stop)
 
         assertNull(view)
         assertEquals(0L, charged)
@@ -327,12 +316,7 @@ class SourceSetupTest {
     @Test
     fun `setup should retain baked source providers unless explicitly replaced`() {
         val selections = mutableMapOf<EncodingTarget, Int>()
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                selections[target] = (selections[target] ?: 0) + 1
-                BuiltInEncoderProvider.select(factor, target)
-            },
-        )
+        val providers = countingEncoders(selections)
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2), IntDomain(0, 2)).bake(providers)
 
         val invocation = prepareSource(SourceAttachment(source))
@@ -341,12 +325,7 @@ class SourceSetupTest {
         assertEquals(3, selections.size)
         assertTrue(selections.values.all { it == 1 })
         val replacements = mutableMapOf<EncodingTarget, Int>()
-        val replacement = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                replacements[target] = (replacements[target] ?: 0) + 1
-                BuiltInEncoderProvider.select(factor, target)
-            },
-        )
+        val replacement = countingEncoders(replacements)
 
         val overridden = prepareSource(SourceAttachment(source), providers = replacement)
 
@@ -420,7 +399,7 @@ class SourceSetupTest {
 
     @Test
     fun `maximization should retain source units while finite execution minimizes its negation`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
+        val source = intColumns(IntDomain(0, 2))
         val objective = LinearObjective(intCoefficients = longArrayOf(3), constant = 7)
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
             val invocation = prepareSource(
@@ -473,7 +452,7 @@ class SourceSetupTest {
 
     @Test
     fun `an enumeration cap of one should retain its captured operation`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
+        val source = intColumns(IntDomain(0, 2))
         val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED)
         val shape = invocation.finiteShape()
         val publications = ArrayList<Sample>()
@@ -490,12 +469,8 @@ class SourceSetupTest {
 
     @Test
     fun `a captured invocation should reject another source or engine binding`() {
-        val first = prepareSource(
-            SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())), engine = FiniteEngine.FIXED,
-        )
-        val second = prepareSource(
-            SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())), engine = FiniteEngine.FIXED,
-        )
+        val first = prepareSource(SourceAttachment(intColumns(IntDomain(0, 2))), engine = FiniteEngine.FIXED)
+        val second = prepareSource(SourceAttachment(intColumns(IntDomain(0, 2))), engine = FiniteEngine.FIXED)
 
         assertFailsWith<IllegalArgumentException> {
             first.requireFiniteExecution(second.finiteShape(), FiniteEngine.FIXED, ExecutionOperation.SATISFY)
@@ -507,7 +482,7 @@ class SourceSetupTest {
 
     @Test
     fun `a stopped setup should not be restarted with an unlimited execution token`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
+        val source = intColumns(IntDomain(0, 2))
         var stopped = false
         val invocation = prepareSource(
             SourceAttachment(source), engine = FiniteEngine.FIXED, cancellation = ExecutionControl { stopped },
@@ -539,27 +514,9 @@ class SourceSetupTest {
             FiniteEngine.LOCAL_SEARCH,
             objective = assertNotNull(program.linearObjective()),
         )
-        val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                shape.problem,
-                FiniteEngine.LOCAL_SEARCH,
-                shape.linearObjective,
-                PresolveConfig.NONE,
-                preparedPlan = shape.preparedPlan,
-            ),
-        )
+        val preparation = invocation.prepareFinite()
 
-        val view = assertNotNull(
-            invocation.heuristicHints(
-                preparation.problem,
-                preparation.objective,
-                preparation.sourceMapping,
-                ExecutionControl.Never,
-                setOf(ExecutionStrategy.LOCAL_SEARCH),
-                assertNotNull(preparation.executionPlan).capabilities,
-            ),
-        )
+        val view = assertNotNull(invocation.heuristicHints(preparation))
         val objective = assertNotNull(view.objective)
         val assignment = Assignment(program.problem.numBoolVars, program.problem.numIntVars)
         val x = program.intVarsByName.getValue("x")
@@ -591,28 +548,10 @@ class SourceSetupTest {
         )
         val shape = invocation.finiteShape()
 
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                shape.problem,
-                FiniteEngine.LOCAL_SEARCH,
-                shape.linearObjective,
-                PresolveConfig.parse("affine"),
-                explicitPresolveConfig = true,
-                preparedPlan = shape.preparedPlan,
-            ),
-        )
+        val preparation = invocation.prepareFinite(PresolveConfig.parse("affine"))
         val coordinates = assertNotNull(assertNotNull(preparation.sourceMapping).retainedCoordinates())
         val search = assertNotNull(assertNotNull(shape.searchHints).remapped(coordinates, ExecutionControl.Never))
-        val view = assertNotNull(
-            invocation.heuristicHints(
-                preparation.problem,
-                preparation.objective,
-                preparation.sourceMapping,
-                ExecutionControl.Never,
-                setOf(ExecutionStrategy.LOCAL_SEARCH),
-                assertNotNull(preparation.executionPlan).capabilities,
-            ),
-        )
+        val view = assertNotNull(invocation.heuristicHints(preparation))
 
         assertEquals(-1, coordinates.int(t))
         assertEquals(listOf(x), search.tiers.single().intVars.toList())
