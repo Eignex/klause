@@ -2,7 +2,9 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.prepared
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.collections.cooperative.prepareIntSwapSet
@@ -26,45 +28,24 @@ internal class LocalSearchBuffers(
 ) {
     companion object {
         fun preparation(problem: Problem): Sequence<LocalSearchBuffers?> = sequence {
-            var assignment: Assignment? = null
-            for (part in Assignment.preparation(problem.numBoolVars, problem.numIntVars, problem.numRealVars)) {
-                if (part == null) yield(null) else assignment = part
-            }
-            yield(null)
-            var violated: IntSwapSet? = null
-            for (part in prepareIntSwapSet(problem.numFactors, INITIALIZATION_BATCH)) {
-                if (part == null) yield(null) else violated = part
-            }
-            yield(null)
-            val factorDegree = IntArray(problem.numFactors)
-            yield(null)
-            val intPayload = IntArray(problem.numFactors)
-            yield(null)
-            val longPayload = LongArray(problem.numFactors)
-            yield(null)
-            val refPayload = arrayOfNulls<Any>(problem.numFactors)
-            yield(null)
+            val assignment = prepared(
+                Assignment.preparation(problem.numBoolVars, problem.numIntVars, problem.numRealVars),
+            )
+            val violated = prepared(prepareIntSwapSet(problem.numFactors, INITIALIZATION_BATCH))
+            val factorDegree = paused(IntArray(problem.numFactors))
+            val intPayload = paused(IntArray(problem.numFactors))
+            val longPayload = paused(LongArray(problem.numFactors))
+            val refPayload = paused(arrayOfNulls<Any>(problem.numFactors))
             val doublePayload = if (problem.numRealVars == 0) emptyDoubleArray() else DoubleArray(problem.numFactors)
             yield(null)
-            var tabu: TabuBook? = null
-            for (part in TabuBook.preparation(problem)) {
-                if (part == null) yield(null) else tabu = part
-            }
-            yield(null)
-            val cachedBoolBreakCount = IntArray(problem.numBoolVars)
-            yield(null)
-            val cachedBoolMakeCount = IntArray(problem.numBoolVars)
-            yield(null)
-            val boolConfChange = BooleanArray(problem.numBoolVars)
-            yield(null)
-            val intConfChange = BooleanArray(problem.numIntVars)
-            yield(null)
-            val confNeighbours = BooleanArray(problem.numFactors)
-            yield(null)
-            val probeTouched = BooleanArray(problem.numFactors)
-            yield(null)
-            val probeWasViolated = BooleanArray(problem.numFactors)
-            yield(null)
+            val tabu = prepared(TabuBook.preparation(problem))
+            val cachedBoolBreakCount = paused(IntArray(problem.numBoolVars))
+            val cachedBoolMakeCount = paused(IntArray(problem.numBoolVars))
+            val boolConfChange = paused(BooleanArray(problem.numBoolVars))
+            val intConfChange = paused(BooleanArray(problem.numIntVars))
+            val confNeighbours = paused(BooleanArray(problem.numFactors))
+            val probeTouched = paused(BooleanArray(problem.numFactors))
+            val probeWasViolated = paused(BooleanArray(problem.numFactors))
             for (from in 0 until problem.numBoolVars step INITIALIZATION_BATCH) {
                 boolConfChange.fill(true, from, minOf(from + INITIALIZATION_BATCH, problem.numBoolVars))
                 yield(null)
@@ -79,14 +60,14 @@ internal class LocalSearchBuffers(
                 yield(null)
             }
             yield(LocalSearchBuffers(
-                checkNotNull(assignment),
-                checkNotNull(violated),
+                assignment,
+                violated,
                 factorDegree,
                 intPayload,
                 longPayload,
                 refPayload,
                 doublePayload,
-                checkNotNull(tabu),
+                tabu,
                 cachedBoolBreakCount,
                 cachedBoolMakeCount,
                 boolConfChange,

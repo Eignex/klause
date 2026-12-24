@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
 
 internal class PreparedBooleanRepairs(val closure: BooleanRepairClosure?)
@@ -53,8 +54,7 @@ internal class BooleanRepairClosure private constructor(
                 if ((index + 1) % 256 == 0) yield(null)
             }
             val size = problem.numBoolVars
-            val frozen = ByteArray(size)
-            yield(null)
+            val frozen = paused(ByteArray(size))
             for (variable in 0 until size) {
                 state.assumptions.boolValueOrNull(variable)?.let {
                     frozen[variable] = (if (it) 2 else 1).toByte()
@@ -62,10 +62,8 @@ internal class BooleanRepairClosure private constructor(
                 if ((variable + 1) % 256 == 0) yield(null)
             }
             val literalCount = size * 2
-            val edgeCounts = IntArray(literalCount)
-            yield(null)
-            val occurrenceCounts = IntArray(literalCount)
-            yield(null)
+            val edgeCounts = paused(IntArray(literalCount))
+            val occurrenceCounts = paused(IntArray(literalCount))
             val units = IntArrayList()
             val binaryPairs = IntArrayList()
             val clauseStartsList = IntArrayList()
@@ -109,13 +107,10 @@ internal class BooleanRepairClosure private constructor(
             }
             val clauseCount = clauseStartsList.size
             clauseStartsList.add(clauseLiteralsList.size)
-            val clauseStarts = clauseStartsList.toIntArray()
-            yield(null)
-            val clauseLiterals = clauseLiteralsList.toIntArray()
-            yield(null)
+            val clauseStarts = paused(clauseStartsList.toIntArray())
+            val clauseLiterals = paused(clauseLiteralsList.toIntArray())
             val edgeStarts = countsToOffsets(edgeCounts)
-            val edgeTargets = IntArray(edgeStarts[literalCount])
-            yield(null)
+            val edgeTargets = paused(IntArray(edgeStarts[literalCount]))
             var pairCursor = 0
             while (pairCursor < binaryPairs.size) {
                 val a = binaryPairs[pairCursor]
@@ -126,8 +121,7 @@ internal class BooleanRepairClosure private constructor(
                 if (pairCursor % 512 == 0) yield(null)
             }
             val occurrenceStarts = countsToOffsets(occurrenceCounts)
-            val occurrenceClauses = IntArray(occurrenceStarts[literalCount])
-            yield(null)
+            val occurrenceClauses = paused(IntArray(occurrenceStarts[literalCount]))
             for (row in 0 until clauseCount) {
                 val from = clauseStarts[row]
                 val to = clauseStarts[row + 1]
@@ -137,35 +131,21 @@ internal class BooleanRepairClosure private constructor(
                     if (++visits % 256 == 0) yield(null)
                 }
             }
-            val stamps = IntArray(size)
-            yield(null)
-            val values = BooleanArray(size)
-            yield(null)
-            val queue = IntArray(size)
-            yield(null)
-            val seedStamps = IntArray(size)
-            yield(null)
-            val seedParity = BooleanArray(size)
-            yield(null)
-            val seeds = IntArray(size)
-            yield(null)
+            val stamps = paused(IntArray(size))
+            val values = paused(BooleanArray(size))
+            val queue = paused(IntArray(size))
+            val seedStamps = paused(IntArray(size))
+            val seedParity = paused(BooleanArray(size))
+            val seeds = paused(IntArray(size))
             val support = if (clauseCount > 0) {
-                val rows = IntArray(clauseCount + 1)
-                yield(null)
-                val clauseStamps = IntArray(clauseCount)
-                yield(null)
-                val unitRows = IntArray(clauseCount + 1)
-                yield(null)
-                val unitStamps = IntArray(clauseCount)
-                yield(null)
-                val breakStamps = IntArray(size)
-                yield(null)
-                val breakScores = IntArray(size)
-                yield(null)
-                val objectiveStamps = IntArray(size)
-                yield(null)
-                val objectiveScores = DoubleArray(size)
-                yield(null)
+                val rows = paused(IntArray(clauseCount + 1))
+                val clauseStamps = paused(IntArray(clauseCount))
+                val unitRows = paused(IntArray(clauseCount + 1))
+                val unitStamps = paused(IntArray(clauseCount))
+                val breakStamps = paused(IntArray(size))
+                val breakScores = paused(IntArray(size))
+                val objectiveStamps = paused(IntArray(size))
+                val objectiveScores = paused(DoubleArray(size))
                 BooleanSupportRepairs(rows, clauseStamps, unitRows, unitStamps,
                     breakStamps, breakScores, objectiveStamps, objectiveScores)
             } else null
@@ -432,8 +412,7 @@ private class BooleanSupportRepairs(
 
 // Row starts for the given row sizes. `counts` is left holding each row's start as its write cursor.
 private suspend fun SequenceScope<PreparedBooleanRepairs?>.countsToOffsets(counts: IntArray): IntArray {
-    val starts = IntArray(counts.size + 1)
-    yield(null)
+    val starts = paused(IntArray(counts.size + 1))
     var total = 0
     for (row in counts.indices) {
         starts[row] = total

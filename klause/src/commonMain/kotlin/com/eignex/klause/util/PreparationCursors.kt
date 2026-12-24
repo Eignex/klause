@@ -12,3 +12,9 @@ internal suspend inline fun <T : Any, R : Any> SequenceScope<R?>.awaitResult(cur
 internal fun <T : Any> Iterator<T?>.complete(): T {
     while (true) next()?.let { return it }
 }
+
+// Hands over a value after pausing, which makes a large allocation a step of its own.
+internal suspend inline fun <T, V> SequenceScope<T?>.paused(value: V): V {
+    yield(null)
+    return value
+}
