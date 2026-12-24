@@ -310,4 +310,36 @@ class LpModeTest {
 
         assertEquals("{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}", scale)
     }
+
+    private fun probe(objective: String, engine: String?): String = solveMip(
+        """
+        $objective
+        Subject To
+            n + m + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9 <= 12
+            n - m <= 3
+        Bounds
+            n free
+            m free
+        Generals
+            n m
+        Binaries
+            b1 b2 b3 b4 b5 b6 b7 b8 b9
+        End
+        """.trimIndent(),
+        "--exact", "--param", "node-limit=2000",
+        suffix = ".lp",
+        engine = engine,
+    )
+
+    @Test
+    fun `probe fixed maximum`() = assertPrints(probe("Maximize\n obj: n", "fixed"), "s OPTIMUM FOUND", "o 7")
+
+    @Test
+    fun `probe default maximum`() = assertPrints(probe("Maximize\n obj: n", null), "s OPTIMUM FOUND", "o 7")
+
+    @Test
+    fun `probe fixed minimum`() = assertPrints(probe("Minimize\n obj: - n", "fixed"), "s OPTIMUM FOUND", "o -7")
+
+    @Test
+    fun `probe default minimum`() = assertPrints(probe("Minimize\n obj: - n", null), "s OPTIMUM FOUND", "o -7")
 }
