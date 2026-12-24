@@ -97,21 +97,20 @@ internal fun LpEngine.observeCutUse(
     outcome: String,
 ) {
     if (certificate == null) return
+    observeCheckedUse(relaxation) { row -> if (certificate.dualNonzeroRow(row)) outcome else null }
+}
+
+private inline fun LpEngine.observeCheckedUse(relaxation: LpRelaxation, outcomeOf: (Int) -> String?) {
     val families = relaxation.sourceMap?.parentFamilies() ?: return
     for ((row, family) in families) {
         if (params.cancellation()) break
-        if (certificate.dualNonzeroRow(row)) sink.lp.cutLifecycle.event(family, "CHECKED_USE", outcome)
+        outcomeOf(row)?.let { sink.lp.cutLifecycle.event(family, "CHECKED_USE", it) }
     }
     noteNodeOverhead(families.size.toLong())
 }
 
 internal fun LpEngine.observeCutRayUse(relaxation: LpRelaxation, ray: LongArray) {
-    val families = relaxation.sourceMap?.parentFamilies() ?: return
-    for ((row, family) in families) {
-        if (params.cancellation()) break
-        if (row in ray.indices && ray[row] != 0L) sink.lp.cutLifecycle.event(family, "CHECKED_USE", "CONFLICT_PRUNE")
-    }
-    noteNodeOverhead(families.size.toLong())
+    observeCheckedUse(relaxation) { row -> if (row in ray.indices && ray[row] != 0L) "CONFLICT_PRUNE" else null }
 }
 
 internal fun LpEngine.observeAcceptedCutBoundUse(
@@ -135,14 +134,7 @@ internal fun LpEngine.observeAcceptedCutBoundUse(
         observeCutUse(relaxation, certificate, outcome)
         return
     }
-    val families = relaxation.sourceMap?.parentFamilies() ?: return
-    for ((row, family) in families) {
-        if (params.cancellation()) break
-        if (row in duals.indices && duals[row] != 0.0) {
-            sink.lp.cutLifecycle.event(family, "CHECKED_USE", "SAFE_$outcome")
-        }
-    }
-    noteNodeOverhead(families.size.toLong())
+    observeCheckedUse(relaxation) { row -> if (row in duals.indices && duals[row] != 0.0) "SAFE_$outcome" else null }
 }
 
 internal fun LpEngine.observeCutFill(fill: Double, rows: Int) {

@@ -2313,20 +2313,29 @@ internal class RevisedSimplex(
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         if (!deferUnscaledSourceDiagnostics || numerical.applied) recordSourceResiduals(beta, y)
-        return@profiled FloatLpResult(
-            basis,
-            model.objectiveD(obj),
-            y.copyOf(),
-            primal,
-            observations.pivots,
-            observations.maxLuFill,
-            observations.maxLuDensity,
-            luMaxDim = observations.maxLuDim,
-            warmStarted = observations.warmStarted,
-            refactorizations = observations.refactorizations,
-            exactState = model.exactState,
-        )
+        return@profiled floatResult(basis, obj, y, primal, optimal = true)
     }
+
+    private fun floatResult(
+        basis: Basis,
+        objective: Double,
+        duals: DoubleArray,
+        primal: DoubleArray,
+        optimal: Boolean,
+    ): FloatLpResult = FloatLpResult(
+        basis,
+        model.objectiveD(objective),
+        duals.copyOf(),
+        primal,
+        observations.pivots,
+        observations.maxLuFill,
+        observations.maxLuDensity,
+        luMaxDim = observations.maxLuDim,
+        warmStarted = observations.warmStarted,
+        refactorizations = observations.refactorizations,
+        optimal = optimal,
+        exactState = model.exactState,
+    )
 
     private fun objectiveAt(beta: DoubleArray): Double {
         // The shifted model's constant includes the objective contribution from its origins.
@@ -2429,20 +2438,8 @@ internal class RevisedSimplex(
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         recordSourceResiduals(beta, y)
-        return@profiled FloatLpResult(
-            captureBasis(captureEligible = basisCaptureEligible),
-            model.objectiveD(obj),
-            y.copyOf(),
-            primal,
-            observations.pivots,
-            observations.maxLuFill,
-            observations.maxLuDensity,
-            luMaxDim = observations.maxLuDim,
-            warmStarted = observations.warmStarted,
-            refactorizations = observations.refactorizations,
-            optimal = false,
-            exactState = model.exactState,
-        )
+        val basis = captureBasis(captureEligible = basisCaptureEligible)
+        return@profiled floatResult(basis, obj, y, primal, optimal = false)
     }
 
     // The power-of-two scaling is linear, so a scaled ray maps to original coordinates as a point's offset does.

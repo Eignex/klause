@@ -166,8 +166,12 @@ internal class LpBoundTrail(initial: LpExactState) {
     fun pop(targetDepth: Int, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || targetDepth !in 0..state.depth) return false
         if (targetDepth == state.depth) return true
+        return truncate(targetDepth, state.scopeMark(targetDepth), token)
+    }
+
+    // Keeps the first `retained` assertions and the rows and scopes that stand at `targetDepth`.
+    private fun truncate(targetDepth: Int, retained: Int, token: ExecutionControl): Boolean {
         if (state.boundRevision == Long.MAX_VALUE || state.popRevision == Long.MAX_VALUE) return false
-        val retained = state.scopeMark(targetDepth)
         val beforeAssertions = state.assertionTrail
         val assertions = beforeAssertions.truncate(retained)
         val beforeRows = state.rows
@@ -214,38 +218,8 @@ internal class LpBoundTrail(initial: LpExactState) {
         return commit(next, token)
     }
 
-    fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean {
-        if (token() || state.boundRevision == Long.MAX_VALUE || state.popRevision == Long.MAX_VALUE) return false
-        val beforeRows = state.rows
-        val rows = beforeRows.popped(0)
-        val changedRows = if (rows === beforeRows) {
-            EMPTY_INT_ARRAY
-        } else {
-            val list = IntArrayList()
-            for (i in 0 until rows.size) if (rows.row(i) != beforeRows.row(i)) list.add(i)
-            list.toIntArray()
-        }
-        if (changedRows.isNotEmpty() && state.rowRevision == Long.MAX_VALUE) return false
-        if (changedRows.isNotEmpty()) {
-            val removed = HashSet<Int>()
-            for (row in changedRows) if (!rows.row(row).active) removed.add(row)
-            if (!canDeactivate(removed, LpAssertionTrail.EMPTY)) return false
-        }
-        val changedColumns = collectChangedColumns(state.assertionTrail, 0, changedRows, state.model.n)
-        return commit(
-            snapshot(
-                assertions = LpAssertionTrail.EMPTY,
-                scopes = EMPTY_INT_ARRAY,
-                rows = rows,
-                rowRevision = state.rowRevision + if (changedRows.isEmpty()) 0L else 1L,
-                boundRevision = state.boundRevision + 1L,
-                popRevision = state.popRevision + 1L,
-                changedColumns = changedColumns,
-                sharedPrefixHint = if (rows === beforeRows) 0 else -1,
-            ),
-            token,
-        )
-    }
+    // Drops the root assertions too, which `pop` to depth zero keeps.
+    fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean = !token() && truncate(0, 0, token)
 
     fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || origins.size != state.model.n) return false
@@ -369,41 +343,30 @@ internal class LpBoundTrail(initial: LpExactState) {
         val changed = indices.filterTo(HashSet()) {
             state.rows.row(it).active || state.rows.row(it).suspendedAt != null
         }
-        if (changed.isEmpty()) return true
-        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(changed, state.assertionTrail)) return false
-        val changedCols = IntArray(changed.size).also { out ->
-            var write = 0
-            for (row in changed) out[write++] = state.model.n + row
-            out.sort()
-        }
-        return commit(
-            snapshot(
-                rows = state.rows.deactivate(changed),
-                boundRevision = state.boundRevision + 1L,
-                rowRevision = state.rowRevision + 1L,
-                changedColumns = changedCols,
-            ),
-            token,
-        )
+        return hide(changed, token) { state.rows.deactivate(changed) }
     }
 
     fun suspend(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || state.depth == 0) return false
         val indices = rowIndices(ids) ?: return false
         val active = indices.filterTo(HashSet()) { state.rows.row(it).active }
-        if (active.isEmpty()) return true
-        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(active, state.assertionTrail)) return false
-        val changedCols = IntArray(active.size).also { out ->
+        return hide(active, token) { state.rows.suspend(active, state.depth) }
+    }
+
+    private inline fun hide(indices: Set<Int>, token: ExecutionControl, rows: () -> LpScopedRows): Boolean {
+        if (indices.isEmpty()) return true
+        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(indices, state.assertionTrail)) return false
+        val changedColumns = IntArray(indices.size).also { out ->
             var write = 0
-            for (row in active) out[write++] = state.model.n + row
+            for (row in indices) out[write++] = state.model.n + row
             out.sort()
         }
         return commit(
             snapshot(
-                rows = state.rows.suspend(active, state.depth),
+                rows = rows(),
                 boundRevision = state.boundRevision + 1L,
                 rowRevision = state.rowRevision + 1L,
-                changedColumns = changedCols,
+                changedColumns = changedColumns,
             ),
             token,
         )

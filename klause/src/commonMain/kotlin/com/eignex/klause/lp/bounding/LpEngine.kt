@@ -1076,13 +1076,7 @@ internal class LpEngine(
 
     internal fun rootCertificationObserver(): LpCertificationObserver {
         val observer = sink.lp.certificationObserver(LpRoute.ROOT)
-        if (!retainedRootEnabled) return observer
-        return object : LpCertificationObserver by observer {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                observer.observe(certifier, success, cost)
-                if (cost is LpCertifierCost.Metered) chargeWork(cost.work)
-            }
-        }
+        return if (retainedRootEnabled) observer.charging { chargeWork(it) } else observer
     }
 
     internal fun observeRootCutAccounting(candidates: Int, selected: Int, active: Int) {
@@ -2586,6 +2580,16 @@ private fun lpWorkAllowance(budgetMillis: Long?, fraction: Double): Long {
     if (budgetMillis == null || budgetMillis <= 0L || fraction <= 0.0) return 0L
     // Double-to-Long conversion saturates, so a huge budget caps at Long.MAX_VALUE instead of wrapping.
     return (budgetMillis * fraction * LP_WORK_PER_MILLI).toLong().coerceAtLeast(1L)
+}
+
+internal inline fun LpCertificationObserver.charging(crossinline charge: (Long) -> Unit): LpCertificationObserver {
+    val observer = this
+    return object : LpCertificationObserver by observer {
+        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+            observer.observe(certifier, success, cost)
+            if (cost is LpCertifierCost.Metered) charge(cost.work)
+        }
+    }
 }
 
 internal fun LpModel.nonzeros(): Long = (doubleView?.colVal?.size ?: csc.rowIdx.size).toLong()
