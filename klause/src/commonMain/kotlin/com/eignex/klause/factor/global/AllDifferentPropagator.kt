@@ -20,7 +20,6 @@ internal class AllDifferentPropagator(
     private val exceptSet: LongArray,
     private val boundsConsistent: Boolean,
     private val exceptValues: LongHashSet,
-    private val definitelyPresentPropFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
     override val expensiveBake: Boolean get() = true
@@ -47,7 +46,7 @@ internal class AllDifferentPropagator(
         if (presents.isEmpty()) return emptyIntArray()
         val out = IntArrayList()
         for (i in presents.indices) {
-            if (definitelyPresentPropFn(i, state)) out.add(Lit.negate(presents[i]))
+            if (OptionalPresence.isDefinitelyPresent(presents, i, state)) out.add(Lit.negate(presents[i]))
         }
         return out.toIntArray()
     }
@@ -68,7 +67,7 @@ internal class AllDifferentPropagator(
         } else {
             val acc = IntArrayList()
             for (i in vars.indices) {
-                if (definitelyPresentPropFn(i, state)) acc.add(i)
+                if (OptionalPresence.isDefinitelyPresent(presents, i, state)) acc.add(i)
             }
             IntArray(acc.size) { acc[it] }
         }

@@ -36,7 +36,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         exceptSet,
         boundsConsistent,
         LongHashSet(exceptSet.size).also { set -> for (value in exceptSet) set.add(value) },
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 
     is Abs -> if (isAffine) AffineAbsPropagator(this) else AbsPropagator(operand, result)
@@ -64,16 +63,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is GlobalCardinality -> if (!closed && presents.isEmpty() && cover.size == 1 && xs.isNotEmpty()) {
         SingleValueCountPropagator(this)
     } else {
-        GlobalCardinalityPropagator(
-            intVars,
-            xs,
-            coverGroups,
-            countVars,
-            closed,
-            presents,
-            { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
-            { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-        )
+        GlobalCardinalityPropagator(intVars, xs, coverGroups, countVars, closed, presents)
     }
 
     is Increasing -> IncreasingPropagator(xs, gap)
@@ -98,7 +88,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         symbolHi,
     )
 
-    is NValue -> nValuePropagator()
+    is NValue -> NValuePropagator(intVars, n, xs, mode, presents, exceptSet.toSet())
 
     is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars)
 
@@ -173,35 +163,6 @@ private fun Cumulative.cumulativePropagator(): Propagator = if (unary) {
         capacityVar,
         n,
         highDemandUnarySubset(),
-    )
-}
-
-private fun NValue.nValuePropagator(): Propagator {
-    val watches = if (presents.isNotEmpty()) {
-        null
-    } else {
-        val distinct = intVars.toHashSet()
-        IntArray(distinct.size * IntEvent.COUNT).also { out ->
-            var i = 0
-            for (v in distinct) {
-                out[i++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-                out[i++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-                out[i++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-                out[i++] = IntEvent.pack(v, IntEvent.FIXED)
-            }
-        }
-    }
-    return NValuePropagator(
-        intVars,
-        n,
-        xs,
-        mode,
-        presents,
-        exceptSet.toSet(),
-        watches,
-        presents.isEmpty(),
-        { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 }
 

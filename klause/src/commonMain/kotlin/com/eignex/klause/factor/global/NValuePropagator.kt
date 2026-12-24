@@ -6,6 +6,7 @@ import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginTarjanScc
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -24,15 +25,12 @@ internal class NValuePropagator(
     private val mode: NValue.Mode,
     private val presents: IntArray,
     private val exceptValues: Set<Long>,
-    private val initialIntEventWatchesVal: IntArray?,
-    private val consumesIntEventDeltaVal: Boolean,
-    private val definitelyAbsentNvFn: (Int, PropagationState) -> Boolean,
-    private val definitelyPresentNvFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
-    override val initialIntEventWatches: IntArray? get() = initialIntEventWatchesVal
+    override val initialIntEventWatches: IntArray? =
+        if (presents.isEmpty()) IntEvent.allEventWatches(intVars) else null
 
-    override val consumesIntEventDelta: Boolean get() = consumesIntEventDeltaVal
+    override val consumesIntEventDelta: Boolean = presents.isEmpty()
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
@@ -128,7 +126,7 @@ internal class NValuePropagator(
     private fun propagateGreedy(state: PropagationState): Boolean {
         // The scans below enumerate domains. A domain too large to walk falls back to counting possibly-present
         // variables (upper) and definitely-present fixed non-excepted values (lower).
-        val nonAbsent = xs.indices.filter { !definitelyAbsentNvFn(it, state) }
+        val nonAbsent = xs.indices.filter { !OptionalPresence.isDefinitelyAbsent(presents, it, state) }
         if (nonAbsent.any { state.intDomains[xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }) {
             val boundsAnt = OptionalPresence.withPresencePremises(
                 presents, state, collectHoleAndBoundAntecedents(state, xs),
@@ -136,7 +134,9 @@ internal class NValuePropagator(
             val fixedValues = LongHashSet()
             for (i in xs.indices) {
                 val domain = state.intDomains[xs[i]]
-                if (definitelyPresentNvFn(i, state) && domain.min == domain.max && domain.min !in exceptValues) {
+                if (OptionalPresence.isDefinitelyPresent(presents, i, state) &&
+                    domain.min == domain.max && domain.min !in exceptValues
+                ) {
                     fixedValues.add(domain.min)
                 }
             }
@@ -147,12 +147,12 @@ internal class NValuePropagator(
         }
         val unionValues = LongHashSet()
         for (i in xs.indices) {
-            if (definitelyAbsentNvFn(i, state)) continue
+            if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             state.intDomains[xs[i]].values.forEach { if (it !in exceptValues) unionValues.add(it) }
         }
         val maxDistinct = minOf(unionValues.size, nonAbsent.size)
         val present = IntArrayList(xs.size)
-        for (i in xs.indices) if (definitelyPresentNvFn(i, state)) present.add(xs[i])
+        for (i in xs.indices) if (OptionalPresence.isDefinitelyPresent(presents, i, state)) present.add(xs[i])
         present.sortByIntKey { state.intDomains[it].values.size }
         val covered = LongHashSet()
         var minDistinct = 0
