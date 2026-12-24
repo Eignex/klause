@@ -8,8 +8,11 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialBnbGraphBuilder
+import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction

@@ -7,8 +7,12 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialBnbGraphBuilder
+import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.linear.NumericalSourceRays
+import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance

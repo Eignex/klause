@@ -5,6 +5,8 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.linear.LinearAuthorityTraversal
+import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck

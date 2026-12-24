@@ -854,7 +854,7 @@ class BnbEngineTest {
         )
         var standing: Pair<com.eignex.klause.solution.Sample, BigFraction>? = null
         lateinit var engine: BnbEngine
-        com.eignex.klause.solver.pipeline.LinearAuthorityTraversal(
+        com.eignex.klause.bnb.linear.LinearAuthorityTraversal(
             source = source,
             budget = com.eignex.klause.lp.SourceLpBudget(),
             cancellation = ExecutionControl.Never,

@@ -30,8 +30,6 @@ import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
-import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finiteRequest
 import com.eignex.klause.solver.pipeline.prepareSource

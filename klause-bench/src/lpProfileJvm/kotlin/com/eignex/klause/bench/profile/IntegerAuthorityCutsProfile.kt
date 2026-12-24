@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
@@ -26,7 +27,6 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

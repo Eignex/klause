@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.LinearAggregateBranches
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.bnb.linear.LinearAuthorityTraversal
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck

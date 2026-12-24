@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceDerivation
