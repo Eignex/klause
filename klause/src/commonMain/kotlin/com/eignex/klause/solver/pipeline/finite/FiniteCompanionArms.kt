@@ -175,10 +175,7 @@ private class NumericalRepairArm(
         return PortfolioArmFactory(plan, arm, ArmFamily.LocalSearch,
             binding = { SourceWorkerBinding(binding, sharingInvocation = binding, provesResults = false) }) { slot ->
             val cost = requirements.construction
-            val limits = params.copy(randomSeed = slot.seed, nodeBudget = slot.nodeBudget,
-                cancellation = cancellation or params.cancellation or slot.cancellation,
-                sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
-                sourceLpAllocationLimit = requireNotNull(cost.allocationLimit))
+            val limits = params.withinCost(cost, slot, cancellation)
             val repair = NumericalJointRepair(model, objective, limits, validation.accept,
                 maximumSliceInstructions = maximumSliceInstructions,
                 leafToleranceModel = validation.leafToleranceModel) {

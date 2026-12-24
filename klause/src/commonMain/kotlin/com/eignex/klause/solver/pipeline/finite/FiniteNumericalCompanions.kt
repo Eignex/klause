@@ -149,6 +149,15 @@ private val Factor.statesLinearRows: Boolean
         is LinearForm.Relaxation, null -> false
     }
 
+internal fun TheoryParams.withinCost(
+    cost: WorkerConstructionCost, slot: PortfolioWorkerSlot, stop: ExecutionControl,
+): TheoryParams = copy(
+    randomSeed = slot.seed, nodeBudget = slot.nodeBudget,
+    cancellation = stop or cancellation or slot.cancellation,
+    sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
+    sourceLpAllocationLimit = requireNotNull(cost.allocationLimit),
+)
+
 internal class FiniteNumericalCompanions private constructor(
     private val model: BakedProblem,
     private val objective: LinearObjective,
@@ -177,17 +186,11 @@ internal class FiniteNumericalCompanions private constructor(
                     SourceWorkerBinding(binding, sharingInvocation = binding,
                         provesResults = it.permitsSourceProofs)
                 }, create = create)
-        fun local(slot: PortfolioWorkerSlot) = params.copy(
-            randomSeed = slot.seed, nodeBudget = slot.nodeBudget,
-            cancellation = cancellation or params.cancellation or slot.cancellation,
-            sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
-            sourceLpAllocationLimit = requireNotNull(cost.allocationLimit),
-        )
         return listOf(
             factory(firstArm, ArmFamily.Backtrack) { slot ->
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
-                    val limits = local(slot)
+                    val limits = params.withinCost(cost, slot, cancellation)
                     val search = numericalSearch(limits, worker, context, sharePoints, gap)
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
@@ -201,7 +204,7 @@ internal class FiniteNumericalCompanions private constructor(
             },
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
                 lateinit var companion: PortfolioWorker
-                val limits = local(slot)
+                val limits = params.withinCost(cost, slot, cancellation)
                 val worker = repairWorker(
                     slot, firstArm + 1, limits, context, sharePoints,
                 ) { companion }
