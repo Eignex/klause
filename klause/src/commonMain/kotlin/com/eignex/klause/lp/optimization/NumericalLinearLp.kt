@@ -21,6 +21,7 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -53,8 +54,10 @@ internal class NumericalLinearLp(
     private val columns: List<ExactLpColumn>,
     private val costs: List<BigFraction>,
     private val budget: SourceLpBudget,
+    private val policy: SparseSourceLpPolicy = SparseSourceLpPolicy(
+        rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+    ),
 ) : AutoCloseable {
-    private val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
     private var region: Region? = null
     private var pendingQuery: Query? = null
     private var failedPrepareRows: List<ExactRationalInequality>? = null
@@ -88,6 +91,7 @@ internal class NumericalLinearLp(
         var boundsInstalled = false
         var failedBoundsWork = -1L
         var stalledBoundsRetries = 0
+        var allowance: LpFloatAllowance? = null
     }
 
     fun solve(
@@ -144,7 +148,7 @@ internal class NumericalLinearLp(
         rootCutRounds++
         val available = budget.funding?.availableWork ?: policy.floating.work
         if (available <= 0L) return@resumeSparse null
-        val allowance = policy.floating.copy(work = minOf(available, policy.floating.work))
+        val allowance = if (budget.funding == null) policy.floating else policy.funded(available)
         val warm = warmBasis?.adaptedTo(owner.state.model)
         val solved = if (warm != null) {
             owner.solveRefinementFloat(warm, active, allowance)
@@ -192,11 +196,7 @@ internal class NumericalLinearLp(
                 warmBasis = { model -> parentBasis?.adaptedTo(model) },
                 workAllowance = {
                     val available = budget.funding?.availableWork
-                    if (available != null && available <= 0L) {
-                        null
-                    } else {
-                        minOf(available ?: policy.floating.work, policy.floating.work)
-                    }
+                    if (available != null && available <= 0L) null else available ?: policy.floating.work
                 },
                 onSolved = { metrics -> budget.observe(floatWork = metrics.workOps) },
             )
@@ -271,8 +271,10 @@ internal class NumericalLinearLp(
             }
         } ?: return null
         preparations++
+        val defaultAllowance = budget.funding?.totalRemainingWork?.takeIf { it > 0L }?.let(policy::funded)
+            ?: policy.floating
         return Region(rows, receipt, LpScopedSolver(LpExactState(receipt.prepared.model), stop,
-            context = budget.context, iterationLimit = policy.floating.iterations, workLimit = policy.floating.work))
+            context = budget.context, iterationLimit = defaultAllowance.iterations, workLimit = defaultAllowance.work))
     }
 
     private fun prepareRegion(
@@ -395,9 +397,15 @@ internal class NumericalLinearLp(
                 val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating.work
                 if (available == 0L) return@resumeSparse if (canPause && !active()) NumericalLinearLpResult.Paused
                 else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
-                val allowance = if (quantum == null) {
-                    policy.floating.copy(work = minOf(available, policy.floating.work))
-                } else policy.floating
+                val allowance = if (funding == null) {
+                    policy.floating
+                } else if (quantum == null) {
+                    policy.funded(available)
+                } else {
+                    query.allowance ?: policy.funded(
+                        (funding.totalRemainingWork - prepared).coerceAtLeast(available),
+                    ).also { query.allowance = it }
+                }
                 val effectiveWarm = if (quantum == null) warm?.adaptedTo(owner.state.model) else null
                 val solved = if (quantum == null) {
                     if (effectiveWarm != null) {
