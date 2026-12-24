@@ -352,80 +352,45 @@ class BacktrackSolver internal constructor(
     }
 
     override fun openEnumerate(params: BacktrackParams): SearchStream<Sample> {
-        var traversal: CpSatisfactionTraversal? = null
-        val window = ArrayDeque<Sample>()
+        val outcomes = enumerationOutcomes(params)
         return PullSearchStream(
-            pull = {
-                val cursor = traversal ?: CpSatisfactionTraversal(problem, params, null, lpSolveContext)
-                    .also { traversal = it }
-                var accepted: Sample? = null
-                var ended = false
-                while (accepted == null && !ended) {
-                    when (val outcome = cursor.next()) {
-                        is SearchOutcome.Found -> if (farEnough(outcome.sample, window, params.minHammingDistance)) {
-                            accepted = outcome.sample
-                            if (params.recentWindow > 0) {
-                                if (window.size >= params.recentWindow) window.removeFirst()
-                                window.addLast(outcome.sample)
-                            }
-                        }
-                        else -> ended = true
-                    }
-                }
-                accepted?.withSourceSemantics(problem.semantics)
-            },
-            release = {
-                val cursor = traversal
-                traversal = null
-                window.clear()
-                cursor?.close()
-            },
+            pull = { (outcomes.next() as? SearchOutcome.Found)?.sample?.withSourceSemantics(problem.semantics) },
+            release = outcomes::close,
         )
     }
 
     override fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
-        if (objective is LinearObjective) openLinearImprovements(objective, params)
-        else openScoredImprovements(objective, params)
+        if (objective is LinearObjective) {
+            openImprovementStream(
+                open = { ResumableMinimize(this, objective, params, pausable = false) },
+                advance = ResumableMinimize::runUntilEvent,
+                onIncumbent = ResumableMinimize::releaseForSequenceYield,
+            )
+        } else {
+            openScoredImprovements(objective, params)
+        }
 
-    private fun openLinearImprovements(
-        objective: LinearObjective,
-        params: BacktrackParams,
-    ): SearchStream<MinimizeResult> {
-        var search: ResumableMinimize? = null
-        var finished = false
-        return PullSearchStream(
-            pull = {
-                val cursor = search ?: ResumableMinimize(this, objective, params, pausable = false).also { search = it }
-                when (val event = cursor.runUntilEvent()) {
-                    is StepEvent.Incumbent -> {
-                        cursor.releaseForSequenceYield()
-                        event.result
-                    }
-                    is StepEvent.Terminal -> {
-                        finished = true
-                        event.result
-                    }
-                    StepEvent.Paused -> null
-                }
-            },
-            release = {
-                val cursor = search
-                search = null
-                cursor?.close()
-            },
-            terminal = { finished },
+    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
+        openImprovementStream(
+            open = { ResumableScoredMinimize(this, objective, params, pausable = false) },
+            advance = ResumableScoredMinimize::runUntilEvent,
         )
-    }
 
-    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
-        var search: ResumableScoredMinimize? = null
+    private fun <S : AutoCloseable> openImprovementStream(
+        open: () -> S,
+        advance: (S) -> StepEvent,
+        onIncumbent: (S) -> Unit = {},
+    ): SearchStream<MinimizeResult> {
+        var search: S? = null
         var finished = false
         return PullSearchStream(
             pull = {
-                val cursor = search
-                    ?: ResumableScoredMinimize(this, objective, params, pausable = false).also { search = it }
-                when (val event = cursor.runUntilEvent()) {
-                    is StepEvent.Incumbent -> event.result
+                val cursor = search ?: open().also { search = it }
+                when (val event = advance(cursor)) {
+                    is StepEvent.Incumbent -> {
+                        onIncumbent(cursor)
+                        event.result
+                    }
                     is StepEvent.Terminal -> {
                         finished = true
                         event.result
