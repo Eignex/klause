@@ -185,7 +185,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 "declare-fun" -> declaration(command, true)
                 "define-fun" -> definition(command, false)
                 "define-const" -> definition(command, true)
-                "assert", "minimize", "maximize" -> {
+                "assert" -> {
+                    if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
+                    emitTopLevelAssertion(command.items[1], Environment(values.toMap(), macros.toMap()))
+                }
+                "minimize", "maximize" -> {
                     if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
                     val value = evaluate(command.items[1], Environment(values.toMap(), macros.toMap()))
                     output.add(form(head(command)!!, scalar(value)))
@@ -201,6 +205,87 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             }
         }
         return SmtBitVectorReduction(output.toList(), bitNames.toMap(), checks.toList())
+    }
+
+    private fun emitTopLevelAssertion(expression: SExpr, environment: Environment) {
+        if (!hasLog && expression is SExpr.SList) {
+            when (head(expression)) {
+                "=" -> if (expression.items.size == 3) {
+                    val left = evaluate(expression.items[1], environment)
+                    val right = evaluate(expression.items[2], environment)
+                    if (left is Value.Bits || right is Value.Bits) {
+                        val leftBits = bits(left)
+                        val rightBits = bits(right)
+                        if (leftBits.size != rightBits.size) smtUnsupported("bitvector width mismatch")
+                        emitBitwiseEquality(leftBits, rightBits)
+                        record("=", emptyList(), listOf(left, right), bool(one))
+                        return
+                    }
+                    output.add(form("assert", form("=", scalar(left), scalar(right))))
+                    return
+                }
+                "=>" -> if (expression.items.size == 3) {
+                    val consequent = expression.items[2] as? SExpr.SList
+                    if (consequent != null && head(consequent) == "=" && consequent.items.size == 3) {
+                        val condValue = evaluate(expression.items[1], environment)
+                        val guard = scalar(condValue)
+                        val left = evaluate(consequent.items[1], environment)
+                        val right = evaluate(consequent.items[2], environment)
+                        if (left is Value.Bits || right is Value.Bits) {
+                            val leftBits = bits(left)
+                            val rightBits = bits(right)
+                            if (leftBits.size != rightBits.size) smtUnsupported("bitvector width mismatch")
+                            when (guard) {
+                                zero -> return
+                                one -> emitBitwiseEquality(leftBits, rightBits)
+                                else -> emitGuardedBitwiseEquality(guard, leftBits, rightBits)
+                            }
+                            return
+                        }
+                        output.add(form("assert", form("=>", guard, form("=", scalar(left), scalar(right)))))
+                        return
+                    }
+                }
+            }
+        }
+        val value = evaluate(expression, environment)
+        output.add(form("assert", scalar(value)))
+    }
+
+    private fun emitBitwiseEquality(left: List<SExpr>, right: List<SExpr>) {
+        for (index in left.indices) {
+            chargeEncodingWork(1)
+            val a = left[index]
+            val b = right[index]
+            if (a == b) continue
+            if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
+                output.add(form("assert", zero))
+                return
+            }
+        }
+        for (index in left.indices) {
+            val a = left[index]
+            val b = right[index]
+            if (a != b) output.add(form("assert", form("=", a, b)))
+        }
+    }
+
+    private fun emitGuardedBitwiseEquality(guard: SExpr, left: List<SExpr>, right: List<SExpr>) {
+        for (index in left.indices) {
+            chargeEncodingWork(1)
+            val a = left[index]
+            val b = right[index]
+            if (a == b) continue
+            if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
+                output.add(form("assert", form("not", guard)))
+                return
+            }
+        }
+        for (index in left.indices) {
+            val a = left[index]
+            val b = right[index]
+            if (a != b) output.add(form("assert", form("=>", guard, form("=", a, b))))
+        }
     }
 
     private fun declaration(command: SExpr.SList, function: Boolean) {

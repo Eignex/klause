@@ -455,6 +455,30 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `nested shared lets over uninterpreted functions preserve DAG sharing`() {
+        val depth = 28
+        val script = buildString {
+            appendLine("(declare-const x Int)")
+            appendLine("(declare-fun f (Int) Int)")
+            append("(assert ")
+            for (i in 0 until depth) {
+                val rhs = if (i == 0) "(= (f x) 1)" else "(and a${i - 1} a${i - 1})"
+                append("(let ((a$i $rhs)) ")
+            }
+            append("a${depth - 1}")
+            repeat(depth) { append(')') }
+            appendLine(")")
+        }
+
+        val parsed = admitSmt(script)
+
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        val model = parsed.reconstructModel(sat.assignment)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+        assertEquals(SmtValue.Integer("1"), fValue.entries.single().second)
+    }
+
+    @Test
     fun `function expansion observes the source cancellation allowance`() {
         var work = 0L
         val cancellation = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })
