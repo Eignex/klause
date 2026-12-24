@@ -13,6 +13,8 @@ import kotlin.test.assertNull
 
 class SourceEvidenceVerifierTest {
     private val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
+    private val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
+    private val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
     private val revision = SourceRevision("original-source-sha256", "exact-affine-v1")
     private val scope = SourceScope(
         revision,
@@ -76,14 +78,10 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `a refutation import should reject bounds missing from the receiver scope`() {
         val retainedScope = scope.copy(condition = scope.condition.bound(x, BigFraction.ZERO, upper = true))
-        val conflict = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
-        ))
+        val conflict = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Assumption(x, upper = true))
         val retained = SourceEvidence(retainedScope, SourceClaim.Refutation, conflict)
-        val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceRefutationImport(retained))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(imported))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, SourceRefutationImport(retained)))
     }
 
     @Test
@@ -112,8 +110,10 @@ class SourceEvidenceVerifierTest {
 
         assertEquals(listOf("lower", "upper"), visited.map { it.first })
         assertEquals(listOf(lower, upper.inequality), visited.map { it.second.inequality })
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(
-            SourceEvidence(scope, SourceClaim.Consequence(lower), SourceDerivation.Premise("lower"))))
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            source.check(SourceClaim.Consequence(lower), SourceDerivation.Premise("lower")),
+        )
     }
 
     @Test
@@ -145,7 +145,6 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `integer rounding should respect signs and strict endpoints`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val half = BigFraction.ofLong(2).reciprocal()
         val cases = listOf(
             Triple(half, false, BigFraction.ZERO),
@@ -160,42 +159,40 @@ class SourceEvidenceVerifierTest {
             val proof = SourceDerivation.IntegerRounding(SourceDerivation.Premise("row"))
             val claim = SourceClaim.Consequence(SourceInequality(mapOf(integer to BigFraction.ONE), expected))
 
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(source).verify(SourceEvidence(scope, claim, proof)))
+            assertEquals(SourceEvidenceCheck.Checked, source.check(claim, proof))
         }
     }
 
     @Test
     fun `integer rounding should reject nonintegral activities`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         for ((coordinate, coefficient) in listOf(x to BigFraction.ONE,
             integer to BigFraction.ofLong(2).reciprocal())) {
             val source = SourceProofContext(scope, setOf(coordinate), mapOf("row" to SourcePremise(
                 SourceInequality(mapOf(coordinate to coefficient), BigFraction.ofLong(2).reciprocal()))))
             val claim = SourceClaim.Consequence(SourceInequality(mapOf(coordinate to coefficient), BigFraction.ZERO))
 
-            assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(SourceEvidence(scope,
-                claim, SourceDerivation.IntegerRounding(SourceDerivation.Premise("row")))))
+            assertIs<SourceEvidenceCheck.Rejected>(
+                source.check(claim, SourceDerivation.IntegerRounding(SourceDerivation.Premise("row"))),
+            )
         }
     }
 
     @Test
     fun `rounding should not establish its source activation premise`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val source = SourceProofContext(scope, setOf(integer, bool), mapOf("row" to SourcePremise(
             SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ofLong(2).reciprocal()),
             mapOf(0 to true))))
-        val evidence = SourceEvidence(scope,
-            SourceClaim.Consequence(inequality(0L, integer to 1L)),
-            SourceDerivation.IntegerRounding(SourceDerivation.Premise("row")))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(
+            source.check(
+                SourceClaim.Consequence(inequality(0L, integer to 1L)),
+                SourceDerivation.IntegerRounding(SourceDerivation.Premise("row")),
+            ),
+        )
     }
 
     @Test
     fun `integer premise pins should retain their captured source values`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val pins = mutableMapOf(integer to BigFraction.ONE)
         val premise = SourcePremise(lower, emptyMap(), pins)
 
@@ -206,7 +203,6 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `integer premise pins should require integral declared integer coordinates`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val invalid = listOf(
             mapOf(x to BigFraction.ONE),
             mapOf(integer to BigFraction.ofLong(2).reciprocal()),
@@ -226,7 +222,6 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `an integer guarded premise should not establish an unconditioned bound`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val guarded = SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ONE))
         val context = SourceProofContext(
             scope,
@@ -234,14 +229,14 @@ class SourceEvidenceVerifierTest {
             mapOf("guarded" to guarded),
             mapOf(x to BigFraction.ONE),
         )
-        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded"))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(
+            context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded")),
+        )
     }
 
     @Test
     fun `exhaustive integer branches should establish only their own conditional premises`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val rows = mapOf(
             "zero" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
             "one" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ONE)),
@@ -262,22 +257,12 @@ class SourceEvidenceVerifierTest {
             SourceDerivation.Premise("zero"),
         )
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), proof),
-            ),
-        )
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), wrong),
-            ),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(SourceClaim.Bound(BigFraction.ONE), proof))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Bound(BigFraction.ONE), wrong))
     }
 
     @Test
     fun `singleton integer bounds should establish a guard after exact integer rounding`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         for ((rhs, strict) in listOf(BigFraction.ofLong(2).reciprocal() to false, BigFraction.ONE to true)) {
             val rows = mapOf(
                 "guarded" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
@@ -285,19 +270,16 @@ class SourceEvidenceVerifierTest {
                 "high" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), rhs, strict)),
             )
             val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
-            val evidence = SourceEvidence(
-                scope,
-                SourceClaim.Bound(BigFraction.ONE),
-                SourceDerivation.Premise("guarded"),
-            )
 
-            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
+            assertEquals(
+                SourceEvidenceCheck.Checked,
+                context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded")),
+            )
         }
     }
 
     @Test
     fun `conditional rows should not establish their own integer guards`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val pin = mapOf(integer to BigFraction.ZERO)
         val rows = mapOf(
             "guarded" to SourcePremise(lower, emptyMap(), pin),
@@ -307,15 +289,12 @@ class SourceEvidenceVerifierTest {
         val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
 
         assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded")),
-            ),
+            context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded")),
         )
     }
 
     @Test
     fun `stopping integer guard establishment should withhold proof authority`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val rows = mapOf(
             "guarded" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
             "low" to premise(0L, integer to -1L),
@@ -334,9 +313,10 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `a cited original row should prove a bound in original objective units`() {
-        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
-
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower")),
+        )
     }
 
     @Test
@@ -362,28 +342,17 @@ class SourceEvidenceVerifierTest {
                 SourceDerivation.Combination.Term(BigFraction.MINUS_ONE, SourceDerivation.Premise("lower")),
             ),
         )
-        val evidence = SourceEvidence(scope, SourceClaim.Refutation, proof)
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `an exact Farkas combination should refute original premises`() {
         val upper = inequality(0L, x to 1L)
         val context = SourceProofContext(scope, setOf(x), premises + ("upper" to SourcePremise(upper)))
-        val proof = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-            ),
-        )
+        val proof = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Premise("upper"))
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
@@ -395,20 +364,15 @@ class SourceEvidenceVerifierTest {
             ),
         )
 
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `Boolean coverage should check both guarded source branches`() {
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val impossible = inequality(-1L)
         val context = SourceProofContext(
             scope,
-            setOf(b),
+            setOf(bool),
             mapOf(
                 "false" to SourcePremise(impossible, mapOf(0 to false)),
                 "true" to SourcePremise(impossible, mapOf(0 to true)),
@@ -420,25 +384,17 @@ class SourceEvidenceVerifierTest {
             SourceDerivation.Premise("true"),
         )
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(SourceClaim.Refutation, proof))
         assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof.copy(whenTrue = SourceDerivation.Premise("false"))),
-            ),
+            context.check(SourceClaim.Refutation, proof.copy(whenTrue = SourceDerivation.Premise("false"))),
         )
     }
 
     @Test
     fun `an unfinished branch should withhold whole source refutation`() {
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val context = SourceProofContext(
             scope,
-            setOf(b),
+            setOf(bool),
             mapOf(
                 "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
@@ -449,59 +405,34 @@ class SourceEvidenceVerifierTest {
             SourceDerivation.Unavailable("unfinished branch"),
         )
 
-        assertIs<SourceEvidenceCheck.Unavailable>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Unavailable>(context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `integer coverage should include adjacent integral alternatives`() {
-        val i = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val half = BigFraction.of(bigIntOf(1), bigIntOf(2))
         val context = SourceProofContext(
             scope,
-            setOf(i),
+            setOf(integer),
             mapOf(
-                "lower" to SourcePremise(SourceInequality(mapOf(i to BigFraction.MINUS_ONE), half.negated())),
-                "upper" to SourcePremise(SourceInequality(mapOf(i to BigFraction.ONE), half)),
+                "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), half.negated())),
+                "upper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), half)),
             ),
         )
-        val below = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(i, upper = true)),
-            ),
-        )
-        val above = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(i, upper = false)),
-            ),
-        )
-        val proof = SourceDerivation.IntegerSplit(i, BigFraction.ZERO, below, above)
+        val below = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Assumption(integer, upper = true))
+        val above = unitSum(SourceDerivation.Premise("upper"), SourceDerivation.Assumption(integer, upper = false))
+        val proof = SourceDerivation.IntegerSplit(integer, BigFraction.ZERO, below, above)
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof.copy(threshold = half)),
-            ),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(SourceClaim.Refutation, proof))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof.copy(threshold = half)))
     }
 
     @Test
     fun `imported bounds should be rechecked against original source premises`() {
         val claim = SourceClaim.Bound(BigFraction.ofLong(2))
         val imported = SourceEvidence(scope, claim, SourceDerivation.Premise("lower"))
-        val evidence = SourceEvidence(scope, claim, SourceDerivation.Import(imported))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(claim, SourceDerivation.Import(imported)))
     }
 
     @Test
@@ -510,11 +441,7 @@ class SourceEvidenceVerifierTest {
         val claim = SourceClaim.Bound(BigFraction.ofLong(2))
         val imported = SourceEvidence(neighborhood, claim, SourceDerivation.Assumption(x, upper = false))
 
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, claim, SourceDerivation.Import(imported)),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(claim, SourceDerivation.Import(imported)))
     }
 
     @Test
@@ -524,21 +451,13 @@ class SourceEvidenceVerifierTest {
         val claim = SourceClaim.Bound(BigFraction.ONE)
         val imported = SourceEvidence(scope, claim, SourceDerivation.Premise("lower"))
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(conditioned, claim, SourceDerivation.Import(imported)),
-            ),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(claim, SourceDerivation.Import(imported)))
     }
 
     @Test
     fun `a conditional refutation should enter equal and stronger numeric scopes`() {
         val restricted = scope.copy(condition = SourceCondition(upper = mapOf(x to BigFraction.ZERO)))
-        val proof = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
-        ))
+        val proof = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Assumption(x, upper = true))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, proof)
 
         for (upper in listOf(BigFraction.ZERO, BigFraction.MINUS_ONE)) {
@@ -546,9 +465,7 @@ class SourceEvidenceVerifierTest {
             val source = SourceProofContext(consumer, setOf(x), premises)
             for (claim in listOf(SourceClaim.Refutation, SourceClaim.Bound(BigFraction.ofLong(2)),
                 SourceClaim.Bound(BigFraction.ofLong(2), strict = true))) {
-                val evidence = SourceEvidence(consumer, claim, SourceDerivation.Import(imported))
-
-                assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(evidence))
+                assertEquals(SourceEvidenceCheck.Checked, source.check(claim, SourceDerivation.Import(imported)))
             }
         }
     }
@@ -560,8 +477,7 @@ class SourceEvidenceVerifierTest {
             "conflict" to premise(-1L)))
         val refutation = SourceEvidence(unscoped, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
 
-        val checked = SourceEvidenceVerifier(source).verify(SourceEvidence(unscoped,
-            SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Import(refutation)))
+        val checked = source.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Import(refutation))
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -577,8 +493,7 @@ class SourceEvidenceVerifierTest {
 
         for (claim in listOf(SourceClaim.Witness(sample),
             SourceClaim.Optimal(sample, SourceValue.Rational(BigFraction.ONE)))) {
-            val checked = SourceEvidenceVerifier(source).verify(
-                SourceEvidence(scope, claim, SourceDerivation.Import(refutation)))
+            val checked = source.check(claim, SourceDerivation.Import(refutation))
 
             assertIs<SourceEvidenceCheck.Rejected>(checked)
         }
@@ -589,8 +504,7 @@ class SourceEvidenceVerifierTest {
         val refutation = SourceEvidence(scope, SourceClaim.Refutation,
             SourceDerivation.Unavailable("contradiction not retained"))
 
-        val checked = SourceEvidenceVerifier(context).verify(SourceEvidence(scope,
-            SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Import(refutation)))
+        val checked = context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Import(refutation))
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
@@ -600,23 +514,17 @@ class SourceEvidenceVerifierTest {
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val restricted = scope.copy(condition = SourceCondition(
             lower = mapOf(other to BigFraction.ONE), upper = mapOf(x to BigFraction.ZERO)))
-        val proof = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
-        ))
+        val proof = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Assumption(x, upper = true))
         val reduced = scope.copy(condition = SourceCondition(upper = mapOf(x to BigFraction.ZERO)))
         val original = SourceProofContext(restricted, setOf(x, other), premises)
         val consumer = SourceProofContext(reduced, setOf(x, other), premises)
 
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(original).verify(
-            SourceEvidence(restricted, SourceClaim.Refutation, proof)))
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(consumer).verify(
-            SourceEvidence(reduced, SourceClaim.Refutation, proof)))
+        assertEquals(SourceEvidenceCheck.Checked, original.check(SourceClaim.Refutation, proof))
+        assertEquals(SourceEvidenceCheck.Checked, consumer.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `fresh refutation checking should reject removal of an implicit integer activation restriction`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val guarded = premise(-1L, pins = mapOf(integer to BigFraction.ZERO))
         val restricted = scope.copy(condition = SourceCondition(
             lower = mapOf(integer to BigFraction.ZERO), upper = mapOf(integer to BigFraction.ZERO)))
@@ -624,19 +532,14 @@ class SourceEvidenceVerifierTest {
         val original = SourceProofContext(restricted, setOf(integer), mapOf("guarded" to guarded))
         val consumer = SourceProofContext(scope, setOf(integer), mapOf("guarded" to guarded))
 
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(original).verify(
-            SourceEvidence(restricted, SourceClaim.Refutation, proof)))
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(consumer).verify(
-            SourceEvidence(scope, SourceClaim.Refutation, proof)))
+        assertEquals(SourceEvidenceCheck.Checked, original.check(SourceClaim.Refutation, proof))
+        assertIs<SourceEvidenceCheck.Rejected>(consumer.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `conditional refutation imports should reject weaker and unrelated numeric scopes`() {
         val restricted = scope.copy(condition = SourceCondition(upper = mapOf(x to BigFraction.ZERO)))
-        val proof = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
-        ))
+        val proof = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Assumption(x, upper = true))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, proof)
         val conditions = listOf(
             SourceCondition(),
@@ -648,9 +551,7 @@ class SourceEvidenceVerifierTest {
             val consumer = scope.copy(condition = condition)
             val source = SourceProofContext(consumer, setOf(x), premises)
             for (claim in listOf(SourceClaim.Refutation, SourceClaim.Bound(BigFraction.ofLong(2)))) {
-                val evidence = SourceEvidence(consumer, claim, SourceDerivation.Import(imported))
-
-                assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+                assertIs<SourceEvidenceCheck.Rejected>(source.check(claim, SourceDerivation.Import(imported)))
             }
         }
     }
@@ -669,9 +570,10 @@ class SourceEvidenceVerifierTest {
 
         for (consumer in consumers) {
             val source = SourceProofContext(consumer, setOf(x), mapOf("conflict" to contradiction))
-            val evidence = SourceEvidence(consumer, SourceClaim.Refutation, SourceDerivation.Import(imported))
 
-            assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+            assertIs<SourceEvidenceCheck.Rejected>(
+                source.check(SourceClaim.Refutation, SourceDerivation.Import(imported)),
+            )
         }
     }
 
@@ -681,15 +583,12 @@ class SourceEvidenceVerifierTest {
         val changed = premise(0L)
         val source = SourceProofContext(scope, setOf(x), mapOf("conflict" to changed))
         for (claim in listOf(SourceClaim.Refutation, SourceClaim.Bound(BigFraction.ofLong(2)))) {
-            val evidence = SourceEvidence(scope, claim, SourceDerivation.Import(imported))
-
-            assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+            assertIs<SourceEvidenceCheck.Rejected>(source.check(claim, SourceDerivation.Import(imported)))
         }
     }
 
     @Test
     fun `guarded refutation imports should reject retracted and opposite Boolean pins`() {
-        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val restricted = scope.copy(condition = SourceCondition(bools = mapOf(0 to true)))
         val guarded = premise(-1L, guards = mapOf(0 to true))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
@@ -697,23 +596,22 @@ class SourceEvidenceVerifierTest {
         for (pins in listOf(emptyMap(), mapOf(0 to false))) {
             val consumer = scope.copy(condition = SourceCondition(bools = pins))
             val source = SourceProofContext(consumer, setOf(bool), mapOf("conflict" to guarded))
-            val evidence = SourceEvidence(consumer, SourceClaim.Refutation, SourceDerivation.Import(imported))
 
-            assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+            assertIs<SourceEvidenceCheck.Rejected>(
+                source.check(SourceClaim.Refutation, SourceDerivation.Import(imported)),
+            )
         }
     }
 
     @Test
     fun `refutation imports should recheck changed integer activation pins`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val restricted = scope.copy(condition = SourceCondition(
             lower = mapOf(integer to BigFraction.ZERO), upper = mapOf(integer to BigFraction.ZERO)))
         val changed = premise(-1L, pins = mapOf(integer to BigFraction.ONE))
         val source = SourceProofContext(restricted, setOf(integer), mapOf("conflict" to changed))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-        val evidence = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Import(imported))
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(source.check(SourceClaim.Refutation, SourceDerivation.Import(imported)))
     }
 
     @Test
@@ -757,11 +655,7 @@ class SourceEvidenceVerifierTest {
         val claim = SourceClaim.Optimal(sample, SourceValue.Rational(BigFraction.ONE))
         val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("lower"))
 
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, claim, proof),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(claim, proof))
     }
 
     @Test
@@ -778,10 +672,7 @@ class SourceEvidenceVerifierTest {
         val claim = SourceClaim.Optimal(sample, SourceValue.Rational(BigFraction.ONE))
         val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("lower"))
 
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(context).verify(SourceEvidence(scope, claim, proof)),
-        )
+        assertEquals(SourceEvidenceCheck.Checked, context.check(claim, proof))
     }
 
     @Test
@@ -794,11 +685,7 @@ class SourceEvidenceVerifierTest {
         )
         val claim = SourceClaim.Limit(sample, SourceValue.Rational(BigFraction.ONE))
 
-        assertIs<SourceEvidenceCheck.Unavailable>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, claim, SourceDerivation.Premise("lower")),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Unavailable>(context.check(claim, SourceDerivation.Premise("lower")))
     }
 
     @Test
@@ -809,40 +696,32 @@ class SourceEvidenceVerifierTest {
             SourceDerivation.Premise("lower"),
         )
 
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, SourceClaim.Refutation, proof),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
     fun `a checked conditional refutation should justify a source Boolean clause`() {
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val context = SourceProofContext(
             scope,
-            setOf(b),
+            setOf(bool),
             mapOf(
                 "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
         )
         val conditional = scope.copy(condition = SourceCondition(bools = mapOf(0 to false)))
         val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("false"))
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Clause(mapOf(0 to true)),
-            SourceDerivation.Discharge(refutation),
-        )
 
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            context.check(SourceClaim.Clause(mapOf(0 to true)), SourceDerivation.Discharge(refutation)),
+        )
     }
 
     @Test
     fun `clause discharge should not hide a numeric neighborhood restriction`() {
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val context = SourceProofContext(
             scope,
-            setOf(b, x),
+            setOf(bool, x),
             mapOf(
                 "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
@@ -854,21 +733,17 @@ class SourceEvidenceVerifierTest {
             ),
         )
         val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("false"))
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Clause(mapOf(0 to true)),
-            SourceDerivation.Discharge(refutation),
-        )
 
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(
+            context.check(SourceClaim.Clause(mapOf(0 to true)), SourceDerivation.Discharge(refutation)),
+        )
     }
 
     @Test
     fun `an imported forged source clause should be rejected`() {
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val context = SourceProofContext(
             scope,
-            setOf(b),
+            setOf(bool),
             mapOf(
                 "true" to premise(1L, guards = mapOf(0 to true)),
             ),
@@ -878,34 +753,25 @@ class SourceEvidenceVerifierTest {
         val clause = SourceClaim.Clause(mapOf(0 to false))
         val imported = SourceEvidence(scope, clause, SourceDerivation.Discharge(refutation))
 
-        assertIs<SourceEvidenceCheck.Rejected>(
-            SourceEvidenceVerifier(context).verify(
-                SourceEvidence(scope, clause, SourceDerivation.Import(imported)),
-            ),
-        )
+        assertIs<SourceEvidenceCheck.Rejected>(context.check(clause, SourceDerivation.Import(imported)))
     }
 
     @Test
     fun `an absent affine objective should not be interpreted as a constant objective`() {
         val context = SourceProofContext(scope, setOf(x), emptyMap())
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Bound(BigFraction.ZERO),
-            SourceDerivation.Combination(emptyList()),
-        )
 
-        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(context).verify(evidence))
+        assertIs<SourceEvidenceCheck.Unavailable>(
+            context.check(SourceClaim.Bound(BigFraction.ZERO), SourceDerivation.Combination(emptyList())),
+        )
     }
 
     @Test
     fun `an explicitly declared constant affine objective should admit its constant bound`() {
         val context = SourceProofContext(scope, setOf(x), emptyMap(), objective = emptyMap())
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Bound(BigFraction.ZERO),
-            SourceDerivation.Combination(emptyList()),
-        )
 
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            context.check(SourceClaim.Bound(BigFraction.ZERO), SourceDerivation.Combination(emptyList())),
+        )
     }
 }
