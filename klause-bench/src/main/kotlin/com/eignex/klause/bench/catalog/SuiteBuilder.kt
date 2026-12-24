@@ -113,9 +113,12 @@ internal fun fixtureSuite(
     vararg cases: Pair<String, Expected>,
     directory: String = id.removePrefix("smtlib-"),
     format: Format = Format.SMTLIB,
+    category: Category = Category.CSP,
+    license: String = FIXTURE_LICENSE,
 ): Suite = suite(id, description) {
     this.format = format
-    license = FIXTURE_LICENSE
+    this.category = category
+    this.license = license
     for ((name, expected) in cases) {
         vendored(name, expected = expected, relPath = "$directory/$name.${format.ext}", tags = tags)
     }
