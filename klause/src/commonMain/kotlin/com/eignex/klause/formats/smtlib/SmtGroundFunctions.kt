@@ -110,7 +110,6 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private val nullaryMacroCache = HashMap<Macro, Term>()
     private val ufParent = HashMap<String, String>()
     private val ufLiteral = HashMap<String, String>()
-    private val distinctPairs = HashSet<Pair<String, String>>()
     private val distinctGroups = HashMap<String, MutableList<Int>>()
     private val distinctFromLiteral = HashMap<String, MutableSet<String>>()
     private var nextDistinctGroup = 0
@@ -464,11 +463,46 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         ufParent[rb] = ra
         val litB = ufLiteral[rb]
         if (litB != null && ra !in ufLiteral) ufLiteral[ra] = litB
+        distinctGroups.remove(rb)?.let { groupsB ->
+            val groupsA = distinctGroups[ra]
+            if (groupsA == null) {
+                distinctGroups[ra] = groupsB
+            } else {
+                distinctGroups[ra] = mergeSortedGroups(groupsA, groupsB)
+            }
+        }
+        distinctFromLiteral.remove(rb)?.let { litsB ->
+            distinctFromLiteral.getOrPut(ra) { HashSet() }.addAll(litsB)
+        }
+    }
+
+    private fun mergeSortedGroups(left: MutableList<Int>, right: MutableList<Int>): MutableList<Int> {
+        val merged = ArrayList<Int>(left.size + right.size)
+        var i = 0
+        var j = 0
+        while (i < left.size && j < right.size) {
+            val a = left[i]
+            val b = right[j]
+            when {
+                a < b -> { merged.add(a); i++ }
+                b < a -> { merged.add(b); j++ }
+                else -> { merged.add(a); i++; j++ }
+            }
+        }
+        while (i < left.size) merged.add(left[i++])
+        while (j < right.size) merged.add(right[j++])
+        return merged
     }
 
     private fun assignLiteral(key: String, literal: String) {
         val root = ufFind(key)
         if (root !in ufLiteral) ufLiteral[root] = literal
+    }
+
+    private fun addDistinctGroup(symKey: String, groupId: Int) {
+        val root = ufFind(symKey)
+        val list = distinctGroups.getOrPut(root) { ArrayList() }
+        if (list.isEmpty() || list.last() != groupId) list.add(groupId)
     }
 
     private fun recordTopLevelFacts(root: SExpr) {
@@ -497,7 +531,6 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     if (literal != null && firstSym != null) assignLiteral(firstSym, literal)
                 }
                 head == "distinct" && list.items.size >= 3 -> {
-                    var groupId = -1
                     var literals: MutableList<String>? = null
                     val symbols = ArrayList<String>()
                     for (index in 1 until list.items.size) {
@@ -512,15 +545,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                         symbols.add(polynomialSymbol(name))
                     }
                     if (symbols.size >= 2) {
-                        groupId = nextDistinctGroup++
+                        val groupId = nextDistinctGroup++
                         for (sym in symbols) {
                             step()
-                            distinctGroups.getOrPut(sym) { ArrayList() }.add(groupId)
+                            addDistinctGroup(sym, groupId)
                         }
                     }
                     if (literals != null && symbols.isNotEmpty()) {
                         for (sym in symbols) {
-                            val set = distinctFromLiteral.getOrPut(sym) { HashSet() }
+                            val set = distinctFromLiteral.getOrPut(ufFind(sym)) { HashSet() }
                             for (lit in literals) {
                                 step()
                                 set.add(lit)
@@ -551,20 +584,20 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         when {
             leftSym != null && rightSym != null -> {
                 step()
-                distinctPairs += canonicalPair(leftSym, rightSym)
+                val groupId = nextDistinctGroup++
+                addDistinctGroup(leftSym, groupId)
+                addDistinctGroup(rightSym, groupId)
             }
             leftSym != null && rightLit != null -> {
                 step()
-                distinctFromLiteral.getOrPut(leftSym) { HashSet() }.add(rightLit)
+                distinctFromLiteral.getOrPut(ufFind(leftSym)) { HashSet() }.add(rightLit)
             }
             rightSym != null && leftLit != null -> {
                 step()
-                distinctFromLiteral.getOrPut(rightSym) { HashSet() }.add(leftLit)
+                distinctFromLiteral.getOrPut(ufFind(rightSym)) { HashSet() }.add(leftLit)
             }
         }
     }
-
-    private fun canonicalPair(a: String, b: String): Pair<String, String> = if (a <= b) a to b else b to a
 
     private fun literalOf(symbolKey: String): String? = ufLiteral[ufFind(symbolKey)]
 
@@ -573,9 +606,9 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return ufLiteral[root] ?: "s:$root"
     }
 
-    private fun shareDistinctGroup(leftKey: String, rightKey: String): Boolean {
-        val leftGroups = distinctGroups[leftKey] ?: return false
-        val rightGroups = distinctGroups[rightKey] ?: return false
+    private fun shareDistinctGroup(leftRoot: String, rightRoot: String): Boolean {
+        val leftGroups = distinctGroups[leftRoot] ?: return false
+        val rightGroups = distinctGroups[rightRoot] ?: return false
         var i = 0
         var j = 0
         while (i < leftGroups.size && j < rightGroups.size) {
@@ -588,20 +621,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     }
 
     private fun provablyDistinct(left: String, right: String): Boolean {
-        val leftRaw = polynomialSymbol(left)
-        val rightRaw = polynomialSymbol(right)
-        val leftRoot = ufFind(leftRaw)
-        val rightRoot = ufFind(rightRaw)
+        val leftRoot = ufFind(polynomialSymbol(left))
+        val rightRoot = ufFind(polynomialSymbol(right))
         if (leftRoot == rightRoot) return false
         val leftLit = ufLiteral[leftRoot]
         val rightLit = ufLiteral[rightRoot]
         if (leftLit != null && rightLit != null && leftLit != rightLit) return true
-        if (leftLit != null && distinctFromLiteral[rightRaw]?.contains(leftLit) == true) return true
-        if (rightLit != null && distinctFromLiteral[leftRaw]?.contains(rightLit) == true) return true
-        if (canonicalPair(leftRaw, rightRaw) in distinctPairs) return true
-        if ((leftRoot != leftRaw || rightRoot != rightRaw) && canonicalPair(leftRoot, rightRoot) in distinctPairs) return true
-        if (shareDistinctGroup(leftRaw, rightRaw)) return true
-        return false
+        if (leftLit != null && distinctFromLiteral[rightRoot]?.contains(leftLit) == true) return true
+        if (rightLit != null && distinctFromLiteral[leftRoot]?.contains(rightLit) == true) return true
+        return shareDistinctGroup(leftRoot, rightRoot)
     }
 
     private fun provablyEqual(left: String, right: String): Boolean {

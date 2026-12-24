@@ -783,6 +783,9 @@ internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
     }
 }
 
+private fun isQuotedSymbol(text: String): Boolean =
+    text.length >= 2 && text[0] == '|' && text[text.lastIndex] == '|'
+
 private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): Boolean {
     var visited = 0L
     fun flush() {
@@ -795,7 +798,7 @@ private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): B
         visited++
         if (visited >= 64L) flush()
         return when (node) {
-            is SExpr.Atom -> if (node.text.length >= 2 && node.text[0] == '|' && node.text[node.text.lastIndex] == '|') 1 else 0
+            is SExpr.Atom -> if (isQuotedSymbol(node.text)) 1 else 0
             is SExpr.SList -> {
                 if (depth >= 8) return -1
                 val items = node.items
@@ -816,7 +819,7 @@ private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): B
         visited++
         if (visited >= 64L) flush()
         when (val node = pending.removeLast()) {
-            is SExpr.Atom -> if (node.text.length >= 2 && node.text[0] == '|' && node.text[node.text.lastIndex] == '|') {
+            is SExpr.Atom -> if (isQuotedSymbol(node.text)) {
                 flush()
                 return true
             }
