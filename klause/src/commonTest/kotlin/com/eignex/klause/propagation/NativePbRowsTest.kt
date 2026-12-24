@@ -9,6 +9,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
@@ -33,6 +34,22 @@ class NativePbRowsTest {
             nativeSat = true,
             pbLearning = pbLearning,
         ).also { assertTrue(it.usesNativeSat) }
+    }
+
+    private fun positive(vararg variables: Int) = IntArray(variables.size) { Lit.make(variables[it], true) }
+
+    private fun PropagationSession.admit(
+        weights: LongArray,
+        literals: IntArray,
+        degree: Long,
+        lbd: Int,
+        permanent: Boolean = false,
+    ) {
+        assertIs<PropagationResult.Implied>(addLearnedPb(weights, literals, degree, lbd, permanent))
+    }
+
+    private fun PropagationSession.admit(weights: Array<BigInt>, literals: IntArray, degree: BigInt, lbd: Int) {
+        assertIs<PropagationResult.Implied>(addLearnedPb(weights, literals, degree, lbd))
     }
 
     @Test
@@ -75,13 +92,9 @@ class NativePbRowsTest {
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
             Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
         )
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                Array(4) { scale },
-                intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                scale * bigIntOf(2),
-                lbd = 3,
-            ),
+        session.admit(
+            Array(4) { scale }, intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+            scale * bigIntOf(2), lbd = 3,
         )
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
 
@@ -89,9 +102,7 @@ class NativePbRowsTest {
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
         session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.admit(learned.weights, learned.literals, learned.degree, learned.lbd)
         assertEquals(true, session.boolValue(1))
     }
 
@@ -101,14 +112,7 @@ class NativePbRowsTest {
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
         session.beginBindingScope(session.decisionLevel)
         // Under the binding, forbid x1=false and x2=false simultaneously with weight: 2·x1 + 2·x2 + x3 >= 3.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 2, 1),
-                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                degree = 3,
-                lbd = 2,
-            ),
-        )
+        session.admit(longArrayOf(2, 2, 1), positive(1, 2, 3), degree = 3, lbd = 2)
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         assertEquals(true, session.boolValue(2))
 
@@ -124,14 +128,7 @@ class NativePbRowsTest {
     fun `native PB row reduction at root should retire idle rows under the posting cap`() {
         val session = nativeSession(12)
         repeat(30) { i ->
-            val lits = intArrayOf(
-                Lit.make(i % 4, true),
-                Lit.make(4 + (i % 4), true),
-                Lit.make(8 + (i % 4), true),
-            )
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
-            )
+            session.admit(longArrayOf(2, 2, 1), positive(i % 4, 4 + i % 4, 8 + i % 4), degree = 2, lbd = 8)
         }
         val before = checkNotNull(session.explanationState.nativeEngine?.pbRows).activeCount
         assertEquals(30, before)
@@ -162,24 +159,10 @@ class NativePbRowsTest {
             assertEquals(native, session.usesNativeSat)
             // Row 0: 2·x0 + 2·x1 + x2 >= 3 (limit = 2). Setting x0=false at level 1 forces x1=true
             // with row 0 as reason.
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(
-                    longArrayOf(2, 2, 1),
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    degree = 3,
-                    lbd = 8,
-                ),
-            )
+            session.admit(longArrayOf(2, 2, 1), positive(0, 1, 2), degree = 3, lbd = 8)
             // Add 20 idle rows that will not be used as reasons at level 1.
             repeat(20) { i ->
-                val lits = intArrayOf(
-                    Lit.make(3 + (i % 3), true),
-                    Lit.make(6 + (i % 3), true),
-                    Lit.make(9 + (i % 3), true),
-                )
-                assertIs<PropagationResult.Implied>(
-                    session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
-                )
+                session.admit(longArrayOf(2, 2, 1), positive(3 + i % 3, 6 + i % 3, 9 + i % 3), degree = 2, lbd = 8)
             }
             assertIs<PropagationResult.Implied>(session.pinBool(0, false))
             assertEquals(true, session.boolValue(1))
@@ -209,28 +192,13 @@ class NativePbRowsTest {
                 pbLearning = true,
             )
             fun admitIdleRows() = repeat(20) { i ->
-                val lits = intArrayOf(
-                    Lit.make(3 + (i % 3), true),
-                    Lit.make(6 + (i % 3), true),
-                    Lit.make(9 + (i % 3), true),
-                )
-                assertIs<PropagationResult.Implied>(
-                    session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
-                )
+                session.admit(longArrayOf(2, 2, 1), positive(3 + i % 3, 6 + i % 3, 9 + i % 3), degree = 2, lbd = 8)
             }
             fun reduce() = session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
 
             // The kept row 2·x0 + 2·x1 + x2 >= 3 follows idle rows, so compaction moves it.
             admitIdleRows()
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(
-                    longArrayOf(2, 2, 1),
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    degree = 3,
-                    lbd = 8,
-                    permanent = true,
-                ),
-            )
+            session.admit(longArrayOf(2, 2, 1), positive(0, 1, 2), degree = 3, lbd = 8, permanent = true)
             assertIs<PropagationResult.Implied>(session.pinBool(0, false))
             repeat(3) {
                 admitIdleRows()
@@ -293,14 +261,7 @@ class NativePbRowsTest {
             Clause(intArrayOf(Lit.make(4, true), Lit.make(2, false))),
             pbLearning = false,
         )
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                arrayOf(scale, scale, scale, BIG_ONE),
-                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                scale + BIG_ONE,
-                lbd = 3,
-            ),
-        )
+        session.admit(arrayOf(scale, scale, scale, BIG_ONE), positive(0, 1, 2, 3), scale + BIG_ONE, lbd = 3)
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(4, false))
@@ -337,35 +298,14 @@ class NativePbRowsTest {
     fun `native PB row root pin should survive compaction and backtrack recheck`() {
         val session = nativeSession(12)
         // Row 0: 3·x0 + x1 >= 3 (limit = 1) forces x0=true at root.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(3L, 1L),
-                intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-                degree = 3L,
-                lbd = 1,
-            ),
-        )
+        session.admit(longArrayOf(3L, 1L), positive(0, 1), degree = 3L, lbd = 1)
         assertEquals(true, session.boolValue(0))
         // Add idle rows so root reduction triggers compaction while row 0 holds a level-0 reason reference.
         repeat(20) { i ->
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(
-                    longArrayOf(2L, 2L, 1L),
-                    intArrayOf(Lit.make(2 + (i % 3), true), Lit.make(5 + (i % 3), true), Lit.make(8 + (i % 3), true)),
-                    degree = 2L,
-                    lbd = 8,
-                ),
-            )
+            session.admit(longArrayOf(2L, 2L, 1L), positive(2 + i % 3, 5 + i % 3, 8 + i % 3), degree = 2L, lbd = 8)
         }
         // Row 21: 2·x1 + 2·x2 + x3 >= 3 (limit = 2) survives compaction if kept as core.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2L, 2L, 1L),
-                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                degree = 3L,
-                lbd = 1,
-            ),
-        )
+        session.admit(longArrayOf(2L, 2L, 1L), positive(1, 2, 3), degree = 3L, lbd = 1)
 
         val retired = session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6,
             retiredPerMille = 750)
@@ -384,21 +324,10 @@ class NativePbRowsTest {
         assertIs<PropagationResult.Implied>(session.pinBool(6, true))
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         // Admit row 1 (compact) before row 0 (wide) so LIFO undo queues row 0 ahead of row 1.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 1, 1, 1),
-                intArrayOf(Lit.make(4, true), Lit.make(0, true), Lit.make(1, true), Lit.make(5, true)),
-                degree = 3,
-                lbd = 2,
-            ),
-        )
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                arrayOf(scale * bigIntOf(2), scale, scale, scale),
-                intArrayOf(Lit.make(2, true), Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)),
-                degree = scale * bigIntOf(3),
-                lbd = 2,
-            ),
+        session.admit(longArrayOf(2, 1, 1, 1), positive(4, 0, 1, 5), degree = 3, lbd = 2)
+        session.admit(
+            arrayOf(scale * bigIntOf(2), scale, scale, scale), positive(2, 0, 1, 3), degree = scale * bigIntOf(3),
+            lbd = 2,
         )
 
         // Retracting to level 2 queues both rows for pending checks; falsifying x2 makes row 0 conflict first.
@@ -423,22 +352,8 @@ class NativePbRowsTest {
         )
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 1, 1, 1),
-                intArrayOf(Lit.make(2, true), Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)),
-                degree = 3,
-                lbd = 2,
-            ),
-        )
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 1, 1, 1),
-                intArrayOf(Lit.make(4, true), Lit.make(0, true), Lit.make(1, true), Lit.make(5, true)),
-                degree = 3,
-                lbd = 2,
-            ),
-        )
+        session.admit(longArrayOf(2, 1, 1, 1), positive(2, 0, 1, 3), degree = 3, lbd = 2)
+        session.admit(longArrayOf(2, 1, 1, 1), positive(4, 0, 1, 5), degree = 3, lbd = 2)
 
         session.popToLevel(1)
         cancel = true
