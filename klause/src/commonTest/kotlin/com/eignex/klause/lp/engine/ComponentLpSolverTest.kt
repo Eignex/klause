@@ -80,7 +80,7 @@ class ComponentLpSolverTest {
             state.componentOwner().use { owner ->
                 val before = assertNotNull(owner.solve())
 
-                val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 0L, ::openChild)
+                val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 0L, engine = ::openChild)
                 val after = assertNotNull(owner.solve())
 
                 assertFalse(accepted)
@@ -191,7 +191,7 @@ class ComponentLpSolverTest {
             assertNotNull(it.solve())
             assertTrue(trail.append(emptyList(), added, scoped = false))
 
-            assertTrue(it.appendLocalRows(trail.state, ExecutionControl.Never, 0L, ::openChild))
+            assertTrue(it.appendLocalRows(trail.state, ExecutionControl.Never, 0L, engine = ::openChild))
             val result = assertNotNull(it.solve())
 
             assertEquals(3, result.blocks)
