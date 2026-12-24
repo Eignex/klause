@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,6 +11,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BoundHistoryTest {
+    private fun historyState(problem: Problem, prepared: Boolean): PropagationState {
+        val direct = recordingState(problem)
+        if (!prepared) return direct
+        return PropagationState.preparation(direct.projection, pbLearning = false)
+            .asSequence().filterNotNull().last().also { it.undoLogging = true }
+    }
+
     @Test
     fun `a late bound should retain its first reason across opposite moves and sibling branches`() {
         for (lower in listOf(false, true)) {
@@ -43,14 +49,7 @@ class BoundHistoryTest {
     fun `hole witnesses should retain their historical position across a bound undo`() {
         for (prepared in listOf(false, true)) {
             val problem = Problem(1, 1, arrayOf(IntDomain(0, 9)), emptyArray())
-            val direct = PropagationState(problem, Assumptions.None)
-            val state = if (prepared) {
-                PropagationState.preparation(direct.projection, pbLearning = false)
-                    .asSequence().filterNotNull().last()
-            } else {
-                direct
-            }
-            state.undoLogging = true
+            val state = historyState(problem, prepared)
             state.levelToDecisionVar.add(0)
             state.currentLevel = 1
             check(state.pinBool(0, true))
@@ -78,14 +77,7 @@ class BoundHistoryTest {
     fun `hole witnesses should retract before the value is carved in a sibling`() {
         for ((prepared, batch) in listOf(false to false, false to true, true to false, true to true)) {
             val problem = Problem(2, 1, arrayOf(IntDomain(0, 9)), emptyArray())
-            val direct = PropagationState(problem, Assumptions.None)
-            val state = if (prepared) {
-                PropagationState.preparation(direct.projection, pbLearning = false)
-                    .asSequence().filterNotNull().last()
-            } else {
-                direct
-            }
-            state.undoLogging = true
+            val state = historyState(problem, prepared)
             val root = state.mark()
             state.levelToDecisionVar.add(0)
             state.currentLevel = 1

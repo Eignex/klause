@@ -12,21 +12,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceGraphTest {
+    private val chainSource = intArrayOf(0, 1)
+    private val chain = DifferencePathEdges(
+        chainSource,
+        intArrayOf(1, 2),
+        longArrayOf(-2, -3),
+        intArrayOf(0, 1, 2, 2),
+        intArrayOf(0, 1),
+    )
 
     @Test
     fun `exact path queries should retain original edges across feasible reweighting`() {
-        val source = intArrayOf(0, 1)
-        val edges = DifferencePathEdges(
-            source,
-            intArrayOf(1, 2),
-            longArrayOf(-2, -3),
-            intArrayOf(0, 1, 2, 2),
-            intArrayOf(0, 1),
-        )
         val scratch = DifferencePathScratch(3)
         for (potential in listOf(longArrayOf(0, -2, -5), longArrayOf(0, -4, -9))) {
             val result = differenceShortestPaths(
-                edges,
+                chain,
                 booleanArrayOf(true, true),
                 potential,
                 0,
@@ -35,32 +35,24 @@ class DifferenceGraphTest {
             )
 
             assertEquals(DifferencePathCompletion.Completed, result)
-            assertEquals(listOf(1, 0), scratch.pathTo(2, source)?.toList())
+            assertEquals(listOf(1, 0), scratch.pathTo(2, chainSource)?.toList())
         }
     }
 
     @Test
     fun `cancelled path query should withhold a previously completed path and retain its work`() {
-        val source = intArrayOf(0, 1)
-        val edges = DifferencePathEdges(
-            source,
-            intArrayOf(1, 2),
-            longArrayOf(-2, -3),
-            intArrayOf(0, 1, 2, 2),
-            intArrayOf(0, 1),
-        )
         val scratch = DifferencePathScratch(3)
         val point = longArrayOf(0, -2, -5)
         val endpoints = IntArrayList().apply { add(2) }
         assertEquals(
             DifferencePathCompletion.Completed,
-            differenceShortestPaths(edges, booleanArrayOf(true, true), point, 0, endpoints, scratch),
+            differenceShortestPaths(chain, booleanArrayOf(true, true), point, 0, endpoints, scratch),
         )
         var work = 0L
         val stop = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
 
         val result = differenceShortestPaths(
-            edges,
+            chain,
             booleanArrayOf(true, true),
             point,
             0,
@@ -70,7 +62,7 @@ class DifferenceGraphTest {
         )
 
         assertEquals(DifferencePathCompletion.Abandoned, result)
-        assertNull(scratch.pathTo(2, source))
+        assertNull(scratch.pathTo(2, chainSource))
         assertTrue(work >= 3L)
     }
 

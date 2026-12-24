@@ -158,13 +158,15 @@ class CumulativePropagatorTest {
         }
     }
 
+    private fun highDemandSubset() = Problem(0, 5, arrayOf(
+        IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 8), IntDomain(100, 100),
+    ), arrayOf<Factor>(Cumulative(
+        intArrayOf(4, 0, 1, 2, 3), longArrayOf(1, 2, 2, 2, 2), longArrayOf(1, 2, 2, 2, 2), 3,
+    )))
+
     @Test
     fun `subset reasons should retain historical start bounds`() {
-        val problem = Problem(0, 5, arrayOf(
-            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 8), IntDomain(100, 100),
-        ), arrayOf<Factor>(Cumulative(
-            intArrayOf(4, 0, 1, 2, 3), longArrayOf(1, 2, 2, 2, 2), longArrayOf(1, 2, 2, 2, 2), 3,
-        )))
+        val problem = highDemandSubset()
         val state = recordingState(problem, level = 1)
         state.cumulativeUnarySubsets = true
         check((0 until 3).all { state.tightenIntMax(it, 4) })
@@ -187,11 +189,7 @@ class CumulativePropagatorTest {
 
     @Test
     fun `undo should discard interrupted subset deductions and filter a sibling`() {
-        val problem = Problem(0, 5, arrayOf(
-            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 8), IntDomain(100, 100),
-        ), arrayOf<Factor>(Cumulative(
-            intArrayOf(4, 0, 1, 2, 3), longArrayOf(1, 2, 2, 2, 2), longArrayOf(1, 2, 2, 2, 2), 3,
-        )))
+        val problem = highDemandSubset()
         val state = PropagationState(problem, Assumptions.None)
         state.cumulativeUnarySubsets = true
         state.beginRootFixpoint().forEach { }

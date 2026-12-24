@@ -18,17 +18,16 @@ import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 
 class ExecutionControlTest {
+    private fun observedStop(observations: MutableList<Int>, id: Int) = ExecutionControl {
+        observations.add(id)
+        false
+    }
+
     @Test
     fun `retaining a wrapped containing sequence should preserve its observation order once`() {
         val observations = ArrayList<Int>()
-        val first = ExecutionControl {
-            observations.add(1)
-            false
-        }
-        val second = ExecutionControl {
-            observations.add(2)
-            false
-        }
+        val first = observedStop(observations, 1)
+        val second = observedStop(observations, 2)
         val containing = (first or second).bindStopControl()
 
         assertFalse(containing.includingStop(first or second)())
@@ -133,14 +132,8 @@ class ExecutionControlTest {
     @Test
     fun `retaining a containing scope should observe its complete predicate sequence once`() {
         val observed = ArrayList<Int>()
-        val first = ExecutionControl {
-            observed.add(1)
-            false
-        }
-        val second = ExecutionControl {
-            observed.add(2)
-            false
-        }
+        val first = observedStop(observed, 1)
+        val second = observedStop(observed, 2)
         val retained = first or second
         val combined = retained.includingStop(first or second)
 

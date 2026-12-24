@@ -214,17 +214,8 @@ class DisjunctivePropagatorTest {
         state.currentLevel = 2
         check(state.tightenIntMax(0, 0))
 
-        val reason = requireNotNull(state.reasonOf(recorded))
+        val cited = state.citedText(recorded)
 
-        val cited = reason.map { lit ->
-            val v = Lit.variable(lit)
-            if (v < problem.numBoolVars) {
-                "b$v=${Lit.isPositive(lit)}"
-            } else {
-                val atom = v - problem.numBoolVars
-                "x${state.atoms.intVar[atom]} ${state.atoms.kind[atom]} ${state.atoms.threshold[atom]}"
-            }
-        }.toSet()
         assertEquals(setOf("x0 LE 1", "x1 LE 1"), cited)
     }
 
@@ -239,6 +230,17 @@ class DisjunctivePropagatorTest {
 
         assertNull(state.boolValues[0])
     }
+
+    private fun PropagationState.citedText(antecedents: IntArray?): Set<String> =
+        requireNotNull(reasonOf(antecedents)).map { lit ->
+            val v = Lit.variable(lit)
+            if (v < problem.numBoolVars) {
+                "b$v=${Lit.isPositive(lit)}"
+            } else {
+                val atom = v - problem.numBoolVars
+                "x${atoms.intVar[atom]} ${atoms.kind[atom]} ${atoms.threshold[atom]}"
+            }
+        }.toSet()
 
     private fun guardedPair(positive: Boolean) = Cumulative.unary(
         starts = intArrayOf(0, 1),
@@ -309,17 +311,8 @@ class DisjunctivePropagatorTest {
         state.currentLevel = 2
         check(state.tightenIntMax(0, 1) && state.tightenIntMin(3, 3))
 
-        val reason = requireNotNull(state.reasonOf(recorded))
+        val cited = state.citedText(recorded)
 
-        val cited = reason.map { lit ->
-            val v = Lit.variable(lit)
-            if (v < problem.numBoolVars) {
-                "b$v=${Lit.isPositive(lit)}"
-            } else {
-                val atom = v - problem.numBoolVars
-                "x${state.atoms.intVar[atom]} ${state.atoms.kind[atom]} ${state.atoms.threshold[atom]}"
-            }
-        }.toSet()
         assertEquals(
             setOf("b0=false", "b1=false", "x0 LE 2", "x1 LE 2", "x2 LE 2", "x3 GE 2", "x4 GE 2", "x5 GE 2"),
             cited,
