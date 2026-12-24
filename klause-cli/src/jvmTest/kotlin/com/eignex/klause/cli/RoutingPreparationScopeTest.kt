@@ -9,7 +9,6 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.Cancellation
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -66,18 +65,13 @@ class RoutingPreparationScopeTest {
 
     @Test
     fun `native SMT execution should not debit the completed routing ledger`() {
-        val file = File.createTempFile("routing-native-ledger", ".smt2").apply {
-            writeText(
-                "(declare-const x Int) (declare-const y Int) " +
-                    "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
-            )
-        }
+        val file = sourceFile(
+            ".smt2",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
+        )
         val context = RunContext(CliOptions(engine = "cp", engineParams = listOf("presolve-work-limit=1")))
-        val loaded = try {
-            SmtLibMode.newSession().load(file.absolutePath, context)
-        } finally {
-            file.delete()
-        }
+        val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
         val invocation = assertNotNull(loaded.sourceInvocation)
         val budget = assertNotNull(context.presolveBudget)
         val preparationWork = budget.spent()
@@ -93,19 +87,14 @@ class RoutingPreparationScopeTest {
 
     @Test
     fun `a prepared SMT invocation should retain its containing stop after admission`() {
-        val file = File.createTempFile("routing-native-deadline", ".smt2").apply {
-            writeText(
-                "(declare-const x Int) (declare-const y Int) " +
-                    "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
-            )
-        }
+        val file = sourceFile(
+            ".smt2",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
+        )
         var expired = false
         val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation { expired })
-        val loaded = try {
-            SmtLibMode.newSession().load(file.absolutePath, context)
-        } finally {
-            file.delete()
-        }
+        val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
         val invocation = assertNotNull(loaded.sourceInvocation)
         expired = true
 

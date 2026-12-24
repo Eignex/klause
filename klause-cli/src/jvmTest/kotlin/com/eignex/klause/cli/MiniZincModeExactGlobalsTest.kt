@@ -7,7 +7,6 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.Problem
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -68,26 +67,27 @@ class MiniZincModeExactGlobalsTest(
         }
         val objective = if (coupling == "linear") "y" else "x"
         val solve = if (verdict == "optimum") "minimize $objective" else "satisfy"
-        val source = File.createTempFile("exact-global", ".fzn").apply {
-            val roles = listOf("v", "d", "two", "z", "s", "t", "b", "c")
-                .filter {
-                    val usedByGlobal = Regex("\\b$it\\b").containsMatchIn(global.second)
-                    usedByGlobal || (it == bridge && coupling == "algebraic")
-                }
-            val declarations = roles.joinToString(" ") {
-                when (it) {
-                    "v" -> "var 1..3: v;"
-                    "d", "two" -> "var 1..2: $it;"
-                    "z" -> "var 0..1: z;"
-                    "s", "t" -> "var set of 1..1: $it;"
-                    else -> "var bool: $it;"
-                }
+        val roles = listOf("v", "d", "two", "z", "s", "t", "b", "c")
+            .filter {
+                val usedByGlobal = Regex("\\b$it\\b").containsMatchIn(global.second)
+                usedByGlobal || (it == bridge && coupling == "algebraic")
             }
-            val definitions = (if ("v" in roles) "constraint int_plus(x,1,v); " else "") +
-                if ("d" in roles) "constraint int_eq(d,1); " else ""
-            writeText("var 0..2: x :: output_var; $declarations $realDeclarations $definitions " +
-                "constraint ${global.second}; $realConstraints $pin solve $solve;")
+        val declarations = roles.joinToString(" ") {
+            when (it) {
+                "v" -> "var 1..3: v;"
+                "d", "two" -> "var 1..2: $it;"
+                "z" -> "var 0..1: z;"
+                "s", "t" -> "var set of 1..1: $it;"
+                else -> "var bool: $it;"
+            }
         }
+        val definitions = (if ("v" in roles) "constraint int_plus(x,1,v); " else "") +
+            if ("d" in roles) "constraint int_eq(d,1); " else ""
+        val source = sourceFile(
+            ".fzn",
+            "var 0..2: x :: output_var; $declarations $realDeclarations $definitions " +
+                "constraint ${global.second}; $realConstraints $pin solve $solve;",
+        )
         val context = RunContext(
             CliOptions(
                 engine = "cp",
@@ -97,16 +97,12 @@ class MiniZincModeExactGlobalsTest(
             ),
         )
         val session = MiniZincMode.newSession()
-        val output = try {
-            val solvable = session.load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
-            assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
-            val original = invocation.source.originalSource as Problem
-            global.third?.let { type -> assertTrue(original.factors.any { it::class.simpleName == type }, type) }
-            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        val invocation = assertNotNull(solvable.sourceInvocation)
+        assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
+        val original = invocation.source.originalSource as Problem
+        global.third?.let { type -> assertTrue(original.factors.any { it::class.simpleName == type }, type) }
+        val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         assertFalse("klause-grid" in output, output)
         assertFalse("=====UNKNOWN=====" in output, output)
         if (verdict.endsWith("refutation")) {

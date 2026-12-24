@@ -10,7 +10,6 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -29,8 +28,7 @@ class SolveCoreTest(private val route: String) {
 
     @Test
     fun `source improvements should reach the output before terminal reporting without a duplicate final`() {
-        val source = File.createTempFile("solve-core-stream", if (route == "mixed-product") ".fzn" else ".smt2")
-        source.writeText(sourceText())
+        val source = sourceFile(if (route == "mixed-product") ".fzn" else ".smt2", sourceText())
         val options = CliOptions(
             engine = if (route == "quadratic-integer") "ls" else "cp",
             parallel = 1,
@@ -62,11 +60,7 @@ class SolveCoreTest(private val route: String) {
             }
         }
 
-        try {
-            SolveCore.solve(session.load(source.absolutePath, context), context, output)
-        } finally {
-            source.delete()
-        }
+        SolveCore.solve(session.load(source.absolutePath, context), context, output)
 
         val expectedLast = when (route) {
             "quadratic-integer" -> 3L

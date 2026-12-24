@@ -6,7 +6,6 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,19 +23,18 @@ class MiniZincModeCompletionTest(private val engine: String, private val exact: 
 
     @Test
     fun `bounded int to float products should publish a source witness`() {
-        val source = File.createTempFile("mixed-product-completion", ".fzn").apply {
-            writeText(
-                """
-                var 1..2: n :: output_var;
-                var 1.0..2.0: nf :: output_var;
-                var 1.0..4.0: x :: output_var;
-                var 4.0..4.0: y :: output_var;
-                constraint int2float(n,nf);
-                constraint float_times(nf,x,y);
-                solve satisfy;
-                """.trimIndent(),
-            )
-        }
+        val source = sourceFile(
+            ".fzn",
+            """
+            var 1..2: n :: output_var;
+            var 1.0..2.0: nf :: output_var;
+            var 1.0..4.0: x :: output_var;
+            var 4.0..4.0: y :: output_var;
+            constraint int2float(n,nf);
+            constraint float_times(nf,x,y);
+            solve satisfy;
+            """.trimIndent(),
+        )
         val context = RunContext(
             CliOptions(
                 engine = this@MiniZincModeCompletionTest.engine,
@@ -46,15 +44,11 @@ class MiniZincModeCompletionTest(private val engine: String, private val exact: 
             ),
         )
         val session = MiniZincMode.newSession()
-        val text = try {
-            val solvable = session.load(source.absolutePath, context)
-            if (this@MiniZincModeCompletionTest.exact || this@MiniZincModeCompletionTest.engine == "ls") {
-                assertEquals(SourceRendering.FiniteCp, solvable.rendering)
-            }
-            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-        } finally {
-            source.delete()
+        val solvable = session.load(source.absolutePath, context)
+        if (this@MiniZincModeCompletionTest.exact || this@MiniZincModeCompletionTest.engine == "ls") {
+            assertEquals(SourceRendering.FiniteCp, solvable.rendering)
         }
+        val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
         assertTrue("----------" in text.lines(), text)
         assertFalse("=====UNKNOWN=====" in text.lines(), text)

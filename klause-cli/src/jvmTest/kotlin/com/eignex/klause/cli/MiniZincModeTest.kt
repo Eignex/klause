@@ -23,7 +23,6 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,20 +85,17 @@ class MiniZincModeTest(private val direction: String) {
             constraint int_lin_eq([1,1,-1], [cost_a,cost_b,total], -3000000000);
             solve $direction total;
         """.trimIndent()
-        val outputModel = File.createTempFile("scaled-costs", ".ozn").apply {
-            writeText("""
-                int: cost_a;
-                int: cost_b;
-                int: total;
-                output ["costs = ", show(array1d(-2..-1, [cost_a,cost_b])), ";\n",
-                        "_objective = ", show(total), ";\n"];
-            """.trimIndent())
-        }
-        val text = try {
-            solveFlatZinc(model, "--ozn", outputModel.absolutePath)
-        } finally {
-            outputModel.delete()
-        }
+        val outputModel = sourceFile(
+            ".ozn",
+            """
+            int: cost_a;
+            int: cost_b;
+            int: total;
+            output ["costs = ", show(array1d(-2..-1, [cost_a,cost_b])), ";\n",
+                    "_objective = ", show(total), ";\n"];
+            """.trimIndent(),
+        )
+        val text = solveFlatZinc(model, "--ozn", outputModel.absolutePath)
         assertTrue("910, 1050" in text, text)
         assertTrue("_objective = 3000001960;" in text.lines(), text)
         assertTrue("==========" in text.lines(), text)
@@ -107,32 +103,30 @@ class MiniZincModeTest(private val direction: String) {
 
     @Test
     fun `automatic complete and mixed loading should solve and render an off grid original optimum`() {
-        val source = File.createTempFile("original-off-grid", ".fzn").apply {
-            writeText("var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;")
-        }
-        try {
-            for (engine in listOf("cp", "mixed")) {
-                val context = RunContext(CliOptions(engine = engine, parallel = 1))
-                val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, context)
-                val invocation = assertNotNull(solvable.sourceInvocation)
-                assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
-                val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-                assertTrue("x = 0.25;" in output, output)
-                assertTrue("==========" in output.lines(), output)
-                assertFalse("private-grid" in output, output)
-            }
-        } finally {
-            source.delete()
+        val source = sourceFile(
+            ".fzn",
+            "var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;",
+        )
+        for (engine in listOf("cp", "mixed")) {
+            val context = RunContext(CliOptions(engine = engine, parallel = 1))
+            val session = MiniZincMode.newSession()
+            val solvable = session.load(source.absolutePath, context)
+            val invocation = assertNotNull(solvable.sourceInvocation)
+            assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
+            val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+            assertTrue("x = 0.25;" in output, output)
+            assertTrue("==========" in output.lines(), output)
+            assertFalse("private-grid" in output, output)
         }
     }
 
     @Test
     fun `exact nonlinear float optimization should retain continuous semantics without a grid`() {
-        val source = File.createTempFile("exact-nonlinear-flatzinc", ".fzn").apply {
-            writeText("var 0.0..1.0: x :: output_var; var 0.0..1.0: y :: output_var; " +
-                "constraint float_eq(x,0.25); constraint float_times(x,x,y); solve $direction y;")
-        }
+        val source = sourceFile(
+            ".fzn",
+            "var 0.0..1.0: x :: output_var; var 0.0..1.0: y :: output_var; " +
+                "constraint float_eq(x,0.25); constraint float_times(x,x,y); solve $direction y;",
+        )
         val context = RunContext(
             parseSolveOptions(arrayOf("--exact")).copy(
                 engine = "cp",
@@ -141,14 +135,10 @@ class MiniZincModeTest(private val direction: String) {
             ),
         )
         val session = MiniZincMode.newSession()
-        val text = try {
-            val solvable = session.load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
-            assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
-            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        val invocation = assertNotNull(solvable.sourceInvocation)
+        assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
+        val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
         assertTrue("y = 0.0625;" in text.lines(), text)
         assertTrue("==========" in text.lines(), text)
@@ -185,63 +175,53 @@ class MiniZincModeTest(private val direction: String) {
 
     @Test
     fun `local search loading should keep a float objective on the original real source`() {
-        val source = File.createTempFile("source-float-flatzinc", ".fzn").apply {
-            writeText("var 0.0..2.0: x; constraint float_le(x,1.0); solve $direction x;")
-        }
-        try {
-            for (engine in listOf("ls", "alns")) {
-                val context = RunContext(CliOptions(engine = engine))
+        val source = sourceFile(".fzn", "var 0.0..2.0: x; constraint float_le(x,1.0); solve $direction x;")
+        for (engine in listOf("ls", "alns")) {
+            val context = RunContext(CliOptions(engine = engine))
 
-                val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-                val invocation = assertNotNull(solvable.sourceInvocation)
+            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
+            val invocation = assertNotNull(solvable.sourceInvocation)
 
-                assertEquals(1, assertIs<com.eignex.klause.ir.Problem>(invocation.source.originalSource).numRealVars)
-            }
-        } finally {
-            source.delete()
+            assertEquals(1, assertIs<com.eignex.klause.ir.Problem>(invocation.source.originalSource).numRealVars)
         }
     }
 
     @Test
     fun `finite loading should capture source definitions`() {
-        val source = File.createTempFile("source-setup-flatzinc", ".fzn").apply {
-            writeText("var -2..2: x; var 0..2: a; var 4..8: score; " +
+        val source = sourceFile(
+            ".fzn",
+            "var -2..2: x; var 0..2: a; var 4..8: score; " +
                 "constraint int_abs(x,a) :: defines_var(a); " +
-                "constraint int_lin_eq([2,-1],[a,score],-4) :: defines_var(score); solve $direction score;")
-        }
-        try {
-            for (engine in listOf("cp", "ls")) {
-                val context = RunContext(CliOptions(engine = engine))
+                "constraint int_lin_eq([2,-1],[a,score],-4) :: defines_var(score); solve $direction score;",
+        )
+        for (engine in listOf("cp", "ls")) {
+            val context = RunContext(CliOptions(engine = engine))
 
-                val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-                val invocation = assertNotNull(solvable.sourceInvocation)
+            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
+            val invocation = assertNotNull(solvable.sourceInvocation)
 
-                assertSame(solvable.finiteProblem, invocation.source.originalSource)
-                assertSame(invocation.finiteShape().preparedPlan, invocation.preparedPlan)
-                assertEquals(2, invocation.source.definitionHints.size)
-            }
-        } finally {
-            source.delete()
+            assertSame(solvable.finiteProblem, invocation.source.originalSource)
+            assertSame(invocation.finiteShape().preparedPlan, invocation.preparedPlan)
+            assertEquals(2, invocation.source.definitionHints.size)
         }
     }
 
     @Test
     fun `an unattained source boundary should retain its witness without an optimum terminator`() {
-        val source = File.createTempFile("polynomial-flatzinc-limit", ".fzn").apply {
-            writeText(
-                """
-                var 0..1: i :: output_var;
-                var float: r :: output_var;
-                var float: x :: output_var;
-                var float: y :: output_var;
-                constraint int2float(i,r);
-                constraint float_times(r,x,y);
-                constraint float_lt(0.0,x);
-                constraint float_lt(x,1.0);
-                solve $direction x;
-                """.trimIndent(),
-            )
-        }
+        val source = sourceFile(
+            ".fzn",
+            """
+            var 0..1: i :: output_var;
+            var float: r :: output_var;
+            var float: x :: output_var;
+            var float: y :: output_var;
+            constraint int2float(i,r);
+            constraint float_times(r,x,y);
+            constraint float_lt(0.0,x);
+            constraint float_lt(x,1.0);
+            solve $direction x;
+            """.trimIndent(),
+        )
         val context = RunContext(CliOptions(engine = "cp", parallel = 1, randomSeed = 17, exact = true))
         val session = MiniZincMode.newSession()
         val protocol = session.output(context)
@@ -252,12 +232,8 @@ class MiniZincModeTest(private val direction: String) {
                 super.onQuadraticResult(rendered, result)
             }
         }
-        val text = try {
-            val solvable = session.load(source.absolutePath, context)
-            captureStdout { SolveCore.solve(solvable, context, output) }
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        val text = captureStdout { SolveCore.solve(solvable, context, output) }
 
         val limit = assertIs<QuadraticOptimizationResult.UnattainedLimit>(terminalResult)
         val point = assertNotNull(limit.incumbent.value.rational)

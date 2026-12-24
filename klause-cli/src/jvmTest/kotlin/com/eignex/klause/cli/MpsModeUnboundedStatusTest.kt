@@ -2,9 +2,7 @@ package com.eignex.klause.cli
 
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
@@ -31,16 +29,11 @@ class MpsModeUnboundedStatusTest(
 
     @Test
     fun `an MPS source with an exact improving ray should report unboundedness`() {
-        val source = File.createTempFile("mps-unbounded-status", ".mps").apply {
-            writeText("ROWS\n N COST\n${coefficients}ENDATA\n")
-        }
         val flags = if (exact) arrayOf("--exact") else emptyArray()
-        val arguments = arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=1000", *flags, source.absolutePath)
-        val text = try {
-            captureStdout { assertEquals(0, runCli(arguments)) }
-        } finally {
-            source.delete()
-        }
+        val text = solveSource(
+            ".mps", "ROWS\n N COST\n${coefficients}ENDATA\n",
+            "-e", "cp", "-p", "1", "--param", "node-limit=1000", *flags,
+        )
 
         assertTrue("s UNBOUNDED" in text.lines(), text)
     }
