@@ -225,7 +225,6 @@ internal fun executeLinearSource(
         else -> routeGap
     }
     return result.concluded(answer.weakenedTo(conclusion, accepted, answerGap), snapshot)
-        .also { it.preparationStats = result.preparationStats }
 }
 
 private val SourceAnswer.conclusion: LinearSourceConclusion get() = when (this) {

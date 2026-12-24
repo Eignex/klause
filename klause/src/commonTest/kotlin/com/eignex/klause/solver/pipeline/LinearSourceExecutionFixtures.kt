@@ -19,6 +19,7 @@ import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -78,7 +79,7 @@ internal fun PreparedSourceInvocation.conclude(
 ): SourceExecutionResult =
     executeLinearSource(SourceExecutionRequest(this), SourceExecutionCallbacks()) { _, hooks, _ ->
         published?.let { hooks.finite.onSample(it) }
-        SourceExecutionResult.Linear(this, native, native.sourceAnswer(this))
+        SourceExecutionResult(this, native.sourceAnswer(this), NativeEvidence.Open(native))
     }
 
 // Maximizes a tenth of an open integer column that a row holds to 3. Nine selectors in one row keep the source from

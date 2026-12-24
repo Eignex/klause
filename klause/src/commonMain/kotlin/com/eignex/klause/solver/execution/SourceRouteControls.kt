@@ -34,7 +34,7 @@ internal fun PreparedSourceInvocation.declineReason(plan: PreparedSourcePlan): T
 }
 
 internal fun PreparedSourceInvocation.declineBeforeExecution(plan: PreparedSourcePlan): SourceExecutionResult? =
-    declineReason(plan)?.let { SourceExecutionResult.Declined(this, it) }
+    declineReason(plan)?.let { declined(it) }
 
 internal val PreparedSourceInvocation.sourceSense: ObjectiveSense
     get() = if (maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE

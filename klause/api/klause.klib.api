@@ -15257,6 +15257,29 @@ final class com.eignex.klause.solver.execution/SourceExecutionRequest { // com.e
         final fun <get-transcendental>(): com.eignex.klause.solver.open/TranscendentalTheoryParams? // com.eignex.klause.solver.execution/SourceExecutionRequest.transcendental.<get-transcendental>|<get-transcendental>(){}[0]
 }
 
+final class com.eignex.klause.solver.execution/SourceExecutionResult : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.solver.execution/SourceExecutionResult|null[0]
+    final val answer // com.eignex.klause.solver.execution/SourceExecutionResult.answer|{}answer[0]
+        final fun <get-answer>(): com.eignex.klause.solver.execution/SourceAnswer // com.eignex.klause.solver.execution/SourceExecutionResult.answer.<get-answer>|<get-answer>(){}[0]
+    final val completeSearchAdmitted // com.eignex.klause.solver.execution/SourceExecutionResult.completeSearchAdmitted|{}completeSearchAdmitted[0]
+        final fun <get-completeSearchAdmitted>(): kotlin/Boolean? // com.eignex.klause.solver.execution/SourceExecutionResult.completeSearchAdmitted.<get-completeSearchAdmitted>|<get-completeSearchAdmitted>(){}[0]
+    final val evidence // com.eignex.klause.solver.execution/SourceExecutionResult.evidence|{}evidence[0]
+        final fun <get-evidence>(): com.eignex.klause.solver.execution/NativeEvidence? // com.eignex.klause.solver.execution/SourceExecutionResult.evidence.<get-evidence>|<get-evidence>(){}[0]
+    final val invocation // com.eignex.klause.solver.execution/SourceExecutionResult.invocation|{}invocation[0]
+        final fun <get-invocation>(): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.solver.execution/SourceExecutionResult.invocation.<get-invocation>|<get-invocation>(){}[0]
+    final val linearSource // com.eignex.klause.solver.execution/SourceExecutionResult.linearSource|{}linearSource[0]
+        final fun <get-linearSource>(): com.eignex.klause.solver.execution/LinearSourceOutcome? // com.eignex.klause.solver.execution/SourceExecutionResult.linearSource.<get-linearSource>|<get-linearSource>(){}[0]
+    final val preparationStats // com.eignex.klause.solver.execution/SourceExecutionResult.preparationStats|{}preparationStats[0]
+        final fun <get-preparationStats>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.execution/SourceExecutionResult.preparationStats.<get-preparationStats>|<get-preparationStats>(){}[0]
+    final val reason // com.eignex.klause.solver.execution/SourceExecutionResult.reason|{}reason[0]
+        final fun <get-reason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.execution/SourceExecutionResult.reason.<get-reason>|<get-reason>(){}[0]
+    final val semantics // com.eignex.klause.solver.execution/SourceExecutionResult.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.execution/SourceExecutionResult.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val stats // com.eignex.klause.solver.execution/SourceExecutionResult.stats|{}stats[0]
+        final fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver.execution/SourceExecutionResult.stats.<get-stats>|<get-stats>(){}[0]
+    final val work // com.eignex.klause.solver.execution/SourceExecutionResult.work|{}work[0]
+        final fun <get-work>(): com.eignex.klause.solver.execution/RouteWork? // com.eignex.klause.solver.execution/SourceExecutionResult.work.<get-work>|<get-work>(){}[0]
+}
+
 final class com.eignex.klause.solver.objective/LinearObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/LinearObjective|null[0]
     constructor <init>(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...) // com.eignex.klause.solver.objective/LinearObjective.<init>|<init>(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
 
@@ -19453,51 +19476,6 @@ sealed class com.eignex.klause.solver.execution/NativeEvidence { // com.eignex.k
         final val execution // com.eignex.klause.solver.execution/NativeEvidence.Quadratic.execution|{}execution[0]
             final fun <get-execution>(): com.eignex.klause.solver.open/QuadraticOptimizationExecution // com.eignex.klause.solver.execution/NativeEvidence.Quadratic.execution.<get-execution>|<get-execution>(){}[0]
     }
-}
-
-sealed class com.eignex.klause.solver.execution/SourceExecutionResult : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.solver.execution/SourceExecutionResult|null[0]
-    final val answer // com.eignex.klause.solver.execution/SourceExecutionResult.answer|{}answer[0]
-        final fun <get-answer>(): com.eignex.klause.solver.execution/SourceAnswer // com.eignex.klause.solver.execution/SourceExecutionResult.answer.<get-answer>|<get-answer>(){}[0]
-    final val completeSearchAdmitted // com.eignex.klause.solver.execution/SourceExecutionResult.completeSearchAdmitted|{}completeSearchAdmitted[0]
-        final fun <get-completeSearchAdmitted>(): kotlin/Boolean? // com.eignex.klause.solver.execution/SourceExecutionResult.completeSearchAdmitted.<get-completeSearchAdmitted>|<get-completeSearchAdmitted>(){}[0]
-    final val evidence // com.eignex.klause.solver.execution/SourceExecutionResult.evidence|{}evidence[0]
-        final fun <get-evidence>(): com.eignex.klause.solver.execution/NativeEvidence? // com.eignex.klause.solver.execution/SourceExecutionResult.evidence.<get-evidence>|<get-evidence>(){}[0]
-    final val invocation // com.eignex.klause.solver.execution/SourceExecutionResult.invocation|{}invocation[0]
-        final fun <get-invocation>(): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.solver.execution/SourceExecutionResult.invocation.<get-invocation>|<get-invocation>(){}[0]
-    final val linearSource // com.eignex.klause.solver.execution/SourceExecutionResult.linearSource|{}linearSource[0]
-        final fun <get-linearSource>(): com.eignex.klause.solver.execution/LinearSourceOutcome? // com.eignex.klause.solver.execution/SourceExecutionResult.linearSource.<get-linearSource>|<get-linearSource>(){}[0]
-    final val stats // com.eignex.klause.solver.execution/SourceExecutionResult.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver.execution/SourceExecutionResult.stats.<get-stats>|<get-stats>(){}[0]
-    final val work // com.eignex.klause.solver.execution/SourceExecutionResult.work|{}work[0]
-        final fun <get-work>(): com.eignex.klause.solver.execution/RouteWork? // com.eignex.klause.solver.execution/SourceExecutionResult.work.<get-work>|<get-work>(){}[0]
-    open val reason // com.eignex.klause.solver.execution/SourceExecutionResult.reason|{}reason[0]
-        open fun <get-reason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.execution/SourceExecutionResult.reason.<get-reason>|<get-reason>(){}[0]
-    open val semantics // com.eignex.klause.solver.execution/SourceExecutionResult.semantics|{}semantics[0]
-        open fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.execution/SourceExecutionResult.semantics.<get-semantics>|<get-semantics>(){}[0]
-
-    final var preparationStats // com.eignex.klause.solver.execution/SourceExecutionResult.preparationStats|{}preparationStats[0]
-        final fun <get-preparationStats>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.execution/SourceExecutionResult.preparationStats.<get-preparationStats>|<get-preparationStats>(){}[0]
-
-    final class Declined : com.eignex.klause.solver.execution/SourceExecutionResult { // com.eignex.klause.solver.execution/SourceExecutionResult.Declined|null[0]
-        final val reason // com.eignex.klause.solver.execution/SourceExecutionResult.Declined.reason|{}reason[0]
-            final fun <get-reason>(): com.eignex.klause.result/TerminationReason // com.eignex.klause.solver.execution/SourceExecutionResult.Declined.reason.<get-reason>|<get-reason>(){}[0]
-    }
-
-    final class Finite : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Finite|null[0]
-
-    final class Linear : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Linear|null[0]
-
-    final class Polynomial : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Polynomial|null[0]
-
-    final class Prepared : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Prepared|null[0]
-
-    final class Quadratic : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Quadratic|null[0]
-
-    final class Refuted : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Refuted|null[0]
-
-    final class Transcendental : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.Transcendental|null[0]
-
-    final class TranscendentalOptimization : com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.execution/SourceExecutionResult.TranscendentalOptimization|null[0]
 }
 
 sealed class com.eignex.klause.solver.pipeline.finite/PortfolioPlan { // com.eignex.klause.solver.pipeline.finite/PortfolioPlan|null[0]

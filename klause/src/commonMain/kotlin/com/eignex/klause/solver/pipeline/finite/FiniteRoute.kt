@@ -8,6 +8,7 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -59,7 +60,8 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             } else null,
             request.observers.onLpQuery, request.observers.onGuidance, request.observers.onJointRepair,
             request.observers.onSession, request.observers.onRootPoint)
-        return SourceExecutionResult.Finite(invocation, result, result.sourceAnswer(invocation, streamed))
+        val answer = result.sourceAnswer(invocation, streamed)
+        return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
     }
 }
 

@@ -1,10 +1,12 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.execution.nativeDeadline
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
@@ -26,9 +28,9 @@ internal object DeclinedRoute : SourceRouteExecutor<SourceProblemRoute.Declined>
                 incompleteOpenExecution(objective,
                     if (stop()) remaining.preparationStopReason(stop) else TerminationReason.Unsupported)
             }
-            return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
+            return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
         }
         val reason = if (invocation.nativeDeadline()()) TerminationReason.Timeout else run.route.reason
-        return SourceExecutionResult.Declined(invocation, reason)
+        return invocation.declined(reason)
     }
 }

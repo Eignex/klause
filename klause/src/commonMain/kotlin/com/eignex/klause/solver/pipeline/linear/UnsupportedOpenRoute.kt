@@ -1,12 +1,14 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declineReason
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
@@ -28,17 +30,18 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
         if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
             invocation.declineReason(route.preparedPlan)?.let { reason ->
                 return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-                    SourceExecutionResult.Declined(invocation, reason)
+                    invocation.declined(reason)
                 } else {
                     val objective = invocation.request.finiteObjective(invocation.workingLinearObjective)
                     val incomplete = incompleteOpenExecution(objective, reason)
                         .withSourceSemantics(invocation.source.semantics)
-                    SourceExecutionResult.Linear(invocation, incomplete, incomplete.sourceAnswer(invocation))
+                    val answer = incomplete.sourceAnswer(invocation)
+                    SourceExecutionResult(invocation, answer, NativeEvidence.Open(incomplete))
                 }
             }
         }
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-            return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+            return invocation.declined(TerminationReason.Unsupported)
         }
         val result = executeSourceHeuristic(
             invocation,
@@ -47,7 +50,7 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
             request.cores,
             run.callbacks,
         )
-        return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
+        return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
     }
 }
 

@@ -28,11 +28,13 @@ import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.refuted
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -297,7 +299,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
 
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, bind ->
             assertNotNull(bind).invoke(ExecutionControl.Never, false)
-            SourceExecutionResult.Refuted(invocation)
+            invocation.refuted()
         }
 
         val outcome = assertNotNull(result.linearSource)
@@ -315,7 +317,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
 
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
-            SourceExecutionResult.Refuted(invocation)
+            invocation.refuted()
         }
 
         val outcome = assertNotNull(result.linearSource)
@@ -365,8 +367,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val answer = SourceAnswer.Optimal(OpenTheoryAssignment.Sampled(sample), SourceValue.Rational(value),
             SourceBound(SourceValue.Rational(bound), strict = false))
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
-            SourceExecutionResult.Finite(
-                invocation, FiniteSolveResult(preparation, Duration.ZERO, completed), answer,
+            SourceExecutionResult(
+                invocation, answer, NativeEvidence.Finite(FiniteSolveResult(preparation, Duration.ZERO, completed)),
             )
         }
         return assertNotNull(result.linearSource)

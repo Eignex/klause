@@ -11,8 +11,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
@@ -174,7 +174,7 @@ class MpsQuadraticLoweringTest {
 
         val result = executeLinearSource(request, SourceExecutionCallbacks()) { _, callbacks, _ ->
             callbacks.onLinearIncumbent?.invoke(publication)
-            SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+            invocation.declined(TerminationReason.Unsupported)
         }
         val outcome = assertNotNull(result.linearSource)
         val point = assertNotNull(outcome.incumbent)

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.execution
 
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 
@@ -25,3 +26,6 @@ sealed interface RouteWork {
         val representationDeclined: Boolean,
     ) : RouteWork
 }
+
+internal val PolynomialTheoryExecution.routeWork: RouteWork
+    get() = RouteWork.Polynomial(stats, resource, nativeWorkScope, nativeResource)

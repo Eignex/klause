@@ -3,20 +3,18 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.NativeEvidence
-import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbacks): SourceExecutionCallbacks {
@@ -44,43 +42,32 @@ internal fun SourceWitnessPublication.qualify(result: SourceExecutionResult): So
         is NativeEvidence.Preparation, is NativeEvidence.Finite, null -> Unit
     }
     result.answer.point?.let { accept(it) }
-    return if (failed) withhold(result).also {
-        it.preparationStats = result.preparationStats
-    } else result
+    return if (failed) withhold(result) else result
 }
 
 private fun SourceWitnessPublication.withhold(result: SourceExecutionResult): SourceExecutionResult {
-    val invocation = result.invocation
-    val answer = result.answer.weakenedTo(LinearSourceConclusion.UNKNOWN)
-    return when (val evidence = result.evidence) {
+    val withheld = when (val evidence = result.evidence) {
         is NativeEvidence.Open -> when (val execution = evidence.execution) {
-            is OpenTheoryExecution.Satisfy -> {
-                val verdict = OpenTheoryResult.Unknown(reason, execution.result.stats, execution.result.semantics)
-                when (val work = result.work) {
-                    null -> SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Satisfy(verdict), answer)
-                    is RouteWork.Polynomial -> SourceExecutionResult.Polynomial(invocation, PolynomialTheoryExecution(
-                        verdict, work.stats, work.resource, work.nativeWorkScope, work.nativeResource,
-                    ), answer)
-                    is RouteWork.Transcendental -> SourceExecutionResult.Transcendental(invocation,
-                        TranscendentalTheoryExecution(verdict, work.workSpent, work.representationDeclined), answer)
-                }
-            }
-            is OpenTheoryExecution.Optimize -> when (result.work) {
-                null -> SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(
+            is OpenTheoryExecution.Satisfy -> NativeEvidence.Open(OpenTheoryExecution.Satisfy(
+                OpenTheoryResult.Unknown(reason, execution.result.stats, execution.result.semantics),
+            ))
+            is OpenTheoryExecution.Optimize -> if (result.work == null) {
+                NativeEvidence.Open(OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(
                     null, null, reason, execution.result.stats, semantics = execution.semantics,
-                )), answer)
-                is RouteWork.Polynomial, is RouteWork.Transcendental ->
-                    SourceExecutionResult.Declined(invocation, reason)
-            }
+                )))
+            } else null
         }
-        is NativeEvidence.Quadratic -> SourceExecutionResult.Quadratic(invocation, evidence.execution.copy(
+        is NativeEvidence.Quadratic -> NativeEvidence.Quadratic(evidence.execution.copy(
             result = evidence.execution.result.let {
                 QuadraticOptimizationResult.Unknown(null, reason, it.sense, it.stats)
             },
-        ), answer)
-        is NativeEvidence.Preparation, is NativeEvidence.Finite, null ->
-            SourceExecutionResult.Declined(invocation, reason)
-    }
+        ))
+        is NativeEvidence.Preparation, is NativeEvidence.Finite, null -> null
+    } ?: return result.invocation.declined(reason, result.preparationStats)
+    return SourceExecutionResult(
+        result.invocation, result.answer.weakenedTo(LinearSourceConclusion.UNKNOWN), withheld, result.work,
+        result.preparationStats,
+    )
 }
 
 // A route's answer restated so that it claims no more than the dispatcher concluded. Its claim stands exactly when
