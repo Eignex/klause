@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
@@ -36,7 +37,7 @@ internal class LpScopedSolver(
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
     private var declinedComponentMatrix: ExactLpModel? = null
-    private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance) {
+    private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance?) {
         var reported = LpSolveMetrics()
     }
     private var pendingFloat: PendingFloat? = null
@@ -49,6 +50,10 @@ internal class LpScopedSolver(
         override val workScheduled: Boolean get() = floatInvocation.workScheduled()
     }
     val floatPaused: Boolean get() = pendingFloat != null
+    val pendingFloatWork: Long
+        get() = pendingFloat?.let { pending ->
+            ((solver as? ResumableLpSolver)?.currentWork ?: 0L) - pending.reported.workOps
+        }?.coerceAtLeast(0L) ?: 0L
     val pausedTrialProgress: Map<String, Long>
         get() {
             requireAvailable()
@@ -826,12 +831,14 @@ internal class LpScopedSolver(
 
     fun advanceFloat(
         quantum: Long,
-        allowance: LpFloatAllowance,
+        allowance: LpFloatAllowance?,
         token: ExecutionControl = cancellation,
         retainFundingStop: Boolean = false,
+        warm: Basis? = null,
+        shouldPause: () -> Boolean = { false },
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
-        require(quantum > 0L && allowance.work > 0L)
+        require(quantum >= 0L && (allowance == null || allowance.work > 0L))
         floatInvocation = token
         lastResult = null
         lastMetrics = LpSolveMetrics()
@@ -840,7 +847,7 @@ internal class LpScopedSolver(
             discardFloatProgress()
             return null
         }
-        if (retainFundingStop) {
+        if (retainFundingStop && allowance != null) {
             if (workLimit > 0L) workLimit = maxOf(workLimit, allowance.work)
             if (iterationLimit > 0) iterationLimit = maxOf(iterationLimit, allowance.iterations)
         }
@@ -851,13 +858,15 @@ internal class LpScopedSolver(
         }
         val current = requireNotNull(solver)
         if (current !is ResumableLpSolver) {
-            return solveFloat(token = token, allowance = allowance.copy(work = minOf(quantum, allowance.work)))
+            val active = token.includingStop(ExecutionControl { shouldPause() })
+            val limit = allowance?.let { if (quantum > 0L) it.copy(work = minOf(quantum, it.work)) else it }
+            return solveFloat(warm = warm, token = active, allowance = limit)
         }
         var pending = pendingFloat
-        if (retainFundingStop && pending != null && pending.allowance != allowance) {
+        if (retainFundingStop && allowance != null && pending != null && pending.allowance != allowance) {
             if (!current.promoteSolve(allowance)) {
                 discardFloatProgress()
-                return advanceFloat(quantum, allowance, token, retainFundingStop)
+                return advanceFloat(quantum, allowance, token, retainFundingStop, warm, shouldPause)
             }
             pending.allowance = allowance
         }
@@ -870,12 +879,12 @@ internal class LpScopedSolver(
                 return null
             }
             observeFloatQuery(current, current === previous, allowance, token,
-                LpQueryRoute.SCOPED_CONTINUATION, quantum, retainFundingStop)
-            pending = PendingFloat(current.openSolve(allowance, retainFundingStop), allowance)
+                LpQueryRoute.SCOPED_CONTINUATION, quantum.takeIf { it > 0L }, retainFundingStop)
+            pending = PendingFloat(current.openSolve(allowance, retainFundingStop, warm), allowance)
             pendingFloat = pending
         }
         try {
-            val step = pending.cursor.advance(quantum)
+            val step = pending.cursor.advance(quantum, shouldPause)
             val actual = current.lastMetrics
             lastMetrics = actual - pending.reported
             pending.reported = actual

@@ -53,6 +53,7 @@ import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -1240,6 +1241,107 @@ class BnbEngineTest {
         } + exactColumn(0L, integral = false)
         val objCosts = List(4) { ExactLpNumber.of(costs[it]) } + ExactLpNumber.of(0L)
         return exactModel(vars, matrix = matrix, rhs = longArrayOf(5L), objective = ExactLpObjective(objCosts))
+    }
+
+    @Test
+    fun `preempted finite branch and bound root LP resumes across slices without restarting from scratch`() {
+        val n = 20
+        val factors = Array<Factor>(n) { row ->
+            Linear(intArrayOf(2, 1), intArrayOf(row, (row + 1) % n), LinearOp.GE, 6)
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 10) },
+            factors = factors,
+        ).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val params = BacktrackParams(randomSeed = 1L)
+        val context = LpSolveContext.finite(true)
+
+        val expected = FiniteBnbSearch(
+            problem, objective, params, LpConfig.AUTO, context, { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            assertIs<MinimizeResult.Optimal>(
+                search.runSliceWithPause(
+                    ExecutionControl.Never, Long.MAX_VALUE, -1L, Cancellation.Never,
+                ) {},
+            )
+        }
+
+        val sliced = FiniteBnbSearch(
+            problem, objective, params, LpConfig.AUTO, context, { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            var pausedSlices = 0
+            var done: MinimizeResult? = null
+            repeat(200) {
+                if (done == null) {
+                    // Work-bounded slice of 1 node unit forces multiple mid-LP preemptions at the root.
+                    done = search.runSliceWithPause(
+                        ExecutionControl.Never, Long.MAX_VALUE, 1L, Cancellation.Never,
+                    ) {}
+                    if (done == null) pausedSlices++
+                }
+            }
+            assertTrue(pausedSlices >= 2, "expected multiple preempted slices, got $pausedSlices")
+            assertIs<MinimizeResult.Optimal>(done)
+        }
+
+        assertEquals(40.0, expected.objective, 1e-6)
+        assertEquals(expected.objective, sliced.objective, 1e-6)
+    }
+
+    @Test
+    fun `deadline preempted root LP resumes from its suspended simplex cursor`() {
+        val n = 20
+        val factors = Array<Factor>(n) { row ->
+            Linear(intArrayOf(2, 1), intArrayOf(row, (row + 1) % n), LinearOp.GE, 6)
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 10) },
+            factors = factors,
+        ).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val params = BacktrackParams(randomSeed = 1L)
+        val context = LpSolveContext.finite(true)
+        val sink = SolveStatsSink("bnb", LpRoute.NODE)
+        val opened = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.open(
+                problem = problem,
+                objective = objective,
+                params = params,
+                lpConfig = LpConfig.AUTO,
+                solveContext = context,
+                sink = sink,
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+            ),
+        )
+        opened.adapter.use { adapter ->
+            val engine = BnbEngine(adapter, BnbConfig(rootCutRounds = false))
+            var pausedSlices = 0
+            var terminal: BnbTerminal? = null
+            repeat(200) {
+                if (terminal == null) {
+                    var polls = 0
+                    terminal = engine.runSlice(
+                        stop = ExecutionControl.Never,
+                        sliceMillis = Long.MAX_VALUE,
+                        sliceNodes = -1L,
+                        lpPause = { ++polls >= 3 },
+                    )
+                    if (terminal == null) pausedSlices++
+                }
+            }
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertTrue(pausedSlices >= 2, "expected multiple paused slices, got $pausedSlices")
+            assertEquals(1L, engine.stats.nodeLpSolves)
+            assertEquals(40.0, opt.objective, 1e-6)
+        }
     }
 
     private class SimpleMipAdapter(

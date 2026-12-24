@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 
@@ -316,6 +317,14 @@ internal interface BnbNodeAdapter {
 
     // Solve the node LP warm-started from `warm`.
     fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult
+
+    // Solve or resume the node LP, pausing cleanly without discarding simplex state when `shouldPause` fires.
+    fun solveNodeLp(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        shouldPause: () -> Boolean,
+    ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
 
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(

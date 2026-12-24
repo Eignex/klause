@@ -353,6 +353,11 @@ internal interface ResumableLpSolver : RetainedLpSolver {
         allowance: LpFloatAllowance? = null,
         retainFundingStop: Boolean = false,
     ): LpSolveCursor<FloatLpResult?>
+    fun openSolve(
+        allowance: LpFloatAllowance? = null,
+        retainFundingStop: Boolean = false,
+        warm: Basis? = null,
+    ): LpSolveCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
     fun promoteSolve(allowance: LpFloatAllowance): Boolean = false
 }
 
