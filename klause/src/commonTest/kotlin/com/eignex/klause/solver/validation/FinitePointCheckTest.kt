@@ -2,6 +2,7 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -26,6 +27,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FinitePointCheckTest {
+    private fun sumToTen() = intProblem(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10),
+        IntDomain(0, 10), IntDomain(0, 10),
+    ).bake()
+
     @Test
     fun `a factorless Boolean point should respect baked pins`() {
         val source = Problem(2, 0, emptyArray(), emptyArray()).bake()
@@ -56,10 +62,7 @@ class FinitePointCheckTest {
 
     @Test
     fun `a complete point satisfying the relation should be accepted`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10)),
-        ).bake()
+        val model = sumToTen()
         val candidate = Candidate(Sample(booleanArrayOf(), longArrayOf(3, 7)), Unit)
 
         val result = FinitePointCheck(model).check(candidate, ExecutionControl.Never)
@@ -69,10 +72,7 @@ class FinitePointCheckTest {
 
     @Test
     fun `a complete point violating the relation should be rejected`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10)),
-        ).bake()
+        val model = sumToTen()
         val candidate = Candidate(Sample(booleanArrayOf(), longArrayOf(3, 6)), Unit)
 
         val result = FinitePointCheck(model).check(candidate, ExecutionControl.Never)
@@ -82,10 +82,7 @@ class FinitePointCheckTest {
 
     @Test
     fun `a complete point should retain caller integer pins`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10)),
-        ).bake()
+        val model = sumToTen()
         val candidate = Candidate(Sample(booleanArrayOf(), longArrayOf(3, 7)), Unit)
         val assumptions = Assumptions.None.withInt(0, 4)
 
@@ -107,10 +104,7 @@ class FinitePointCheckTest {
 
     @Test
     fun `checking one point should not condition the next check`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10)),
-        ).bake()
+        val model = sumToTen()
         val points = listOf(longArrayOf(3, 7), longArrayOf(8, 2))
         val check = FinitePointCheck(model)
 

@@ -1,8 +1,10 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
@@ -23,6 +25,9 @@ import kotlin.test.assertTrue
 class PseudoBooleanPropagatorTest {
     private val wide = parseBigInt("18446744073709551616")
 
+    private fun stateOf(numBoolVars: Int, factor: Factor) =
+        PropagationState(boolProblem(numBoolVars, factor), Assumptions.None).apply { currentFactor = 0 }
+
     @Test
     fun `equality should select its reason by the signed weight of a mixed polarity pivot`() {
         val positive = Lit.make(0, true)
@@ -40,9 +45,7 @@ class PseudoBooleanPropagatorTest {
     fun `signed word activity overflow should retain Boolean deductions`() {
         val factor = PseudoBoolean(longArrayOf(Long.MAX_VALUE, 1), IntArray(2) { Lit.make(it, true) },
             PbOp.LE, Long.MAX_VALUE)
-        val problem = Problem(2, 0, emptyArray(), arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.currentFactor = 0
+        val state = stateOf(2, factor)
         assertTrue(state.pinBool(0, true))
 
         assertTrue(state.factorAt(0).propagate(state, 0))
@@ -54,9 +57,7 @@ class PseudoBooleanPropagatorTest {
     fun `minimum signed coefficient should retain its negated literal semantics`() {
         val factor = PseudoBoolean(longArrayOf(Long.MIN_VALUE), intArrayOf(Lit.make(0, false)),
             PbOp.EQ, Long.MIN_VALUE)
-        val problem = Problem(1, 0, emptyArray(), arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.currentFactor = 0
+        val state = stateOf(1, factor)
 
         assertTrue(state.factorAt(0).propagate(state, 0))
 
@@ -66,9 +67,7 @@ class PseudoBooleanPropagatorTest {
     @Test
     fun `wide cancelling aliases should refute an impossible equality without branching`() {
         val factor = PseudoBoolean(arrayOf(wide, -wide), IntArray(2) { Lit.make(0, true) }, PbOp.EQ, bigIntOf(1))
-        val problem = Problem(1, 0, emptyArray(), arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.currentFactor = 0
+        val state = stateOf(1, factor)
 
         assertFalse(state.factorAt(0).propagate(state, 0))
     }
@@ -79,9 +78,7 @@ class PseudoBooleanPropagatorTest {
             for (indicator in listOf(false, true)) {
                 val bound = if (op == PbOp.LE) BIG_ZERO else wide
                 val factor = ReifiedPseudoBoolean(0, arrayOf(wide), intArrayOf(Lit.make(1, true)), op, bound)
-                val problem = Problem(2, 0, emptyArray(), arrayOf(factor))
-                val state = PropagationState(problem, Assumptions.None)
-                state.currentFactor = 0
+                val state = stateOf(2, factor)
                 assertTrue(state.pinBool(0, indicator))
 
                 assertTrue(state.factorAt(0).propagate(state, 0))
@@ -109,9 +106,7 @@ class PseudoBooleanPropagatorTest {
         // 3*(~b0) + 4*(~b1) + 2*(~b2) + 5*(~b3) >= 8  (i.e. 3*b0 + 4*b1 + 2*b2 + 5*b3 <= 6)
         val lits = IntArray(4) { Lit.make(it, false) }
         val factor = PseudoBoolean(longArrayOf(3L, 4L, 2L, 5L), lits, PbOp.GE, 8L)
-        val problem = Problem(4, 0, emptyArray(), arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.currentFactor = 0
+        val state = stateOf(4, factor)
         // b0 = false (harmless, helps GE), b1 = true (level 1, weight 4), b2 = true (level 2, weight 2).
         // sumHi = 3 + 0 + 0 + 5 = 8 >= 8 (consistent); otherHi for b3 = 3 < 8 (slack = 4);
         // lifting highest-level b2 (weight 2 <= 4) leaves only b1 (otherHi = 3 + 2 = 5 < 8).
@@ -133,9 +128,7 @@ class PseudoBooleanPropagatorTest {
         // 3*b0 + 4*b1 + 2*b2 + 5*b3 <= 4
         val lits = IntArray(4) { Lit.make(it, true) }
         val factor = PseudoBoolean(longArrayOf(3L, 4L, 2L, 5L), lits, PbOp.LE, 4L)
-        val problem = Problem(4, 0, emptyArray(), arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.currentFactor = 0
+        val state = stateOf(4, factor)
         state.currentLevel = 1
         assertTrue(state.pinBool(0, false))
         assertTrue(state.pinBool(3, true))
