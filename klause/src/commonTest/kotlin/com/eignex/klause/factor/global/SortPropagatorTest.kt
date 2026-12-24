@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -105,8 +106,8 @@ class SortPropagatorTest {
         )
         val prop = problem.propagators[0]
 
-        val a = PropagationState(problem, Assumptions.None).apply { undoLogging = true }
-        val b = PropagationState(problem, Assumptions.None).apply { undoLogging = true }
+        val a = recordingState(problem)
+        val b = recordingState(problem)
         for ((v, value) in listOf(0 to 3L, 1 to 1L, 2 to 2L)) check(a.setInt(v, value))
         for ((v, value) in listOf(0 to 3L, 1 to 3L, 2 to 3L)) check(b.setInt(v, value))
 
@@ -152,9 +153,7 @@ class SortPropagatorTest {
             Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
             *Array(6) { IntDomain(0, 9) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 2) && state.tightenIntMax(1, 3) && state.excludeIntValue(2, 5))
         state.currentFactor = 0
 

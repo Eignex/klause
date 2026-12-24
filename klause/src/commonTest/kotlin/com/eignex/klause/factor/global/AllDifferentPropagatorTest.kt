@@ -13,6 +13,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
@@ -196,9 +197,7 @@ class AllDifferentPropagatorTest {
             AllDifferent(IntArray(4) { it }, domainMin = 0, domainSize = 6, boundsConsistent = boundsConsistent),
             *Array(4) { IntDomain(0, 5) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.excludeIntValue(3, 4))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0))

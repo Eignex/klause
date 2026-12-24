@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.bigIntOf
@@ -220,8 +221,7 @@ class LinearPropagatorTest {
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10),
             IntDomain(0, 10), IntDomain(0, 10),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         check(state.setIntMinAsDecision(0, 4))
         state.currentFactor = 0
 
@@ -239,8 +239,7 @@ class LinearPropagatorTest {
             Linear(IntArray(n) { if (it == 1) 2 else 1 }, IntArray(n) { it }, LinearOp.LE, 10),
             *Array(n) { IntDomain(0, 10) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         check(state.setIntMinAsDecision(0, 4))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0))
@@ -259,8 +258,7 @@ class LinearPropagatorTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
             IntDomain(0, 10), IntDomain(3, 10),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         check(state.setIntMinAsDecision(0, 4))
         state.currentFactor = 0
 
@@ -288,9 +286,7 @@ class LinearPropagatorTest {
     fun `a wide bound should cite only the side of the sum it reads`() {
         val row = Linear(intArrayOf(0, 1), arrayOf(wideUnit, wideUnit), LinearOp.LE, wideUnit * bigIntOf(5L))
         val problem = wideProblem(row, xHi = 9, yHi = 9)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 3) && state.tightenIntMax(0, 4))
         state.currentFactor = 0
 

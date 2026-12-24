@@ -6,10 +6,9 @@ import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.AtomKind
-import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
-import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.propagation.recordingState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -36,9 +35,7 @@ class ValuePrecedePropagatorTest {
     @Test
     fun `a t pruned before any s should cite only the positions that lost s`() {
         val problem = intProblem(ValuePrecede(s = 1, t = 2, xs = IntArray(4) { it }), *Array(4) { IntDomain(0, 3) })
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.excludeIntValue(0, 1) && state.excludeIntValue(3, 0))
         state.currentFactor = 0
 

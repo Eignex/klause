@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -23,8 +24,7 @@ class RegularPropagatorTest {
     fun `regular cuts should preserve opposite sibling premises after undo`() {
         val regular = Regular(intArrayOf(0, 1), 4, 2, longArrayOf(2, 3, 4, 0, 0, 4, 0, 0), 1, intArrayOf(4))
         val problem = Problem(0, 2, Array(2) { IntDomain(1, 2) }, listOf(regular))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.tightenIntMax(0, 1))
@@ -84,9 +84,7 @@ class RegularPropagatorTest {
             ),
             *Array(4) { IntDomain(1, 2) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(1, 1L) && state.tightenIntMin(3, 2L))
         state.currentFactor = 0
 

@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -63,8 +64,7 @@ class RootedTreePropagatorTest {
 
     @Test
     fun `a closing edge should cite the selected path`() {
-        val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(triangle(IntDomain(1, 1)))
         check(state.pinBoolAsDecision(3, true) && state.pinBoolAsDecision(4, true))
 
         assertNull(state.runToFixpoint(allFactors = true))

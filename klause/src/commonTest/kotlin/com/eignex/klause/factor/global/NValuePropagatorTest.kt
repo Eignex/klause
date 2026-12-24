@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -130,8 +131,7 @@ class NValuePropagatorTest {
             nDomain = IntDomain(2, 2),
             mode = NValue.Mode.AtLeast,
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(1, state.intDomains[1].min)
@@ -153,9 +153,7 @@ class NValuePropagatorTest {
     @Test
     fun `a kernel count should cite only the bounds that keep its windows apart`() {
         val problem = nvalueProblem(Array(3) { IntDomain(0, 4) }, IntDomain(0, 3), NValue.Mode.AtMost)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1) && state.tightenIntMin(1, 3) && state.excludeIntValue(2, 2))
         state.currentFactor = 0
 

@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
@@ -204,9 +205,7 @@ class DisjunctivePropagatorTest {
     @Test
     fun `a guard exclusion reason should cite the windows as they stood and not the shared presence`() {
         val problem = intProblem(Array(2) { IntDomain(0, 9) }, guardedPair(true), numBoolVars = 1)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0) && state.boolValues[0] == false)
@@ -300,9 +299,7 @@ class DisjunctivePropagatorTest {
             ),
             numBoolVars = 3,
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.pinBool(0, true) && state.pinBool(1, true))
         check((0 until 3).all { state.tightenIntMax(it, 2) } && (3 until 6).all { state.tightenIntMin(it, 2) })
         state.currentFactor = 0
@@ -332,8 +329,7 @@ class DisjunctivePropagatorTest {
     @Test
     fun `an exclusion should retract with its premises`() {
         val problem = intProblem(Array(3) { IntDomain(0, 4) }, optionalTriple(), numBoolVars = 3)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val mark = state.mark()
         state.currentLevel = 1
         check(state.pinBool(0, true) && state.pinBool(1, true) && (0 until 3).all { state.tightenIntMax(it, 2) })
@@ -374,9 +370,7 @@ class DisjunctivePropagatorTest {
             Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(2, 2, 2, 2)),
             *Array(4) { IntDomain(0, 9) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 3) && state.tightenIntMax(1, 3) && state.tightenIntMax(2, 4))
         check(state.tightenIntMin(3, 7))
         state.currentFactor = 0
@@ -394,9 +388,7 @@ class DisjunctivePropagatorTest {
             Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(1, 1, 1, 1)),
             IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1))
         check(state.tightenIntMax(1, 1))
         check(state.tightenIntMax(2, 1))
@@ -415,9 +407,7 @@ class DisjunctivePropagatorTest {
             Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(3, 3, 3)),
             IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 2))
         check(state.tightenIntMax(1, 2))
         check(state.tightenIntMin(2, 6))

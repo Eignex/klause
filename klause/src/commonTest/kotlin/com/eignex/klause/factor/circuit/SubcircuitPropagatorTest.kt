@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -52,9 +53,7 @@ class SubcircuitPropagatorTest {
     @Test
     fun `a premature cycle should cite a mandatory node whose self loop is an interior hole`() {
         val source = problem(5)
-        val state = PropagationState(source, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(source, level = 1)
         assertTrue(state.setInt(0, 1) && state.setInt(1, 0) && state.excludeIntValue(3, 3))
         state.currentFactor = 0
 
@@ -95,9 +94,7 @@ class SubcircuitPropagatorTest {
             Circuit(succ = intArrayOf(0, 1, 2, 3, 4), subcircuit = true),
             *Array(5) { IntDomain(0, 4) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1))
         check(state.tightenIntMax(0, 1))
         check(state.tightenIntMin(1, 0))
@@ -117,9 +114,7 @@ class SubcircuitPropagatorTest {
     @Test
     fun `a mandatory node the root cannot reach should cite the arcs out of the reached set`() {
         val problem = problem(4)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1))
         check(state.tightenIntMax(0, 2))
         check(state.tightenIntMax(1, 2))
