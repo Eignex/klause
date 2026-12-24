@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -22,6 +23,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.theory.checkAt
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -37,15 +39,33 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpenExactNeighborhoodTest {
+    private fun unitInterval() = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+
+    private fun weightedPair() = realProblem(
+        realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
+        realLower = doubleArrayOf(0.0, 0.0),
+        realUpper = doubleArrayOf(1.0, 1.0),
+    )
+
+    private fun OpenExactNeighborhood.checkBelow(upper: BigFraction) =
+        check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to upper)), ExecutionControl.Never)
+
+    private fun OpenExactNeighborhood.solveFromGeneratedCenter(): SolveResult =
+        search(adaptive = false, maximumMoves = 1).use { search ->
+            search.advance(ExecutionControl.Never, 1000)
+            search.solveResult(TerminationReason.BudgetExhausted)
+        }
+
+    private fun assertWitnessAt(value: BigFraction, result: ExactNeighborhoodResult) =
+        assertEquals(value, assertIs<ExactNeighborhoodResult.Witness>(result).sample.exactReals?.single())
+
     @Test
     fun `real min max completion should publish a checked original source point`() {
         val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true)),
             numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
         val adapter = OpenExactNeighborhood(source, TheoryParams(maxInstructions = 1000, randomSeed = 17))
 
-        val result = adapter.use {
-            it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()), ExecutionControl.Never)
-        }
+        val result = adapter.use { it.checkAt() }
 
         val point = assertIs<ExactNeighborhoodResult.Witness>(result).sample
         val coordinates = assertNotNull(point.exactReals)
@@ -64,10 +84,7 @@ class OpenExactNeighborhoodTest {
             )
             val adapter = OpenExactNeighborhood(source, TheoryParams())
 
-            val result = adapter.search(adaptive = false, maximumMoves = 1).use { search ->
-                search.advance(ExecutionControl.Never, 1000)
-                search.solveResult(TerminationReason.BudgetExhausted)
-            }
+            val result = adapter.solveFromGeneratedCenter()
 
             val sample = assertIs<SolveResult.Sat>(result).assignment
             assertEquals(value, sample.boolValue(0))
@@ -103,16 +120,10 @@ class OpenExactNeighborhoodTest {
     fun `generated Boolean centers should exclude retracted query assignments`() {
         val source = realProblem(numBoolVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(source, TheoryParams())
-        val pinned = adapter.check(
-            ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap()),
-            ExecutionControl.Never,
-        )
+        val pinned = adapter.checkAt(booleans = mapOf(0 to true))
         assertTrue(assertIs<ExactNeighborhoodResult.Witness>(pinned).sample.boolValue(0))
 
-        val result = adapter.search(adaptive = false, maximumMoves = 1).use { search ->
-            search.advance(ExecutionControl.Never, 1000)
-            search.solveResult(TerminationReason.BudgetExhausted)
-        }
+        val result = adapter.solveFromGeneratedCenter()
 
         assertFalse(assertIs<SolveResult.Sat>(result).assignment.boolValue(0))
     }
@@ -132,16 +143,7 @@ class OpenExactNeighborhoodTest {
         )
         val third = BigFraction.ofLong(3).reciprocal()
 
-        val result = adapter.use {
-            it.check(
-                ExactNeighborhoodCondition(
-                    emptyMap(),
-                    mapOf(0 to third),
-                    mapOf(0 to third),
-                ),
-                ExecutionControl.Never,
-            )
-        }
+        val result = adapter.use { it.checkAt(point = mapOf(0 to third)) }
 
         val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
         val publication = assertIs<CompletedEnginePublication.Witness>(
@@ -158,23 +160,17 @@ class OpenExactNeighborhoodTest {
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val third = BigFraction.ofLong(3).reciprocal()
 
-        val refused = adapter.check(
-            ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO)),
-            ExecutionControl.Never,
-        )
-        val accepted = adapter.check(
-            ExactNeighborhoodCondition(emptyMap(), mapOf(0 to third), mapOf(0 to third)),
-            ExecutionControl.Never,
-        )
+        val refused = adapter.checkBelow(BigFraction.ZERO)
+        val accepted = adapter.checkAt(point = mapOf(0 to third))
 
         assertIs<ExactNeighborhoodResult.Refuted>(refused)
-        assertEquals(third, assertIs<ExactNeighborhoodResult.Witness>(accepted).sample.exactReals?.single())
+        assertWitnessAt(third, accepted)
         adapter.close()
     }
 
     @Test
     fun `strict objective cutoffs should retract without changing source witnesses`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = unitInterval()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams(), objective)
         val zero = mapOf(0 to BigFraction.ZERO)
@@ -187,34 +183,27 @@ class OpenExactNeighborhoodTest {
             ExactNeighborhoodCondition(emptyMap(), zero, zero, BigFraction.ONE),
             ExecutionControl.Never,
         )
-        val one = mapOf(0 to BigFraction.ONE)
-        val sibling = adapter.check(ExactNeighborhoodCondition(emptyMap(), one, one), ExecutionControl.Never)
+        val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ONE))
 
         assertIs<ExactNeighborhoodResult.Refuted>(refused)
         val acceptedSample = assertIs<ExactNeighborhoodResult.Witness>(accepted).sample
         assertEquals(BigFraction.ZERO, acceptedSample.exactReals?.single())
-        val siblingSample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
-        assertEquals(BigFraction.ONE, siblingSample.exactReals?.single())
+        assertWitnessAt(BigFraction.ONE, sibling)
         assertEquals(BigFraction.ZERO, acceptedSample.exactReals?.single())
         adapter.close()
     }
 
     @Test
     fun `an unrepresentable condition should retract before a sibling query`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
 
-        val unknown = adapter.check(
-            ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)),
-            ExecutionControl.Never,
-        )
-        val zero = mapOf(0 to BigFraction.ZERO)
-        val sibling = adapter.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+        val unknown = adapter.checkBelow(huge)
+        val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
         assertIs<ExactNeighborhoodResult.Undecided>(unknown)
-        val siblingSample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
-        assertEquals(BigFraction.ZERO, siblingSample.exactReals?.single())
+        assertWitnessAt(BigFraction.ZERO, sibling)
         adapter.close()
     }
 
@@ -227,77 +216,56 @@ class OpenExactNeighborhoodTest {
             ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()),
             ExecutionControl.Never,
         ) {
-            assertIs<ExactNeighborhoodResult.Refuted>(
-                adapter.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO)),
-                    ExecutionControl.Never,
-                ),
-            )
-            assertIs<ExactNeighborhoodResult.Witness>(
-                adapter.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ONE)),
-                    ExecutionControl.Never,
-                ),
-            )
+            assertIs<ExactNeighborhoodResult.Refuted>(adapter.checkBelow(BigFraction.ZERO))
+            assertIs<ExactNeighborhoodResult.Witness>(adapter.checkBelow(BigFraction.ONE))
         }
-        val zero = mapOf(0 to BigFraction.ZERO)
-        val sibling = adapter.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+        val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
-        val siblingSample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
-        assertEquals(BigFraction.ZERO, siblingSample.exactReals?.single())
+        assertWitnessAt(BigFraction.ZERO, sibling)
         adapter.close()
     }
 
     @Test
     fun `closing one worker should preserve a sibling worker and its witness`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = unitInterval()
         val first = OpenExactNeighborhood(model, TheoryParams())
         val second = OpenExactNeighborhood(model, TheoryParams())
-        val zero = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ZERO), mapOf(0 to BigFraction.ZERO))
-        val witness = assertIs<ExactNeighborhoodResult.Witness>(first.check(zero, ExecutionControl.Never)).sample
+        val zero = mapOf(0 to BigFraction.ZERO)
+        val witness = assertIs<ExactNeighborhoodResult.Witness>(first.checkAt(point = zero)).sample
 
         first.close()
 
-        assertFailsWith<IllegalStateException> { first.check(zero, ExecutionControl.Never) }
-        assertIs<ExactNeighborhoodResult.Witness>(second.check(zero, ExecutionControl.Never))
+        assertFailsWith<IllegalStateException> { first.checkAt(point = zero) }
+        assertIs<ExactNeighborhoodResult.Witness>(second.checkAt(point = zero))
         assertEquals(BigFraction.ZERO, witness.exactReals?.single())
         second.close()
     }
 
     @Test
     fun `cancellation after native work should retract the active bounds`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
-        assertIs<ExactNeighborhoodResult.Witness>(adapter.check(free, ExecutionControl.Never))
+        assertIs<ExactNeighborhoodResult.Witness>(adapter.checkAt())
         val before = adapter.work
 
         val interrupted = adapter.check(
             ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()),
             ExecutionControl { adapter.work > before + 1 },
         )
-        val zero = mapOf(0 to BigFraction.ZERO)
-        val sibling = adapter.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+        val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
         assertIs<ExactNeighborhoodResult.Undecided>(interrupted)
-        val siblingSample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
-        assertEquals(BigFraction.ZERO, siblingSample.exactReals?.single())
+        assertWitnessAt(BigFraction.ZERO, sibling)
         adapter.close()
     }
 
     @Test
     fun `interrupted initialization should not renew the containing native allowance`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val adapter = OpenExactNeighborhood(model, TheoryParams(openWorkLimit = 1))
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams(openWorkLimit = 1))
 
         adapter.use {
-            val interrupted = it.check(free, ExecutionControl { it.work >= 1 })
-            val sibling = it.check(free, ExecutionControl.Never)
+            val interrupted = it.checkAt(stop = ExecutionControl { it.work >= 1 })
+            val sibling = it.checkAt()
 
             assertIs<ExactNeighborhoodResult.Undecided>(interrupted)
             assertIs<ExactNeighborhoodResult.Undecided>(sibling)
@@ -309,11 +277,10 @@ class OpenExactNeighborhoodTest {
     fun `sibling queries should not renew committed Boolean decisions`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
         val adapter = OpenExactNeighborhood(model, TheoryParams(maxDecisions = 1))
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
         adapter.use {
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(free, ExecutionControl.Never))
-            val sibling = it.check(free, ExecutionControl.Never)
+            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt())
+            val sibling = it.checkAt()
 
             assertIs<ExactNeighborhoodResult.Undecided>(sibling)
             assertEquals(1L, it.stats.openTheory.openBoolDecisions)
@@ -322,34 +289,18 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `native completion should charge the current invocation meter`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val adapter = OpenExactNeighborhood(model, TheoryParams())
+        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams())
         var firstWork = 0L
         var siblingWork = 0L
         val first = ExecutionControl(accounting = WorkMeter { firstWork += it })
         val sibling = ExecutionControl(accounting = WorkMeter { siblingWork += it })
-        val zero = mapOf(0 to BigFraction.ZERO)
-        val half = mapOf(0 to BigFraction.ofLong(2).reciprocal())
+        val half = BigFraction.ofLong(2).reciprocal()
 
         adapter.use {
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), zero, zero),
-                    first,
-                ),
-            )
+            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to BigFraction.ZERO), stop = first))
             val firstCharge = firstWork
             assertTrue(firstCharge > 0)
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), half, half),
-                    sibling,
-                ),
-            )
+            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to half), stop = sibling))
 
             assertTrue(siblingWork > 0)
             assertEquals(firstCharge, firstWork)
@@ -359,16 +310,15 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `a sibling invocation should not rearm containing cancellation`() {
         var cancelled = false
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams(cancellation = ExecutionControl { cancelled }))
         val zero = mapOf(0 to BigFraction.ZERO)
-        val condition = ExactNeighborhoodCondition(emptyMap(), zero, zero)
 
         adapter.use {
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(condition, ExecutionControl.Never))
+            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = zero))
             val spent = it.work
             cancelled = true
-            val sibling = it.check(condition, ExecutionControl.Never)
+            val sibling = it.checkAt(point = zero)
 
             assertIs<ExactNeighborhoodResult.Undecided>(sibling)
             assertEquals(spent, it.work)
@@ -377,13 +327,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `completed native source preparation should survive interrupted initialization retries`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams())
 
         adapter.use {
             var preparedWork = 0L
@@ -394,7 +338,7 @@ class OpenExactNeighborhoodTest {
                     override fun isCancelled(): Boolean = operations > 0
                     override val accounting: WorkMeter get() = meter
                 }
-                val result = it.check(free, stop)
+                val result = it.checkAt(stop = stop)
 
                 assertIs<ExactNeighborhoodResult.Undecided>(result)
                 assertTrue(operations > 0)
@@ -405,8 +349,7 @@ class OpenExactNeighborhoodTest {
                     assertEquals(preparedWork, it.preparationWork)
                 }
             }
-            val zero = mapOf(0 to BigFraction.ZERO)
-            val sibling = it.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+            val sibling = it.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
             assertIs<ExactNeighborhoodResult.Witness>(sibling)
             assertTrue(preparedWork > 0)
@@ -416,21 +359,14 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `cancelled native source preparation should withhold its factory before a sibling query`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams())
 
         adapter.use {
-            val interrupted = it.check(free, ExecutionControl { it.preparationWork > 0 })
+            val interrupted = it.checkAt(stop = ExecutionControl { it.preparationWork > 0 })
             assertIs<ExactNeighborhoodResult.Undecided>(interrupted)
             assertFalse(it.sourcePrepared)
             val spent = it.preparationWork
-            val zero = mapOf(0 to BigFraction.ZERO)
-            val sibling = it.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+            val sibling = it.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
             assertIs<ExactNeighborhoodResult.Witness>(sibling)
             assertTrue(it.sourcePrepared)
@@ -442,11 +378,10 @@ class OpenExactNeighborhoodTest {
     fun `empty model retries should keep an exhausted native allowance`() {
         val model = Problem(0, 0, emptyArray(), emptyArray())
         val adapter = OpenExactNeighborhood(model, TheoryParams(maxLeaves = 1))
-        val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
-        val first = adapter.check(free, ExecutionControl.Never)
-        val second = adapter.check(free, ExecutionControl.Never)
-        val third = adapter.check(free, ExecutionControl.Never)
+        val first = adapter.checkAt()
+        val second = adapter.checkAt()
+        val third = adapter.checkAt()
 
         assertIs<ExactNeighborhoodResult.Witness>(first)
         assertIs<ExactNeighborhoodResult.Undecided>(second)
@@ -458,11 +393,7 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `a wide integer objective cutoff should keep its exact threshold`() {
         val wide = parseBigInt("9223372036854775808")
-        val model = Problem(
-            0,
-            intBounds = openBounds(),
-            factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
-        )
+        val model = intProblem(openBounds(), Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
         val adapter = OpenExactNeighborhood(model, TheoryParams(), LinearObjective(intCoefficients = longArrayOf(1)))
         val threshold = BigFraction.of(wide, BIG_ONE)
 
@@ -493,11 +424,7 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `integer repair should publish a source coordinate beyond Long`() {
         val wide = parseBigInt("9223372036854775808")
-        val model = Problem(
-            0,
-            intBounds = openBounds(),
-            factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
-        )
+        val model = intProblem(openBounds(), Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
         val search = OpenExactNeighborhood(model, TheoryParams()).search(true, maximumMoves = 3)
 
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)

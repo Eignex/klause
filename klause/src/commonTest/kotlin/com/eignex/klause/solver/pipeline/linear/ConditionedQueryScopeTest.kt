@@ -12,6 +12,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class ConditionedQueryScopeTest {
+    private val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+
     @Test
     fun `a condition should capture caller buffers before nested queries`() {
         val pins = mutableMapOf(0 to true)
@@ -44,7 +46,7 @@ class ConditionedQueryScopeTest {
             }
         }
 
-        scope.withCondition(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()), ExecutionControl.Never) {
+        scope.withCondition(free, ExecutionControl.Never) {
             assertEquals(1, it.size)
             assertTrue(it.single().bools.isEmpty())
             assertFalse(scope.stop())
@@ -55,15 +57,14 @@ class ConditionedQueryScopeTest {
     fun `an expired query deadline should retract before a sibling invocation`() {
         val clock = TestTimeSource()
         val scope = ConditionedQueryScope(ExecutionControl.until(clock.markNow() + 10.seconds))
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         val first = clock.markNow() + 2.seconds
         val sibling = clock.markNow() + 6.seconds
 
-        scope.withCondition(condition, ExecutionControl.until(first)) {
+        scope.withCondition(free, ExecutionControl.until(first)) {
             clock += 3.seconds
             assertTrue(scope.stop())
         }
-        scope.withCondition(condition, ExecutionControl.until(sibling)) {
+        scope.withCondition(free, ExecutionControl.until(sibling)) {
             assertFalse(scope.stop())
             assertEquals(sibling, scope.stop.deadline())
         }
@@ -74,10 +75,9 @@ class ConditionedQueryScopeTest {
         val clock = TestTimeSource()
         val deadline = clock.markNow() + 2.seconds
         val scope = ConditionedQueryScope(ExecutionControl.until(deadline))
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         clock += 3.seconds
 
-        scope.withCondition(condition, ExecutionControl.until(clock.markNow() + 10.seconds)) {
+        scope.withCondition(free, ExecutionControl.until(clock.markNow() + 10.seconds)) {
             assertTrue(scope.stop())
             assertEquals(deadline, scope.stop.deadline())
         }
@@ -90,9 +90,6 @@ class ConditionedQueryScopeTest {
         scope.close()
 
         assertTrue(scope.stop())
-        assertFailsWith<IllegalStateException> {
-            scope.withCondition(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never) {}
-        }
+        assertFailsWith<IllegalStateException> { scope.withCondition(free, ExecutionControl.Never) {} }
     }
 }

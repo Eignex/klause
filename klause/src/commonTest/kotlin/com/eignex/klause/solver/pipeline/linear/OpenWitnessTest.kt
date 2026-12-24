@@ -50,6 +50,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class OpenWitnessTest {
+    private fun realPoint(vararg values: BigFraction, bools: BooleanArray = BooleanArray(0)) = Sample(
+        bools,
+        LongArray(0),
+        reals = DoubleArray(values.size) { values[it].toDouble() },
+        exactReals = values.asList(),
+    )
+
+    private fun Sample.attachCertificateFor(source: Problem) {
+        val invocation = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
+        witnessCertificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(invocation, this, null))
+    }
+
     @Test
     fun `real absolute value should check the exact source magnitude before publication`() {
         val source = realProblem(
@@ -58,18 +70,8 @@ class OpenWitnessTest {
             realUpper = doubleArrayOf(2.0, 2.0),
         )
         val third = BigFraction.ofLong(3).reciprocal()
-        val valid = Sample(
-            BooleanArray(0),
-            LongArray(0),
-            reals = doubleArrayOf(-third.toDouble(), third.toDouble()),
-            exactReals = listOf(third.negated(), third),
-        )
-        val relaxed = Sample(
-            BooleanArray(0),
-            LongArray(0),
-            reals = doubleArrayOf(0.0, 1.0),
-            exactReals = listOf(BigFraction.ZERO, BigFraction.ONE),
-        )
+        val valid = realPoint(third.negated(), third)
+        val relaxed = realPoint(BigFraction.ZERO, BigFraction.ONE)
 
         assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, valid))
         assertIs<Verification.Rejected>(verifyOpenWitness(source, relaxed))
@@ -87,16 +89,8 @@ class OpenWitnessTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
-        val binding = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
-        val sample = Sample(
-            BooleanArray(0),
-            LongArray(0),
-            reals = doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        sample.witnessCertificate = EvidenceCertificate.published(
-            CompletedEnginePublication.Witness(binding, sample, null),
-        )
+        val sample = realPoint(BigFraction.ZERO)
+        sample.attachCertificateFor(source)
 
         val checked = openWitnessVerifier(source, null).verify(Candidate(sample, null))
 
@@ -141,14 +135,7 @@ class OpenWitnessTest {
             objective,
         )
         val third = BigFraction.ofLong(3).reciprocal()
-        val assignment = OpenTheoryAssignment.Sampled(
-            Sample(
-                BooleanArray(0),
-                LongArray(0),
-                reals = doubleArrayOf(third.toDouble()),
-                exactReals = listOf(third),
-            ),
-        )
+        val assignment = OpenTheoryAssignment.Sampled(realPoint(third))
 
         val sample = assignment.toSample(source, invocation)
 
@@ -211,9 +198,7 @@ class OpenWitnessTest {
     fun `a wide theory witness should be explicitly projected into local search windows`() {
         val wide = parseBigInt("9223372036854775808")
         val witness = Sample(BooleanArray(0), LongArray(0), exactInts = listOf(wide, bigIntOf(10) - wide))
-        val runtime = EngineInvocation(model.prepareExecutionPlan(), ModelIdentity.of(model))
-        val publication = CompletedEnginePublication.Witness(runtime, witness, null)
-        witness.witnessCertificate = EvidenceCertificate.published(publication)
+        witness.attachCertificateFor(model)
         val search = LocalSearchModel.open(model)
 
         val projected = inWindows(witness.copy(), search)
@@ -246,9 +231,7 @@ class OpenWitnessTest {
     fun `a copied witness from another model should be rejected by the source verifier`() {
         val candidate = sample(3, 7)
         val foreign = model.withFactors(model.factors)
-        val runtime = EngineInvocation(foreign.prepareExecutionPlan(), ModelIdentity.of(foreign))
-        val publication = CompletedEnginePublication.Witness(runtime, candidate, null)
-        candidate.witnessCertificate = EvidenceCertificate.published(publication)
+        candidate.attachCertificateFor(foreign)
 
         val verdict = openWitnessVerifier(model, null).verify(Candidate(candidate.copy(), null))
 
@@ -270,12 +253,7 @@ class OpenWitnessTest {
             Triple(false, BigFraction.ofLong(3), false),
         )
         for ((truth, value, accepted) in cases) {
-            val point = Sample(
-                booleanArrayOf(truth),
-                LongArray(0),
-                reals = doubleArrayOf(value.toDouble()),
-                exactReals = listOf(value),
-            )
+            val point = realPoint(value, bools = booleanArrayOf(truth))
             val verdict = openWitnessVerifier(source, null).verify(Candidate(point, null))
 
             if (accepted) assertIs<Verification.Accepted<*, *>>(verdict) else assertIs<Verification.Rejected>(verdict)
