@@ -6,7 +6,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
 import org.junit.runner.RunWith
@@ -68,7 +67,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
         val invocation = nativeInvocation()
         val options = ExecutionOptions(ExecutionOption.presolveMaxRounds(2))
 
-        if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR || invocation.canonicalPolynomial) {
+        if (invocation.executionKind == SourceExecutionKind.LINEAR || invocation.canonicalPolynomial) {
             assertEquals(2, SourceExecutionRequest(invocation, options).presolveConfig?.maxRounds)
         } else {
             assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }
@@ -80,7 +79,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
         val invocation = nativeInvocation()
         val options = ExecutionOptions(ExecutionOption.dryRunPresolve(true))
 
-        if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR && sourceText != null) {
+        if (invocation.executionKind == SourceExecutionKind.LINEAR && sourceText != null) {
             assertEquals(true, SourceExecutionRequest(invocation, options).prepareOnly)
         } else {
             assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }

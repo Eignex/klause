@@ -21,7 +21,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -107,7 +106,7 @@ class MpsModeLoadingTest {
 
         val text = captureStdout { session.output(context).onComplete(Verdict.UNSATISFIABLE) }
 
-        assertEquals(SourceExecutionKind.REFUTED, SourceSetup.executionKind(pipeline.invocation))
+        assertEquals(SourceExecutionKind.REFUTED, pipeline.invocation.executionKind)
         assertTrue("s UNSATISFIABLE" in text.lines(), text)
         assertTrue("MPS source scope=effective declaration defaults" in text, text)
     }
@@ -341,7 +340,7 @@ class MpsModeLoadingTest {
             val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
 
             val invocation = pipeline.invocation
-            assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+            assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             assertEquals(1, invocation.finiteShape().problem.numIntVars)
             assertEquals(exact, checkNotNull(invocation.source.semantics.effective.feasibilityTolerance).isExact)
         }
@@ -373,7 +372,7 @@ class MpsModeLoadingTest {
             val pipeline = MpsMode.newSession().loadLinear(mps)
 
             val original = pipeline.originalSource
-            assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(pipeline.invocation))
+            assertEquals(SourceExecutionKind.LINEAR, pipeline.invocation.executionKind)
             assertEquals(sense == "MAX", assertNotNull(original.objective).sense == ObjectiveSense.MAXIMIZE)
         }
     }
@@ -390,7 +389,7 @@ class MpsModeLoadingTest {
 
         assertNotNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.1)))))
         assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.2)))))
-        assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(pipeline.invocation))
+        assertEquals(SourceExecutionKind.FINITE, pipeline.invocation.executionKind)
     }
 
     @Test

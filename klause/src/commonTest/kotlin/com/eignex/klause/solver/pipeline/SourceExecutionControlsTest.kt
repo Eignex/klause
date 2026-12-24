@@ -20,8 +20,6 @@ import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
-import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -32,6 +30,8 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
+import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
@@ -256,7 +256,7 @@ class SourceExecutionControlsTest {
 
                 val request = SourceExecutionRequest(invocation, options)
 
-                assertEquals(expectedKind, SourceSetup.executionKind(invocation))
+                assertEquals(expectedKind, invocation.executionKind)
                 assertEquals(5000L, request.nodeBudget?.limit)
             }
         }
@@ -271,7 +271,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `open linear execution should reject malformed portfolio progress controls`() {
         val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.MIXED)
-        assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
 
         val failure = assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("portfolio-progress=invalid")))

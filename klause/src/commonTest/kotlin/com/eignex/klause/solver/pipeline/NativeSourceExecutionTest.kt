@@ -369,7 +369,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         assertEquals("2", point.intValue(0))
         assertNotNull(point.algebraicRealValue(0))
         assertSame(source, assertNotNull(invocation.preparedPlan).originalSource)
-        assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, invocation.executionKind)
         assertFailsWith<IllegalArgumentException> { invocation.finiteShape() }
     }
 

@@ -20,7 +20,6 @@ import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -457,13 +456,6 @@ object OpenTheoryPipeline {
             if (execution is OpenTheoryExecution.Optimize) execution.retainPublication(publication.latest)
         }.withSourceSemantics(semantics)
     }
-
-    /**
-     * Whether a source-bound descent can execute [request]'s objective without leaving the admitted theories.
-     * Complete affine source capture enables checked bounds, limits and source rays.
-     */
-    fun canMinimize(request: OpenTheoryRequest): Boolean = request.objective != null &&
-        request.preparedPlan.capabilities.admission(ExecutionStrategy.COMPLETE, ExecutionOperation.OPTIMIZE).runnable
 
     private fun integralMinimizer(request: OpenTheoryRequest, objective: LinearObjective): OpenTheoryMinimizer? {
         if (objective.realCoefficientValues.any { it != 0.0 } ||

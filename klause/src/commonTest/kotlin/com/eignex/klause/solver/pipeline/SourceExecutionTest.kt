@@ -299,7 +299,7 @@ class SourceExecutionTest {
         ).map { (kind, text) -> kind to admitSmt(text).source } + (SourceExecutionKind.LINEAR to freeIntegerSource())
         for ((kind, source) in sources) {
             val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
-            assertEquals(kind, SourceSetup.executionKind(invocation))
+            assertEquals(kind, invocation.executionKind)
 
             val failure = assertFailsWith<PipelineConfigException> {
                 SourceExecutionRequest(invocation, cores = 2)
@@ -479,7 +479,7 @@ class SourceExecutionTest {
                 }),
             ),
         )
-        assertEquals(SourceExecutionKind.HEURISTIC, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.HEURISTIC, invocation.executionKind)
 
         val result = execute<SourceExecutionResult.Linear>(
             SourceExecutionRequest(invocation, theory = TheoryParams(maxFlips = 32, randomSeed = 17)),

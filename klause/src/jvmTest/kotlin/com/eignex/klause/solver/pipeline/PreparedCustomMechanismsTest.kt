@@ -167,7 +167,7 @@ class PreparedCustomMechanismsTest(
             "$route $mechanisms $engine")
 
         var finiteSample: Sample? = null
-        val controls = if (SourceSetup.executionKind(invocation) == SourceExecutionKind.FINITE) ExecutionOptions()
+        val controls = if (invocation.executionKind == SourceExecutionKind.FINITE) ExecutionOptions()
         else ExecutionOptions(ExecutionOption.maxFlips(16L), ExecutionOption.maxInstructions(100000L),
             ExecutionOption.alnsIterations(4))
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation, controls),

@@ -77,7 +77,7 @@ class SourceExecutionOutputTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
-        assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
         val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()

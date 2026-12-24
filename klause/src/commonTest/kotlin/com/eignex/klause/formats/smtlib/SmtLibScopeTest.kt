@@ -3,7 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -115,7 +114,7 @@ class SmtLibScopeTest {
 
         val result = source.solveSource()
 
-        assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, invocation.executionKind)
         assertEquals("1", assertIs<OpenTheoryResult.Sat>(result).assignment
             .realValue(source.realVarNames.getValue("x")))
     }

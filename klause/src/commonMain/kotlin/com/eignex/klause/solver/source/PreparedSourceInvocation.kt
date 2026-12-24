@@ -162,3 +162,12 @@ internal fun PreparedSourceInvocation.containingDeadline(timeout: ExecutionContr
     val end = cancellation.deadline() ?: return ExecutionControl.Never
     return if (timeout.deadline() == end) ExecutionControl.Never else ExecutionControl.until(end)
 }
+
+// Companions decide their working model exactly, which a tolerance source admits only when the user requested its exact
+// tolerance envelope: numerical mode never reverts to exact.
+internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
+    get() = linearSource != null && arithmetic == SourceArithmetic.EXACT
+
+internal val PreparedSourceInvocation.requestsNumericalJointRepair: Boolean
+    get() = operation == ExecutionOperation.OPTIMIZE && arithmetic == SourceArithmetic.NUMERICAL &&
+        linearSource?.view?.model?.let { it.numIntVars + it.numBoolVars > 0 && it.numRealVars > 0 } == true
