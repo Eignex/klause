@@ -598,9 +598,10 @@ class CpSearchComponent(
             publish(SearchDecision.IntEqual(source, value), premise)
         }
         if (integers !is ComponentResult.Consistent) return integers
+        val deductions = result.deductions
         val minOffset = result.boolKeys.size + result.intKeys.size
-        val minima = publishFacts(result.intMinKeys, minOffset, cursor) { variable, index ->
-            val value = result.intMinValues[index]
+        val minima = publishFacts(deductions.intMinKeys, minOffset, cursor) { variable, index ->
+            val value = deductions.intMinValues[index]
             val source = sourceIntId(variable)
             if (context.intLowerBound(source)?.let { it >= value } == true) {
                 return@publishFacts ComponentResult.Consistent
@@ -610,8 +611,8 @@ class CpSearchComponent(
             publish(SearchDecision.IntAtLeast(source, value), premise)
         }
         if (minima !is ComponentResult.Consistent) return minima
-        return publishFacts(result.intMaxKeys, minOffset + result.intMinKeys.size, cursor) { variable, index ->
-            val value = result.intMaxValues[index]
+        return publishFacts(deductions.intMaxKeys, minOffset + deductions.intMinKeys.size, cursor) { variable, index ->
+            val value = deductions.intMaxValues[index]
             val source = sourceIntId(variable)
             if (context.intUpperBound(source)?.let { it <= value } == true) {
                 return@publishFacts ComponentResult.Consistent

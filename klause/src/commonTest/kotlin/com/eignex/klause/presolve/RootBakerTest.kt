@@ -293,7 +293,7 @@ class RootBakerTest {
             )
 
             val bounds = (0..1).map {
-                if (op == LinearOp.GE) result.intMinOrNullCompat(it) else result.intMaxOrNullCompat(it)
+                if (op == LinearOp.GE) result.deductions.intMinOrNull(it) else result.deductions.intMaxOrNull(it)
             }
             assertTrue(if (op == LinearOp.GE) 1L in bounds else 2L in bounds)
             assertEquals(if (op == LinearOp.GE) 1L else 2L, budget.probeCalls)
@@ -321,7 +321,7 @@ class RootBakerTest {
 
         val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeIntHoles = true)))
 
-        assertEquals(listOf(1L), result.intHoleValues.toList())
+        assertEquals(listOf(1L), result.deductions.intHoleValues.toList())
         assertEquals(reference.probeCalls + 1L, budget.probeCalls)
         assertEquals(reference.rootPropagationWork, budget.rootPropagationWork)
         assertTrue(token())
@@ -384,8 +384,8 @@ class RootBakerTest {
 
         val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeIntHoles = true)))
 
-        assertEquals(1L, result.intMinOrNullCompat(0))
-        assertEquals(1L, result.intMinOrNullCompat(1))
+        assertEquals(1L, result.deductions.intMinOrNull(0))
+        assertEquals(1L, result.deductions.intMinOrNull(1))
         assertEquals(2L, budget.probeCalls)
         assertEquals(0L, budget.remaining())
     }
@@ -410,7 +410,7 @@ class RootBakerTest {
             RootBaker.bake(problem, BakeConfig(probeFailedLiterals = true)),
         )
 
-        assertEquals(1L, result.intMinOrNullCompat(0))
+        assertEquals(1L, result.deductions.intMinOrNull(0))
         assertEquals(null, result.boolValueOrNull(0))
         assertEquals(1L, budget.probeCalls)
     }
@@ -471,8 +471,8 @@ class RootBakerTest {
             ),
         )
         val baked = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
-        assertEquals(1L, baked.intMinOrNullCompat(0))
-        assertEquals(1L, baked.intMinOrNullCompat(1))
+        assertEquals(1L, baked.deductions.intMinOrNull(0))
+        assertEquals(1L, baked.deductions.intMinOrNull(1))
     }
 
     @Test
@@ -507,11 +507,11 @@ class RootBakerTest {
             ),
         )
         val unbounded = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
-        assertEquals(1L, unbounded.intMaxOrNullCompat(0))
+        assertEquals(1L, unbounded.deductions.intMaxOrNull(0))
         val capped = assertIs<PropagationResult.Implied>(
             bake(p, BakeConfig(probeIntBounds = true, probeBudgetPerVar = 1)),
         )
-        assertEquals(3L, capped.intMaxOrNullCompat(0) ?: 3L)
+        assertEquals(3L, capped.deductions.intMaxOrNull(0) ?: 3L)
     }
 
     @Test

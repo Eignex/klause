@@ -28,7 +28,7 @@ class RootPropagationTest {
 
             val result = implied(problem.propagate(assumptions))
 
-            assertEquals(emptyList(), result.intSetKeys.toList())
+            assertEquals(emptyList(), result.deductions.intSetKeys.toList())
         }
     }
 
@@ -45,9 +45,9 @@ class RootPropagationTest {
 
             val result = implied(problem.propagate())
 
-            assertEquals(listOf(0), result.intSetKeys.toList())
-            assertEquals(values.toList(), result.intSetValues.toList())
-            assertEquals(0, result.intHoleValues.size)
+            assertEquals(listOf(0), result.deductions.intSetKeys.toList())
+            assertEquals(values.toList(), result.deductions.intSetValues.toList())
+            assertEquals(0, result.deductions.intHoleValues.size)
         }
     }
 
@@ -105,8 +105,8 @@ class RootPropagationTest {
 
         val r = implied(p.propagate())
 
-        assertEquals(3L, r.intMaxOrNullCompat(0))
-        assertEquals(3L, r.intMaxOrNullCompat(1))
+        assertEquals(3L, r.deductions.intMaxOrNull(0))
+        assertEquals(3L, r.deductions.intMaxOrNull(1))
     }
 
     @Test

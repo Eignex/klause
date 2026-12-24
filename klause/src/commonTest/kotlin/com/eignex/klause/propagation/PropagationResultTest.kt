@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solution.DeducedRestrictions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -7,14 +8,16 @@ import kotlin.test.assertIs
 
 class PropagationResultTest {
     private fun setOf(v: Int, survivors: LongArray): PropagationResult.Implied = PropagationResult.Implied(
-        intSetKeys = intArrayOf(v),
-        intSetOffsets = intArrayOf(0, survivors.size),
-        intSetValues = survivors,
+        deductions = DeducedRestrictions(
+            intSetKeys = intArrayOf(v),
+            intSetOffsets = intArrayOf(0, survivors.size),
+            intSetValues = survivors,
+        ),
     )
 
     private fun sets(i: PropagationResult.Implied): Map<Int, List<Long>> {
         val m = HashMap<Int, List<Long>>()
-        i.forEachIntSet { id, survivors -> m[id] = survivors.toList() }
+        i.deductions.forEachIntSet { id, survivors -> m[id] = survivors.toList() }
         return m
     }
 
@@ -62,8 +65,8 @@ class PropagationResultTest {
             PropagationResult.Implied.EMPTY.withMin(2, 3).merge(PropagationResult.Implied.EMPTY.withMax(2, 3)),
         )
         assertEquals(3L, fromBounds.intValueOrNull(2))
-        assertEquals(null, fromBounds.intMinOrNullCompat(2))
-        assertEquals(null, fromBounds.intMaxOrNullCompat(2))
+        assertEquals(null, fromBounds.deductions.intMinOrNull(2))
+        assertEquals(null, fromBounds.deductions.intMaxOrNull(2))
 
         val fromSet = assertIs<PropagationResult.Implied>(
             setOf(2, longArrayOf(1, 3, 5)).merge(PropagationResult.Implied.EMPTY.withMin(2, 2).withMax(2, 4)),
@@ -80,8 +83,8 @@ class PropagationResultTest {
 
         val merged = assertIs<PropagationResult.Implied>(left.merge(right))
 
-        assertContentEquals(intArrayOf(0, 2, 2, 7, 7), merged.intHoleVarIds)
-        assertContentEquals(longArrayOf(0, -1, 3, Long.MIN_VALUE, Long.MAX_VALUE), merged.intHoleValues)
+        assertContentEquals(intArrayOf(0, 2, 2, 7, 7), merged.deductions.intHoleVarIds)
+        assertContentEquals(longArrayOf(0, -1, 3, Long.MIN_VALUE, Long.MAX_VALUE), merged.deductions.intHoleValues)
     }
 
     @Test
@@ -90,8 +93,8 @@ class PropagationResultTest {
 
         val extended = original.withHole(2, 3).withHole(2, 4)
 
-        assertContentEquals(longArrayOf(4), original.intHoleValues)
-        assertContentEquals(longArrayOf(3, 4), extended.intHoleValues)
+        assertContentEquals(longArrayOf(4), original.deductions.intHoleValues)
+        assertContentEquals(longArrayOf(3, 4), extended.deductions.intHoleValues)
     }
 
     @Test
@@ -101,8 +104,8 @@ class PropagationResultTest {
 
         for (result in listOf(holes.merge(pinTwo), pinTwo.merge(holes))) {
             val merged = assertIs<PropagationResult.Implied>(result)
-            assertContentEquals(intArrayOf(7), merged.intHoleVarIds)
-            assertContentEquals(longArrayOf(3), merged.intHoleValues)
+            assertContentEquals(intArrayOf(7), merged.deductions.intHoleVarIds)
+            assertContentEquals(longArrayOf(3), merged.deductions.intHoleValues)
         }
     }
 

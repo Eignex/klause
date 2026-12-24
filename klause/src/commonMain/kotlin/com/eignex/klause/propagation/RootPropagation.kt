@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray
@@ -127,15 +128,7 @@ private sealed interface RootPropagationCapture {
                 boolValues = pins,
                 intKeys = integers.intKeys,
                 intValues = integers.intValues,
-                intMinKeys = integers.intMinKeys,
-                intMinValues = integers.intMinValues,
-                intMaxKeys = integers.intMaxKeys,
-                intMaxValues = integers.intMaxValues,
-                intHoleVarIds = integers.intHoleVarIds,
-                intHoleValues = integers.intHoleValues,
-                intSetKeys = integers.intSetKeys,
-                intSetOffsets = integers.intSetOffsets,
-                intSetValues = integers.intSetValues,
+                deductions = integers.deductions,
             )
         }
 
@@ -225,15 +218,17 @@ private fun PropagationState.rootIntDeductions(assumptions: Assumptions): Propag
         boolValues = emptyBooleanArray(),
         intKeys = intKeys.toIntArray(),
         intValues = intValues.toLongArray(),
-        intMinKeys = intMinKeys.toIntArray(),
-        intMinValues = intMinValues.toLongArray(),
-        intMaxKeys = intMaxKeys.toIntArray(),
-        intMaxValues = intMaxValues.toLongArray(),
-        intHoleVarIds = intHoleIds.toIntArray(),
-        intHoleValues = intHoleValues.toLongArray(),
-        intSetKeys = intSetKeys.toIntArray(),
-        intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
-        intSetValues = intSetValues.toLongArray(),
+        deductions = DeducedRestrictions(
+            intMinKeys = intMinKeys.toIntArray(),
+            intMinValues = intMinValues.toLongArray(),
+            intMaxKeys = intMaxKeys.toIntArray(),
+            intMaxValues = intMaxValues.toLongArray(),
+            intHoleVarIds = intHoleIds.toIntArray(),
+            intHoleValues = intHoleValues.toLongArray(),
+            intSetKeys = intSetKeys.toIntArray(),
+            intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
+            intSetValues = intSetValues.toLongArray(),
+        ),
     )
 }
 

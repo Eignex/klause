@@ -203,10 +203,10 @@ internal object Probing {
     }
 
     private fun impliedMin(implied: PropagationResult.Implied, i: Int): Long? =
-        implied.intValueOrNull(i) ?: implied.intMinOrNullCompat(i)
+        implied.intValueOrNull(i) ?: implied.deductions.intMinOrNull(i)
 
     private fun impliedMax(implied: PropagationResult.Implied, i: Int): Long? =
-        implied.intValueOrNull(i) ?: implied.intMaxOrNullCompat(i)
+        implied.intValueOrNull(i) ?: implied.deductions.intMaxOrNull(i)
 }
 
 internal sealed interface LocalProbeView {

@@ -180,8 +180,9 @@ internal class BacktrackBrancher(
 
     fun onPropagation(implied: PropagationResult.Implied) {
         variables.onPropagation(implied)
-        val count = implied.numBools + implied.numInts + implied.intMinKeys.size + implied.intMaxKeys.size +
-            implied.intHoleVarIds.size + implied.intSetKeys.size
+        val deductions = implied.deductions
+        val count = implied.numBools + implied.numInts + deductions.intMinKeys.size + deductions.intMaxKeys.size +
+            deductions.intHoleVarIds.size + deductions.intSetKeys.size
         sink?.search?.observePropagation(count.toLong())
     }
 

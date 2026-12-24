@@ -88,7 +88,7 @@ class CpSearchComponentTest {
                 val cp = CpSearchComponent(native, mapping)
                 var observed: PropagationResult.Implied? = null
                 cp.propagationObserver = {
-                    if (it.intMinKeys.isNotEmpty() || it.intMaxKeys.isNotEmpty()) observed = it
+                    if (it.deductions.intMinKeys.isNotEmpty() || it.deductions.intMaxKeys.isNotEmpty()) observed = it
                 }
                 val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
                 assertIs<ComponentResult.Consistent>(shared.initialize())
@@ -102,7 +102,7 @@ class CpSearchComponentTest {
                     assertIs<ComponentResult.Consistent>(shared.publish(bound, SearchAtomPremise.Unavailable))
                 }
                 val budget = result.boolKeys.size + result.intKeys.size +
-                    result.intMinKeys.size + result.intMaxKeys.size
+                    result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
                 val before = native.work
 
                 val publication = cp.publish(result, shared)
@@ -127,7 +127,8 @@ class CpSearchComponentTest {
         observed = null
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         val result = assertNotNull(observed)
-        val budget = result.boolKeys.size + result.intKeys.size + result.intMinKeys.size + result.intMaxKeys.size
+        val budget = result.boolKeys.size + result.intKeys.size +
+            result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
         val before = native.work
 
         val publication = cp.publish(result, shared)

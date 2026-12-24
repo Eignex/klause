@@ -50,7 +50,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntMin { v, lo ->
+        result.deductions.forEachIntMin { v, lo ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] >= lo,
@@ -58,7 +58,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntMax { v, hi ->
+        result.deductions.forEachIntMax { v, hi ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] <= hi,
@@ -66,7 +66,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntHole { v, value ->
+        result.deductions.forEachIntHole { v, value ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] != value,
