@@ -66,13 +66,9 @@ internal class CorpusStore(private val root: File, private val workspace: File =
         if (!Files.isRegularFile(copy, NOFOLLOW_LINKS)) {
             Files.createDirectories(copy.parent)
             require(copy.parent.toRealPath().startsWith(view.toPath().toRealPath()))
-            val staging = Files.createTempFile(copy.parent, ".member-", ".partial")
-            try {
+            CorpusFiles.replace(copy.toFile(), ".member-", ".partial") { staging ->
                 Files.delete(staging)
                 linkOrCopy(target, staging)
-                Files.move(staging, copy, ATOMIC_MOVE)
-            } finally {
-                Files.deleteIfExists(staging)
             }
         }
         copy.toFile()

@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.source.CorpusFiles
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -9,8 +10,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 internal class CompilerInputReceipts(
     private val directory: Path,
@@ -76,14 +75,7 @@ internal class CompilerInputReceipts(
                     if (buffer.size() > MAX_BYTES) return
                 }
             }
-            Files.createDirectories(directory)
-            val pending = Files.createTempFile(directory, ".compiler-", ".tmp")
-            try {
-                Files.write(pending, buffer.toByteArray())
-                Files.move(pending, path, ATOMIC_MOVE, REPLACE_EXISTING)
-            } finally {
-                Files.deleteIfExists(pending)
-            }
+            CorpusFiles.replace(path.toFile(), ".compiler-") { Files.write(it, buffer.toByteArray()) }
         } catch (_: IOException) {
             // Missing receipts only cost a new hash; they never establish input identity.
         }

@@ -2,7 +2,6 @@ package com.eignex.klause.bench.source
 
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -11,22 +10,9 @@ internal object MpsFeasibility {
         val transformed = transform(CorpusFiles.readText(source))
         val hash = MessageDigest.getInstance("SHA-256").digest(transformed.toByteArray())
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
-        val directory = File(CorpusFetcher.cacheRoot, ".mps-feasibility").also { it.mkdirs() }
+        val directory = File(CorpusFetcher.cacheRoot, ".mps-feasibility")
         return File(directory, "$hash.mps").also { file ->
-            if (!file.isFile) {
-                val pending = Files.createTempFile(directory.toPath(), "mps-", ".tmp")
-                try {
-                    Files.writeString(pending, transformed)
-                    Files.move(
-                        pending,
-                        file.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                } finally {
-                    Files.deleteIfExists(pending)
-                }
-            }
+            if (!file.isFile) CorpusFiles.replace(file, "mps-") { Files.writeString(it, transformed) }
         }
     }
 

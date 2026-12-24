@@ -16,7 +16,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -241,13 +240,9 @@ internal object LabInputs {
         if (Files.isRegularFile(target, NOFOLLOW_LINKS) && runCatching { checksum(target) }.getOrNull() == sha256) {
             return false
         }
-        val pending = Files.createTempFile(target.parent, ".input-", suffix)
-        try {
+        CorpusFiles.replace(target.toFile(), ".input-", suffix) { pending ->
             Files.copy(content, pending, REPLACE_EXISTING)
             require(checksum(pending) == sha256) { "Input changed while staging: $target" }
-            Files.move(pending, target, ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
         return true
     }
