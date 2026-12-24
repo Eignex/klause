@@ -4,6 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.compile.compile
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -22,8 +24,10 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ScoringCapability
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.numericalSourceTolerance
@@ -59,6 +63,7 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BIG_ONE
@@ -336,6 +341,51 @@ class SourceStrategyTest {
     }
 
     @Test
+    fun `finite affine optimization should state the minimized bound that closed its gap`() {
+        val source = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = Array(4) { IntDomain(0, 1) },
+            factors = listOf(0 to 1, 1 to 2, 0 to 2).map { (first, second) ->
+                Linear(intArrayOf(1, 1), intArrayOf(first, second), LinearOp.GE, 1)
+            },
+            semantics = SourceSemantics(SourceFormat.IR,
+                optimalityTolerance = OptimalityTolerance(SemanticRational.ofLong(17))).resolve(),
+        )
+        val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+            randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
+        )))
+
+        val execution = BacktrackSolver.source(source).optimizeOpen(
+            LinearObjective(intCoefficients = longArrayOf(-10, -12, -14, 0)), params, sense = ObjectiveSense.MAXIMIZE,
+        )
+
+        // The search starts at a cost of 36, and the least cost of 22 is within 17 of it. The free last column keeps
+        // that least cost at an open node, where the gap prunes it.
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(listOf(36L, 22L).map(BigFraction::ofLong), listOf(optimum.value, optimum.gapBound))
+    }
+
+    @Test
+    fun `finite affine optimization should report a timeout that trips while its root is propagated`() {
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), IntDomain(0, 2))
+        var expired = false
+        val providers = FactorProjectionProviders(
+            propagation = PropagationProjectionProvider {
+                inertPropagation("The original source is checked at complete points.") { expired = true }
+            },
+        )
+
+        val execution = BacktrackSolver.source(source).withProjectionProviders(providers).optimizeOpen(
+            LinearObjective(intCoefficients = longArrayOf(1)),
+            PolynomialTheoryParams(timeout = ExecutionControl { expired }),
+        )
+
+        val result = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(TerminationReason.Timeout, result.reason)
+    }
+
+    @Test
     fun `affine optimization should retain a source preparation refutation`() {
         val source = openInteger(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
@@ -500,6 +550,16 @@ class SourceStrategyTest {
 
         assertTrue(assertIs<OpenTheoryResult.Sat>(complete).assignment.boolValue(0))
         assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(local).reason)
+    }
+
+    @Test
+    fun `a selected engine should report a scorer refusal as unsupported`() {
+        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
+        val providers = FactorProjectionProviders(scoring = ScoringProjectionProvider { null })
+
+        val result = BacktrackSolver.source(source).withProjectionProviders(providers).solve(FiniteEngine.LOCAL_SEARCH)
+
+        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result).reason)
     }
 
     @Test
