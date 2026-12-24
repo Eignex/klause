@@ -73,8 +73,7 @@ class LinearAuthorityCaptureTest {
         assertEquals(scope, record.generationScope)
         assertEquals(child.scope, record.context.scope)
         assertEquals(child.scope, record.numeric.scope)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(child.withLinearAuthority()).verify(assertNotNull(record.bound)))
+        child.assertAccepts(assertNotNull(record.bound))
     }
 
     @Test

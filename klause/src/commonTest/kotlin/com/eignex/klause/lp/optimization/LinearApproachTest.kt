@@ -35,35 +35,28 @@ class LinearApproachTest {
         mapOf("positive" to premise(0L, real to -1L, strict = true)),
         mapOf(real to BigFraction.ONE),
     ).withLinearAuthority()
+    private val endpoint =
+        Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
 
-    @Test
-    fun `strict global bound and feasible segment should certify an unattained infimum`() {
+    // Claims the limit at `endpoint` from the feasible point one.
+    private fun approach(scope: SourceScope): SourceEvidence {
         val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
+        return SourceEvidence(
             scope,
             SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
             LinearApproach(endpoint, SourceDerivation.Premise("positive")),
         )
+    }
 
-        val checked = SourceEvidenceVerifier(source).verify(evidence)
+    @Test
+    fun `strict global bound and feasible segment should certify an unattained infimum`() {
+        val checked = SourceEvidenceVerifier(source).verify(approach(scope))
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
     @Test
     fun `closure endpoint should not be an attained source optimum`() {
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
         val evidence = SourceEvidence(
             scope,
             SourceClaim.Optimal(endpoint, SourceValue.Rational(BigFraction.ZERO)),
@@ -110,20 +103,8 @@ class LinearApproachTest {
             source.premises,
             source.objective,
         ).withLinearAuthority()
-        val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
-            restrictedScope,
-            SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
-            LinearApproach(endpoint, SourceDerivation.Premise("positive")),
-        )
 
-        val checked = SourceEvidenceVerifier(restricted).verify(evidence)
+        val checked = SourceEvidenceVerifier(restricted).verify(approach(restrictedScope))
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -162,20 +143,7 @@ class LinearApproachTest {
 
     @Test
     fun `cancelled approach check should withhold the limit`() {
-        val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
-            LinearApproach(endpoint, SourceDerivation.Premise("positive")),
-        )
-
-        val checked = SourceEvidenceVerifier(source).verify(evidence, ExecutionControl { true })
+        val checked = SourceEvidenceVerifier(source).verify(approach(scope), ExecutionControl { true })
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }

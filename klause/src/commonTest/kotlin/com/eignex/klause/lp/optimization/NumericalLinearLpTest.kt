@@ -20,6 +20,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class NumericalLinearLpTest {
+    private val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
+    private val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
+    private val packingRows = listOf(
+        exactRow(20L, 0 to 1L, 1 to 2L, 2 to 3L, 3 to 4L),
+        exactRow(12L, 0 to 3L, 1 to 1L, 2 to 2L),
+        exactRow(15L, 1 to 2L, 2 to 3L, 3 to 1L),
+    )
+
+    // Solves `packingRows` under a policy whose own floating allowance ends after one iteration.
+    private fun barelyFundedLp(budget: SourceLpBudget) = NumericalLinearLp(
+        List(4) {
+            ExactLpColumn(ExactLpBounds(zero, ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))), integral = false)
+        },
+        listOf(-3L, -2L, -4L, -5L).map { BigFraction.ofLong(it) },
+        budget,
+        SparseSourceLpPolicy(
+            floating = LpFloatAllowance(work = 1L, iterations = 1),
+            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+        ),
+    )
+
     @Test
     fun `a full grant below admission work stops the query`() {
         val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
@@ -38,8 +59,6 @@ class NumericalLinearLpTest {
 
     @Test
     fun `a renewed grant completes the same pinned relaxation`() {
-        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
-        val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
         val columns = listOf(ExactLpColumn(ExactLpBounds(zero, one), integral = false))
         val rows = emptyList<ExactRationalInequality>()
         val bounds = listOf(LpBoundAssertion(0, false, one, 0, 1))
@@ -64,17 +83,9 @@ class NumericalLinearLpTest {
 
     @Test
     fun `repeated non-growing grants stop instead of looping on bounds preparation`() {
-        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
-        val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
         val count = 128
         val columns = List(count) { ExactLpColumn(ExactLpBounds(zero, one), integral = false) }
-        val rows = List(count / 2) { i ->
-            ExactRationalInequality(
-                intArrayOf(i * 2, i * 2 + 1),
-                listOf(BigFraction.ONE, BigFraction.ONE),
-                BigFraction.ONE,
-            )
-        }
+        val rows = List(count / 2) { i -> exactRow(1L, i * 2 to 1L, i * 2 + 1 to 1L) }
         val bounds = List(count) { i -> LpBoundAssertion(i, false, zero, 0, i + 1) }
         val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
         val budget = SourceLpBudget(maxOperations = 16, funding = funding)
@@ -104,12 +115,8 @@ class NumericalLinearLpTest {
 
     @Test
     fun `root cuts close the gap of a half integral packing row`() {
-        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
-        val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
         val columns = List(2) { ExactLpColumn(ExactLpBounds(zero, one), integral = true) }
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ofLong(2L) }, BigFraction.ofLong(3L)),
-        )
+        val rows = listOf(exactRow(3L, 0 to 2L, 1 to 2L))
 
         NumericalLinearLp(columns, List(2) { BigFraction.MINUS_ONE }, SourceLpBudget()).use { lp ->
             val initial = assertIs<NumericalLinearLpResult.Optimal>(
@@ -126,38 +133,10 @@ class NumericalLinearLpTest {
 
     @Test
     fun `one-shot solve should fund float allowance beyond policy floating defaults`() {
-        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
-        val ten = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))
-        val columns = List(4) { ExactLpColumn(ExactLpBounds(zero, ten), integral = false) }
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2, 3),
-                listOf(BigFraction.ONE, BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ofLong(4L)),
-                BigFraction.ofLong(20L),
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ofLong(3L), BigFraction.ONE, BigFraction.ofLong(2L)),
-                BigFraction.ofLong(12L),
-            ),
-            ExactRationalInequality(
-                intArrayOf(1, 2, 3),
-                listOf(BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ONE),
-                BigFraction.ofLong(15L),
-            ),
-        )
-        val costs = listOf(
-            BigFraction.ofLong(-3L), BigFraction.ofLong(-2L), BigFraction.ofLong(-4L), BigFraction.ofLong(-5L),
-        )
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
-        val budget = SourceLpBudget(maxOperations = 4, funding = funding)
-        val smallPolicy = SparseSourceLpPolicy(
-            floating = LpFloatAllowance(work = 1L, iterations = 1),
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
-        )
 
-        val result = NumericalLinearLp(columns, costs, budget, smallPolicy).use { lp ->
-            lp.solve(rows, emptyList(), ExecutionControl.Never)
+        val result = barelyFundedLp(SourceLpBudget(maxOperations = 4, funding = funding)).use { lp ->
+            lp.solve(packingRows, emptyList(), ExecutionControl.Never)
         }
 
         assertIs<NumericalLinearLpResult.Optimal>(result)
@@ -165,44 +144,16 @@ class NumericalLinearLpTest {
 
     @Test
     fun `resumable advance should fund float allowance across slices beyond policy floating defaults`() {
-        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
-        val ten = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))
-        val columns = List(4) { ExactLpColumn(ExactLpBounds(zero, ten), integral = false) }
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2, 3),
-                listOf(BigFraction.ONE, BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ofLong(4L)),
-                BigFraction.ofLong(20L),
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ofLong(3L), BigFraction.ONE, BigFraction.ofLong(2L)),
-                BigFraction.ofLong(12L),
-            ),
-            ExactRationalInequality(
-                intArrayOf(1, 2, 3),
-                listOf(BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ONE),
-                BigFraction.ofLong(15L),
-            ),
-        )
-        val costs = listOf(
-            BigFraction.ofLong(-3L), BigFraction.ofLong(-2L), BigFraction.ofLong(-4L), BigFraction.ofLong(-5L),
-        )
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
-        val budget = SourceLpBudget(maxOperations = 8, funding = funding)
-        val smallPolicy = SparseSourceLpPolicy(
-            floating = LpFloatAllowance(work = 1L, iterations = 1),
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
-        )
         val sliceWork = 2L * SOURCE_LP_ADMISSION_WORK + 5_000L
 
-        val result = NumericalLinearLp(columns, costs, budget, smallPolicy).use { lp ->
+        val result = barelyFundedLp(SourceLpBudget(maxOperations = 8, funding = funding)).use { lp ->
             var last: NumericalLinearLpResult = NumericalLinearLpResult.Paused
             var attempts = 0
             while (last == NumericalLinearLpResult.Paused && attempts < 20) {
                 attempts++
                 last = funding.withinWorkAllowance(sliceWork) {
-                    lp.advance(rows, emptyList(), ExecutionControl.Never, sliceWork, false)
+                    lp.advance(packingRows, emptyList(), ExecutionControl.Never, sliceWork, false)
                 }
             }
             last

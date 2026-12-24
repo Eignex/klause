@@ -71,8 +71,7 @@ class LinearActiveRowsTest {
 
         val evidence = assertNotNull(result.evidence)
         assertEquals(SourceClaim.Refutation, evidence.claim)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence))
+        source.assertAccepts(evidence)
     }
 
     @Test
