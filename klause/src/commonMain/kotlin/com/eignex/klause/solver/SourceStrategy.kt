@@ -63,7 +63,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.reserveWork
 
 /**
- * Source-aware strategy selected by [BacktrackSolver.source] or [LocalSearchSolver.source].
+ * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
  * Each operation arranges shared preparation and exact completion over [source], with private invocation state.
  * Published coordinates retain the source namespaces, including exact continuous and wide integer values.
  * The source arrays and factor payloads are borrowed read-only for this strategy's lifetime.

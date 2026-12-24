@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

@@ -31,6 +31,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
+import com.eignex.klause.solver.source
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 

@@ -18,6 +18,7 @@ import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.source
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
