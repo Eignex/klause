@@ -27,9 +27,10 @@ internal fun checkIndependentComponents(
     val stop = shared.cancellation.includingStop(shared.timeout)
     var stats = SolveStats.EMPTY
     val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
-    for (component in components) {
+    for ((index, component) in components.withIndex()) {
         if (stop()) break
-        val result = OpenTheoryPipeline.engineFor(component.request).solve(shared)
+        val controls = shared.shortenDeadline(1.0 / (components.size + 1 - index))
+        val result = OpenTheoryPipeline.engineFor(component.request).solve(controls)
         stats = stats.mergedWith(result.stats)
         if (result is OpenTheoryResult.Unsat) {
             stats = stats.copy(run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds))
@@ -123,3 +124,9 @@ internal fun TheoryParams.independentShare(parts: Int): TheoryParams {
         sourceLpOperations = if (sourceLpOperations == Int.MAX_VALUE) Int.MAX_VALUE else sourceLpOperations / parts,
     )
 }
+
+internal fun TheoryParams.shortenDeadline(fraction: Double): TheoryParams =
+    if (fraction >= 1.0) this else copy(
+        cancellation = cancellation.shorten(fraction),
+        timeout = timeout.shorten(fraction),
+    )
