@@ -38,7 +38,7 @@ import kotlin.test.assertTrue
 class SpatialBnbTest {
 
     private fun strictlyPositiveAndEqualTo(value: Double) = SpatialExpressionGraph(
-        columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0)),
+        columns = listOf(real("x", 0.0, 10.0)),
         linearRows = listOf(
             SpatialLinearRow(
                 columns = intArrayOf(0),
@@ -67,34 +67,44 @@ class SpatialBnbTest {
         intArrayOf(column), doubleArrayOf(1.0), lower = lower, upper = upper, readsSlack = true, exactRowAbsTol = slack,
     )
 
-    private fun relaxationOptimum(objective: Double, primal: DoubleArray, iterations: Int = 1) =
-        BnbNodeLpResult.Optimal(
-            objective = objective,
-            certifiedBound = objective,
-            exactBound = null,
-            primal = primal,
-            duals = DoubleArray(0),
-            basis = null,
-            iterations = iterations,
-        )
+    private fun real(name: String, lower: Double, upper: Double) =
+        SpatialColumnSpec(name, BnbColumnKind.REAL, lower, upper)
+
+    private val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+
+    // Accepts a point at the objective `value` gives it and rejects one without.
+    private fun accepting(exact: Boolean = true, value: (DoubleArray) -> Double?) =
+        SpatialWitnessChecker { point, _, _ ->
+            when (val objective = value(point)) {
+                null -> SpatialWitnessOutcome.Rejected
+                else -> SpatialWitnessOutcome.Accepted(
+                    objective, if (exact) BigFraction.ofDouble(objective) else null, point.copyOf(),
+                )
+            }
+        }
+
+    private fun openAdapter(
+        graph: SpatialExpressionGraph,
+        config: SpatialBnbConfig,
+        checker: SpatialWitnessChecker,
+        session: PropagationSession? = null,
+        exactArithmetic: TranscendentalArithmetic? = null,
+    ) = requireNotNull(
+        SpatialBnbAdapter.open(graph, config, checker, session = session, exactArithmetic = exactArithmetic),
+    )
+
+    private val tightPruning = BnbConfig(boundPruningTolerance = 1e-7)
 
     private fun assertOneTangentRound(
         graph: SpatialExpressionGraph,
         checker: SpatialWitnessChecker,
         relaxed: BnbNodeLpResult.Optimal,
     ) {
-        val root = BnbNode(
-            id = 0, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
-            adapterState = null,
-        )
+        val root = rootNode(id = 0L)
 
         var singleRoundPolls = 0
-        requireNotNull(
-            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1), checker),
-        ).use { adapter ->
+        val singleRound = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1)
+        openAdapter(graph, singleRound, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val outcome = adapter.checkPrimalPoint(
                 root,
@@ -108,9 +118,8 @@ class SpatialBnbTest {
         }
 
         var polls = 0
-        requireNotNull(
-            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3), checker),
-        ).use { adapter ->
+        val threeRounds = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3)
+        openAdapter(graph, threeRounds, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val outcome = adapter.checkPrimalPoint(root, relaxed, ExecutionControl { ++polls > singleRoundPolls })
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
@@ -122,11 +131,7 @@ class SpatialBnbTest {
         // Minimize z = x * y subject to x in [-2, 3], y in [-1, 2], x + y <= 2.
         // Minimum is at x = -2, y = 2 -> z = -4.
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 3.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, -1.0, 2.0),
-                SpatialColumnSpec("z", BnbColumnKind.REAL, -10.0, 10.0),
-            ),
+            columns = listOf(real("x", -2.0, 3.0), real("y", -1.0, 2.0), real("z", -10.0, 10.0)),
             linearRows = listOf(
                 SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 2.0),
             ),
@@ -136,26 +141,17 @@ class SpatialBnbTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
         )
         val tol = 1e-6
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
-            val z = pt[2]
-            if (x in (-2.0 - tol)..(3.0 + tol) &&
-                y in (-1.0 - tol)..(2.0 + tol) &&
-                x + y <= 2.0 + tol &&
-                abs(z - x * y) <= tol
-            ) {
-                SpatialWitnessOutcome.Accepted(z, BigFraction.ofDouble(z), pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
+        val checker = accepting { (x, y, z) ->
+            z.takeIf {
+                x in (-2.0 - tol)..(3.0 + tol) &&
+                    y in (-1.0 - tol)..(2.0 + tol) &&
+                    x + y <= 2.0 + tol &&
+                    abs(z - x * y) <= tol
             }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - (-4.0)) <= 1e-3, "expected -4.0, got ${opt.objective}")
         }
     }
@@ -164,10 +160,7 @@ class SpatialBnbTest {
     fun `spatial bnb solves nonconvex cosine minimization over bounded interval`() {
         // Minimize y = cos(x) for x in [0, 4]. Global minimum is -1 at x = pi.
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 4.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, -1.0, 1.0),
-            ),
+            columns = listOf(real("x", 0.0, 4.0), real("y", -1.0, 1.0)),
             linearRows = emptyList(),
             ops = listOf(
                 SpatialOpNode(0, NonlinearOperator.Cos, intArrayOf(0), 1),
@@ -175,21 +168,12 @@ class SpatialBnbTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
         val tol = 1e-6
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
-            if (x in (-tol)..(4.0 + tol) && abs(y - cos(x)) <= tol) {
-                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+        val checker = accepting { (x, y) ->
+            y.takeIf { x in (-tol)..(4.0 + tol) && abs(y - cos(x)) <= tol }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - (-1.0)) <= 2e-3, "expected -1.0, got ${opt.objective}")
             assertTrue(it.spatialSplits > 0L, "expected spatial splits on cosine interval")
         }
@@ -203,9 +187,9 @@ class SpatialBnbTest {
         // Combined with 5 unfixed integer variables z_0..z_4 in [0, 10] with fractional LP point 2*z0 + 2*z1 >= 1:
         // spatial branching splits x or y at 0 without waiting to enumerate 11^5 integer tuples.
         val cols = ArrayList<SpatialColumnSpec>()
-        cols.add(SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 2.0))
-        cols.add(SpatialColumnSpec("y", BnbColumnKind.REAL, -2.0, 2.0))
-        cols.add(SpatialColumnSpec("w", BnbColumnKind.REAL, -4.0, -0.5))
+        cols.add(real("x", -2.0, 2.0))
+        cols.add(real("y", -2.0, 2.0))
+        cols.add(real("w", -4.0, -0.5))
         for (i in 0 until 5) {
             cols.add(SpatialColumnSpec("z$i", BnbColumnKind.INTEGER, 0.0, 10.0))
         }
@@ -219,11 +203,9 @@ class SpatialBnbTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
+        openAdapter(graph, config, rejecting).use {
+            val engine = BnbEngine(it, tightPruning)
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
             assertTrue(
@@ -248,8 +230,7 @@ class SpatialBnbTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(), checker, session = session))
+        val adapter = openAdapter(graph, SpatialBnbConfig(), rejecting, session = session)
 
         val terminal = adapter.use { BnbEngine(it, BnbConfig()).run(stop) }
 
@@ -260,11 +241,7 @@ class SpatialBnbTest {
     fun `purely linear real columns are never spatially branched on`() {
         // x in [0, 2] (nonlinear: y = x^2), w in [0, 100] (purely linear real: w >= y + 1).
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
-                SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 100.0),
-            ),
+            columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0), real("w", 0.0, 100.0)),
             linearRows = listOf(
                 SpatialLinearRow(intArrayOf(2, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
             ),
@@ -274,22 +251,12 @@ class SpatialBnbTest {
         assertTrue(graph.isNonlinearArgument[0])
         assertFalse(graph.isNonlinearArgument[2])
         val tol = 1e-6
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
-            val w = pt[2]
-            if (x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol) {
-                SpatialWitnessOutcome.Accepted(w - 2.0 * x, null, pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+        val checker = accepting(exact = false) { (x, y, w) ->
+            (w - 2.0 * x).takeIf { x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val engine = BnbEngine(it)
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - 0.0) <= 1e-3, "expected 0.0, got ${opt.objective}")
         }
     }
@@ -299,18 +266,13 @@ class SpatialBnbTest {
         // Box on x is already tiny (1e-13), y = x^2, witness checker rejects everything (simulating an
         // unrefuted tiny feasible/infeasible boundary). Engine MUST stop with unresolvedLeaves > 0, never Infeasible.
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 1.0, 1.0 + 1e-13),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 2.0),
-            ),
+            columns = listOf(real("x", 1.0, 1.0 + 1e-13), real("y", 0.0, 2.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val rejectingChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, rejectingChecker))
-        adapter.use {
+        openAdapter(graph, config, rejecting).use {
             val engine = BnbEngine(it)
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Stopped>(terminal)
@@ -354,9 +316,8 @@ class SpatialBnbTest {
             objective = SpatialObjective(DoubleArray(columns.size) { if (it == x) 1.0 else 0.0 }),
         )
         val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, operatorResidualAbsTol = 1e-6)
-        val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
 
-        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting)).use { adapter ->
+        openAdapter(graph, config, rejecting).use { adapter ->
             val terminal = BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 2L)
             assertFalse(terminal is BnbTerminal.Infeasible)
         }
@@ -368,12 +329,12 @@ class SpatialBnbTest {
         val pi = 3.141592653589793
         val graph = SpatialExpressionGraph(
             columns = listOf(
-                SpatialColumnSpec("r", BnbColumnKind.REAL, 0.0, 1e4),
-                SpatialColumnSpec("s", BnbColumnKind.REAL, 0.0, 1e4),
-                SpatialColumnSpec("rr", BnbColumnKind.REAL, 0.0, pi * 1e8),
-                SpatialColumnSpec("ss", BnbColumnKind.REAL, 0.0, pi * 1e8),
-                SpatialColumnSpec("pr", BnbColumnKind.REAL, 0.0, pi * 1e4),
-                SpatialColumnSpec("ps", BnbColumnKind.REAL, 0.0, pi * 1e4),
+                real("r", 0.0, 1e4),
+                real("s", 0.0, 1e4),
+                real("rr", 0.0, pi * 1e8),
+                real("ss", 0.0, pi * 1e8),
+                real("pr", 0.0, pi * 1e4),
+                real("ps", 0.0, pi * 1e4),
             ),
             linearRows = listOf(
                 SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), upper = 0.0),
@@ -390,20 +351,17 @@ class SpatialBnbTest {
             ),
             objective = null,
         )
-        val checker = SpatialWitnessChecker { point, _, _ ->
-            if (abs(point[0] + point[1] - 5161.0) <= 1e-6 &&
-                abs(point[2] + point[3] - 13946281.0 * pi) <= 1e-6 &&
-                abs(point[0] * point[0] * pi - point[2]) <= 1e-6 &&
-                abs(point[1] * point[1] * pi - point[3]) <= 1e-6
-            ) {
-                SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, point.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
+        val checker = accepting { point ->
+            0.0.takeIf {
+                abs(point[0] + point[1] - 5161.0) <= 1e-6 &&
+                    abs(point[2] + point[3] - 13946281.0 * pi) <= 1e-6 &&
+                    abs(point[0] * point[0] * pi - point[2]) <= 1e-6 &&
+                    abs(point[1] * point[1] * pi - point[3]) <= 1e-6
             }
         }
         val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, satisfactionOnly = true)
 
-        requireNotNull(SpatialBnbAdapter.open(graph, config, checker)).use { adapter ->
+        openAdapter(graph, config, checker).use { adapter ->
             assertIs<BnbTerminal.Optimal>(BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 5L))
         }
     }
@@ -412,17 +370,16 @@ class SpatialBnbTest {
     fun `box beyond the largest finite double is left unresolved without splitting it`() {
         val graph = SpatialExpressionGraph(
             columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, Double.MAX_VALUE, Double.POSITIVE_INFINITY),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 1.0),
+                real("x", Double.MAX_VALUE, Double.POSITIVE_INFINITY),
+                real("y", 0.0, 1.0),
                 SpatialColumnSpec("z", BnbColumnKind.REAL),
             ),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
             objective = null,
         )
-        val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
 
-        requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(), rejecting)).use { adapter ->
+        openAdapter(graph, SpatialBnbConfig(), rejecting).use { adapter ->
             assertIs<BnbTerminal.Stopped>(BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 3L))
         }
     }
@@ -430,21 +387,14 @@ class SpatialBnbTest {
     @Test
     fun `solution at the largest finite double is accepted`() {
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, Double.MAX_VALUE, Double.MAX_VALUE),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 0.0),
-                SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 0.0),
-            ),
+            columns = listOf(real("x", Double.MAX_VALUE, Double.MAX_VALUE), real("y", 0.0, 0.0), real("z", 0.0, 0.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
             objective = null,
         )
-        val checker = SpatialWitnessChecker { point, _, _ ->
-            if (point[0] == Double.MAX_VALUE) SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, point.copyOf())
-            else SpatialWitnessOutcome.Rejected
-        }
+        val checker = accepting { point -> 0.0.takeIf { point[0] == Double.MAX_VALUE } }
 
-        requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(satisfactionOnly = true), checker)).use {
+        openAdapter(graph, SpatialBnbConfig(satisfactionOnly = true), checker).use {
             assertIs<BnbTerminal.Optimal>(BnbEngine(it).runSlice(ExecutionControl.Never, sliceNodes = 3L))
         }
     }
@@ -453,22 +403,16 @@ class SpatialBnbTest {
     fun `exact mode refutes infeasible exponential system using certified enclosures`() {
         // x in [0, 1], y = exp(x), y >= 3 -> infeasible since exp(1) < 2.72 < 3.
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 1.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 3.0, 10.0),
-            ),
+            columns = listOf(real("x", 0.0, 1.0), real("y", 3.0, 10.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(1.0, 0.0)),
         )
         val arith = TranscendentalArithmetic(ExecutionControl.Never)
-        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
         val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker, exactArithmetic = arith))
-        adapter.use {
+        openAdapter(graph, config, rejecting, exactArithmetic = arith).use {
             val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
-            val terminal = engine.run(ExecutionControl.Never)
-            assertIs<BnbTerminal.Infeasible>(terminal)
+            assertIs<BnbTerminal.Infeasible>(engine.run(ExecutionControl.Never))
             assertTrue(it.fbbtConflicts > 0L)
         }
     }
@@ -477,8 +421,8 @@ class SpatialBnbTest {
     fun `conflict resting on a real bound declines integer row learning`() {
         val graph = SpatialExpressionGraph(
             columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 1.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 3.0, 10.0),
+                real("x", 0.0, 1.0),
+                real("y", 3.0, 10.0),
                 SpatialColumnSpec("k", BnbColumnKind.INTEGER, 0.0, 5.0),
             ),
             linearRows = listOf(
@@ -520,10 +464,7 @@ class SpatialBnbTest {
     @Test
     fun `premise log explains deep mutual linear row cycle in linear time`() {
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 100.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 100.0),
-            ),
+            columns = listOf(real("x", 0.0, 100.0), real("y", 0.0, 100.0)),
             linearRows = listOf(
                 SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
                 SpatialLinearRow(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), lower = 0.0),
@@ -544,31 +485,19 @@ class SpatialBnbTest {
     fun `logistic direct operator solves affine linked optimization tightly`() {
         // Minimize y - 0.1*x subject to y = logistic(x), x in [-5, 5].
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, -5.0, 5.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 1.0),
-            ),
+            columns = listOf(real("x", -5.0, 5.0), real("y", 0.0, 1.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Logistic, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(-0.1, 1.0)),
         )
         val tol = 1e-6
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
+        val checker = accepting(exact = false) { (x, y) ->
             val expected = 1.0 / (1.0 + exp(-x))
-            if (x in (-5.0 - tol)..(5.0 + tol) && abs(y - expected) <= tol) {
-                SpatialWitnessOutcome.Accepted(y - 0.1 * x, null, pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+            (y - 0.1 * x).takeIf { x in (-5.0 - tol)..(5.0 + tol) && abs(y - expected) <= tol }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val engine = BnbEngine(it)
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
             // Global min of logistic(x) - 0.1*x on [-5, 5] is the interior stationary point where
             // logistic(x)*(1 - logistic(x)) = 0.1 and x < 0: s = (1 - sqrt(0.6))/2, x = ln(s/(1-s)).
             val sStar = 0.5 * (1.0 - kotlin.math.sqrt(0.6))
@@ -644,9 +573,7 @@ class SpatialBnbTest {
             ),
         )
         adapter.use {
-            val engine = BnbEngine(it)
-            val term = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(term)
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
             assertEquals(8.0, opt.objective, 1e-6)
         }
     }
@@ -671,20 +598,13 @@ class SpatialBnbTest {
     @Test
     fun `exact closesGap preserves rational gap despite binary64 rounding collision`() {
         val graph = SpatialExpressionGraph(
-            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0)),
+            columns = listOf(real("x", 0.0, 2.0)),
             linearRows = emptyList(),
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
-        val adapter = requireNotNull(
-            SpatialBnbAdapter.open(
-                graph = graph,
-                config = SpatialBnbConfig(numericalMode = false, absoluteGap = 0.0, relativeGap = 0.0),
-                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-                exactArithmetic = TranscendentalArithmetic(),
-            ),
-        )
-        adapter.use {
+        val config = SpatialBnbConfig(numericalMode = false, absoluteGap = 0.0, relativeGap = 0.0)
+        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic()).use {
             val scale = BigFraction.ofLong(1L shl 54)
             val inc = BigFraction.ONE + scale.reciprocal()
             val bnd = BigFraction.ONE
@@ -709,31 +629,10 @@ class SpatialBnbTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
-        val adapter = requireNotNull(
-            SpatialBnbAdapter.open(
-                graph = graph,
-                config = SpatialBnbConfig(numericalMode = true),
-                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-            ),
-        )
-        val root = BnbNode(
-            id = 0L,
-            parent = null,
-            depth = 0,
-            boundChanges = emptyList(),
-            localRows = emptyList(),
-            dualBound = 0.0,
-            exactDualBound = null,
-            warmBasis = null,
-            branchColumn = -1,
-            branchUpper = false,
-            branchFraction = Double.NaN,
-            parentLpObjective = Double.NaN,
-            estimate = 0.0,
-        )
+        val root = rootNode(bound = 0.0, id = 0L, parentLpObjective = Double.NaN)
         val lpResult = relaxationOptimum(objective = 2.25, primal = doubleArrayOf(2.25), iterations = 0)
 
-        val children = adapter.use {
+        val children = openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use {
             it.createIntegerChildren(root, 0, 2.25, 2L, lpResult, 0.0, 0.0, false)
         }
         val store = PseudocostStore()
@@ -750,28 +649,17 @@ class SpatialBnbTest {
         // Minimize y subject to x in [2, 3], y = x^2, y >= 5 with row slack 0.5 -> source optimum is 5, not 4.5.
         val slack = BigFraction.ofLong(2L).reciprocal()
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
-            ),
+            columns = listOf(real("x", 2.0, 3.0), real("y", 0.0, 10.0)),
             linearRows = listOf(slackRow(column = 1, slack, lower = 5.0)),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
-            if (x in 2.0..3.0 && y >= 5.0 - 0.5 && abs(y - x * x) <= 0.5) {
-                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+        val checker = accepting { (x, y) ->
+            y.takeIf { x in 2.0..3.0 && y >= 5.0 - 0.5 && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(opt.dualBound >= 5.0 - 1e-6, "Expected source-row dual bound >= 5.0, got ${opt.dualBound}")
             assertEquals(5.0, opt.objective, 1e-5)
         }
@@ -782,28 +670,17 @@ class SpatialBnbTest {
         // Minimize y subject to x in [2, 3], y = x^2, y <= 3.75 with row slack 0.5 -> feasible at x = 2, y = 4.
         val slack = BigFraction.ofLong(2L).reciprocal()
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
-            ),
+            columns = listOf(real("x", 2.0, 3.0), real("y", 0.0, 10.0)),
             linearRows = listOf(slackRow(column = 1, slack, upper = 3.75)),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val x = pt[0]
-            val y = pt[1]
-            if (x in 2.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5) {
-                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+        val checker = accepting { (x, y) ->
+            y.takeIf { x in 2.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
-            assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
         }
     }
 
@@ -813,8 +690,8 @@ class SpatialBnbTest {
         val graph = SpatialExpressionGraph(
             columns = listOf(
                 SpatialColumnSpec("a", BnbColumnKind.BOOLEAN, 0.0, 1.0),
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
+                real("x", 2.0, 3.0),
+                real("y", 0.0, 10.0),
             ),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(1), 2)),
@@ -832,40 +709,25 @@ class SpatialBnbTest {
                 ),
             ),
         )
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            val a = pt[0]
-            val x = pt[1]
-            val y = pt[2]
+        val checker = accepting { (a, x, y) ->
             val okGuard = (a < 0.5 && y <= 2.5) || (a >= 0.5 && y <= 4.25)
-            if (x in 2.0..3.0 && okGuard && abs(y - x * x) <= 0.5) {
-                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
-            } else {
-                SpatialWitnessOutcome.Rejected
-            }
+            y.takeIf { x in 2.0..3.0 && okGuard && abs(y - x * x) <= 0.5 }
         }
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
-        adapter.use {
-            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
-            assertIs<BnbTerminal.Optimal>(terminal)
+        openAdapter(graph, config, checker).use {
+            assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
         }
     }
 
     @Test
     fun `checkPrimalPoint stops tangent rounds when no cuts are violated`() {
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
-            ),
+            columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            if (abs(pt[1] - pt[0] * pt[0]) <= 1e-6) SpatialWitnessOutcome.Accepted(pt[1], null, pt.copyOf())
-            else SpatialWitnessOutcome.Rejected
-        }
+        val checker = accepting(exact = false) { pt -> pt[1].takeIf { abs(pt[1] - pt[0] * pt[0]) <= 1e-6 } }
         val satisfied = relaxationOptimum(objective = 1.0, primal = doubleArrayOf(1.0, 1.0))
 
         assertOneTangentRound(graph, checker, satisfied)
@@ -874,19 +736,12 @@ class SpatialBnbTest {
     @Test
     fun `checkPrimalPoint stops tangent rounds on non-optimal refinement`() {
         val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
-                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
-                SpatialColumnSpec("z", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, 0.0),
-            ),
+            columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0), real("z", Double.NEGATIVE_INFINITY, 0.0)),
             linearRows = emptyList(),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
         )
-        val checker = SpatialWitnessChecker { pt, _, _ ->
-            if (abs(pt[1] - pt[0] * pt[0]) <= 1e-6) SpatialWitnessOutcome.Accepted(pt[2], null, pt.copyOf())
-            else SpatialWitnessOutcome.Rejected
-        }
+        val checker = accepting(exact = false) { pt -> pt[2].takeIf { abs(pt[1] - pt[0] * pt[0]) <= 1e-6 } }
         val violated = relaxationOptimum(objective = 0.0, primal = doubleArrayOf(1.0, 0.0, 0.0))
 
         assertOneTangentRound(graph, checker, violated)
