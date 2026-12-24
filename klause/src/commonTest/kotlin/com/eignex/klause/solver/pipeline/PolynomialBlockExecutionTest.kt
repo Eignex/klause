@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
@@ -315,5 +316,27 @@ class PolynomialBlockExecutionTest {
         )
 
         assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+    }
+
+    @Test
+    fun `inactive local search limits should not stop backtrack polynomial block execution`() {
+        val script = """
+            (declare-const x Real)
+            (declare-const y Real)
+            (assert (= (* x x) 4))
+            (assert (= (* y y) 9))
+            (check-sat)
+        """.trimIndent()
+
+        val (execution, _) = executeSmt(
+            script,
+            polynomial = PolynomialTheoryParams(
+                strategy = PolynomialStrategyParams(
+                    localSearch = LocalSearchParams(maxFlips = 0L, maxInstructions = 0L),
+                ),
+            ),
+        )
+
+        assertIs<OpenTheoryResult.Sat>(execution.result.result)
     }
 }
