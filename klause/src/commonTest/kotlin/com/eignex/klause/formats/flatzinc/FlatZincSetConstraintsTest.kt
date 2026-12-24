@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -156,6 +159,25 @@ class FlatZincSetConstraintsTest {
             val program = parseFlatZinc(src)
             val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
             assertIs<SolveResult.Unsat>(result, src)
+        }
+    }
+
+    @Test
+    fun `set ordering should compare sorted elements when the universes differ`() {
+        val cases = listOf(
+            Triple("var set of {1, 3, 4}: s = {1, 4}; var set of {2, 3}: t = {2};", true, true),
+            Triple("var set of {2, 3}: s = {2}; var set of {1, 3, 4}: t = {1, 4};", false, false),
+            Triple("var set of {1, 3}: s = {}; var set of {2, 3}: t = {2};", true, true),
+            Triple("var set of {1, 3, 4}: s = {3, 4}; var set of {2, 3}: t = {3};", false, false),
+            Triple("var set of {1, 3}: s = {3}; var set of {2, 3}: t = {3};", true, false),
+        )
+        for ((sets, atMost, below) in cases) {
+            for ((predicate, expected) in listOf("set_le_reif" to atMost, "set_lt_reif" to below)) {
+                for (verdict in listOf(true, false)) {
+                    val result = solveFlatZinc("$sets constraint $predicate(s, t, $verdict); solve satisfy;")
+                    assertEquals(verdict == expected, result is SolveResult.Sat, "$sets $predicate $verdict")
+                }
+            }
         }
     }
 }
