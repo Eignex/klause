@@ -11,9 +11,9 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.nl.AmplNlWitnessCheck
 import com.eignex.klause.formats.nl.nlHeaderRows
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -537,20 +537,14 @@ class SpatialCarriedCasesTest {
             0 1
             1 1
         """.trimIndent()
-        val execRatPow = executeNl(nlRatPow, ExecutionOperation.OPTIMIZE).optimization()
-        val (rpAssign, rpObj) = when (val r = execRatPow.result) {
-            is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.result.TerminationReason.SearchExhausted, r.reason)
-                requireNotNull(r.incumbent) to execRatPow.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected rational power result: $r")
-        }
+        val (rpAssign, rpObj) = executeNl(nlRatPow, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         // Exact min of v0^1.5 + exp(v1) on v0 + v1 >= 4 is ~7.91196 near v0 ~ 3.04, v1 ~ 0.96.
         assertEquals(7.91196, rpObj, 2e-2)
         val rpChk = AmplNl.checkWitness(
             nlRatPow,
-            doubleArrayOf(parseRealDouble(rpAssign.realValue(0)), parseRealDouble(rpAssign.realValue(1))),
+            doubleArrayOf(
+                parseRealDouble(requireNotNull(rpAssign).realValue(0)), parseRealDouble(rpAssign.realValue(1)),
+            ),
             1e-3,
         )
         assertIs<AmplNlWitnessCheck.Accepted>(rpChk)
@@ -741,12 +735,7 @@ class SpatialCarriedCasesTest {
             op = LinearOp.NE,
             bound = 0.0,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf(ne),
-        )
+        val problem = intProblem(ne, IntDomain(0, 1))
         val built = assertIs<SpatialBnbGraphResult.Ready>(
             SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
         )
@@ -889,12 +878,7 @@ class SpatialCarriedCasesTest {
             LinearOp.EQ,
             com.eignex.util.numbers.BigFraction.ONE,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 1), IntDomain(1, 1)),
-            factors = arrayOf(row),
-        )
+        val problem = intProblem(row, IntDomain(1, 1), IntDomain(1, 1))
         val built = assertIs<SpatialBnbGraphResult.Ready>(
             SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
         )
