@@ -2,7 +2,6 @@
 
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -10,21 +9,16 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.validation.FinitePointCheck
-import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
-import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
@@ -153,15 +147,7 @@ internal class SharedPolynomialModel private constructor(
             val margin = if (sourceFormula == null) {
                 source.semantics.effective.feasibilityTolerance.strictMargin()
             } else BigFraction.ZERO
-            var rowScaleLoaded = false
-            var rowScale: ToleranceRowScale? = null
-            fun strictScale(): ToleranceRowScale? {
-                if (!rowScaleLoaded) {
-                    rowScale = source.toleranceRowScale(installationStop)
-                    rowScaleLoaded = true
-                }
-                return rowScale
-            }
+            val strictScale by lazy(LazyThreadSafetyMode.NONE) { source.toleranceRowScale(installationStop) }
             var selectedIndex = 0
             for ((index, factor) in source.factors.withIndex()) {
                 if (stopped()) return null
@@ -177,22 +163,8 @@ internal class SharedPolynomialModel private constructor(
                     integerCoordinate = { integerIds.getOrPut(it) { lowering.opaqueReal().id.index } },
                     realCoordinate = { it })
                 val decline = try {
-                    when {
-                        factor.statesStrictMargin(margin) -> {
-                            val scale = strictScale()
-                            if (scale == null) {
-                                EncoderDecline.RESOURCE
-                            } else {
-                                encoding.polynomial(polynomialRow(
-                                    (factor as Linear).marginRow(strictRowMargin(margin, scale, index)),
-                                    { id -> encoding.integer(SourceIntId(id)) },
-                                    { id -> encoding.real(SourceRealId(id)) },
-                                    encoding::conditional))
-                                null
-                            }
-                        }
-                        else -> selected.install(factor, encoding)
-                    }
+                    if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
+                    else selected.install(factor, encoding)
                 } catch (_: PolynomialSourceInterrupted) {
                     EncoderDecline.RESOURCE
                 }

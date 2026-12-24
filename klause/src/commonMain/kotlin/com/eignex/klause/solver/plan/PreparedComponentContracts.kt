@@ -28,13 +28,15 @@ internal val completeAuthority = ExecutionClaimAuthority.entries.toSet()
 internal val sourceOperations = setOf(ExecutionOperation.SATISFY, ExecutionOperation.OPTIMIZE)
 internal val finiteOperations = ExecutionOperation.entries.toSet()
 
+internal fun unavailableStrategy(decline: ExecutionDecline): ComponentStrategySupport =
+    ComponentStrategySupport(ProcedureCompleteness.UNAVAILABLE, emptySet(), listOf(decline))
+
 internal fun Problem.unplacedArithmeticContract(
     projections: PreparedFactorProjections? = null,
     encoding: EncoderFailure? = null,
 ): ComponentExecutionContract {
-    val missing = ComponentStrategySupport(ProcedureCompleteness.UNAVAILABLE, emptySet(), listOf(ExecutionDecline(
-        ExecutionDeclineCause.SOURCE_COMPLETION, "unplaced-arithmetic",
-        encoding?.factorIndex, PreparedPlanDecline.UNOWNED_SOURCE_COMPONENT, encoding)))
+    val missing = unavailableStrategy(ExecutionDecline(ExecutionDeclineCause.SOURCE_COMPLETION, "unplaced-arithmetic",
+        encoding?.factorIndex, PreparedPlanDecline.UNOWNED_SOURCE_COMPONENT, encoding))
     val checkedDiscrete = numRealVars == 0 && factors.indices.all { index ->
         (projections?.capabilities(index) ?: factors[index].executionCapabilities()).assignmentCheck in setOf(
             AssignmentCheckCapability.EXACT, AssignmentCheckCapability.REDUNDANT)
@@ -51,8 +53,7 @@ internal fun unavailableContract(
     encoding: EncoderFailure? = null,
     factorIndex: Int? = encoding?.factorIndex,
 ): ComponentExecutionContract {
-    val support = ComponentStrategySupport(ProcedureCompleteness.UNAVAILABLE, emptySet(),
-        listOf(ExecutionDecline(cause, semantics, factorIndex, preparation, encoding)))
+    val support = unavailableStrategy(ExecutionDecline(cause, semantics, factorIndex, preparation, encoding))
     return ComponentExecutionContract(support, support)
 }
 
@@ -125,8 +126,7 @@ internal fun Problem.finiteComponentContract(
     }
 
     fun refusal(cause: ExecutionDeclineCause, index: Int? = null): ComponentStrategySupport =
-        ComponentStrategySupport(ProcedureCompleteness.UNAVAILABLE, emptySet(),
-            listOf(ExecutionDecline(cause, "finite", index)))
+        unavailableStrategy(ExecutionDecline(cause, "finite", index))
     val unboundedFactor = factors.firstOrNull { index ->
         this.factors[index].intVars.any { column ->
             !intBounds.hasLower(column) || !intBounds.hasUpper(column) ||

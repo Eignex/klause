@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -10,17 +9,13 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.encodingPreparationScope
-import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
-import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
@@ -124,15 +119,7 @@ internal fun Problem.integerPolynomialProjection(
         val margin = if (ownership != null || numericalFlatZinc) {
             original.semantics.effective.feasibilityTolerance.strictMargin()
         } else BigFraction.ZERO
-        var rowScaleLoaded = false
-        var rowScale: ToleranceRowScale? = null
-        fun strictScale(): ToleranceRowScale? {
-            if (!rowScaleLoaded) {
-                rowScale = original.toleranceRowScale(request.cancellation)
-                rowScaleLoaded = true
-            }
-            return rowScale
-        }
+        val strictScale by lazy(LazyThreadSafetyMode.NONE) { original.toleranceRowScale(request.cancellation) }
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
         fun integer(id: Int) = PolynomialExpression.Variable(SourceRealId(id))
@@ -145,18 +132,8 @@ internal fun Problem.integerPolynomialProjection(
             val encoding = PolynomialEncodingContext(index, factor, lowering, request.cancellation,
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
                 fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans)
-            val decline = if (factor.statesStrictMargin(margin)) {
-                val scale = strictScale()
-                if (scale == null) {
-                    EncoderDecline.RESOURCE
-                } else {
-                    encoding.polynomial(polynomialRow(
-                        (factor as Linear).marginRow(strictRowMargin(margin, scale, index)),
-                        { encoding.integer(SourceIntId(it)) }, { encoding.real(SourceRealId(it)) },
-                        encoding::conditional))
-                    null
-                }
-            } else request.encoders[position].install(factor, encoding)
+            val decline = if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
+            else request.encoders[position].install(factor, encoding)
             if (decline != null || encoding.formulas.isEmpty()) {
                 request.reportFailure(decline ?: EncoderDecline.UNSUPPORTED, index)
                 onDecline(decline ?: EncoderDecline.UNSUPPORTED)
@@ -282,10 +259,6 @@ private fun finiteNonlinearIntegerExecutionContract(refutesSource: Boolean): Com
         ProcedureCompleteness.WITNESS_SEARCH,
         if (refutesSource) witnessAuthority + ExecutionClaimAuthority.REFUTATION else witnessAuthority,
     )
-    val unavailable = ComponentStrategySupport(
-        ProcedureCompleteness.UNAVAILABLE,
-        emptySet(),
-        listOf(ExecutionDecline(ExecutionDeclineCause.SOURCE_COMPLETION, "polynomial-integer")),
-    )
-    return ComponentExecutionContract(complete, unavailable)
+    return ComponentExecutionContract(complete,
+        unavailableStrategy(ExecutionDecline(ExecutionDeclineCause.SOURCE_COMPLETION, "polynomial-integer")))
 }

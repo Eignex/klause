@@ -88,6 +88,9 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                 }
             if (native) finiteIndices += index else encoded += index
         }
+        fun refuse(cause: EncoderDecline, factor: Int?) {
+            decline = source.functionEncodingDecline(projections, cause, factor, finiteInteger)
+        }
         if (decline == null) {
             val scope = encoded.filter {
                 val f = source.factors[it]
@@ -99,7 +102,7 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                     encodingFailure = it
                     failedFactor = it.factorIndex
                 }, onDecline = {
-                    decline = source.functionEncodingDecline(projections, it, failedFactor, finiteInteger)
+                    refuse(it, failedFactor)
                 })
             val selected = request?.let { scope.zip(it.encoders).toMap() }.orEmpty()
             val lowering = PolynomialRealLowering(numericCount)
@@ -118,29 +121,19 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                         functionFormulas += TranscendentalFormula.Constant(false)
                         continue
                     } catch (_: RealCertificationUnavailable) {
-                        decline = source.functionEncodingDecline(
-                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
-                        )
+                        refuse(EncoderDecline.UNSUPPORTED, index)
                         break
                     } catch (_: PolynomialInterrupted) {
-                        decline = source.functionEncodingDecline(
-                            projections, EncoderDecline.RESOURCE, index, finiteInteger,
-                        )
+                        refuse(EncoderDecline.RESOURCE, index)
                         break
                     } catch (_: TranscendentalInterrupted) {
-                        decline = source.functionEncodingDecline(
-                            projections, EncoderDecline.RESOURCE, index, finiteInteger,
-                        )
+                        refuse(EncoderDecline.RESOURCE, index)
                         break
                     } catch (_: PolynomialResourceLimit) {
-                        decline = source.functionEncodingDecline(
-                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
-                        )
+                        refuse(EncoderDecline.UNSUPPORTED, index)
                         break
                     } catch (_: TranscendentalResourceLimit) {
-                        decline = source.functionEncodingDecline(
-                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
-                        )
+                        refuse(EncoderDecline.UNSUPPORTED, index)
                         break
                     }
                     functionFormulas += TranscendentalFormula.Atom(
@@ -164,9 +157,7 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                 if (refused != null || context.formulas.isEmpty()) {
                     request.reportFailure(refused ?: EncoderDecline.UNSUPPORTED, index)
                     failedFactor = index
-                    decline = source.functionEncodingDecline(
-                        projections, refused ?: EncoderDecline.UNSUPPORTED, index, finiteInteger,
-                    )
+                    refuse(refused ?: EncoderDecline.UNSUPPORTED, index)
                     break
                 }
                 formulas += context.formulas
