@@ -19,6 +19,7 @@ import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
@@ -404,7 +405,7 @@ internal fun Compiler.Builder.instantiation(e: XmlElement) {
     vars.forEachIndexed { i, v -> factors.add(Linear(intArrayOf(1), intArrayOf(v), LinearOp.EQ, vals[i])) }
 }
 
-// relOp encodes the row as `x[i] − x[i+1] ⟨op⟩ delta`, so `ge`/`gt` are the ascending chain over the reversed
+// namedComparison encodes the row as `x[i] − x[i+1] ⟨op⟩ delta`, so `ge`/`gt` are the ascending chain over the reversed
 // sequence. `eq` and `ne` are not chains.
 private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? {
     if (vars.size < 2) return null
@@ -422,7 +423,7 @@ private fun IntArray.reversedCopy(): IntArray = IntArray(size) { this[size - 1 -
 internal fun Compiler.Builder.ordered(e: XmlElement) {
     val vars = listVars(e)
     val opText = (e.child("operator")?.textContent?.trim() ?: e.attr("operator")).ifBlank { "le" }
-    val (op, delta) = relOp(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
+    val (op, delta) = namedComparison(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
     val lengthsEl = e.child("lengths")
     if (lengthsEl == null) {
         // The chain reasons over prefix minima and suffix maxima of the whole sequence, which pairwise rows cannot.

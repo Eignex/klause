@@ -19,6 +19,7 @@ import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.intCombDiff
 import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.linearDomain
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
@@ -103,7 +104,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
 
 internal fun Compiler.Builder.sumCondition(text: String): Triple<LinearOp, Long, Int?> {
     val (opTok, rhs) = splitCondition(text)
-    val (op, delta) = relOp(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
+    val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
     val k = rhs.toIntOrNull()
     return if (k != null) Triple(op, k.toLong() + delta, null) else Triple(op, delta.toLong(), ref(rhs))
 }
@@ -524,18 +525,8 @@ internal fun Compiler.Builder.reifyRel(node: FExpr.Call): Int {
     return reifyRelationFactor(relationParts(node))
 }
 
-internal fun Compiler.Builder.relOp(fn: String): Pair<LinearOp, Int>? = when (fn) {
-    "le" -> LinearOp.LE to 0
-    "lt" -> LinearOp.LE to -1
-    "ge" -> LinearOp.GE to 0
-    "gt" -> LinearOp.GE to 1
-    "eq" -> LinearOp.EQ to 0
-    "ne" -> LinearOp.NE to 0
-    else -> null
-}
-
 internal fun Compiler.Builder.relationParts(node: FExpr.Call): RelParts {
-    val (op, delta) = relOp(node.fn) ?: throw UnsupportedXcsp3Exception("relation '${node.fn}'")
+    val (op, delta) = namedComparison(node.fn) ?: throw UnsupportedXcsp3Exception("relation '${node.fn}'")
     // Only eq is n-ary in XCSP3, and its callers fold it pairwise before reaching here.
     require(node.args.size == 2) { "relation '${node.fn}' expects 2 operands, got ${node.args.size}" }
     return relationParts(node.args[0], node.args[1], op, delta)
