@@ -13685,15 +13685,18 @@ public final class com/eignex/klause/solver/plan/FiniteEngine : java/lang/Enum {
 	public static final field FIXED Lcom/eignex/klause/solver/plan/FiniteEngine;
 	public static final field LOCAL_SEARCH Lcom/eignex/klause/solver/plan/FiniteEngine;
 	public static final field MIXED Lcom/eignex/klause/solver/plan/FiniteEngine;
+	public final fun getAcceptedNames ()Ljava/util/Set;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getPureLocalSearch ()Z
+	public final fun getShortId ()Ljava/lang/String;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/FiniteEngine;
 	public static fun values ()[Lcom/eignex/klause/solver/plan/FiniteEngine;
 }
 
 public final class com/eignex/klause/solver/plan/FiniteEngine$Companion {
 	public final fun getDEFAULT ()Lcom/eignex/klause/solver/plan/FiniteEngine;
+	public final fun of (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/FiniteEngine;
 }
 
 public final class com/eignex/klause/solver/plan/IntVariableOwner : java/lang/Enum {

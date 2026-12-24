@@ -29,14 +29,7 @@ internal fun defaultEngine(): FiniteEngine = processProperty(CliKnobs.engine)
     ?.let { parseEngine(it) ?: usageError("unknown KLAUSE_ENGINE `$it`; expected ${engineIds()}") }
     ?: FiniteEngine.DEFAULT
 
-internal fun parseEngine(token: String): FiniteEngine? = when (token.trim().lowercase()) {
-    "fixed" -> FiniteEngine.FIXED
-    "backtrack", "bt", "cp" -> FiniteEngine.BACKTRACK
-    "localsearch", "ls", "local-search" -> FiniteEngine.LOCAL_SEARCH
-    "mixed", "portfolio", "pf" -> FiniteEngine.MIXED
-    "alns", "lns", "hybrid-lns" -> FiniteEngine.ALNS
-    else -> null
-}
+internal fun parseEngine(token: String): FiniteEngine? = FiniteEngine.of(token.trim())
 
 internal fun engineIds(): String = FiniteEngine.entries.joinToString(" | ") { it.id }
 

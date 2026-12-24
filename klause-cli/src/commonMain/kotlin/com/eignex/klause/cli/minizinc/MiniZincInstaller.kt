@@ -3,6 +3,7 @@ package com.eignex.klause.cli.minizinc
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.output.jsonString
 import com.eignex.klause.cli.usageError
+import com.eignex.klause.solver.plan.FiniteEngine
 
 internal data class MiniZincInstallResult(
     val configPath: String,
@@ -19,6 +20,15 @@ internal data class MiniZincUninstallResult(
 )
 
 internal object MiniZincInstaller {
+    // The order the MiniZinc IDE lists them in, the same as the shipped `klause.msc`.
+    private val engineChoices = listOf(
+        FiniteEngine.MIXED,
+        FiniteEngine.BACKTRACK,
+        FiniteEngine.FIXED,
+        FiniteEngine.LOCAL_SEARCH,
+        FiniteEngine.ALNS,
+    )
+
     fun install(targetDir: String?, executableOverride: String?): MiniZincInstallResult {
         val baseDir = (targetDir ?: defaultMiniZincDir()).trimEnd('/', '\\')
         val executable = executableOverride?.takeIf { it.isNotBlank() }
@@ -72,7 +82,7 @@ internal object MiniZincInstaller {
         appendLine("""  "extraFlags": [""")
         appendLine(
             """    ["--engine", "Solving engine", """ +
-                """"opt:mixed:backtrack:fixed:localsearch:alns", "mixed"],""",
+                """"opt:${engineChoices.joinToString(":") { it.id }}", "${FiniteEngine.DEFAULT.id}"],""",
         )
         appendLine(
             """    ["--presolve", "Presolve strength", """ +

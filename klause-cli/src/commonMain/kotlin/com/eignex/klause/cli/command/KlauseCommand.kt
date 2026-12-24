@@ -27,6 +27,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
@@ -92,7 +93,7 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     val freeSearch by option(
         "-f",
         "--free-search",
-        help = "Ignore model search annotations; same as -e cp (default: off)",
+        help = "Ignore model search annotations; same as -e ${FiniteEngine.BACKTRACK.shortId} (default: off)",
     ).flag(default = false)
 
     val solutionCap by option(
@@ -143,7 +144,8 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
         "-e",
         "--engine",
         metavar = "NAME",
-        help = "Engine: ${engineIds()}; -f selects cp (default: ${defaultEngine().id}; env: KLAUSE_ENGINE)",
+        help = "Engine: ${engineIds()}; -f selects ${FiniteEngine.BACKTRACK.shortId} " +
+            "(default: ${defaultEngine().id}; env: KLAUSE_ENGINE)",
     )
 
     val engineParams by option(

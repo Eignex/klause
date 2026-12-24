@@ -5,6 +5,7 @@ import com.eignex.klause.bench.runner.MZN_RANDOM_SEED
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.lab.bench.BenchResources
 
 internal data class LabSettings(val parameters: Map<String, String>) {
@@ -139,9 +140,8 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             "complete-assignment", "compiler-seed", "comparison-series",
             "source-staging", "harness-jfr", "jvm-tier",
         )
-        private val ENGINES = setOf(
-            "default", "fixed", "backtrack", "bt", "cp", "localsearch", "ls", "local-search",
-            "mixed", "portfolio", "pf", "alns", "lns", "hybrid-lns",
-        )
+
+        // `default` passes no engine, so the CLI picks its own.
+        private val ENGINES = setOf("default") + FiniteEngine.entries.flatMap { it.acceptedNames }
     }
 }

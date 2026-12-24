@@ -28,6 +28,7 @@ import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
@@ -187,7 +188,7 @@ internal object SmtLibMode : CliMode {
         private fun canUseIncrementalSession(context: RunContext): Boolean {
             val opts = context.options
             if (opts.presolve != null || opts.allSolutions || context.statistics) return false
-            if (opts.engine.equals("fixed", ignoreCase = true) && (opts.parallel ?: 1) > 1) return false
+            if (opts.engine.equals(FiniteEngine.FIXED.id, ignoreCase = true) && (opts.parallel ?: 1) > 1) return false
             return opts.engineParams.all { entry ->
                 entry.substringBefore('=') == "node-limit" &&
                     entry.substringAfter('=', "").toLongOrNull()?.let { it >= 0L } == true
