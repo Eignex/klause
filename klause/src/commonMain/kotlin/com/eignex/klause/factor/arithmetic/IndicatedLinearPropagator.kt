@@ -17,6 +17,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -34,7 +35,10 @@ internal abstract class IndicatedLinearPropagator(
     boolVars: IntArray,
     intVars: IntArray,
     body: LinearRowBody,
-) : LinearRowPropagator(boolVars, intVars, body) {
+) : LinearRowPropagator(boolVars, intVars, body),
+    InterruptiblePropagator {
+
+    override fun interrupted(state: PropagationState, factorId: Int) = Unit
 
     private val indicatorVar: Int = Lit.variable(indicatorLit)
 
@@ -170,7 +174,9 @@ internal abstract class IndicatedLinearPropagator(
 
     private fun settlePair(state: PropagationState, factorId: Int): Boolean? =
         if (pairEquality != null && demand(state) == null && !pairEquality.hasWitness(state, factorId)) {
-            settle(state, holds = op == LinearOp.NE) { pairEquality.disjointReason(state, null) }
+            settle(state, holds = op == LinearOp.NE) {
+                if (state.currentLevel == 0) null else pairEquality.disjointReason(state, null)
+            }
         } else {
             null
         }
@@ -209,7 +215,9 @@ internal abstract class IndicatedLinearPropagator(
         ) {
             return false
         }
-        if (pairEquality != null && effectiveOp == LinearOp.EQ) return pairEquality.mirrorHoles(state, cause)
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) {
+            return pairEquality.mirrorHoles(state, factorId, cause)
+        }
         return true
     }
 
@@ -237,7 +245,9 @@ internal abstract class IndicatedLinearPropagator(
         }
         val cause = indicatorCause(demand)
         if (!wideEnforceRow(state, vars, wide, effectiveOp, bound, cause)) return false
-        if (pairEquality != null && effectiveOp == LinearOp.EQ) return pairEquality.mirrorHoles(state, cause)
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) {
+            return pairEquality.mirrorHoles(state, factorId, cause)
+        }
         return true
     }
 
