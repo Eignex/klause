@@ -780,15 +780,6 @@ class QfLiraSolverTest {
         ),
     )
 
-    private fun partialModel(): Problem = Problem(
-        numBoolVars = 2,
-        intBounds = openBounds(),
-        factors = arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-        ),
-    )
-
     private fun strictRealBound(op: LinearOp, bound: Double) =
         realRow(intArrayOf(0), doubleArrayOf(1.0), op, bound, strict = true)
 
@@ -814,3 +805,12 @@ class QfLiraSolverTest {
         }
     }
 }
+
+internal fun partialModel(): Problem = Problem(
+    numBoolVars = 2,
+    intBounds = openBounds(),
+    factors = arrayOf(
+        Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+    ),
+)

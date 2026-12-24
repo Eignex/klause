@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -146,12 +147,7 @@ class SelectionEncoderTest {
 
     @Test
     fun `native and encoded extrema should agree when the result aliases an operand`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(2, 2)),
-            arrayOf<Factor>(ArrayMinMax(0, intArrayOf(0, 1, 0), max = true)),
-        )
+        val source = intProblem(ArrayMinMax(0, intArrayOf(0, 1, 0), max = true), IntDomain(0, 2), IntDomain(2, 2))
         val encoded = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
                 inertPropagation("The complete arithmetic peer enforces the source relation.")

@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -185,14 +186,7 @@ class EncoderTest {
 
     @Test
     fun `scoped auxiliary definitions should reject missing duplicate and foreign attribution`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 1))
         var foreign: EncodingAuxiliary? = null
         for (kind in listOf("missing", "duplicate", "foreign")) {
             val providers = FactorProjectionProviders(
@@ -309,14 +303,7 @@ class EncoderTest {
 
     @Test
     fun `guard definitions should reject missing duplicate cyclic and foreign attribution`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 1))
         var foreign: EncodingGuard? = null
         for (kind in listOf("missing", "duplicate", "cyclic", "foreign")) {
             val providers = FactorProjectionProviders(

@@ -192,15 +192,7 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `learned transformed and free source bounds should replay after restart and extend a witness`() {
-        val source = Problem(
-            1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
-        )
+        val source = evenDifferenceSource()
         source.componentPlan().search(source, emptyMap()).use { planned ->
             val component = assertIs<ExactLiraSearchComponent>(planned.theory)
             val session = planned.session
@@ -589,15 +581,7 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `a free coordinate restriction should replace a retained reduction before shared branching`() {
-        val source = Problem(
-            1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
-        )
+        val source = evenDifferenceSource()
         val stats = SmtStatsSink()
         ExactLiraSearchComponent(source).use { component ->
             component.observeWith(stats)
@@ -898,6 +882,16 @@ class QfLiraSolverLpTest {
         basisLimits = ExactBasisLimits(
             factor = RationalBasisLimits(dimension = 0),
             verification = ReconstructionLimits(maxCoordinates = 0),
+        ),
+    )
+
+    private fun evenDifferenceSource() = Problem(
+        1,
+        intBounds = openBounds(2),
+        factors = arrayOf(
+            Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
         ),
     )
 

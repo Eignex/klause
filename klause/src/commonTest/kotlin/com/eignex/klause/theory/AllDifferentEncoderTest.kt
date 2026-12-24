@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -28,8 +29,7 @@ import kotlin.test.assertNull
 class AllDifferentEncoderTest {
     @Test
     fun `cancelled all different installation should publish no enforcing fragment`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(0, 2) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
+        val source = intProblem(Array(3) { IntDomain(0, 2) }, AllDifferent(intArrayOf(0, 1, 2)))
         var charged = 0L
         val cancellation = ExecutionControl(Cancellation { charged > 1 }, WorkMeter { charged += it })
         val declines = mutableListOf<EncoderDecline>()

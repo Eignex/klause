@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
@@ -273,12 +274,7 @@ class BuiltInEncoderProviderTest {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             val (a, b, result) = roles
             val mapping = VarRemap(intArrayOf(), intArrayOf(-1, -1, a, b, result))
-            val view = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(-2, 3).excludeValue(-1) },
-                arrayOf(original.remap(mapping)),
-            )
+            val view = intProblem(Array(2) { IntDomain(-2, 3).excludeValue(-1) }, original.remap(mapping))
             val fragment = assertNotNull(
                 selected.projected(view, intArrayOf(0), mapping)
                     .linearTheoryModel(EncodingTarget.LINEAR, fixedIntegers = mapOf(SourceIntId(b) to bigIntOf(2))),

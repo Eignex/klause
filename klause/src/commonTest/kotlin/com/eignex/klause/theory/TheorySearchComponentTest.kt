@@ -17,13 +17,15 @@ import kotlin.test.assertNull
 
 class TheorySearchComponentTest {
 
+    private fun boundedColumn() = Problem(
+        numBoolVars = 0,
+        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
+        factors = emptyArray(),
+    )
+
     @Test
     fun `theory check should read shared integer bounds without a CP domain`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
-            factors = emptyArray(),
-        )
+        val model = boundedColumn()
         val theory = object : Theory<Long> {
             override val model: Problem = model
 
@@ -91,11 +93,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `semantic bound changes should invalidate cached batch assignments`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
-            factors = emptyArray(),
-        )
+        val model = boundedColumn()
         val theory = object : Theory<Long> {
             override val model: Problem = model
 
@@ -114,11 +112,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `retraction should clear batch assignments before checking the restored conditions`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
-            factors = emptyArray(),
-        )
+        val model = boundedColumn()
         val theory = object : Theory<Long> {
             override val model: Problem = model
 
