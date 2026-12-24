@@ -1,47 +1,5 @@
 package com.eignex.klause.ir
 
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.unaryMinus
-
-/** A normalized source rational coefficient, independent of numerical engines. */
-class QuadraticCoefficient private constructor(
-    /** Reduced signed numerator. */
-    val numerator: BigInt,
-    /** Reduced positive denominator. */
-    val denominator: BigInt,
-) {
-    override fun equals(other: Any?): Boolean = other is QuadraticCoefficient &&
-        numerator == other.numerator && denominator == other.denominator
-
-    override fun hashCode(): Int = 31 * numerator.hashCode() + denominator.hashCode()
-
-    /** Exact source coefficient factories. */
-    companion object {
-        /** Additive identity. */
-        val ZERO: QuadraticCoefficient = ofLong(0)
-
-        /** Multiplicative identity. */
-        val ONE: QuadraticCoefficient = ofLong(1)
-
-        /** Capture an exact integer coefficient. */
-        fun ofLong(value: Long): QuadraticCoefficient = of(bigIntOf(value))
-
-        /** Capture and normalize an exact fraction, rejecting a zero denominator. */
-        fun of(numerator: BigInt, denominator: BigInt = BIG_ONE): QuadraticCoefficient {
-            require(!denominator.isZero()) { "zero quadratic coefficient denominator" }
-            val divisor = numerator.gcd(denominator)
-            val sign = if (denominator.signum() < 0) -divisor else divisor
-            return QuadraticCoefficient(numerator / sign, denominator / sign)
-        }
-    }
-}
-
 /** A source coordinate appearing in an exact quadratic objective. */
 sealed interface QuadraticVariable {
     /** Boolean coordinates have the numeric values zero and one. */
@@ -66,7 +24,7 @@ sealed interface QuadraticVariable {
 /** The literal term `coefficient * first`, or `coefficient * first * second`. */
 data class QuadraticObjectiveTerm(
     /** Exact source coefficient, without Hessian scaling. */
-    val coefficient: QuadraticCoefficient,
+    val coefficient: SemanticRational,
     /** First source coordinate. */
     val first: QuadraticVariable,
     /** Second source coordinate; repeating [first] expresses a square. */
@@ -77,7 +35,7 @@ data class QuadraticObjectiveTerm(
 class QuadraticObjectiveSpec(
     terms: List<QuadraticObjectiveTerm>,
     /** Exact constant term. */
-    val constant: QuadraticCoefficient = QuadraticCoefficient.ZERO,
+    val constant: SemanticRational = SemanticRational.ZERO,
 ) {
     private val captured = terms.toList()
 

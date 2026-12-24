@@ -5,10 +5,10 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.realProblem
@@ -30,11 +30,11 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
     private val quadratic = QuadraticObjectiveSpec(
         listOf(
             QuadraticObjectiveTerm(
-                QuadraticCoefficient.ofLong(coefficient),
+                SemanticRational.ofLong(coefficient),
                 QuadraticVariable.Real(SourceRealId(0)),
             ),
         ),
-        QuadraticCoefficient.ofLong(7),
+        SemanticRational.ofLong(7),
     )
 
     companion object {

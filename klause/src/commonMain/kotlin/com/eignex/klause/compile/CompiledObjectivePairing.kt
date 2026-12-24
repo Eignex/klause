@@ -1,9 +1,9 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SourceObjectivePairing
 import com.eignex.util.numbers.BigFraction
@@ -14,10 +14,10 @@ internal class CompiledObjectivePairing private constructor(
     private val booleans: List<QuadraticVariable?>,
     private val integers: List<QuadraticVariable?>,
     private val reals: List<QuadraticVariable?>,
-    private val booleanWeights: List<QuadraticCoefficient?>,
-    private val integerWeights: List<QuadraticCoefficient?>,
-    private val realWeights: List<QuadraticCoefficient?>,
-    private val constant: QuadraticCoefficient,
+    private val booleanWeights: List<SemanticRational?>,
+    private val integerWeights: List<SemanticRational?>,
+    private val realWeights: List<SemanticRational?>,
+    private val constant: SemanticRational,
     private val native: LinearObjective,
 ) : SourceObjectivePairing {
     private val exact: QuadraticObjectiveSpec by lazy { original() }
@@ -30,10 +30,10 @@ internal class CompiledObjectivePairing private constructor(
 
     private fun original(): QuadraticObjectiveSpec {
         val terms = ArrayList<QuadraticObjectiveTerm>()
-        fun append(coordinates: List<QuadraticVariable?>, weights: List<QuadraticCoefficient?>) {
+        fun append(coordinates: List<QuadraticVariable?>, weights: List<SemanticRational?>) {
             for ((id, captured) in weights.withIndex()) {
                 val weight = requireNotNull(captured) { "compiled objective contains a nonfinite coefficient" }
-                if (weight == QuadraticCoefficient.ZERO) continue
+                if (weight == SemanticRational.ZERO) continue
                 val coordinate = requireNotNull(coordinates.getOrNull(id)) {
                     "compiled objective uses an unpaired coordinate"
                 }
@@ -58,7 +58,7 @@ internal class CompiledObjectivePairing private constructor(
                 ) realWeights[id] else coefficient(value)
             },
             if (replacement.constant == previous.constant) constant
-            else QuadraticCoefficient.ofLong(replacement.constant),
+            else SemanticRational.ofLong(replacement.constant),
             snapshot(replacement),
         )
     }
@@ -86,9 +86,9 @@ internal class CompiledObjectivePairing private constructor(
             objective: LinearObjective,
         ): CompiledObjectivePairing = CompiledObjectivePairing(
             owner, booleans.toList(), integers.toList(), reals.toList(),
-            objective.boolWeightValues.map { QuadraticCoefficient.ofLong(it) },
-            objective.intCoefficientValues.map { QuadraticCoefficient.ofLong(it) },
-            objective.realCoefficientValues.map(::coefficient), QuadraticCoefficient.ofLong(objective.constant),
+            objective.boolWeightValues.map { SemanticRational.ofLong(it) },
+            objective.intCoefficientValues.map { SemanticRational.ofLong(it) },
+            objective.realCoefficientValues.map(::coefficient), SemanticRational.ofLong(objective.constant),
             snapshot(objective),
         )
     }
@@ -97,16 +97,15 @@ internal class CompiledObjectivePairing private constructor(
 private fun copyWeights(
     previous: LongArray,
     replacement: LongArray,
-    captured: List<QuadraticCoefficient?>,
-): List<QuadraticCoefficient?> = replacement.mapIndexed { id, value ->
-    if (id in previous.indices && value == previous[id]) captured[id] else QuadraticCoefficient.ofLong(value)
+    captured: List<SemanticRational?>,
+): List<SemanticRational?> = replacement.mapIndexed { id, value ->
+    if (id in previous.indices && value == previous[id]) captured[id] else SemanticRational.ofLong(value)
 }
 
-private fun coefficient(value: Double): QuadraticCoefficient? = BigFraction.ofDouble(value)?.let {
-    QuadraticCoefficient.of(it.num, it.den)
-}
+private fun coefficient(value: Double): SemanticRational? =
+    BigFraction.ofDouble(value)?.let(SemanticRational::fromFraction)
 
-private fun QuadraticCoefficient.negated(): QuadraticCoefficient = QuadraticCoefficient.of(-numerator, denominator)
+private fun SemanticRational.negated(): SemanticRational = SemanticRational.of(-numerator, denominator)
 
 private fun snapshot(objective: LinearObjective): LinearObjective = LinearObjective(
     objective.boolWeightValues, objective.intCoefficientValues, objective.constant, objective.realCoefficientValues,

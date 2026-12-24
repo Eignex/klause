@@ -218,7 +218,7 @@ class SourceSetupTest {
         val quadratic = com.eignex.klause.ir.QuadraticObjectiveSpec(
             listOf(
                 com.eignex.klause.ir.QuadraticObjectiveTerm(
-                    com.eignex.klause.ir.QuadraticCoefficient.ONE,
+                    com.eignex.klause.ir.SemanticRational.ONE,
                     com.eignex.klause.ir.QuadraticVariable.Bool(com.eignex.klause.ir.SourceBoolId(0)),
                 ),
             ),

@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
@@ -53,7 +53,7 @@ class AffineOptimizationExecutionResourceTest(private val stop: String, private 
                 source.pipelineRequest(),
                 QuadraticObjectiveSpec(
                     listOf(
-                        QuadraticObjectiveTerm(QuadraticCoefficient.ONE, QuadraticVariable.Real(SourceRealId(0))),
+                        QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Real(SourceRealId(0))),
                     ),
                 ),
                 params,

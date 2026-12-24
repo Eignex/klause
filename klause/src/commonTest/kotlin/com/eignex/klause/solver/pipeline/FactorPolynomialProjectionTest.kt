@@ -17,10 +17,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
@@ -334,7 +334,7 @@ class FactorPolynomialProjectionTest {
         val source = admitSmt("(declare-const n Int) (declare-const x Real) " +
             "(assert (= n 9223372036854775808)) (assert (= (* x x) 2))")
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
-            QuadraticCoefficient.ONE, QuadraticVariable.Int(SourceIntId(0)))))
+            SemanticRational.ONE, QuadraticVariable.Int(SourceIntId(0)))))
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, FiniteEngine.BACKTRACK, objective))
 
         val execution = assertIs<SourceExecutionResult.Quadratic>(

@@ -15,10 +15,10 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
@@ -38,7 +38,7 @@ class QuadraticWitnessPublicationTest {
     private val variable = QuadraticVariable.Int(SourceIntId(0))
     private val objective = QuadraticObjectiveSpec(
         listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, variable, variable),
+            QuadraticObjectiveTerm(SemanticRational.ONE, variable, variable),
         ),
     )
     private val invocation = QuadraticEngineInvocation(

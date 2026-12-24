@@ -2,9 +2,9 @@ package com.eignex.klause.solver.objective
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.LinearObjectiveSpec
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -28,19 +28,19 @@ class AffineQuadraticObjectiveTest {
 
         assertEquals(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(1))),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(1))),
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ofLong(Long.MIN_VALUE),
+                    SemanticRational.ofLong(Long.MIN_VALUE),
                     QuadraticVariable.Int(SourceIntId(0)),
                 ),
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.of(BigFraction.ofLong(1).num, BigFraction.ofLong(2).num),
+                    SemanticRational.of(BigFraction.ofLong(1).num, BigFraction.ofLong(2).num),
                     QuadraticVariable.Real(SourceRealId(1)),
                 ),
             ),
             exact.terms,
         )
-        assertEquals(QuadraticCoefficient.ofLong(Long.MIN_VALUE), exact.constant)
+        assertEquals(SemanticRational.ofLong(Long.MIN_VALUE), exact.constant)
     }
 
     @Test

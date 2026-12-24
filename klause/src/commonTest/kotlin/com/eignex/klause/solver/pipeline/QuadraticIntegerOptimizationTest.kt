@@ -9,7 +9,6 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
@@ -78,11 +77,11 @@ class QuadraticIntegerOptimizationTest {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.of(parseBigInt("-200000000000000000000")), i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
+                QuadraticObjectiveTerm(SemanticRational.of(parseBigInt("-200000000000000000000")), i),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
             ),
-            QuadraticCoefficient.of(parseBigInt("10000000000000000000000000000000000000000")),
+            SemanticRational.of(parseBigInt("10000000000000000000000000000000000000000")),
         )
 
         val execution = backtrack(source, objective)
@@ -97,7 +96,7 @@ class QuadraticIntegerOptimizationTest {
     fun `integral recession ray should prove open integer unboundedness`() {
         val source = integerProblem(PolynomialRealFormula.Constant(true))
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i, i)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(-1), i, i)))
 
         val execution = backtrack(source, objective)
 
@@ -122,7 +121,7 @@ class QuadraticIntegerOptimizationTest {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x, x),
             ),
         )
 
@@ -140,10 +139,10 @@ class QuadraticIntegerOptimizationTest {
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(1), i),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), i, i),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(1), i),
             ),
-            QuadraticCoefficient.ofLong(5),
+            SemanticRational.ofLong(5),
         )
 
         val execution = OpenTheoryPipeline.minimize(
@@ -175,7 +174,7 @@ class QuadraticIntegerOptimizationTest {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x, x),
             ),
         )
         val params = NonlinearIntegerTheoryParams(
@@ -219,7 +218,7 @@ class QuadraticIntegerOptimizationTest {
             ),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, i, i)))
 
         val execution = backtrack(source, objective)
 
@@ -254,7 +253,7 @@ class QuadraticIntegerOptimizationTest {
             1, 1, mapOf("i" to 0), emptyMap(), mapOf("p" to 0),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, i, i)))
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
                 randomSeed = 0L,
@@ -316,8 +315,8 @@ class QuadraticIntegerOptimizationTest {
 
     private fun squareMinusSelf(variable: QuadraticVariable) = QuadraticObjectiveSpec(
         listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, variable, variable),
-            QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), variable),
+            QuadraticObjectiveTerm(SemanticRational.ONE, variable, variable),
+            QuadraticObjectiveTerm(SemanticRational.ofLong(-1), variable),
         ),
     )
 

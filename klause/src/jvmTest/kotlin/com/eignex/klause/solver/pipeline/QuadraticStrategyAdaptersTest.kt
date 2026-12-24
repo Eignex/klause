@@ -6,10 +6,10 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
@@ -49,12 +49,12 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-2), i, x),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(2), i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-2), i),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), i, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(2), i, i),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), i),
             ),
-            QuadraticCoefficient.ONE,
+            SemanticRational.ONE,
         )
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
@@ -95,8 +95,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
             ),
         )
         val params = PolynomialTheoryParams(
@@ -125,8 +125,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val second = QuadraticVariable.Int(SourceIntId(1))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, first, first),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, second, second),
+                QuadraticObjectiveTerm(SemanticRational.ONE, first, first),
+                QuadraticObjectiveTerm(SemanticRational.ONE, second, second),
             ),
         )
         val params = PolynomialTheoryParams(
@@ -160,9 +160,9 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val y = QuadraticVariable.Real(SourceRealId(1))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, y),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, y, y),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, y),
+                QuadraticObjectiveTerm(SemanticRational.ONE, y, y),
             ),
         )
         val params = PolynomialTheoryParams(
@@ -186,7 +186,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         )
         val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
         val params = PolynomialTheoryParams(
             maximumWork = 200000,
             strategy = PolynomialStrategyParams(

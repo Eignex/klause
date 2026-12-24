@@ -9,10 +9,10 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -61,7 +61,7 @@ internal class NlPolynomialModel(
         val objectiveSpec = objective?.let { expression ->
             val term = QuadraticVariable.Real(SourceRealId(reals.size))
             defineObjective(expression)
-            QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, term)))
+            QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, term)))
         }
         val formula = lowering.formula(assertions)
         val source = if (integers.isEmpty()) {
