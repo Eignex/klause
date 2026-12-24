@@ -6,12 +6,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-internal class ClauseSubsumptionResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 internal object OriginalClauseSubsumption {
     private const val NO_FLIP = -1
 
@@ -25,16 +19,10 @@ internal object OriginalClauseSubsumption {
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
         limits: Limits = Limits(),
-    ): ClauseSubsumptionResult {
-        if (matrix.infeasible) {
-            return ClauseSubsumptionResult(changed = false, infeasible = true, interrupted = false)
-        }
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
-            return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) {
-            return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
-        }
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
+        if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
         val work = Work(control, limits)
@@ -87,7 +75,7 @@ internal object OriginalClauseSubsumption {
         for (slot in slots) {
             if (!work.visit()) {
                 cursor.restoreFrom(savedCursor)
-                return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
+                return MatrixPassResult.INTERRUPTED
             }
             if (ensureSignature(slot) != 0L) queue.add(slot)
         }
@@ -107,7 +95,7 @@ internal object OriginalClauseSubsumption {
                 for (i in peers.indices) {
                     if (!work.candidate()) {
                         cursor.restoreFrom(savedCursor)
-                        return ClauseSubsumptionResult(changed = changed, infeasible = false, interrupted = true)
+                        return MatrixPassResult(changed = changed, interrupted = true)
                     }
                     val other = peers[i]
                     if (other == slot || !seen.add(other)) continue
@@ -119,7 +107,7 @@ internal object OriginalClauseSubsumption {
                     if (forward != null && work.active()) {
                         if (!applyMatrixReplacement(matrix, other, peer, forward, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
-                            return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
+                            return MatrixPassResult.REFUTED
                         }
                         changed = true
                         continue
@@ -129,7 +117,7 @@ internal object OriginalClauseSubsumption {
                     if (reverse != null && work.active()) {
                         if (!applyMatrixReplacement(matrix, slot, clause, reverse, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
-                            return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
+                            return MatrixPassResult.REFUTED
                         }
                         changed = true
                         break@scan
@@ -144,7 +132,7 @@ internal object OriginalClauseSubsumption {
         } else {
             matrix.syncCursor(cursor)
         }
-        return ClauseSubsumptionResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     private fun applyMatrixReplacement(

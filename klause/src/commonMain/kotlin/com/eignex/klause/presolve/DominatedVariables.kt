@@ -13,12 +13,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 
-internal class DualFixResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 // Dual fixing on PresolveMatrix: pins dominated integer and Boolean columns directly into matrix.columns
 // (including Boolean cover column dominance via CoverColumnDominance), with zero private occurrence index.
 //
@@ -32,17 +26,13 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-    ): DualFixResult {
-        if (matrix.infeasible) return DualFixResult(changed = false, infeasible = true, interrupted = false)
-        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
-            return DualFixResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control()) return DualFixResult(changed = false, infeasible = false, interrupted = true)
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) return MatrixPassResult.UNCHANGED
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val safety = ScanMeter(control).use { scan -> scanSafetyOnMatrix(matrix, scan, control) }
-        if (control() || safety == null) {
-            return DualFixResult(changed = false, infeasible = false, interrupted = true)
-        }
+        if (control() || safety == null) return MatrixPassResult.INTERRUPTED
 
         val columns = matrix.columns
         val occ = matrix.occurrences
@@ -62,9 +52,7 @@ internal object DominatedVariables {
                     if (matrix.tightenIntLower(v, target, control)) changed = true
                 }
             }
-            if (matrix.infeasible) {
-                return DualFixResult(changed = true, infeasible = true, interrupted = false)
-            }
+            if (matrix.infeasible) return MatrixPassResult.REFUTED
         }
 
         for (b in 0 until matrix.numBoolVars) {
@@ -74,19 +62,15 @@ internal object DominatedVariables {
                 safety.trueSafe[b] && c <= 0L -> if (matrix.pinBool(b, true, control)) changed = true
                 safety.falseSafe[b] && c >= 0L -> if (matrix.pinBool(b, false, control)) changed = true
             }
-            if (matrix.infeasible) {
-                return DualFixResult(changed = true, infeasible = true, interrupted = false)
-            }
+            if (matrix.infeasible) return MatrixPassResult.REFUTED
         }
 
         val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control)
         if (coverResult.changed) changed = true
-        if (matrix.infeasible) {
-            return DualFixResult(changed = true, infeasible = true, interrupted = false)
-        }
+        if (matrix.infeasible) return MatrixPassResult.REFUTED
         val interrupted = coverResult.interrupted
         if (!interrupted) matrix.syncCursor(cursor)
-        return DualFixResult(changed = changed, infeasible = false, interrupted = interrupted)
+        return MatrixPassResult(changed = changed, interrupted = interrupted)
     }
 
     private class Safety(

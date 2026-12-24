@@ -26,7 +26,7 @@ class ProbingTest {
         problem: Problem,
         maxCandidates: Int = cap,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Pair<PresolveMatrix, ProbeResult> {
+    ): Pair<PresolveMatrix, MatrixPassResult> {
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), maxCandidates, control)
         return matrix to result

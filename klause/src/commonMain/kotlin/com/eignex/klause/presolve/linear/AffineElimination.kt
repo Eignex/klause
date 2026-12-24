@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
@@ -28,12 +29,6 @@ internal class AffineMatrixOptions(
     val maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
 )
 
-internal class AffineMatrixResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 private const val AFFINE_DEFAULT_MAX_FACTORS = 1_000_000
 
 internal object AffineSingletons {
@@ -45,29 +40,27 @@ internal object AffineSingletons {
         cursor: MatrixChangeCursor,
         options: AffineMatrixOptions,
         control: ExecutionControl = ExecutionControl.Never,
-    ): AffineMatrixResult {
-        if (matrix.infeasible) return AffineMatrixResult(changed = false, infeasible = true, interrupted = false)
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         val columns = matrix.columns
         if (matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
-            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
         if (matrix.liveSlotCount > options.maxFactors) {
             matrix.syncCursor(cursor)
-            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
         if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             matrix.syncCursor(cursor)
-            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
 
         PresolveScan(control).use { scan ->
-            if (scan.poll()) return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+            if (scan.poll()) return MatrixPassResult.INTERRUPTED
             val activeObjective = options.objective ?: matrix.objective
             val objectiveRewrite = activeObjective?.let { AffineObjective(it, scan) }
-            if (objectiveRewrite?.interrupted == true || scan.stopped) {
-                return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (objectiveRewrite?.interrupted == true || scan.stopped) return MatrixPassResult.INTERRUPTED
             val objVars = IntHashSet().apply {
                 if (objectiveRewrite == null) {
                     for (v in options.objectiveIntVars) add(v)
@@ -80,7 +73,7 @@ internal object AffineSingletons {
             }
 
             val state = MatrixAffineState.build(matrix, options.pivotOrder == AffinePivotOrder.REWRITE_COST, scan)
-                ?: return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+                ?: return MatrixPassResult.INTERRUPTED
 
             val eliminated = BooleanArray(matrix.numIntVars)
             val hasAnyHoles = if (options.isFinite) {
@@ -165,7 +158,7 @@ internal object AffineSingletons {
             if (!interrupted) {
                 matrix.syncCursor(cursor)
             }
-            return AffineMatrixResult(
+            return MatrixPassResult(
                 changed = subs.isNotEmpty() || matrix.infeasible,
                 infeasible = matrix.infeasible,
                 interrupted = interrupted,

@@ -41,13 +41,6 @@ import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-// Outcome of one MatrixParallelRows reconciliation pass.
-internal class ParallelRowsResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 // Persistent canonical parallel-row hashing and two-tier non-linear duplicate detector over PresolveMatrix.
 // Consumes a MatrixChangeCursor so subsequent rounds process only added, modified, or tombstoned slots.
 // Integral discrete rows normalize by GCD with positive leading coefficient; real/floating rows normalize
@@ -90,17 +83,13 @@ internal class MatrixParallelRows {
     fun reconcile(
         matrix: PresolveMatrix,
         control: ExecutionControl = ExecutionControl.Never,
-    ): ParallelRowsResult {
-        if (matrix.infeasible) return ParallelRowsResult(changed = false, infeasible = true, interrupted = false)
-        if (control.presolveStopped()) {
-            return ParallelRowsResult(changed = false, infeasible = false, interrupted = true)
-        }
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
 
         val slotLogStart = matrix.changeLog.slotLogSize
         PresolveScan(control).use { scan ->
-            if (scan.poll()) {
-                return ParallelRowsResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (scan.poll()) return MatrixPassResult.INTERRUPTED
             if (needsRebuild) {
                 clearIndices()
                 cursor.reset()
@@ -132,11 +121,11 @@ internal class MatrixParallelRows {
 
             if (txResult != true) {
                 needsRebuild = true
-                return ParallelRowsResult(changed = false, infeasible = false, interrupted = true)
+                return MatrixPassResult.INTERRUPTED
             }
             matrix.syncCursor(cursor)
             val changed = matrix.infeasible || matrix.changeLog.slotLogSize > slotLogStart
-            return ParallelRowsResult(changed = changed, infeasible = matrix.infeasible, interrupted = false)
+            return MatrixPassResult(changed = changed, infeasible = matrix.infeasible)
         }
     }
 

@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRowSweep
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -21,7 +22,6 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.RowSweepOptions
-import com.eignex.klause.presolve.RowSweepResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
@@ -50,7 +50,7 @@ class CoefficientStrengtheningTest {
     private fun sweepStrengthen(
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Pair<PresolveMatrix, RowSweepResult> {
+    ): Pair<PresolveMatrix, MatrixPassResult> {
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), strengthenOnly, control)
         return matrix to result

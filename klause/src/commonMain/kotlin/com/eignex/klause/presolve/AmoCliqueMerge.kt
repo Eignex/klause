@@ -11,11 +11,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
-internal class AmoCliqueMergeResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
-
 // Materialises each maximal at-most-one clique of the conflict graph (binary clauses and
 // `Cardinality(max = 1)` exclusions) as one `Cardinality(clique, 0, 1)` and drops the pure at-most-ones it
 // strictly subsumes, collapsing `O(k²)` binary clauses into one `O(k)` constraint.
@@ -35,11 +30,11 @@ internal object AmoCliqueMerge {
         cursor: MatrixChangeCursor,
         source: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
-    ): AmoCliqueMergeResult {
+    ): MatrixPassResult {
         if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numBoolVars == 0)) {
-            return AmoCliqueMergeResult(changed = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
-        if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val fundWork = control.workFunding()
         val fundMatch: (Long) -> Boolean = if (source) fundWork else { work ->
@@ -100,7 +95,7 @@ internal object AmoCliqueMerge {
         }
         if (!collectOk || control()) {
             control.presolveBudget()?.activeInvocation?.interrupted = true
-            return AmoCliqueMergeResult(changed = false, interrupted = true)
+            return MatrixPassResult.INTERRUPTED
         }
 
         val cliques = maximalPersistentAmoCliquesFromBase(
@@ -109,47 +104,41 @@ internal object AmoCliqueMerge {
             fundWork = fundWork.takeIf { source },
             slotCountForCharge = matrix.liveSlotCount,
         ).filter { it.size >= MIN_CLIQUE_SIZE }
-        if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+        if (control()) return MatrixPassResult.INTERRUPTED
         if (cliques.isEmpty()) {
             matrix.syncCursor(cursor)
-            return AmoCliqueMergeResult(changed = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
 
         val litToCliques = MutableIntObjectMap<IntArrayList>()
         for (ci in cliques.indices) {
-            if ((ci and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if ((ci and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val clique = cliques[ci]
-            if (!fundWork(clique.size * AMO_INDEX_WORK_PER_LITERAL)) {
-                return AmoCliqueMergeResult(changed = false, interrupted = true)
-            }
+            if (!fundWork(clique.size * AMO_INDEX_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
             for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
         }
 
         val atLeastOne = HashMap<Set<Int>, Int>()
         for (k in 0 until aloSlots.size) {
-            if ((k and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = aloSlots[k]
             val c = matrix.factorOrNull(slot) as? Clause ?: continue
-            if (!fundWork(c.literals.size * AMO_INDEX_WORK_PER_LITERAL)) {
-                return AmoCliqueMergeResult(changed = false, interrupted = true)
-            }
+            if (!fundWork(c.literals.size * AMO_INDEX_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
             atLeastOne.getOrPut(c.literals.toHashSet()) { slot }
         }
 
         val materialisingAmo = IntArray(cliques.size) { -1 }
         val subsumed = Array(cliques.size) { IntArrayList() }
         for (k in 0 until amoSlots.size) {
-            if ((k and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = amoSlots[k]
-            if (!fundMatch(AMO_MATCH_WORK_WEIGHT)) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if (!fundMatch(AMO_MATCH_WORK_WEIGHT)) return MatrixPassResult.INTERRUPTED
             val fp = matrixSlotFootprint(matrix, slot) { literals ->
-                if (source && !fundWork(literals * AMO_FOOTPRINT_WORK_PER_LITERAL)) {
-                    return AmoCliqueMergeResult(changed = false, interrupted = true)
-                }
+                if (source && !fundWork(literals * AMO_FOOTPRINT_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
             val matchWork = AMO_MATCH_WORK_WEIGHT * cand.size * fp.size
-            if (!fundMatch(matchWork)) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if (!fundMatch(matchWork)) return MatrixPassResult.INTERRUPTED
             for (m in 0 until cand.size) {
                 val ci = cand[m]
                 val c = cliques[ci]
@@ -161,7 +150,7 @@ internal object AmoCliqueMerge {
         val dropped = IntHashSet()
         val added = ArrayList<Cardinality>()
         for (ci in cliques.indices) {
-            if ((ci and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if ((ci and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val c = cliques[ci]
             val amo = materialisingAmo[ci]
             val subs = subsumed[ci]
@@ -178,10 +167,10 @@ internal object AmoCliqueMerge {
                 added.add(Cardinality(lits, min = if (exactlyOne) 1 else 0, max = 1))
             }
         }
-        if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
+        if (control()) return MatrixPassResult.INTERRUPTED
         if (dropped.isEmpty() && added.isEmpty()) {
             matrix.syncCursor(cursor)
-            return AmoCliqueMergeResult(changed = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
         dropped.forEach { slot -> matrix.tombstone(slot, control) }
         for (card in added) {
@@ -195,7 +184,7 @@ internal object AmoCliqueMerge {
             )
         }
         matrix.syncCursor(cursor)
-        return AmoCliqueMergeResult(changed = true, interrupted = false)
+        return MatrixPassResult(changed = true)
     }
 
     private fun matrixRowAmoBase(matrix: PresolveMatrix, slot: Int): Set<Int>? {

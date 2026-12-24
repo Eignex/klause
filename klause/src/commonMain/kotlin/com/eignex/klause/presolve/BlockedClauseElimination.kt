@@ -5,11 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 
-internal class BceResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
-
 // Blocked-clause elimination over the pure-SAT part of the model. A clause `C` is blocked on its literal `ℓ`
 // when every resolvent of `C` on `var(ℓ)` is a tautology. A blocked clause is satisfiability-redundant;
 // if a reduced solution falsifies `C`, setting `ℓ` true repairs it without breaking any clause containing
@@ -27,19 +22,17 @@ internal object BlockedClauseElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
-    ): BceResult {
-        if (matrix.infeasible) return BceResult(changed = false, interrupted = false)
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
-            return BceResult(changed = false, interrupted = false)
-        }
-        if (control()) return BceResult(changed = false, interrupted = true)
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult.UNCHANGED
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
         val scope = matrix.cleanClauseColumns(objectiveBoolVars, BCE_WORK_WEIGHT, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
-            return BceResult(changed = changed, interrupted = true)
+            return MatrixPassResult(changed = changed, interrupted = true)
         }
 
         val removed = ArrayList<Blocked>()
@@ -63,10 +56,10 @@ internal object BlockedClauseElimination {
         }
         if (interrupted || control()) {
             cursor.restoreFrom(savedCursor)
-            return BceResult(changed = changed, interrupted = true)
+            return MatrixPassResult(changed = changed, interrupted = true)
         }
         matrix.syncCursor(cursor)
-        return BceResult(changed = changed, interrupted = false)
+        return MatrixPassResult(changed = changed)
     }
 
     private fun blockingLiteralOnMatrix(
