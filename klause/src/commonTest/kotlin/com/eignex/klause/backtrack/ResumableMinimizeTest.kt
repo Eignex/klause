@@ -65,6 +65,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1225,6 +1226,94 @@ class ResumableMinimizeTest {
         assertEquals(0L, counts["learningModelBlockDiscards"] ?: 0L)
         assertEquals(0L, counts["learningModelBlockBackjumpDiscards"] ?: 0L)
         assertTrue(result.stats.search.learnedClauses.sum > 0.0)
+    }
+
+    @Test
+    fun `a suspended native learned clause cap should finish before branching in resumable minimize`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
+        val capParams = BacktrackParams(
+            nativeSat = true,
+            pbLearning = false,
+            randomSeed = 1L,
+            maxLearnedClauses = 128,
+            learnedMemoryWork = 64L,
+            learnedMemoryScratchBytes = 64L,
+            tieredLearnedDb = false,
+            lpConfig = LpConfig.OFF,
+        )
+        var native: PropagationSession? = null
+        var branched = false
+        val observed = capParams.copy(
+            clauseExchange = onSearchStart { session ->
+                native = session
+                repeat(257) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+                forgetIfOverCap(session, capParams)
+                assertTrue(session.nativeCapWindowPending)
+            },
+            branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    val session = assertNotNull(native)
+                    assertFalse(session.nativeCapWindowPending)
+                    if (!branched) assertEquals(128, session.activeLearnedClauseCount)
+                    branched = true
+                }
+            },
+        )
+        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { search ->
+            var done: MinimizeResult? = null
+            for (slice in 0 until 2048) {
+                done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
+                if (done != null) break
+            }
+            assertNotNull(done)
+        }
+
+        assertTrue(branched)
+        assertIs<MinimizeResult.Optimal>(result)
+    }
+
+    @Test
+    fun `an unfunded native cap continuation should allow resumable minimize to progress`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
+        val seedParams = BacktrackParams(
+            nativeSat = true,
+            pbLearning = false,
+            randomSeed = 1L,
+            maxLearnedClauses = 1,
+            learnedMemoryWork = 128L,
+            learnedMemoryScratchBytes = 64L,
+            tieredLearnedDb = true,
+            lpConfig = LpConfig.OFF,
+        )
+        var native: PropagationSession? = null
+        var pendingAtBranch = false
+        val observed = seedParams.copy(
+            learnedMemoryWork = 0L,
+            clauseExchange = onSearchStart { session ->
+                native = session
+                repeat(6) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 5) }
+                forgetIfOverCap(session, seedParams)
+                assertTrue(session.nativeCapWindowPending)
+            },
+            branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    if (assertNotNull(native).nativeCapWindowPending) pendingAtBranch = true
+                }
+            },
+        )
+        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { search ->
+            var done: MinimizeResult? = null
+            for (slice in 0 until 32) {
+                done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
+                if (done != null) break
+            }
+            assertNotNull(done)
+        }
+
+        assertTrue(pendingAtBranch)
+        assertIs<MinimizeResult.Optimal>(result)
     }
 
     private val gapFixtureTolerance = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10_000)))
