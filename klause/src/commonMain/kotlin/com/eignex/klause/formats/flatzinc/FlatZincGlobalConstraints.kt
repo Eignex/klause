@@ -17,9 +17,9 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.klause.lowering.postValuePrecedence
+import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -69,11 +69,7 @@ internal fun FlatZincCompiler.emitMember(c: FznConstraint) {
         postFalseFactor()
         return
     }
-    val eqLits = IntArray(xs.size) {
-        val aux = newBool()
-        factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))
-        Lit.make(aux, true)
-    }
+    val eqLits = IntArray(xs.size) { reifyLinear(intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0) }
     factors.add(Cardinality(eqLits, min = 1, max = xs.size))
 }
 
@@ -363,11 +359,7 @@ private fun FlatZincCompiler.emitCountComparison(
         postFalseFactor()
         return
     }
-    val lits = IntArray(xs.size) { i ->
-        val aux = newBool()
-        factors.add(Linear.reified(Lit.make(aux, true), longArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, v))
-        Lit.make(aux, true)
-    }
+    val lits = IntArray(xs.size) { reifyLinear(longArrayOf(1), intArrayOf(xs[it]), LinearOp.EQ, v) }
     factors.add(Cardinality(lits, min = min.toInt(), max = max.toInt()))
 }
 
