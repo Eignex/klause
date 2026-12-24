@@ -444,6 +444,31 @@ class BacktrackSessionTest {
     }
 
     @Test
+    fun `events of a later query should reach only the listener of that query`() {
+        val problem = gatedPigeonhole(pigeons = 5, holes = 4, extraBools = 0).bake()
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            nativeSat = false,
+            pbLearning = false,
+            maxLearnedClauses = 1,
+            lbdGlueThreshold = 1,
+        )
+        var firstCalls = 0
+        var secondCalls = 0
+
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(bools = mapOf(0 to true)))
+            session.solve(params.copy(maxDecisions = 0L, onEvent = { firstCalls++ }))
+            val callsInFirstQuery = firstCalls
+
+            session.solve(params.copy(maxDecisions = 1_000L, onEvent = { secondCalls++ }))
+
+            assertEquals(callsInFirstQuery, firstCalls)
+            assertTrue(secondCalls > 0)
+        }
+    }
+
+    @Test
     fun `structural param changes and ownership guards should behave cleanly`() {
         val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
