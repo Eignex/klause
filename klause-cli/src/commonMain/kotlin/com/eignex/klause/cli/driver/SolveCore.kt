@@ -85,7 +85,9 @@ internal object SolveCore {
         )
         when (val pipeline = rawSolvable.rendering) {
             is SourceRendering.LinearSource ->
-                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication)
+                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication) {
+                    budgetSpent(context, it)
+                }
 
             is SourceRendering.ExactSource ->
                 solveCapturedSource(rawSolvable, pipeline, context, output, publication, sourceControls) {
