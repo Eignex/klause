@@ -427,6 +427,12 @@ internal class LinearAuthority(
             if (retained != null || guidance) retained else
                 combination(costs.map { it.negated() }, constant - value, false)?.let(::checkBound)
         }
+        fun attained(bound: SourceEvidence, sample: Sample, value: SourceValue): LinearAuthorityResult? =
+            checked(SourceClaim.Optimal(sample, value),
+                SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound.derivation))?.let { proof ->
+                LinearAuthorityResult(proof, bound, sample, cutBoundFamilies = boundFamilies,
+                    cutTerminalBoundFamilies = boundFamilies)
+            }
         if (guide != null) {
             var point = guide.point
             val fractionalCoordinates = fractional(coordinates, point)
@@ -492,10 +498,7 @@ internal class LinearAuthority(
             if (candidate != null && bound != null) {
                 val accepted = checkNotNull(point)
                 val value = (accepted.indices.fold(constant) { value, id -> value + costs[id] * accepted[id] }) * sign
-                val proof = checked(SourceClaim.Optimal(candidate, SourceValue.Rational(value)),
-                    SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound.derivation))
-                if (proof != null) return LinearAuthorityResult(proof, bound, candidate,
-                    cutBoundFamilies = boundFamilies, cutTerminalBoundFamilies = boundFamilies)
+                attained(bound, candidate, SourceValue.Rational(value))?.let { return it }
             }
             if (candidate == null && primalAttempt?.progress?.pending == true) {
                 return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies, paused = true)
@@ -521,11 +524,7 @@ internal class LinearAuthority(
             checked(SourceClaim.Witness(it), SourceDerivation.SourceWitness) != null
         }
         if (endpointAccepted != null && bound != null && closure.lowerBound == closure.witness?.objective) {
-            val value = (bound.claim as SourceClaim.Bound).value
-            val proof = checked(SourceClaim.Optimal(endpointAccepted, value),
-                SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound.derivation))
-            if (proof != null) return LinearAuthorityResult(proof, bound, endpointAccepted,
-                cutBoundFamilies = boundFamilies, cutTerminalBoundFamilies = boundFamilies)
+            attained(bound, endpointAccepted, (bound.claim as SourceClaim.Bound).value)?.let { return it }
         }
         val feasible = if (endpointAccepted != null) endpointAccepted else {
             val original = lp.solve(rows, List(costs.size) { BigFraction.ZERO }, BigFraction.ZERO,
@@ -545,10 +544,7 @@ internal class LinearAuthority(
         }
         if (feasible == null) return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies)
         if (bound != null) {
-            val proof = checked(SourceClaim.Optimal(feasible, (bound.claim as SourceClaim.Bound).value),
-                SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound.derivation))
-            if (proof != null) return LinearAuthorityResult(proof, bound, feasible, cutBoundFamilies = boundFamilies,
-                cutTerminalBoundFamilies = boundFamilies)
+            attained(bound, feasible, (bound.claim as SourceClaim.Bound).value)?.let { return it }
         }
         closure.unboundedness?.let { unbounded ->
             var scale = BIG_ONE
