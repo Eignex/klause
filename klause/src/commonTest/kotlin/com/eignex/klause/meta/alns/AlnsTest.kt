@@ -741,9 +741,7 @@ class AlnsTest {
 
     @Test
     fun `backtrack repair should stop at the run cancellation on both the reused and the fresh solve path`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-        )
+        val factor = Cardinality.exactlyOne(IntArray(4) { Lit.make(it, true) })
         val problem = Problem(4, 0, emptyArray(), listOf(factor)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
         val solver = BacktrackSolver(problem)

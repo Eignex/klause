@@ -107,18 +107,7 @@ class LpHintsTest {
         val proposal = VarRef.IntVar(1)
         val events = ArrayList<String>()
         val hints = LpHints(2, 0, directionalGains = true, observe = events::add)
-        repeat(2) {
-            hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
-            hints.branch(proposal)
-            for (up in listOf(false, true)) {
-                hints.observeChild(
-                    relaxation,
-                    if (up) SearchDecision.IntAtLeast(1, 4) else SearchDecision.IntAtMost(1, 3),
-                    doubleArrayOf(2.25, if (up) 4.0 else 3.0),
-                    if (up) 13.0 else 11.0,
-                )
-            }
-        }
+        hints.observeProposal(relaxation, proposal)
         hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
 
         for (reference in listOf(null, baseline)) {
@@ -182,18 +171,7 @@ class LpHintsTest {
         val events = ArrayList<String>()
         val hints = LpHints(2, 0, directionalGains = true, observe = events::add)
         val proposal = VarRef.IntVar(1)
-        repeat(2) {
-            hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
-            hints.branch(proposal)
-            for (up in listOf(false, true)) {
-                hints.observeChild(
-                    relaxation,
-                    if (up) SearchDecision.IntAtLeast(1, 4L) else SearchDecision.IntAtMost(1, 3L),
-                    doubleArrayOf(2.25, if (up) 4.0 else 3.0),
-                    if (up) 13.0 else 11.0,
-                )
-            }
-        }
+        hints.observeProposal(relaxation, proposal)
         hints.beginNode(0, 100.0)
         hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
         hints.recordObjective(LpRelaxation(model, intArrayOf(0, 1), booleanArrayOf(false, false),
@@ -449,5 +427,15 @@ class LpHintsTest {
         beginNode(1, 100.0)
         record(relaxation, point, DoubleArray(0))
         recordObjective(relaxation, objective)
+    }
+
+    // Samples both children of `proposal`, column 1 of two, twice: 3.0 of gain upwards and 1.0 downwards.
+    private fun LpHints.observeProposal(relaxation: LpRelaxation, proposal: VarRef) {
+        repeat(2) {
+            observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
+            branch(proposal)
+            observeChild(relaxation, SearchDecision.IntAtMost(1, 3), doubleArrayOf(2.25, 3.0), 11.0)
+            observeChild(relaxation, SearchDecision.IntAtLeast(1, 4), doubleArrayOf(2.25, 4.0), 13.0)
+        }
     }
 }

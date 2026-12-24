@@ -236,13 +236,7 @@ class SearchAtomRegistryTest {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(2))
         session.push(SearchDecision.Bool(0))
         session.push(SearchDecision.Bool(2))
-        var premise: SearchAtomPremise = SearchAtomPremise.All(
-            listOf(
-                SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(2)),
-            ),
-        )
-        repeat(12) { premise = SearchAtomPremise.All(listOf(premise, premise)) }
+        val premise = sharedPremise()
 
         val explanation = session.explainAtoms(premise)
 
@@ -256,13 +250,7 @@ class SearchAtomRegistryTest {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(2))
         session.push(SearchDecision.Bool(0))
         session.push(SearchDecision.Bool(2))
-        var premise: SearchAtomPremise = SearchAtomPremise.All(
-            listOf(
-                SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(2)),
-            ),
-        )
-        repeat(12) { premise = SearchAtomPremise.All(listOf(premise, premise)) }
+        val premise = sharedPremise()
         assertNotNull(session.explainAtoms(premise))
         session.popTo(1)
 
@@ -606,5 +594,11 @@ class SearchAtomRegistryTest {
         assertNotNull(bounded.allocateBoolean())
         assertNull(bounded.allocateBoolean())
         assertTrue(spent >= 32L)
+    }
+
+    private fun sharedPremise(): SearchAtomPremise {
+        var premise = SearchAtomPremise.All(listOf(0, 2).map { SearchAtomPremise.Asserted(SearchDecision.Bool(it)) })
+        repeat(12) { premise = SearchAtomPremise.All(listOf(premise, premise)) }
+        return premise
     }
 }

@@ -17,10 +17,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -74,6 +77,16 @@ internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearch
         if (target == cur) null else Move.IntSet(v, target)
     }
 }
+
+// Steps integer 0 around 0..9 and adds each visited sample to `trace` with a draw of the walk's generator.
+internal fun tracedWalk(trace: MutableList<Pair<Sample, Long>>): SourceDrivenStrategy = SourceDrivenStrategy(
+    sources = emptyList(),
+    perturbation = {
+        trace += it.assignment.snapshot() to it.rng.nextLong()
+        Move.IntSet(0, (it.assignment.intValue(0) + 1L) % 10L)
+    },
+    feasibleDescent = FeasibleDescent.SelfOwned,
+)
 
 internal fun LocalSearchState.assignInts(vararg ints: Long) {
     for ((id, value) in ints.withIndex()) assignment.setInt(id, value)

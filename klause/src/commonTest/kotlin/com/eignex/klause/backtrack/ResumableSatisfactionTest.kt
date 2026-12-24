@@ -18,6 +18,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchStopCause
+import com.eignex.klause.solver.search.threeBatchPreparation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -183,15 +184,7 @@ class ResumableSatisfactionTest {
     @Test
     fun `component preparation should wait for a slice and initialize once`() {
         var batches = 0
-        val component = object : PreparingSearchComponent {
-            override fun prepareInitialization(context: SearchContext): Iterator<ComponentResult?> = sequence {
-                repeat(3) {
-                    batches++
-                    yield(null)
-                }
-                yield(ComponentResult.Consistent)
-            }.iterator()
-        }
+        val component = threeBatchPreparation { batches++ }
         val search = BacktrackSolver(pigeonhole(3, 2).bake()).resumableSolve(
             BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )

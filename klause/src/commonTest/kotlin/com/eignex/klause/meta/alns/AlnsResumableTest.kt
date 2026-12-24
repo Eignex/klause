@@ -122,12 +122,7 @@ class AlnsResumableTest {
             override fun advance(slice: Slice): MinimizeResult? {
                 assertEquals(-1L, slice.work)
                 if (sliceCount == 1) return null
-                return MinimizeResult.BestFound(
-                    sample,
-                    selectObjective.evaluate(sample),
-                    TerminationReason.BudgetExhausted,
-                    stats,
-                ).also(slice.onIncumbent)
+                return selectFound(sample, stats).also(slice.onIncumbent)
             }
         }
         val backtrack = object :
@@ -191,12 +186,7 @@ class AlnsResumableTest {
 
             override fun advance(slice: Slice): MinimizeResult? {
                 if (sliceCount == 1) return null
-                return MinimizeResult.BestFound(
-                    sample,
-                    selectObjective.evaluate(sample),
-                    TerminationReason.BudgetExhausted,
-                    stats,
-                ).also(slice.onIncumbent)
+                return selectFound(sample, stats).also(slice.onIncumbent)
             }
         }
         val inner = object :
@@ -605,4 +595,7 @@ class AlnsResumableTest {
         assertEquals(80L, result.stats.alns.outerAllowance)
         assertEquals(100L, budget.spent)
     }
+
+    private fun selectFound(sample: Sample, stats: SolveStats) =
+        MinimizeResult.BestFound(sample, selectObjective.evaluate(sample), TerminationReason.BudgetExhausted, stats)
 }

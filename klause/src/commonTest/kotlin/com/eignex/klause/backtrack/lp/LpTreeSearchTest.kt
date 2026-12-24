@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
+import com.eignex.klause.backtrack.mixedCoverProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intPlusRealProblem
@@ -186,14 +187,7 @@ class LpTreeSearchTest {
 
     @Test
     fun `fractional alternatives should retain a completed mixed cover under source assumptions`() {
-        val problem = realProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            intDomains = Array(3) { IntDomain(0, 1) },
-            realLower = doubleArrayOf(0.5),
-            realUpper = doubleArrayOf(1.5),
-        )
+        val problem = mixedCoverProblem()
         val objective = LinearObjective(
             intCoefficients = longArrayOf(1, 1, 1),
             constant = 3L,

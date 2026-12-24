@@ -54,3 +54,14 @@ internal val pauseOnCancellation = object : SearchRunLifecycle {
 internal fun freeBooleans(count: Int) = CpSearchComponent(
     PropagationSession(Problem(count, 0, emptyArray(), emptyArray()).bake()), branching = CpBranching.None,
 )
+
+// Prepares in three batches, calling [onBatch] in each, before the component is consistent.
+internal fun threeBatchPreparation(onBatch: () -> Unit): PreparingSearchComponent = object : PreparingSearchComponent {
+    override fun prepareInitialization(context: SearchContext): Iterator<ComponentResult?> = sequence {
+        repeat(3) {
+            onBatch()
+            yield(null)
+        }
+        yield(ComponentResult.Consistent)
+    }.iterator()
+}

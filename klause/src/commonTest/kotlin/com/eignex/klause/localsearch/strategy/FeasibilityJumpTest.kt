@@ -32,6 +32,37 @@ import kotlin.test.assertTrue
 
 class FeasibilityJumpTest {
 
+    // Two columns that move only together must both climb from 0 to 2, and any restart would put them back.
+    private class LockstepWalk {
+        var restarts = 0
+        val params = LocalSearchParams(
+            randomSeed = 1L,
+            maxInstructions = 50,
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(0, 0)),
+        )
+        val engine = LocalSearchEngine(
+            LocalSearchModel.open(
+                intProblem(
+                    arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 4),
+                ),
+            ),
+            strategy = FeasibilityJump(perturbAfter = 200),
+            restartPolicy = object : RestartPolicy {
+                override fun shouldRestart(stepsSinceLastRestart: Int) = false
+                override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                    restarts++
+                    state.assignment.setInt(0, 0)
+                    state.assignment.setInt(1, 0)
+                    state.recompute()
+                }
+            },
+            greedyRepairOnRestart = false,
+        )
+    }
+
     @Test
     fun `successful perturbations should restart their window and re-anchor after rewind`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false)))))
@@ -74,77 +105,26 @@ class FeasibilityJumpTest {
 
     @Test
     fun `feasibility jump satisfaction should escalate weights at a local minimum without restarting`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 4),
-        )
-        var restarts = 0
-        val noRestart = object : RestartPolicy {
-            override fun shouldRestart(stepsSinceLastRestart: Int) = false
-            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                restarts++
-                state.assignment.setInt(0, 0)
-                state.assignment.setInt(1, 0)
-                state.recompute()
-            }
-        }
-        val engine = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            strategy = FeasibilityJump(perturbAfter = 200),
-            restartPolicy = noRestart,
-            greedyRepairOnRestart = false,
-        )
-        val start = Sample(BooleanArray(0), longArrayOf(0, 0))
+        val walk = LockstepWalk()
 
-        val result = engine.solve(
-            LocalSearchParams(randomSeed = 1L, maxInstructions = 50, initialAssignment = start),
-            null,
-        )
+        val result = walk.engine.solve(walk.params, null)
 
         val sat = assertIs<SolveResult.Sat>(result)
         assertEquals(2L, sat.assignment.intValue(0))
         assertEquals(2L, sat.assignment.intValue(1))
-        assertEquals(0, restarts)
+        assertEquals(0, walk.restarts)
     }
 
     @Test
     fun `feasibility jump optimization should escalate weights at an infeasible local minimum without restarting`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 4),
-        )
-        var restarts = 0
-        val noRestart = object : RestartPolicy {
-            override fun shouldRestart(stepsSinceLastRestart: Int) = false
-            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                restarts++
-                state.assignment.setInt(0, 0)
-                state.assignment.setInt(1, 0)
-                state.recompute()
-            }
-        }
-        val engine = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            strategy = FeasibilityJump(perturbAfter = 200),
-            restartPolicy = noRestart,
-            greedyRepairOnRestart = false,
-        )
-        val start = Sample(BooleanArray(0), longArrayOf(0, 0))
+        val walk = LockstepWalk()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
 
-        val best = engine.improvements(
-            objective,
-            LocalSearchParams(randomSeed = 1L, maxInstructions = 50, initialAssignment = start),
-            null,
-        ).filterNotNull().firstOrNull()
+        val best = walk.engine.improvements(objective, walk.params, null).filterNotNull().firstOrNull()
 
         val found = assertIs<MinimizeResult.BestFound>(best)
         assertEquals(4.0, found.objective)
-        assertEquals(0, restarts)
+        assertEquals(0, walk.restarts)
     }
 
     @Test
