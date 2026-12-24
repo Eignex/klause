@@ -650,19 +650,10 @@ private fun CaptureWriter.exactBasis(basis: Basis?) = nullable(basis) { warm ->
 
 private fun CaptureReader.exactBasis(): Basis? = if (bool()) {
     val headings = ints()
-    val statuses = ints().map(::exactStatusFromCode).toTypedArray()
+    val statuses = ints().map(::capturedStatusFromWireCode).toTypedArray()
     Basis(headings, statuses, bool())
 } else {
     null
-}
-
-private fun exactStatusFromCode(code: Int): VarStatus = when (code) {
-    1 -> VarStatus.BASIC
-    2 -> VarStatus.AT_LOWER
-    3 -> VarStatus.AT_UPPER
-    4 -> VarStatus.FIXED
-    5 -> VarStatus.FREE
-    else -> error("unknown exact LP status $code")
 }
 
 internal fun CaptureWriter.exactEvent(event: LpExactReplayEvent) {

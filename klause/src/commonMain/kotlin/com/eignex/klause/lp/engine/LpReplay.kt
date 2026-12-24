@@ -97,35 +97,20 @@ internal object LpReplay {
         solver.use {
             ReplayStrictCertification(model, settings, context).use { strict ->
                 capture.events.forEachIndexed { index, event ->
-                    val step = when (event) {
-                        is LpReplayEvent.Solve -> if (boundUpdates?.restore(solver, cancellation) == false) {
-                            declinedStep(index, LpReplayOperation.SOLVE)
+                    fun certifiedStep(operation: LpReplayOperation, solve: () -> FloatLpResult?): LpReplayStep =
+                        if (boundUpdates?.restore(solver, cancellation) == false) {
+                            unsolvedStep(index, operation)
                         } else {
-                            replaySolve(
-                                index,
-                                LpReplayOperation.SOLVE,
-                                boundUpdates?.working ?: model,
-                                solver,
-                                cancellation,
-                                context,
-                                strict,
-                                continuationBudget,
-                            ) { solver.solve(event.warm?.toBasis(model.hasUpper, model.m)) }
+                            replaySolve(index, operation, boundUpdates?.working ?: model, solver, cancellation,
+                                context, strict, continuationBudget, solve)
+                        }
+                    val step = when (event) {
+                        is LpReplayEvent.Solve -> certifiedStep(LpReplayOperation.SOLVE) {
+                            solver.solve(event.warm?.toBasis(model.hasUpper, model.m))
                         }
 
-                        is LpReplayEvent.SolvePrimal -> if (boundUpdates?.restore(solver, cancellation) == false) {
-                            declinedStep(index, LpReplayOperation.SOLVE_PRIMAL)
-                        } else {
-                            replaySolve(
-                                index,
-                                LpReplayOperation.SOLVE_PRIMAL,
-                                boundUpdates?.working ?: model,
-                                solver,
-                                cancellation,
-                                context,
-                                strict,
-                                continuationBudget,
-                            ) { solver.solvePrimal(event.warm?.toBasis(model.hasUpper, model.m)) }
+                        is LpReplayEvent.SolvePrimal -> certifiedStep(LpReplayOperation.SOLVE_PRIMAL) {
+                            solver.solvePrimal(event.warm?.toBasis(model.hasUpper, model.m))
                         }
 
                         is LpReplayEvent.Rebind -> {
@@ -135,28 +120,17 @@ internal object LpReplay {
                             }
                             checkNotNull(boundUpdates).replace(next, solver, cancellation)
                             model = next
-                            emptyStep(index, LpReplayOperation.REBIND)
+                            unsolvedStep(index, LpReplayOperation.REBIND, verdict = null)
                         }
 
-                        is LpReplayEvent.ResolveBounds -> if (boundUpdates?.restore(solver, cancellation) == false) {
-                            declinedStep(index, LpReplayOperation.RESOLVE_BOUNDS)
-                        } else {
-                            replaySolve(
-                                index,
-                                LpReplayOperation.RESOLVE_BOUNDS,
-                                boundUpdates?.working ?: model,
-                                solver,
-                                cancellation,
-                                context,
-                                strict,
-                                continuationBudget,
-                            ) { (solver as PersistentLpSolver).resolveBounds() }
+                        is LpReplayEvent.ResolveBounds -> certifiedStep(LpReplayOperation.RESOLVE_BOUNDS) {
+                            (solver as PersistentLpSolver).resolveBounds()
                         }
 
                         is LpReplayEvent.ResolveGated -> if (
                             boundUpdates?.mask(event.enforced, solver, cancellation) == false
                         ) {
-                            declinedStep(index, LpReplayOperation.RESOLVE_GATED, event.enforced)
+                            unsolvedStep(index, LpReplayOperation.RESOLVE_GATED, event.enforced)
                         } else {
                             replayUncertified(
                                 index,
@@ -218,12 +192,7 @@ internal object LpReplay {
         return LpReplayStep(
             eventIndex,
             operation,
-            when {
-                result == null && solver.infeasibleRay != null -> LpCandidateKind.FLOAT_INFEASIBILITY
-                result == null -> LpCandidateKind.NONE
-                result.optimal -> LpCandidateKind.FLOAT_OPTIMUM
-                else -> LpCandidateKind.FLOAT_BOUND
-            },
+            candidateKind(solver, result),
             certified.verdict,
             result?.objective?.toRawBits(),
             certified.exactPrimal?.map { it.toDouble().toRawBits() }?.toLongArray() ?: result?.primal?.toRawBitsArray(),
@@ -255,12 +224,7 @@ internal object LpReplay {
         return LpReplayStep(
             eventIndex,
             operation,
-            when {
-                result == null && solver.infeasibleRay != null -> LpCandidateKind.FLOAT_INFEASIBILITY
-                result == null -> LpCandidateKind.NONE
-                result.optimal -> LpCandidateKind.FLOAT_OPTIMUM
-                else -> LpCandidateKind.FLOAT_BOUND
-            },
+            candidateKind(solver, result),
             LpVerdict.INDETERMINATE,
             result?.objective?.toRawBits(),
             result?.primal?.toRawBitsArray(),
@@ -277,35 +241,28 @@ internal object LpReplay {
         )
     }
 
-    private fun emptyStep(index: Int, operation: LpReplayOperation): LpReplayStep = LpReplayStep(
-        index,
-        operation,
-        LpCandidateKind.NONE,
-        null,
-        null,
-        null,
-        null,
-        false,
-        false,
-        false,
-        LpSolveMetrics(),
-        emptyList(),
-        0,
-        0,
-        LpCertificationCapability.NO_CLAIM,
-    )
+    private fun candidateKind(solver: LpSolver, result: FloatLpResult?): LpCandidateKind = when {
+        result == null && solver.infeasibleRay != null -> LpCandidateKind.FLOAT_INFEASIBILITY
+        result == null -> LpCandidateKind.NONE
+        result.optimal -> LpCandidateKind.FLOAT_OPTIMUM
+        else -> LpCandidateKind.FLOAT_BOUND
+    }
 
-    private fun declinedStep(index: Int, operation: LpReplayOperation, enforced: BooleanArray? = null): LpReplayStep =
-        LpReplayStep(
-            index, operation, LpCandidateKind.NONE, LpVerdict.INDETERMINATE,
-            null, null, null, false, false, false, LpSolveMetrics(), emptyList(), 0, 0,
-            if (enforced == null) {
-                LpCertificationCapability.NO_CLAIM
-            } else {
-                LpCertificationCapability.GATED_ACTIVE_STATE_UNAVAILABLE
-            },
-            enforced?.copyOf(),
-        )
+    private fun unsolvedStep(
+        index: Int,
+        operation: LpReplayOperation,
+        enforced: BooleanArray? = null,
+        verdict: LpVerdict? = LpVerdict.INDETERMINATE,
+    ): LpReplayStep = LpReplayStep(
+        index, operation, LpCandidateKind.NONE, verdict,
+        null, null, null, false, false, false, LpSolveMetrics(), emptyList(), 0, 0,
+        if (enforced == null) {
+            LpCertificationCapability.NO_CLAIM
+        } else {
+            LpCertificationCapability.GATED_ACTIVE_STATE_UNAVAILABLE
+        },
+        enforced?.copyOf(),
+    )
 }
 
 private class ReplayBoundUpdates(model: LpModel) {
