@@ -227,7 +227,7 @@ class CliModeSmtTest {
             deleteOnExit()
         }
 
-        val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        val output = acceptedCli("-e", "cp", source.absolutePath)
 
         assertTrue(output.startsWith("sat\n"), output)
     }

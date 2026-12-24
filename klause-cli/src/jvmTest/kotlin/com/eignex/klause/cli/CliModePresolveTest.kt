@@ -55,10 +55,7 @@ class CliModePresolveTest {
         var output = ""
 
         val text = captureStderr {
-            output = captureStdout {
-                assertEquals(0, runCli(arrayOf("--presolve", "none", "--param", "dry-run-presolve=true",
-                    mps.absolutePath)))
-            }
+            output = acceptedCli("--presolve", "none", "--param", "dry-run-presolve=true", mps.absolutePath)
         }
 
         val summary = Regex("source preparation: factors (\\d+), ints (\\d+), reals (\\d+)").find(text)
@@ -198,11 +195,7 @@ class CliModePresolveTest {
 
     @Test
     fun `routing should apply an explicit presolve budget before the configured fraction`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        val oldFraction = System.getProperty(CliKnobs.presolveBudgetFraction)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "12000")
-            System.setProperty(CliKnobs.presolveBudgetFraction, "0.02")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "12000", CliKnobs.presolveBudgetFraction to "0.02") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             val shared = requireNotNull(context.presolveBudget)
@@ -211,49 +204,21 @@ class CliModePresolveTest {
             System.setProperty(CliKnobs.presolveBudgetMs, "1")
             SolveCore.presolveAllowance(context, ExecutionControl.Never)
             assertSame(shared, context.presolveBudget)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
-            if (oldFraction == null) {
-                System.clearProperty(CliKnobs.presolveBudgetFraction)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetFraction, oldFraction)
-            }
         }
     }
 
     @Test
     fun `routing should use the configured presolve fraction`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        val oldFraction = System.getProperty(CliKnobs.presolveBudgetFraction)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "invalid")
-            System.setProperty(CliKnobs.presolveBudgetFraction, "0.2")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "invalid", CliKnobs.presolveBudgetFraction to "0.2") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             assertEquals(presolveWorkFor(12_000L), context.presolveBudget?.allowance)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
-            if (oldFraction == null) {
-                System.clearProperty(CliKnobs.presolveBudgetFraction)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetFraction, oldFraction)
-            }
         }
     }
 
     @Test
     fun `disabled presolve cap should remain disabled after routing`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "0")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "0") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             assertTrue(context.presolveAllowanceInitialized)
@@ -262,12 +227,6 @@ class CliModePresolveTest {
             val (cancel, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
             assertFalse(cancel())
             assertEquals(null, budget)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
         }
     }
 

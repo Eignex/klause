@@ -23,7 +23,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf(source.absolutePath))) }
+            val output = acceptedCli(source.absolutePath)
             val lines = output.trim().lines()
 
             assertEquals(2, lines.size)
@@ -48,9 +48,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val errors = captureStderr {
-                captureStdout { assertEquals(0, runCli(arrayOf("-v", "-e", "cp", source.absolutePath))) }
-            }
+            val errors = captureStderr { acceptedCli("-v", "-e", "cp", source.absolutePath) }
 
             assertEquals("", errors)
             assertTrue("parsed" in destination.readText())
@@ -120,7 +118,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf(source.absolutePath))) }
+            val output = acceptedCli(source.absolutePath)
 
             assertEquals("\"last\"", output.trim())
             assertEquals("existing\n\"first\"\n", destination.readText())
@@ -209,7 +207,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+            val output = acceptedCli("-e", "cp", source.absolutePath)
 
             assertEquals("sat", output.trim())
             assertTrue(diagnostics.readText().isNotBlank())

@@ -61,12 +61,8 @@ class StructuredOutputTest {
                 "constraint int_lin_le([1, 1], [x, y], 5);\n" +
                 "solve maximize x;\n",
         )
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-o", "json", "-s", "-e", "cp", fzn.absolutePath))
-        }.trim()
+        val out = acceptedCli("-o", "json", "-s", "-e", "cp", fzn.absolutePath).trim()
 
-        assertEquals(0, code)
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertTrue("\"format\": \"minizinc\"" in out, out)
         assertTrue("\"status\": \"optimal\"" in out, out)
@@ -96,12 +92,8 @@ class StructuredOutputTest {
                 " LO BND       X1                   0\n" +
                 "ENDATA\n",
         )
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("--output", "json", mps.absolutePath))
-        }.trim()
+        val out = acceptedCli("--output", "json", mps.absolutePath).trim()
 
-        assertEquals(0, code)
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertFalse("c numericalSemantics=" in out, out)
         assertFalse("c optimalityTolerance=" in out, out)
@@ -114,12 +106,8 @@ class StructuredOutputTest {
     @Test
     fun `json output returns solutions array when enumerating with -a`() {
         val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-o", "json", "-a", fzn.absolutePath))
-        }.trim()
+        val out = acceptedCli("-o", "json", "-a", fzn.absolutePath).trim()
 
-        assertEquals(0, code)
         assertTrue("\"status\": \"satisfiable\"" in out, out)
         assertTrue("\"solutions\": [" in out, out)
         assertTrue("\"x\": 1" in out, out)
@@ -145,11 +133,7 @@ class StructuredOutputTest {
     fun `status output and quiet alias omit variable assignments`() {
         val fzn = sourceFile(".fzn", "var 1..5: x :: output_var;\nsolve maximize x;\n")
         for (mode in listOf("status", "quiet")) {
-            var code = -1
-            val out = captureStdout {
-                code = runCli(arrayOf("-o", mode, fzn.absolutePath))
-            }
-            assertEquals(0, code, mode)
+            val out = acceptedCli("-o", mode, fzn.absolutePath)
             assertTrue("status: optimal" in out, out)
             assertTrue("objective: 5" in out, out)
             assertFalse("x = " in out, out)
@@ -173,15 +157,11 @@ class StructuredOutputTest {
     @Test
     fun `invalid output mode and non-auto output on smtlib scripts exit two`() {
         val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
-        var badCode = -1
-        val badErr = captureStderr { badCode = runCli(arrayOf("-o", "yaml", cnf.absolutePath)) }
-        assertEquals(2, badCode, badErr)
+        val badErr = refusedCli("-o", "yaml", cnf.absolutePath)
         assertTrue("--output" in badErr, badErr)
 
         val smt = sourceFile(".smt2", "(declare-const b Bool)(assert b)(check-sat)")
-        var smtCode = -1
-        val smtErr = captureStderr { smtCode = runCli(arrayOf("-o", "json", smt.absolutePath)) }
-        assertEquals(2, smtCode, smtErr)
+        val smtErr = refusedCli("-o", "json", smt.absolutePath)
         assertTrue("SMT-LIB" in smtErr, smtErr)
     }
 }
