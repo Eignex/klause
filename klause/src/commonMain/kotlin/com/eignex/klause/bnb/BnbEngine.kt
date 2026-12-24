@@ -257,42 +257,17 @@ internal class BnbEngine(
                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = prop.evidence)
                 return NodeOutcome.Continue
             }
-            BnbPropagationOutcome.Paused -> {
-                tree.push(node)
-                return NodeOutcome.PauseSlice
-            }
-            is BnbPropagationOutcome.Indeterminate -> {
-                if (sliceStop() && !stop()) {
-                    tree.push(node)
-                    return NodeOutcome.PauseSlice
-                }
-                stats.unresolvedLeaves++
-                return NodeOutcome.Done(finishStopped(prop.reason))
-            }
+            BnbPropagationOutcome.Paused -> return pauseNode(node)
+            is BnbPropagationOutcome.Indeterminate -> return interruptNode(node, prop.reason, stop, sliceStop)
             is BnbPropagationOutcome.Consistent -> Unit
         }
 
         // Allow adapter pre-LP branching (e.g. unassigned Booleans outside LP on open theories).
         adapter.preLpBranch(node, sliceStop)?.let { branch ->
             if (branch.children.isEmpty()) {
-                if (sliceStop() && !stop()) {
-                    tree.push(node)
-                    return NodeOutcome.PauseSlice
-                }
-                stats.unresolvedLeaves++
-                return NodeOutcome.Done(finishStopped(TerminationReason.BudgetExhausted))
+                return interruptNode(node, TerminationReason.BudgetExhausted, stop, sliceStop)
             }
-            stats.adapterDecisions++
-            enqueueBranch(
-                node,
-                branch,
-                node.dualBound,
-                node.exactDualBound,
-                node.warmBasis,
-                node.parentLpObjective,
-                node.dualBoundCap,
-            )
-            return NodeOutcome.Continue
+            return branchUnsolved(node, branch, node.warmBasis)
         }
 
         // 2. Solve node LP warm-started from parent basis (1 LP solve per processed node).
@@ -339,31 +314,15 @@ internal class BnbEngine(
                 }
                 val relaxationBranch = adapter.onUnboundedRelaxation(node, lpResult, sliceStop)
                 if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
-                    stats.adapterDecisions++
-                    enqueueBranch(
-                        node,
-                        relaxationBranch,
-                        node.dualBound,
-                        node.exactDualBound,
-                        null,
-                        node.parentLpObjective,
-                        node.dualBoundCap,
-                    )
-                    return NodeOutcome.Continue
+                    return branchUnsolved(node, relaxationBranch, warmBasis = null)
                 }
-                if (sliceStop() && !stop()) {
-                    tree.push(node)
-                    return NodeOutcome.PauseSlice
-                }
-                recordUnresolvedLeaf(node.dualBound, node.exactDualBound, TerminationReason.Unsupported)
-                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
-                return NodeOutcome.Continue
+                if (sliceStop() && !stop()) return pauseNode(node)
+                return leaveUnresolved(node, node.dualBound, node.exactDualBound, TerminationReason.Unsupported)
             }
 
             is BnbNodeLpResult.Indeterminate -> {
                 if (lpResult.paused || ((sliceStop() || shouldPauseLp?.invoke() == true) && !stop())) {
-                    tree.push(node)
-                    return NodeOutcome.PauseSlice
+                    return pauseNode(node)
                 }
                 stats.unresolvedLeaves++
                 return NodeOutcome.Done(finishStopped(lpResult.reason))
@@ -399,21 +358,7 @@ internal class BnbEngine(
 
                 // 5. Bound pruning against standing incumbent / external cutoff.
                 val cutoffInfo = effectiveCutoffInfo()
-                val boundPruned = isBoundPruned(
-                    nodeBound,
-                    nodeExactBound,
-                    cutoffInfo.cutoff,
-                    cutoffInfo.exactCutoff,
-                    config.boundPruningTolerance,
-                )
-                val gapPruned = !boundPruned && (cutoffInfo.cutoff.isFinite() || cutoffInfo.exactCutoff != null) &&
-                    adapter.closesGap(cutoffInfo.cutoff, cutoffInfo.exactCutoff, nodeBound, nodeExactBound)
-                if (boundPruned || gapPruned) {
-                    recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = gapPruned)
-                    stats.prunedByBound++
-                    adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
-                    return NodeOutcome.Continue
-                }
+                if (pruneByBound(node, lpResult, nodeBound, nodeExactBound, cutoffInfo)) return NodeOutcome.Continue
                 if (checkGapClosed()) {
                     adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
                     return NodeOutcome.Done(requireNotNull(terminal))
@@ -429,18 +374,9 @@ internal class BnbEngine(
                             adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = fix.evidence)
                             return NodeOutcome.Continue
                         }
-                        is BnbPropagationOutcome.Indeterminate -> {
-                            if (sliceStop() && !stop()) {
-                                tree.push(node)
-                                return NodeOutcome.PauseSlice
-                            }
-                            stats.unresolvedLeaves++
-                            return NodeOutcome.Done(finishStopped(fix.reason))
-                        }
-                        BnbPropagationOutcome.Paused -> {
-                            tree.push(node)
-                            return NodeOutcome.PauseSlice
-                        }
+                        is BnbPropagationOutcome.Indeterminate ->
+                            return interruptNode(node, fix.reason, stop, sliceStop)
+                        BnbPropagationOutcome.Paused -> return pauseNode(node)
                         is BnbPropagationOutcome.Consistent -> {
                             if (fix.boundChanges.isNotEmpty() && cutoffInfo.externalTighter) {
                                 recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
@@ -468,26 +404,7 @@ internal class BnbEngine(
                                 ).also { terminal = it },
                             )
                         }
-                        val newCutoffInfo = effectiveCutoffInfo()
-                        val newBoundPruned = isBoundPruned(
-                            nodeBound,
-                            nodeExactBound,
-                            newCutoffInfo.cutoff,
-                            newCutoffInfo.exactCutoff,
-                            config.boundPruningTolerance,
-                        )
-                        val newGapPruned = !newBoundPruned &&
-                            (newCutoffInfo.cutoff.isFinite() || newCutoffInfo.exactCutoff != null) &&
-                            adapter.closesGap(
-                                newCutoffInfo.cutoff,
-                                newCutoffInfo.exactCutoff,
-                                nodeBound,
-                                nodeExactBound,
-                            )
-                        if (newBoundPruned || newGapPruned) {
-                            recordPrune(newCutoffInfo, nodeBound, nodeExactBound, viaGapOnly = newGapPruned)
-                            stats.prunedByBound++
-                            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
+                        if (pruneByBound(node, lpResult, nodeBound, nodeExactBound, effectiveCutoffInfo())) {
                             return NodeOutcome.Continue
                         }
                         if (check.canCloseLeaf) {
@@ -504,29 +421,13 @@ internal class BnbEngine(
                         return NodeOutcome.Continue
                     }
 
-                    BnbIncumbentCheck.Paused -> {
-                        tree.push(node)
-                        return NodeOutcome.PauseSlice
-                    }
+                    BnbIncumbentCheck.Paused -> return pauseNode(node)
 
-                    is BnbIncumbentCheck.Indeterminate -> {
-                        if (sliceStop() && !stop()) {
-                            tree.push(node)
-                            return NodeOutcome.PauseSlice
-                        }
-                        stats.unresolvedLeaves++
-                        return NodeOutcome.Done(finishStopped(check.reason))
-                    }
+                    is BnbIncumbentCheck.Indeterminate -> return interruptNode(node, check.reason, stop, sliceStop)
 
-                    is BnbIncumbentCheck.UnresolvedLeaf -> {
-                        recordUnresolvedLeaf(
-                            minOf(nodeBound, check.bound),
-                            check.exactBound ?: nodeExactBound,
-                            check.reason,
-                        )
-                        adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
-                        return NodeOutcome.Continue
-                    }
+                    is BnbIncumbentCheck.UnresolvedLeaf -> return leaveUnresolved(
+                        node, minOf(nodeBound, check.bound), check.exactBound ?: nodeExactBound, check.reason,
+                    )
 
                     is BnbIncumbentCheck.NeedsBranching -> {
                         if (check.branch != null) {
@@ -560,6 +461,50 @@ internal class BnbEngine(
         }
     }
 
+    private fun pauseNode(node: BnbNode): NodeOutcome {
+        tree.push(node)
+        return NodeOutcome.PauseSlice
+    }
+
+    // The node waits for the next slice when only this one ran out, and ends the search otherwise.
+    private fun interruptNode(
+        node: BnbNode,
+        reason: TerminationReason,
+        stop: ExecutionControl,
+        sliceStop: ExecutionControl,
+    ): NodeOutcome {
+        if (sliceStop() && !stop()) return pauseNode(node)
+        stats.unresolvedLeaves++
+        return NodeOutcome.Done(finishStopped(reason))
+    }
+
+    // The children of a node without an LP optimum keep the bounds of its parent.
+    private fun branchUnsolved(node: BnbNode, branch: BnbBranch, warmBasis: Basis?): NodeOutcome {
+        stats.adapterDecisions++
+        enqueueBranch(
+            node, branch, node.dualBound, node.exactDualBound, warmBasis, node.parentLpObjective, node.dualBoundCap,
+        )
+        return NodeOutcome.Continue
+    }
+
+    private fun pruneByBound(
+        node: BnbNode,
+        lpResult: BnbNodeLpResult.Optimal,
+        bound: Double,
+        exactBound: BigFraction?,
+        info: CutoffInfo,
+    ): Boolean {
+        val boundPruned =
+            isBoundPruned(bound, exactBound, info.cutoff, info.exactCutoff, config.boundPruningTolerance)
+        val gapPruned = !boundPruned && (info.cutoff.isFinite() || info.exactCutoff != null) &&
+            adapter.closesGap(info.cutoff, info.exactCutoff, bound, exactBound)
+        if (!boundPruned && !gapPruned) return false
+        recordPrune(info, bound, exactBound, viaGapOnly = gapPruned)
+        stats.prunedByBound++
+        adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
+        return true
+    }
+
     @Suppress("LongParameterList", "ReturnCount")
     private fun applySelection(
         node: BnbNode,
@@ -586,15 +531,12 @@ internal class BnbEngine(
                 )
                 NodeOutcome.Continue
             } else if (sliceStop() && !stop()) {
-                tree.push(node)
-                NodeOutcome.PauseSlice
+                pauseNode(node)
             } else if (stop()) {
                 stats.unresolvedLeaves++
                 NodeOutcome.Done(finishStopped(TerminationReason.RepresentationDeclined))
             } else {
-                recordUnresolvedLeaf(nodeBound, nodeExactBound, TerminationReason.RepresentationDeclined)
-                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
-                NodeOutcome.Continue
+                leaveUnresolved(node, nodeBound, nodeExactBound, TerminationReason.RepresentationDeclined)
             }
         }
 
@@ -799,21 +741,27 @@ internal class BnbEngine(
         }
     }
 
-    private fun recordUnresolvedLeaf(bound: Double, exactBound: BigFraction?, reason: TerminationReason) {
+    private fun leaveUnresolved(
+        node: BnbNode,
+        bound: Double,
+        exactBound: BigFraction?,
+        reason: TerminationReason,
+    ): NodeOutcome {
         stats.unresolvedLeaves++
         unresolvedReason = reason
         if (bound < unresolvedBound) {
             unresolvedBound = bound
             unresolvedExactBound = exactBound
         } else if (bound == unresolvedBound) {
-            val prev = unresolvedExactBound
-            unresolvedExactBound = when {
-                prev == null || exactBound == null -> null
-                exactBound < prev -> exactBound
-                else -> prev
-            }
+            unresolvedExactBound = weakerExactBound(unresolvedExactBound, exactBound)
         }
+        adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+        return NodeOutcome.Continue
     }
+
+    // The exact bound both sides support, which is none when either has none.
+    private fun weakerExactBound(a: BigFraction?, b: BigFraction?): BigFraction? =
+        if (a == null || b == null) null else if (b < a) b else a
 
     private fun refreshDualBound() {
         val plunge = plungeNode
@@ -824,21 +772,14 @@ internal class BnbEngine(
         var combinedExact = when {
             plunge == null -> if (activeIsFinite) activeExactDualBound else null
             !activeIsFinite -> plunge.exactDualBound
-            activeExactDualBound == null || plunge.exactDualBound == null -> null
-            else -> if (plunge.exactDualBound < activeExactDualBound) plunge.exactDualBound else activeExactDualBound
+            else -> weakerExactBound(activeExactDualBound, plunge.exactDualBound)
         }
         if (stats.unresolvedLeaves > 0L) {
             if (unresolvedBound < combinedActive) {
                 combinedActive = unresolvedBound
                 combinedExact = unresolvedExactBound
             } else if (unresolvedBound == combinedActive) {
-                val prev = combinedExact
-                val unres = unresolvedExactBound
-                combinedExact = when {
-                    prev == null || unres == null -> null
-                    unres < prev -> unres
-                    else -> prev
-                }
+                combinedExact = weakerExactBound(combinedExact, unresolvedExactBound)
             }
         }
         if (tree.refreshDualBound(combinedActive, combinedExact)) {
