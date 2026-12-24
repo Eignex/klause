@@ -5,6 +5,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -35,46 +36,35 @@ class AnytimeCounterTest {
         }
     }
 
-    @Test
-    fun `Boolean counting should retain an unchecked sibling when the budget ends`() {
-        val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
-
-        for (budget in 1L..3L) {
+    private fun assertCountsOnePerCheck(problem: Problem, total: Long) {
+        val solver = BacktrackSolver(problem.bake())
+        for (budget in 1L..total + 1L) {
             val result = solver.exactCount(ExactCountConfig(maxChecks = budget)).last()
 
             assertEquals(budget - 1L, result.lower, "budget=$budget")
-            assertEquals(2L, result.upper, "budget=$budget")
-            assertEquals(budget == 3L, result.exact, "budget=$budget")
+            assertEquals(total, result.upper, "budget=$budget")
+            assertEquals(budget == total + 1L, result.exact, "budget=$budget")
         }
+    }
+
+    @Test
+    fun `Boolean counting should retain an unchecked sibling when the budget ends`() {
+        assertCountsOnePerCheck(boolProblem(1), total = 2L)
     }
 
     @Test
     fun `integer counting should retain unchecked values across holes`() {
         val domain = IntDomain(-3, 3).excludeValues(longArrayOf(-2, -1, 1, 2))!!
-        val solver = BacktrackSolver(Problem(0, 1, arrayOf(domain), emptyArray()).bake())
 
-        for (budget in 1L..4L) {
-            val result = solver.exactCount(ExactCountConfig(maxChecks = budget)).last()
-
-            assertEquals(budget - 1L, result.lower, "budget=$budget")
-            assertEquals(3L, result.upper, "budget=$budget")
-            assertEquals(budget == 4L, result.exact, "budget=$budget")
-        }
+        assertCountsOnePerCheck(intColumns(domain), total = 3L)
     }
 
     @Test
     fun `sparse integer values across a wide span should have their exact projected mass`() {
         val clamp = 1L shl 53
         val domain = intDomainFromSurvivors(longArrayOf(-clamp, 0L, clamp))
-        val solver = BacktrackSolver(Problem(0, 1, arrayOf(domain), emptyArray()).bake())
 
-        for (budget in 1L..4L) {
-            val result = solver.exactCount(ExactCountConfig(maxChecks = budget)).last()
-
-            assertEquals(budget - 1L, result.lower, "budget=$budget")
-            assertEquals(3L, result.upper, "budget=$budget")
-            assertEquals(budget == 4L, result.exact, "budget=$budget")
-        }
+        assertCountsOnePerCheck(intColumns(domain), total = 3L)
     }
 
     @Test

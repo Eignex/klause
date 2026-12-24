@@ -38,6 +38,24 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
         return FoldedWcnf(Problem(relax, 0, emptyArray(), factors.toTypedArray(), semantics = doc.semantics), folds)
     }
 
+    // The weights are those of the two soft clauses in the sources of these tests.
+    private fun FoldedWcnf.softClauseObjective(vararg violations: Int): FunctionalObjective {
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = boolFolds))
+        return assertIs<FunctionalObjective>(
+            sweep.functionalObjective(intArrayOf(), longArrayOf(), 0L, minimize, violations, longArrayOf(7L, 11L)),
+        )
+    }
+
+    private fun complementState(problem: Problem): LocalSearchState {
+        val state = LocalSearchState(problem.bake(), Random(0))
+        val complement = BoolFoldDefinition(2, intArrayOf(Lit.make(0, false)), true)
+        state.invariants = foldSweep(problem, complement).network(0, 5)
+        state.assignment.setBool(2, true)
+        state.assignment.setBool(4, true)
+        state.recompute()
+        return state
+    }
+
     @Test
     fun `maintained objective preparation should pause before admitting its linear view`() {
         val source = relaxedWcnf((1..512).joinToString("\n") { "$it $it 0" })
@@ -63,10 +81,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `indexed primitive scores should report preparation and completed candidate calls`() {
         val source = relaxedWcnf("7 1 2 0\n11 -1 2 0\n")
-        val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
-        val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
-            intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(2, 3), longArrayOf(7L, 11L),
-        ))
+        val functional = source.softClauseObjective(2, 3)
         val state = LocalSearchState(source.problem.bake(), Random(0))
         val observations = LocalSearchPhaseTimer { 0L }
         state.phaseTimer = observations
@@ -84,17 +99,8 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `propagated indexed scores should report completed candidate calls`() {
         val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
-        val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
-        val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
-            intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(3, 4), longArrayOf(7L, 11L),
-        ))
-        val state = LocalSearchState(source.problem.bake(), Random(0))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = listOf(
-            BoolFoldDefinition(2, intArrayOf(Lit.make(0, false)), true),
-        ))).network(0, 5)
-        state.assignment.setBool(2, true)
-        state.assignment.setBool(4, true)
-        state.recompute()
+        val functional = source.softClauseObjective(3, 4)
+        val state = complementState(source.problem)
         val observations = LocalSearchPhaseTimer { 0L }
         state.phaseTimer = observations
         state.prepareObjectiveDelta(functional).forEach { }
@@ -109,17 +115,8 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `a maintained probe should restore its coordinates after scoring soft clauses`() {
         val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
-        val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
-        val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
-            intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(3, 4), longArrayOf(7L, 11L),
-        ))
-        val state = LocalSearchState(source.problem.bake(), Random(0))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = listOf(
-            BoolFoldDefinition(2, intArrayOf(Lit.make(0, false)), true),
-        ))).network(0, 5)
-        state.assignment.setBool(2, true)
-        state.assignment.setBool(4, true)
-        state.recompute()
+        val functional = source.softClauseObjective(3, 4)
+        val state = complementState(source.problem)
         state.prepareObjectiveDelta(functional).forEach { }
 
         val delta = state.objectiveDelta(functional, Move.BoolFlip(0))
@@ -133,12 +130,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `parsed soft clauses should score their exchanged violation through local search`() {
         val source = relaxedWcnf("7 1 2 0\n11 -1 2 0\n")
-        val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
-        val functional = assertIs<FunctionalObjective>(
-            sweep.functionalObjective(
-                intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(2, 3), longArrayOf(7L, 11L),
-            )
-        )
+        val functional = source.softClauseObjective(2, 3)
         val state = LocalSearchState(source.problem.bake(), Random(0))
         state.prepareObjectiveDelta(functional).forEach { }
 

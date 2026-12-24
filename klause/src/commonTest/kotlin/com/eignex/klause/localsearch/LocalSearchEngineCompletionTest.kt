@@ -16,6 +16,7 @@ import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -35,31 +36,65 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalSearchEngineCompletionTest {
+    private fun repairSource(name: String, target: (Long) -> Long) = object : MoveSource {
+        override val id = MoveSourceId(name)
+        override val phase = Phase.Infeasible
+        override val pool = Pool.NoiseEligible
+        override fun generate(state: LocalSearchState, sink: MoveSink) {
+            sink.addIntSet(0, target(state.assignment.intValue(0)))
+        }
+    }
+
+    private fun restartAt(finite: Long, real: Double) = object : RestartPolicy {
+        override fun shouldRestart(stepsSinceLastRestart: Int) = false
+        override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+            state.assignment.setInt(0, finite)
+            state.assignment.setReal(0, real)
+            state.recompute()
+        }
+    }
+
+    private fun mixedSearch(
+        problem: Problem,
+        source: MoveSource? = null,
+        acceptance: AcceptanceRule = AcceptanceRule.Greedy,
+        restartPolicy: RestartPolicy = FixedCadenceRestart(),
+        completion: CandidateCompletion,
+    ) = LocalSearchEngine(
+        LocalSearchModel.open(problem),
+        strategy = SourceDrivenStrategy(
+            listOfNotNull(source).map { ConfiguredSource(it) },
+            acceptance = acceptance,
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        ),
+        restartPolicy = restartPolicy,
+        greedyRepairOnRestart = false,
+        completion = completion,
+    )
+
+    private val realObjective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+    private fun startingAt(finite: Long, maxInstructions: Long) = LocalSearchParams(
+        randomSeed = 0L,
+        maxInstructions = maxInstructions,
+        initialAssignment = Sample(BooleanArray(0), longArrayOf(finite), doubleArrayOf(0.0)),
+    )
+
     @Test
     fun `finite repairs should complete eligible mixed starts before zero floating residual`() {
         for (realCoefficient in listOf(0.0, 10.0)) {
-            val problem = mixedProblem(finiteMinimum = 2)
-            val source = object : MoveSource {
-                override val id = MoveSourceId("finite-start-repair")
-                override val phase = Phase.Infeasible
-                override val pool = Pool.NoiseEligible
-                override fun generate(state: LocalSearchState, sink: MoveSink) {
-                    sink.addIntSet(0, 2)
-                }
-            }
             var calls = 0
-            val search = LocalSearchEngine(LocalSearchModel.open(problem),
-                strategy = SourceDrivenStrategy(listOf(ConfiguredSource(source)),
-                    feasibleDescent = FeasibleDescent.SelfOwned),
-                greedyRepairOnRestart = false, completion = { candidate, _ ->
-                    calls++
-                    Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
-                })
-            val initial = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))
+            val search = mixedSearch(
+                mixedProblem(finiteMinimum = 2),
+                repairSource("finite-start-repair") { 2L },
+            ) { candidate, _ ->
+                calls++
+                Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
+            }
 
             val result = search.improvements(
                 LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(realCoefficient)),
-                LocalSearchParams(randomSeed = 0L, maxInstructions = 5, initialAssignment = initial), null,
+                startingAt(0, maxInstructions = 5), null,
             ).last()
 
             val best = assertIs<MinimizeResult.BestFound>(result)
@@ -72,28 +107,16 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `changed restart poses should receive completion before the first mixed incumbent`() {
-        val problem = mixedProblem(finiteMinimum = 2)
-        val restart = object : RestartPolicy {
-            override fun shouldRestart(stepsSinceLastRestart: Int) = false
-            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                state.assignment.setInt(0, 2)
-                state.assignment.setReal(0, 0.0)
-                state.recompute()
-            }
-        }
         var calls = 0
-        val search = LocalSearchEngine(LocalSearchModel.open(problem),
-            strategy = SourceDrivenStrategy(emptyList(), feasibleDescent = FeasibleDescent.SelfOwned),
-            restartPolicy = restart, greedyRepairOnRestart = false, completion = { candidate, _ ->
-                calls++
-                Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
-            })
+        val search = mixedSearch(
+            mixedProblem(finiteMinimum = 2),
+            restartPolicy = restartAt(2, 0.0),
+        ) { candidate, _ ->
+            calls++
+            Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
+        }
 
-        val result = search.improvements(
-            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 5,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))), null,
-        ).last()
+        val result = search.improvements(realObjective, startingAt(0, maxInstructions = 5), null).last()
 
         val best = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(2L, best.sample.intValue(0))
@@ -104,27 +127,13 @@ class LocalSearchEngineCompletionTest {
     @Test
     fun `unchanged unsuccessful finite starts should not repeat completion for new real guesses`() {
         for (decision in listOf(Completion.Refuted(work = 2), Completion.Undecided(work = 2))) {
-            val restart = object : RestartPolicy {
-                override fun shouldRestart(stepsSinceLastRestart: Int) = false
-                override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                    state.assignment.setInt(0, 1)
-                    state.assignment.setReal(0, 1.0)
-                    state.recompute()
-                }
-            }
             var calls = 0
-            val search = LocalSearchEngine(LocalSearchModel.open(mixedProblem()),
-                strategy = SourceDrivenStrategy(emptyList(), feasibleDescent = FeasibleDescent.SelfOwned),
-                restartPolicy = restart, greedyRepairOnRestart = false, completion = { _, _ ->
-                    calls++
-                    decision
-                })
+            val search = mixedSearch(mixedProblem(), restartPolicy = restartAt(1, 1.0)) { _, _ ->
+                calls++
+                decision
+            }
 
-            val result = search.improvements(
-                LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-                LocalSearchParams(randomSeed = 0L, maxInstructions = 10,
-                    initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))), null,
-            ).last()
+            val result = search.improvements(realObjective, startingAt(1, maxInstructions = 10), null).last()
 
             assertIs<MinimizeResult.Unknown>(result)
             assertEquals(1, calls)
@@ -133,31 +142,20 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `repaired mixed start completion should resume with the same finite coordinates`() {
-        val source = object : MoveSource {
-            override val id = MoveSourceId("resumable-finite-start-repair")
-            override val phase = Phase.Infeasible
-            override val pool = Pool.NoiseEligible
-            override fun generate(state: LocalSearchState, sink: MoveSink) {
-                sink.addIntSet(0, if (state.assignment.intValue(0) == 0L) 2L else 3L)
-            }
-        }
+        val source = repairSource("resumable-finite-start-repair") { if (it == 0L) 2L else 3L }
         val attempted = mutableListOf<Long>()
         var expired = false
-        val search = LocalSearchEngine(LocalSearchModel.open(mixedProblem(finiteMinimum = 2)),
-            strategy = SourceDrivenStrategy(listOf(ConfiguredSource(source)),
-                feasibleDescent = FeasibleDescent.SelfOwned),
-            greedyRepairOnRestart = false, completion = { candidate, _ ->
-                attempted += candidate.intValue(0)
-                if (attempted.size == 1) {
-                    expired = true
-                    Completion.Undecided(work = 2)
-                } else Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 2)
-            })
+        val search = mixedSearch(mixedProblem(finiteMinimum = 2), source) { candidate, _ ->
+            attempted += candidate.intValue(0)
+            if (attempted.size == 1) {
+                expired = true
+                Completion.Undecided(work = 2)
+            } else {
+                Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 2)
+            }
+        }
 
-        search.resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 5,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))),
-        ).use { handle ->
+        search.resumable(realObjective, startingAt(0, maxInstructions = 5)).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) {})
             assertFalse(handle.isDone)
             expired = false
@@ -174,24 +172,12 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `an exhausted repair allowance should not start mixed completion`() {
-        val source = object : MoveSource {
-            override val id = MoveSourceId("exhausted-finite-start-repair")
-            override val phase = Phase.Infeasible
-            override val pool = Pool.NoiseEligible
-            override fun generate(state: LocalSearchState, sink: MoveSink) {
-                sink.addIntSet(0, 2)
-            }
+        val source = repairSource("exhausted-finite-start-repair") { 2L }
+        val search = mixedSearch(mixedProblem(finiteMinimum = 2), source) { _, _ ->
+            error("completion must not start after the allowance is exhausted")
         }
-        val search = LocalSearchEngine(LocalSearchModel.open(mixedProblem(finiteMinimum = 2)),
-            strategy = SourceDrivenStrategy(listOf(ConfiguredSource(source)),
-                feasibleDescent = FeasibleDescent.SelfOwned),
-            greedyRepairOnRestart = false,
-            completion = { _, _ -> error("completion must not start after the allowance is exhausted") })
 
-        val result = search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 1,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))), null,
-        ).last()
+        val result = search.improvements(realObjective, startingAt(0, maxInstructions = 1), null).last()
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
         assertEquals(0.0, result.stats.ls.completions.sum)
@@ -221,16 +207,10 @@ class LocalSearchEngineCompletionTest {
             calls++
             Completion.Refuted(work = 2)
         }
-        val initial = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))
 
         for (assumptions in listOf(Assumptions.None, Assumptions.None.withInt(0, 1))) {
-            search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-                LocalSearchParams(
-                    randomSeed = 0L,
-                    maxInstructions = 2, initialAssignment = initial, assumptions = assumptions,
-                ),
-                null,
-            ).last()
+            val params = startingAt(1, maxInstructions = 2).copy(assumptions = assumptions)
+            search.improvements(realObjective, params, null).last()
         }
 
         assertEquals(2, calls)
@@ -239,29 +219,25 @@ class LocalSearchEngineCompletionTest {
     @Test
     fun `startup completion work should leave search steps before another numerical attempt`() {
         var steps = 0
-        val source = object : MoveSource {
-            override val id = MoveSourceId("funded-finite-start-repair")
-            override val phase = Phase.Infeasible
-            override val pool = Pool.NoiseEligible
-            override fun generate(state: LocalSearchState, sink: MoveSink) {
-                steps++
-                sink.addIntSet(0, if (state.assignment.intValue(0) == 1L) 2L else 1L)
-            }
+        val source = repairSource("funded-finite-start-repair") {
+            steps++
+            if (it == 1L) 2L else 1L
         }
         val attemptedAt = mutableListOf<Int>()
-        val search = LocalSearchEngine(LocalSearchModel.open(mixedProblem()),
-            strategy = SourceDrivenStrategy(listOf(ConfiguredSource(source)),
-                acceptance = AcceptanceRule.WalkSatNoise(1.0), feasibleDescent = FeasibleDescent.SelfOwned),
-            greedyRepairOnRestart = false, completion = { candidate, _ ->
-                attemptedAt += steps
-                if (attemptedAt.size == 1) Completion.Refuted(work = 4)
-                else Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 1)
-            })
+        val search = mixedSearch(
+            mixedProblem(),
+            source,
+            acceptance = AcceptanceRule.WalkSatNoise(1.0),
+        ) { candidate, _ ->
+            attemptedAt += steps
+            if (attemptedAt.size == 1) {
+                Completion.Refuted(work = 4)
+            } else {
+                Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 1)
+            }
+        }
 
-        val result = search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 10,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))), null,
-        ).last()
+        val result = search.improvements(realObjective, startingAt(1, maxInstructions = 10), null).last()
 
         assertIs<MinimizeResult.BestFound>(result)
         assertEquals(2, attemptedAt.size)
@@ -269,14 +245,14 @@ class LocalSearchEngineCompletionTest {
         assertTrue(attemptedAt.last() >= 4)
     }
 
+    private fun tripledColumn(op: LinearOp) = realProblem(
+        Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)), op, BigFraction.ONE),
+        realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+    )
+
     @Test
     fun `continuous satisfaction should complete before requiring zero heuristic violation`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
-                LinearOp.EQ, BigFraction.ONE)),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val problem = tripledColumn(LinearOp.EQ)
         val search = LocalSearchEngine(LocalSearchModel.of(problem.bake()),
             greedyRepairOnRestart = false, completion = LeafRealCompletion(problem, null))
         val initial = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
@@ -290,12 +266,7 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `continuous optimization should publish a charged completion beyond its move slice`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
-                LinearOp.GE, BigFraction.ONE)),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val problem = tripledColumn(LinearOp.GE)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val search = LocalSearchEngine(LocalSearchModel.of(problem.bake()),
             greedyRepairOnRestart = false, completion = LeafRealCompletion(problem, objective))
@@ -338,12 +309,7 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `an exhausted allowance should not begin continuous completion`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
-                LinearOp.EQ, BigFraction.ONE)),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val problem = tripledColumn(LinearOp.EQ)
         val search = LocalSearchEngine(LocalSearchModel.of(problem.bake()),
             completion = { _, _ -> error("an exhausted allowance cannot begin completion") })
         val params = LocalSearchParams(randomSeed = 0L, nodeBudget = NodeBudget(0))

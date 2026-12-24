@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -24,19 +25,17 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BooleanCountComponentsTest {
-    private fun disjointClauses() = boolProblem(
-        4,
+    // One test drops `extra` by keeping only the first two factors.
+    private fun disjointClauses(numBoolVars: Int = 4, vararg extra: Factor) = boolProblem(
+        numBoolVars,
         Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
         Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        *extra,
     )
 
     @Test
     fun `component products should match monolithic counts for every Boolean projection`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-        )).bake()
+        val problem = disjointClauses(4, Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false)))).bake()
 
         for (mask in 0 until 16) {
             val projection = (0 until 4).filter { mask and (1 shl it) != 0 }.toIntArray()
@@ -61,13 +60,12 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `an infeasible unprojected component should annihilate the count`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        val problem = disjointClauses(
+            4,
             Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-        )).bake()
+        ).bake()
         val config = ExactCountConfig(samplingSet = intArrayOf(0))
 
         val result = AnytimeCounter.run(problem, config).last()
@@ -79,10 +77,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `free projected columns should multiply component counts`() {
-        val problem = Problem(6, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses(6).bake()
 
         val result = AnytimeCounter.run(problem, ExactCountConfig(samplingSet = intArrayOf(0, 2, 4))).last()
 
@@ -95,11 +90,8 @@ class BooleanCountComponentsTest {
         for (position in 0..2) {
             val bridge = mutableListOf(Lit.make(0, true), Lit.make(2, true))
             bridge.add(position, Lit.make(4, true))
-            val problem = Problem(5, 0, emptyArray(), listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-                Clause(bridge.toIntArray()),
-            )).bake().countingScope(Assumptions(bools = mapOf(4 to true)))
+            val problem = disjointClauses(5, Clause(bridge.toIntArray())).bake()
+                .countingScope(Assumptions(bools = mapOf(4 to true)))
             val config = ExactCountConfig()
 
             val result = AnytimeCounter.run(problem, config).last()
@@ -113,11 +105,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `a live bridge should retain monolithic counting`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )).bake()
+        val problem = disjointClauses(4, Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true)))).bake()
         val config = ExactCountConfig(maxChecks = 3L)
 
         assertNull(BooleanCountComponents.partition(problem, config))
@@ -230,10 +218,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `free column mass beyond Long range should remain in the composed result`() {
-        val problem = Problem(67, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses(67).bake()
 
         val result = AnytimeCounter.run(problem, ExactCountConfig(maxChecks = 14L)).last()
 
@@ -272,11 +257,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `unsupported globals and custom projections should retain the monolithic fallback`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-            Cardinality(IntArray(4) { Lit.make(it, true) }, min = 1, max = 2),
-        ))
+        val problem = disjointClauses(4, Cardinality(IntArray(4) { Lit.make(it, true) }, min = 1, max = 2))
         val config = ExactCountConfig(maxChecks = 3L)
 
         val clausesOnly = problem.withFactors(problem.factors.copyOfRange(0, 2))

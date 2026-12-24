@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.exactlyOneOver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -40,17 +41,21 @@ class LocalSearchSolverTest {
         assertEquals(0.0, result.stats.ls.moves.sum)
     }
 
+    private fun pairClauses(pairs: Int) = boolProblem(
+        2 * pairs,
+        *Array<Factor>(pairs) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
+    ).bake()
+
+    private fun fromAllFalse(numBools: Int, maxFlips: Long) = LocalSearchParams(
+        maxFlips = maxFlips,
+        randomSeed = 3L,
+        initialAssignment = Sample(BooleanArray(numBools), LongArray(0)),
+    )
+
     @Test
     fun `slice boundaries should preserve the seeded satisfaction walk`() {
-        val problem = boolProblem(
-            4,
-            *Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
-        ).bake()
-        val params = LocalSearchParams(
-            maxFlips = 20L,
-            randomSeed = 3L,
-            initialAssignment = Sample(BooleanArray(4), LongArray(0)),
-        )
+        val problem = pairClauses(2)
+        val params = fromAllFalse(4, maxFlips = 20L)
         val solver = LocalSearchSolver(problem, greedyRepairOnRestart = false)
         val expected = assertIs<SolveResult.Sat>(solver.solve(params))
 
@@ -71,15 +76,8 @@ class LocalSearchSolverTest {
 
     @Test
     fun `cancellation should pause the walk without exhausting it`() {
-        val problem = boolProblem(
-            80,
-            *Array<Factor>(40) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
-        ).bake()
-        val params = LocalSearchParams(
-            maxFlips = 200L,
-            randomSeed = 3L,
-            initialAssignment = Sample(BooleanArray(80), LongArray(0)),
-        )
+        val problem = pairClauses(40)
+        val params = fromAllFalse(80, maxFlips = 200L)
         val solver = LocalSearchSolver(problem, greedyRepairOnRestart = false)
         val expected = assertIs<SolveResult.Sat>(solver.solve(params))
         solver.resumableSolve(params.copy(cancellation = ExecutionControl { true })).use { handle ->
@@ -128,15 +126,8 @@ class LocalSearchSolverTest {
 
     @Test
     fun `an exhausted resumed walk should keep its terminal verdict`() {
-        val problem = boolProblem(
-            4,
-            *Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
-        ).bake()
-        val params = LocalSearchParams(
-            maxFlips = 1L,
-            randomSeed = 3L,
-            initialAssignment = Sample(BooleanArray(4), LongArray(0)),
-        )
+        val problem = pairClauses(2)
+        val params = fromAllFalse(4, maxFlips = 1L)
 
         LocalSearchSolver(problem, greedyRepairOnRestart = false).resumableSolve(params).use { handle ->
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0L))
@@ -302,8 +293,7 @@ class LocalSearchSolverTest {
 
     @Test
     fun `local search improvements should strictly decrease to the optimum`() {
-        val factor = Cardinality.exactlyOne(IntArray(4) { Lit.make(it, true) })
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
+        val problem = exactlyOneOver(4)
         val obj = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
 
         val seq = LocalSearchSolver(problem.bake()).improvements(
@@ -330,15 +320,7 @@ class LocalSearchSolverTest {
 
     @Test
     fun `minimize should return the best feasible when the budget runs out`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-            ),
-        )
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
+        val problem = exactlyOneOver(4)
         val obj = LinearObjective(boolWeights = longArrayOf(10L, 1L, 100L, 50L))
         val sample = LocalSearchSolver(
             problem.bake(),
@@ -349,17 +331,7 @@ class LocalSearchSolverTest {
 
     @Test
     fun `minimize should return the best feasible on cancellation`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-                Lit.make(4, true),
-                Lit.make(5, true),
-            ),
-        )
-        val problem = Problem(6, 0, emptyArray(), listOf(factor))
+        val problem = exactlyOneOver(6)
         val obj = LinearObjective(boolWeights = longArrayOf(10L, 5L, 1L, 100L, 50L, 25L))
         var polls = 0
         val sample = LocalSearchSolver(problem.bake()).minimize(

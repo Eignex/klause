@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -26,8 +25,8 @@ import kotlin.test.assertTrue
 
 class UniGenTest {
 
-    private fun unconstrained(n: Int) =
-        Problem(numBoolVars = n, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf<Factor>())
+    private fun accurateSamples(model: Problem, seed: Long = 0L) = BacktrackSolver(model.bake())
+        .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = seed), BacktrackParams(randomSeed = 0L))
 
     private fun projectionKey(s: Sample, n: Int): List<Boolean> = (0 until n).map { s.bools[it] }
 
@@ -35,10 +34,7 @@ class UniGenTest {
     fun `accurate sampling on a hashed instance should return valid distinct models`() {
         // 64 models is the smallest power of two above the un-hashed cell band, and the default count
         // threshold still counts them exactly, so only the draws hash.
-        val p = unconstrained(6)
-        val samples = BacktrackSolver(p.bake())
-            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 3L), BacktrackParams(randomSeed = 0L))
-            .take(6).toList()
+        val samples = accurateSamples(boolProblem(6), seed = 3L).take(6).toList()
         assertTrue(samples.size == 6)
         val distinct = samples.map { projectionKey(it, 6) }.toHashSet().size
         assertTrue(distinct >= 3, "expected good spread, got $distinct distinct out of 6")
@@ -54,10 +50,7 @@ class UniGenTest {
                 realUpper = doubleArrayOf(3.0, Double.POSITIVE_INFINITY),
             )
 
-            val sample = BacktrackSolver(model.bake()).samples(
-                SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(randomSeed = 0L),
-            ).first()
+            val sample = accurateSamples(model).first()
 
             assertEquals(2, sample.numRealVars)
             assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(model, sample))
@@ -69,10 +62,7 @@ class UniGenTest {
         for (max in listOf(1L, 2L)) {
             val model = tripledRealProblem(IntDomain(1, max))
 
-            val sample = BacktrackSolver(model.bake()).samples(
-                SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(randomSeed = 0L),
-            ).first()
+            val sample = accurateSamples(model).first()
 
             assertEquals(1, sample.numBoolVars)
             assertEquals(1L, sample.intValue(0))
@@ -90,12 +80,7 @@ class UniGenTest {
                 realUpper = doubleArrayOf(1.0),
             )
 
-            val samples = BacktrackSolver(model.bake()).samples(
-                SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(randomSeed = 0L),
-            )
-
-            assertTrue(samples.none())
+            assertTrue(accurateSamples(model).none())
         }
     }
 
@@ -147,9 +132,7 @@ class UniGenTest {
     @Test
     fun `accurate sampling on unsat should yield nothing`() {
         val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
-        val samples = BacktrackSolver(p.bake())
-            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L), BacktrackParams(randomSeed = 0L))
-            .take(5).toList()
+        val samples = accurateSamples(p).take(5).toList()
         assertTrue(samples.isEmpty())
     }
 }

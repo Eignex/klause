@@ -394,19 +394,21 @@ class LocalSearchEngineTest {
         }
     }
 
+    private fun countedTautologies(initialized: IntArray, onHalf: () -> Unit) = Array<Factor>(initialized.size) { _ ->
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false)))
+        object : Factor by clause, Invariant {
+            override fun initialize(state: LocalSearchState, factorId: Int) {
+                initialized[factorId]++
+                if (factorId == 255) onHalf()
+            }
+        }
+    }
+
     @Test
     fun `satisfaction should resume initial scoring without repeating completed factors`() {
         var expired = false
         val initialized = IntArray(512)
-        val factors = Array<Factor>(initialized.size) { _ ->
-            val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false)))
-            object : Factor by clause, Invariant {
-                override fun initialize(state: LocalSearchState, factorId: Int) {
-                    initialized[factorId]++
-                    if (factorId == 255) expired = true
-                }
-            }
-        }
+        val factors = countedTautologies(initialized) { expired = true }
         val problem = Problem(1, 0, emptyArray(), factors + Clause(intArrayOf(Lit.make(0, true))))
         val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
         val warm = WarmState()
@@ -433,15 +435,7 @@ class LocalSearchEngineTest {
     fun `optimization should not publish a partially scored assignment`() {
         var expired = false
         val initialized = IntArray(512)
-        val factors = Array<Factor>(initialized.size) { _ ->
-            val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false)))
-            object : Factor by clause, Invariant {
-                override fun initialize(state: LocalSearchState, factorId: Int) {
-                    initialized[factorId]++
-                    if (factorId == 255) expired = true
-                }
-            }
-        }
+        val factors = countedTautologies(initialized) { expired = true }
         val problem = Problem(
             1,
             0,
