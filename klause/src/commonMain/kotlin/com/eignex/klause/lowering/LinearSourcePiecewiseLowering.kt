@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal val LinearSourceExtension.Piecewise.segmentSelectors: Int get() = if (segments.size == 1) 0 else segments.size
@@ -26,8 +27,7 @@ internal fun LinearSourceExtension.Piecewise.lowerPiecewise(
     val expected = if (tolerance.valueBandSelectors == 0) y else Term.ofRealVar(nextReal())
     val slack = if (expected == y) tolerance.absolute else BigFraction.ZERO
     for ((index, segment) in segments.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         val lit = if (choiceLits.isEmpty()) Lit.NONE else Lit.make(nextBoolean(), true).also { choiceLits[index] = it }
         val reification = if (lit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
         fun emit(terms: IntArray, coefficients: List<BigFraction>, op: LinearOp, bound: BigFraction) {

@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -23,8 +24,7 @@ internal fun QuadraticSourceBuilder.integerPower(base: Int, exponent: BigInt, st
     var remaining = exponent
     var result: Int? = null
     while (!remaining.isZero()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if ((remaining.toLong() and 1L) != 0L) result = result?.let { product(it, power) } ?: power
         remaining = remaining shr 1
         if (!remaining.isZero()) power = product(power, power)
@@ -89,8 +89,7 @@ private fun QuadraticSourceBuilder.dyadicPower(
     var remainder = numerator % denominator
     // Fractional binary digits share a ladder of principal roots, avoiding large intermediate powers.
     while (!remainder.isZero()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         root = principalRoot(root)
         val doubled = remainder shl 1
         if (doubled >= denominator) result = result?.let { product(it, root) } ?: root

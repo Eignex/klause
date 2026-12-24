@@ -9,6 +9,7 @@ import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -112,8 +113,7 @@ private fun binaryElementRow(factor: Element): LinearRow {
 }
 
 private fun selectionCheckpoint(cancellation: ExecutionControl) {
-    cancellation.charge(1)
-    if (cancellation()) throw SelectionEncodingInterrupted()
+    if (cancellation.stoppedAfter()) throw SelectionEncodingInterrupted()
 }
 
 internal class SelectionEncodingInterrupted : RuntimeException("selection encoding interrupted")

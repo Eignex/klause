@@ -7,6 +7,7 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialRealLowering(
@@ -90,15 +91,9 @@ internal class PolynomialRealLowering(
                     val coefficient = rational(base) ?: return PolynomialExpression.Power(base, exponent)
                     val minimumBits = coefficient.maxBitLength() - 1L
                     if (minimumBits * exponent + 1 > Int.MAX_VALUE) return PolynomialExpression.Power(base, exponent)
-                    var value = BigFraction.ONE
-                    var factor = coefficient
-                    var remaining = exponent
-                    while (remaining > 0) {
-                        if (remaining and 1 != 0) value = foldCoefficient(value, factor, cancellation, multiply = true)
-                        remaining = remaining ushr 1
-                        if (remaining > 0) factor = foldCoefficient(factor, factor, cancellation, multiply = true)
-                    }
-                    constant(value)
+                    constant(powerBySquaring(coefficient, BigFraction.ONE, exponent, {}) { a, b ->
+                        foldCoefficient(a, b, cancellation, multiply = true)
+                    })
                 }
             }
         }
@@ -127,25 +122,25 @@ internal class PolynomialRealLowering(
             else -> PolynomialRealFormula.Not(operand)
         }
 
-        fun and(operands: List<PolynomialRealFormula>): PolynomialRealFormula {
-            if (operands.any { it == PolynomialRealFormula.Constant(false) }) {
-                return PolynomialRealFormula.Constant(false)
-            }
-            val values = operands.filter { it != PolynomialRealFormula.Constant(true) }
-            return when (values.size) {
-                0 -> PolynomialRealFormula.Constant(true)
-                1 -> values.single()
-                else -> PolynomialRealFormula.And(values)
-            }
-        }
+        fun and(operands: List<PolynomialRealFormula>): PolynomialRealFormula =
+            connective(operands, absorbing = false) { PolynomialRealFormula.And(it) }
 
-        fun or(operands: List<PolynomialRealFormula>): PolynomialRealFormula {
-            if (operands.any { it == PolynomialRealFormula.Constant(true) }) return PolynomialRealFormula.Constant(true)
-            val values = operands.filter { it != PolynomialRealFormula.Constant(false) }
+        fun or(operands: List<PolynomialRealFormula>): PolynomialRealFormula =
+            connective(operands, absorbing = true) { PolynomialRealFormula.Or(it) }
+
+        private inline fun connective(
+            operands: List<PolynomialRealFormula>,
+            absorbing: Boolean,
+            join: (List<PolynomialRealFormula>) -> PolynomialRealFormula,
+        ): PolynomialRealFormula {
+            val absorber = PolynomialRealFormula.Constant(absorbing)
+            if (absorber in operands) return absorber
+            val neutral = PolynomialRealFormula.Constant(!absorbing)
+            val values = operands.filter { it != neutral }
             return when (values.size) {
-                0 -> PolynomialRealFormula.Constant(false)
+                0 -> neutral
                 1 -> values.single()
-                else -> PolynomialRealFormula.Or(values)
+                else -> join(values)
             }
         }
 
@@ -192,14 +187,7 @@ internal fun constantRationalPower(
     }
     val resultBits = minimumBits * exponent + 1L
     if (resultBits > 4096L) cancellation.polynomialSourceCheckpoint(resultBits / Long.SIZE_BITS)
-    var result = BigFraction.ONE
-    var factor = base
-    var remaining = exponent
-    while (remaining > 0) {
-        cancellation.polynomialSourceCheckpoint(1L)
-        if ((remaining and 1) != 0) result *= factor
-        remaining = remaining ushr 1
-        if (remaining > 0) factor *= factor
+    return powerBySquaring(base, BigFraction.ONE, exponent, { cancellation.polynomialSourceCheckpoint(1L) }) { a, b ->
+        a * b
     }
-    return result
 }

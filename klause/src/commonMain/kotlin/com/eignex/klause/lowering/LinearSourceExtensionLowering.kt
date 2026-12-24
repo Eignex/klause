@@ -12,18 +12,17 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceProblem.extensionsWithFixedZeroCounts(stop: ExecutionControl): List<LinearSourceExtension>? {
     val absolute = semantics.effective.feasibilityTolerance?.absolute ?: SemanticRational.ZERO
     if (extensions.isEmpty() || absolute != SemanticRational.ZERO) return extensions
     return extensions.map { extension ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (extension !is LinearSourceExtension.NonzeroCount) return@map extension
         val operands = extension.operands.filter { column ->
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val variable = variableValues[column]
             // Relative declaration tolerance leaves a zero endpoint at zero.
             variable.lower != SemanticRational.ZERO || variable.upper != SemanticRational.ZERO
@@ -88,8 +87,7 @@ internal fun LinearSourceExtension.lower(
     is LinearSourceExtension.Logical -> lower(columns, factors, nextBoolean, stop)
 
     is LinearSourceExtension.SemiRange -> {
-        stop.charge(1L)
-        if (stop()) false else {
+        if (stop.stoppedAfter()) false else {
             val selector = nextBoolean()
             val term = columns[column]
             val discrete = Term.isInt(term)
@@ -121,8 +119,7 @@ private fun LinearSourceExtension.Complementarity.lowerComplementarity(
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean {
-    stop.charge(1L)
-    if (stop()) return false
+    if (stop.stoppedAfter()) return false
     if (tolerance.unrestrictedValue || (lower != null && lower == upper)) return true
     val bodyTerm = terms[body]
     val slack = tolerance.absolute
@@ -158,14 +155,12 @@ private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
     if (auxiliaryBooleans(tolerance) == 0) return true
     val windows = if (adjacentPair) columns.size - 1 else columns.size
     val chosen = IntArray(windows) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         nextBoolean()
     }
     factors += Cardinality(IntArray(windows) { Lit.make(chosen[it], true) }, 1, 1)
     for ((position, column) in columns.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         // At an interior SOS2 position, either adjacent window can contain the member.
         val active = if (!adjacentPair || position == 0) chosen[position]
         else if (position == columns.lastIndex) chosen.last()
@@ -228,8 +223,7 @@ private fun LinearSourceExtension.Extremum.lowerSourceExtremum(
     stop: ExecutionControl,
 ): Boolean {
     if (tolerance.unrestrictedValue) return true
-    stop.charge(operands.size.toLong() + 1L)
-    if (stop()) return false
+    if (stop.stoppedAfter(operands.size.toLong() + 1L)) return false
     val sourceResult = terms[result]
     val arguments = operands.map { ExtremumOperand(terms[it.column], it.negated) }
     if (tolerance.relative.isZero) {
@@ -284,8 +278,7 @@ private fun LinearSourceExtension.BooleanFold.lowerBooleanFold(
     val arguments = operands.distinct()
     val comparison = if (conjunction) LinearOp.LE else LinearOp.GE
     for (column in arguments) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         if (column == result) continue
         val argTerm = terms[column]
         factors += if (Term.isInt(resultTerm) && Term.isInt(argTerm)) {
@@ -325,8 +318,7 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
     val sourceResult = terms[result]
     coordinates[0] = if (tolerance.relative.isZero) sourceResult else Term.ofRealVar(nextReal())
     for ((index, operand) in operands.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         val argument = terms[operand]
         val absolute = Term.ofRealVar(nextReal())
         coordinates[index + 1] = absolute
@@ -364,8 +356,7 @@ private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
     val coordinates = IntArray(operands.size * 2 + 1)
     coordinates[0] = if (tolerance.relative.isZero) sourceResult else Term.ofRealVar(nextReal())
     for ((index, operand) in operands.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         val term = intArrayOf(terms[operand])
         val coefficient = listOf(BigFraction.ONE)
         val negative = nextBoolean()

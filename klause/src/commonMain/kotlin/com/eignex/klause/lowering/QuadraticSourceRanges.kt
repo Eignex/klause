@@ -14,6 +14,7 @@ import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 
@@ -98,8 +99,7 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
     private fun affine(definition: QuadraticSourceDefinition.Affine, stop: ExecutionControl): FloatInterval? {
         var result = definition.constant.outwardInterval() ?: return null
         for (term in definition.terms) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val coordinate = range(term.column) ?: return null
             val coefficient = term.coefficient.outwardInterval() ?: return null
             val product = coordinate.outwardProduct(coefficient) ?: return null
@@ -113,8 +113,7 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
         var lo = first.lo
         var hi = first.hi
         for (index in 1 until definition.operands.size) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val interval = range(definition.operands[index]) ?: return null
             lo = if (definition.maximum) maxOf(lo, interval.lo) else minOf(lo, interval.lo)
             hi = if (definition.maximum) maxOf(hi, interval.hi) else minOf(hi, interval.hi)

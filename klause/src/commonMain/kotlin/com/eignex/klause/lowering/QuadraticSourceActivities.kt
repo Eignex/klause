@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal data class QuadraticSourceTerm(val first: Int, val second: Int, val coefficient: SemanticRational)
@@ -53,15 +54,13 @@ internal class QuadraticSourceActivities(
                 terms.addAll(affine)
             } else {
                 for (term in affine) {
-                    stop.charge(1L)
-                    if (stop()) return null
+                    if (stop.stoppedAfter()) return null
                     val fixed = declarations.value(term.column)
                     if (fixed == null) terms += term else constant += term.coefficient.fraction() * fixed
                 }
             }
             for (written in quadratic) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val (first, second, coefficient) = sourceTerm(written) ?: continue
                 val left = declarations?.value(first)
                 val right = if (first == second) left else declarations?.value(second)

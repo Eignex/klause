@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceExtension.Logical.auxiliaryBooleans(): Int = nodes.sumOf { node ->
@@ -33,23 +34,20 @@ internal fun LinearSourceExtension.Logical.lower(
     }
     val literals = IntArray(nodes.size)
     for ((index, node) in nodes.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         literals[index] = when (node) {
             is LinearSourcePredicate.Fixed -> Lit.make(nextBoolean(), true).also {
                 factors += Clause(intArrayOf(if (node.value) it else Lit.negate(it)))
             }
             is LinearSourcePredicate.Not -> Lit.negate(literals[node.operand])
             is LinearSourcePredicate.Junction -> {
-                stop.charge(node.operands.size.toLong())
-                if (stop()) return false
+                if (stop.stoppedAfter(node.operands.size.toLong())) return false
                 val operands = node.operands.map { literals[it] }
                 if (node.conjunction) cnf.tseitinAnd(operands) else cnf.tseitinOr(operands)
             }
             is LinearSourcePredicate.Comparison -> {
                 val affine = node.difference
-                stop.charge(affine.terms.size.toLong())
-                if (stop()) return false
+                if (stop.stoppedAfter(affine.terms.size.toLong())) return false
                 val references = affine.terms.map { columns[it.column] }.toIntArray()
                 val coefficients = affine.terms.map {
                     BigFraction.of(it.coefficient.numerator, it.coefficient.denominator)
@@ -77,8 +75,7 @@ internal fun LinearSourceExtension.Logical.lower(
             }
             is LinearSourcePredicate.Distinct -> {
                 val operands = node.operands.map { operand ->
-                    stop.charge(operand.terms.size.toLong() + 1L)
-                    if (stop()) return false
+                    if (stop.stoppedAfter(operand.terms.size.toLong() + 1L)) return false
                     AllDifferent.Operand(operand.terms.map { columns[it.column] }.toIntArray(),
                         operand.terms.map { BigFraction.of(it.coefficient.numerator, it.coefficient.denominator) },
                         operand.constant)
