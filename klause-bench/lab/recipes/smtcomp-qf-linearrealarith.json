@@ -3,7 +3,6 @@
   "description": "SMT-COMP QF_LinearRealArith soundness and performance baseline: full SMT-LIB 2026 QF_LRA and QF_RDL suites at 10 s on one core with independent source validation.",
   "base": {},
   "priority": 0,
-  "confirm": true,
   "repository": "Eignex/klause",
   "bench": {
     "manifest": "klause-bench/lab/bench.json",
