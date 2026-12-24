@@ -407,12 +407,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `independent ray denominators should recover a checked contradiction`() {
-        val source = exactModel(
-            listOf(exactColumn()) + List(2) { exactColumn(0L) },
-            matrix = listOf(exactEntries(-65521L, 65497L)),
-            rhs = longArrayOf(-65521L, 0L),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val model = independentDenominators(0L)
         for (orientation in listOf(1.0, -1.0)) {
             val ray = doubleArrayOf(-orientation / 65521.0, -orientation / 65497.0)
             val binary = reconstructCertificate(model, ray = ray, limits = ReconstructionLimits(maxAttempts = 0))
@@ -432,13 +427,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `reconstructed ray entries should not refute a feasible boundary`() {
-        val source = exactModel(
-            listOf(exactColumn()) + List(2) { exactColumn(0L) },
-            matrix = listOf(exactEntries(-65521L, 65497L)),
-            rhs = longArrayOf(-65521L, 65497L),
-        )
-
-        val result = reconstructCertificate(assertNotNull(LpExactState(source).toWorkingModel()),
+        val result = reconstructCertificate(independentDenominators(65497L),
             ray = doubleArrayOf(-1.0 / 65521.0, -1.0 / 65497.0),
             limits = ReconstructionLimits(maxAttempts = 1))
 
@@ -449,12 +438,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `ray reconstruction should retain the containing work allowance`() {
-        val source = exactModel(
-            listOf(exactColumn()) + List(2) { exactColumn(0L) },
-            matrix = listOf(exactEntries(-65521L, 65497L)),
-            rhs = longArrayOf(-65521L, 0L),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val model = independentDenominators(0L)
         val ray = doubleArrayOf(-1.0 / 65521.0, -1.0 / 65497.0)
         val binary = reconstructCertificate(model, ray = ray, limits = ReconstructionLimits(maxAttempts = 0))
 
@@ -573,4 +557,11 @@ class ReconstructedCertificateTest {
         assertEquals(origin + third, assertNotNull(result.bound).value)
         assertTrue(result.complementary)
     }
+
+    // The ray of the two reciprocals cancels the structural column.
+    private fun independentDenominators(secondRhs: Long): LpModel = assertNotNull(LpExactState(exactModel(
+        listOf(exactColumn()) + List(2) { exactColumn(0L) },
+        matrix = listOf(exactEntries(-65521L, 65497L)),
+        rhs = longArrayOf(-65521L, secondRhs),
+    )).toWorkingModel())
 }

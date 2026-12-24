@@ -75,11 +75,7 @@ class LpScopedSolverTest {
     @Test
     fun `coarsened owners should reuse an unchanged group after a bound edit`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        val admission = object : LpComponentAdmission {
-            override val ownerMergeWork = 13L
-            override fun accepts(shape: LpComponentShape): Boolean = true
-        }
-        LpScopedSolver(state, componentSplit = true, componentAdmission = admission).use { owner ->
+        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
 
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 0L))
@@ -94,16 +90,10 @@ class LpScopedSolverTest {
     @Test
     fun `a joining row should preserve a separate coarsened owner`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        val admission = object : LpComponentAdmission {
-            override val ownerMergeWork = 13L
-            override fun accepts(shape: LpComponentShape): Boolean = true
-        }
-        LpScopedSolver(state, componentSplit = true, componentAdmission = admission).use { owner ->
+        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
 
-            assertTrue(owner.append(LpScopedRow(12L,
-                listOf(0 to ExactLpNumber.of(-1L), 4 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                exactColumn(0L)), false))
+            assertTrue(owner.append(scopedRow(12L, 0 to -1L, 4 to -1L, rhs = -3L), false))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(8L), result.lowerBound)
@@ -120,12 +110,8 @@ class LpScopedSolverTest {
         repeat(8) { builder.addRow(intArrayOf(it, it + 8), longArrayOf(1L, 1L), Relation.GE, 1L) }
         builder.addRow(intArrayOf(), longArrayOf(), Relation.GE, 0L)
         val state = builder.build(Sense.MINIMIZE).authorityState()
-        val admission = object : LpComponentAdmission {
-            override val ownerMergeWork = 19L
-            override fun accepts(shape: LpComponentShape): Boolean = true
-        }
 
-        LpScopedSolver(state, componentSplit = true, componentAdmission = admission).use { owner ->
+        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(19L)).use { owner ->
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(-4L), result.lowerBound)
@@ -141,8 +127,7 @@ class LpScopedSolverTest {
             val before = owner.metrics.preparationRefactorizations
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
-                LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                    exactColumn(0L)),
+                scopedRow(3L, 0 to -1L, rhs = -3L),
             ), false, assertions = listOf(
                 LpBoundAssertion(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L, 0),
             )))
@@ -336,8 +321,7 @@ class LpScopedSolverTest {
     fun `initial prepared row revisions should preserve separable component admission`() {
         val source = assertNotNull(separateCovers(2).authoritativeModel())
         val trail = LpBoundTrail(source)
-        assertTrue(trail.append(LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L),
-            exactColumn(0L)), false))
+        assertTrue(trail.append(scopedRow(2L, 0 to -1L, rhs = -2L), false))
         LpScopedSolver(trail.state, componentSplit = true).use { owner ->
             val result = assertNotNull(owner.solve())
 
@@ -381,8 +365,7 @@ class LpScopedSolverTest {
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             assertTrue(owner.push())
-            assertTrue(owner.append(LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                exactColumn(0L)), true))
+            assertTrue(owner.append(scopedRow(2L, 0 to -1L, rhs = -3L), true))
 
             val result = assertNotNull(owner.solve())
 
@@ -404,8 +387,7 @@ class LpScopedSolverTest {
             val one = ExactLpNumber.of(1L)
             val column = exactColumn(0L, 5L)
             assertTrue(owner.append(listOf(LpStructuralColumn(column, one)), listOf(
-                LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L), 3 to ExactLpNumber.of(-1L)),
-                    ExactLpNumber.of(-3L), exactColumn(0L)),
+                scopedRow(3L, 0 to -1L, 3 to -1L, rhs = -3L),
             ), false))
             val changed = assertNotNull(owner.solve())
             assertEquals(3, assertNotNull(changed.float).blocks)
@@ -445,12 +427,7 @@ class LpScopedSolverTest {
     fun `new columns rows and bound assertions should publish in one preparation`() {
         val one = ExactLpNumber.of(1L)
         val column = exactColumn(0L, 5L)
-        val row = LpScopedRow(
-            0L,
-            listOf(0 to ExactLpNumber.of(-1L)),
-            ExactLpNumber.of(-1L),
-            exactColumn(0L),
-        )
+        val row = scopedRow(0L, 0 to -1L, rhs = -1L)
         val empty = exactModel(emptyList(), matrix = emptyList())
         LpScopedSolver(LpExactState(empty)).use { owner ->
             assertTrue(owner.push())
@@ -476,12 +453,7 @@ class LpScopedSolverTest {
     @Test
     fun `an invalid bound in a structural batch should preserve the original authority`() {
         val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
-        val row = LpScopedRow(
-            1L,
-            listOf(0 to ExactLpNumber.of(-1L)),
-            ExactLpNumber.of(-2L),
-            exactColumn(0L),
-        )
+        val row = scopedRow(1L, 0 to -1L, rhs = -2L)
         LpScopedSolver(source.authorityState()).use { owner ->
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
@@ -507,11 +479,7 @@ class LpScopedSolverTest {
     @Test
     fun `mixed row lifetimes should prepare once and keep a permanent definition through pop`() {
         val source = LpBuilder().apply { addVar(0L, 3L, cost = 1L) }.build(Sense.MINIMIZE)
-        val logical = exactColumn(0L)
-        val rows = listOf(
-            LpScopedRow(0L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-1L), logical),
-            LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L), logical),
-        )
+        val rows = listOf(scopedRow(0L, 0 to -1L, rhs = -1L), scopedRow(1L, 0 to -1L, rhs = -2L))
         LpScopedSolver(source.authorityState()).use { owner ->
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
@@ -674,37 +642,11 @@ class LpScopedSolverTest {
 
     @Test
     fun `an appended row conflict should cancel structural coefficients and preserve guarded proof after pop`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val logical = exactColumn(0L)
         val source = exactModel(listOf(exactColumn()))
         LpScopedSolver(LpExactState(source)).use { solver ->
-            assertTrue(
-                solver.append(
-                    LpScopedRow(
-                        2,
-                        listOf(0 to one),
-                        zero,
-                        logical,
-                        ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(41))),
-                    ),
-                    false,
-                ),
-            )
+            assertTrue(solver.append(scopedRow(2, 0 to 1L, rhs = 0L, metadata = guardedRow(41)), false))
             assertTrue(solver.push())
-            assertTrue(
-                solver.append(
-                    LpScopedRow(
-                        3,
-                        listOf(0 to minusOne),
-                        minusOne,
-                        logical,
-                        ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(42))),
-                    ),
-                    true,
-                ),
-            )
+            assertTrue(solver.append(scopedRow(3, 0 to -1L, rhs = -1L, metadata = guardedRow(42)), true))
 
             val result = assertNotNull(solver.solve())
 
@@ -1108,6 +1050,11 @@ class LpScopedSolverTest {
             costs = longArrayOf(0L, -1L, 0L, 0L, 0L, 0L, 0L),
         )
     }
+
+    private fun mergingAdmission(work: Long): LpComponentAdmission = object : LpComponentAdmission {
+        override val ownerMergeWork = work
+        override fun accepts(shape: LpComponentShape): Boolean = true
+    }
 }
 
 private object IndependentExactSourceValidator {
@@ -1149,14 +1096,9 @@ private object IndependentExactSourceValidator {
     }
 }
 
-internal fun scopedLowerBoundModel(): ExactLpModel {
-    val zero = ExactLpNumber.of(0L)
-    val one = ExactLpNumber.of(1L)
-    val minusOne = ExactLpNumber.of(-1L)
-    return exactModel(
-        listOf(exactColumn(0L, 10L), exactColumn(0L)),
-        matrix = listOf(exactEntries(-1L)),
-        rhs = longArrayOf(-1L),
-        costs = longArrayOf(1L, 0L),
-    )
-}
+internal fun scopedLowerBoundModel(): ExactLpModel = exactModel(
+    listOf(exactColumn(0L, 10L), exactColumn(0L)),
+    matrix = listOf(exactEntries(-1L)),
+    rhs = longArrayOf(-1L),
+    costs = longArrayOf(1L, 0L),
+)

@@ -42,17 +42,16 @@ class LpScopedRowsTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         val one = ExactLpNumber.of(1L)
         val two = ExactLpNumber.of(2L)
-        val logical = exactColumn(0L)
         val premise = ExactLpPremises(emptyList(), listOf(41))
         assertTrue(trail.assertBound(1, false, ExactLpSide(one), 10L))
         assertTrue(trail.push())
         assertTrue(trail.assertBound(0, false, ExactLpSide(one, premises = premise), 11L))
         assertTrue(trail.assertBound(1, true, ExactLpSide(two), 12L))
-        assertTrue(trail.append(LpScopedRow(0L, listOf(2 to one), two, logical), true))
+        assertTrue(trail.append(scopedRow(0L, 2 to 1L, rhs = 2L), true))
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0L)))
-        assertTrue(trail.append(LpScopedRow(1L, listOf(0 to one), two, logical), true))
-        assertTrue(trail.append(LpScopedRow(2L, listOf(1 to one), two, logical), true))
+        assertTrue(trail.append(scopedRow(1L, 0 to 1L, rhs = 2L), true))
+        assertTrue(trail.append(scopedRow(2L, 1 to 1L, rhs = 2L), true))
         assertTrue(trail.suspend(setOf(2L)))
         assertTrue(trail.assertBound(4, true, ExactLpSide(one), 13L))
         val before = trail.state
@@ -82,17 +81,7 @@ class LpScopedRowsTest {
                 .build(Sense.MINIMIZE)
             val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
             assertTrue(trail.push())
-            assertTrue(
-                trail.append(
-                    LpScopedRow(
-                        0L,
-                        listOf(0 to ExactLpNumber.of(1L)),
-                        ExactLpNumber.of(2L),
-                        exactColumn(0L),
-                    ),
-                    true,
-                ),
-            )
+            assertTrue(trail.append(scopedRow(0L, 0 to 1L, rhs = 2L), true))
             assertTrue(trail.push())
             assertTrue(trail.suspend(setOf(0L)))
             val before = trail.state
@@ -111,13 +100,7 @@ class LpScopedRowsTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.push())
         val before = trail.state
-        val row = LpScopedRow(
-            0L,
-            listOf(0 to ExactLpNumber.of(1L)),
-            ExactLpNumber.of(2L),
-            exactColumn(0L),
-            ExactLpRow(global = false),
-        )
+        val row = scopedRow(0L, 0 to 1L, rhs = 2L, metadata = ExactLpRow(global = false))
 
         assertFalse(trail.append(emptyList(), listOf(row), true, permanentRows = setOf(1L)))
         assertFalse(trail.append(emptyList(), listOf(row), true, permanentRows = setOf(0L)))
@@ -197,14 +180,12 @@ class LpScopedRowsTest {
     fun `row replacements should restore the enclosing relaxation on nested and sibling pops`() {
         val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
-        val negativeOne = ExactLpNumber.of(-1L)
-        val logical = exactColumn(0L)
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0)))
-        assertTrue(trail.append(LpScopedRow(1, listOf(0 to negativeOne), ExactLpNumber.of(-3L), logical), true))
+        assertTrue(trail.append(scopedRow(1, 0 to -1L, rhs = -3L), true))
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(1)))
-        assertTrue(trail.append(LpScopedRow(2, listOf(0 to negativeOne), ExactLpNumber.of(-5L), logical), true))
+        assertTrue(trail.append(scopedRow(2, 0 to -1L, rhs = -5L), true))
         assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), listOf(BigFraction.ofLong(4))))
 
         assertTrue(trail.pop(1))
@@ -214,7 +195,7 @@ class LpScopedRowsTest {
         assertTrue(trail.pop(0))
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0)))
-        assertTrue(trail.append(LpScopedRow(3, listOf(0 to negativeOne), ExactLpNumber.of(-7L), logical), true))
+        assertTrue(trail.append(scopedRow(3, 0 to -1L, rhs = -7L), true))
         assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), listOf(BigFraction.ofLong(6))))
         assertTrue(trail.pop(0))
         assertNotNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), listOf(BigFraction.ONE)))
@@ -248,17 +229,9 @@ class LpScopedRowsTest {
 
     @Test
     fun `deactivation should remove both sides strictness and integer restrictions from every exact reader`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)
-        val row = LpScopedRow(
-            7,
-            listOf(0 to one),
-            zero,
-            exactColumn(0L, 0L),
-            ExactLpRow(strict = true),
-        )
+        val row = scopedRow(7, 0 to 1L, rhs = 0L, logical = exactColumn(0L, 0L), metadata = ExactLpRow(strict = true))
         assertTrue(trail.append(row, scoped = false))
         assertNotNull(trail.state.conflict)
 
@@ -279,9 +252,8 @@ class LpScopedRowsTest {
         val one = ExactLpNumber.of(1L)
         val source = exactModel(listOf(exactColumn()), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)
-        val logical = exactColumn(0L)
-        assertTrue(trail.append(LpScopedRow(3, listOf(0 to one), one, logical), scoped = false))
-        assertTrue(trail.append(LpScopedRow(4, listOf(0 to one), one, logical), scoped = false))
+        assertTrue(trail.append(scopedRow(3, 0 to 1L, rhs = 1L), scoped = false))
+        assertTrue(trail.append(scopedRow(4, 0 to 1L, rhs = 1L), scoped = false))
         assertTrue(trail.push())
         assertTrue(trail.assertBound(2, true, ExactLpSide(one), 77))
         assertTrue(trail.assertBound(2, true, ExactLpSide(ExactLpNumber.of(2L)), 78))

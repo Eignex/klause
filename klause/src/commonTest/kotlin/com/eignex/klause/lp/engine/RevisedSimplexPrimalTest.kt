@@ -20,12 +20,7 @@ class RevisedSimplexPrimalTest {
 
     @Test
     fun `primal stops should report their invocation caps`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 3L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val model = builder.build(Sense.MINIMIZE)
+        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
         for ((work, pivots, expected) in listOf(
             Triple(1L, 100, LpFloatTermination.WORK),
             Triple(0L, 1, LpFloatTermination.PIVOTS),
@@ -115,13 +110,8 @@ class RevisedSimplexPrimalTest {
 
     @Test
     fun `generation changing quality restarts should share one recovery budget`() {
-        val builder = LpBuilder()
-        repeat(40) {
-            val variable = builder.addVar(0L, 1L, cost = -1L)
-            builder.addRow(intArrayOf(variable), longArrayOf(1L), Relation.LE, 0L)
-        }
         RevisedSimplex(
-            builder.build(Sense.MINIMIZE),
+            separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) },
             basisSolverFactory = { matrix -> PersistentlyBadQualitySolver(KotlinBasisSolver(matrix)) },
         ).use { solver ->
             val result = solver.solvePrimal()

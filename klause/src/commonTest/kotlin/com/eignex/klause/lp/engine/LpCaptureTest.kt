@@ -45,19 +45,10 @@ class LpCaptureTest {
             LpBuilder().apply { addVar(0L, 3L, cost = 1L) }
                 .build(Sense.MINIMIZE).authoritativeModel(),
         )
-        val logical = exactColumn(0L)
-        val rows = listOf(
-            LpScopedRow(0L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-1L), logical),
-            LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L), logical),
-        )
+        val rows = listOf(scopedRow(0L, 0 to -1L, rhs = -1L), scopedRow(1L, 0 to -1L, rhs = -2L))
         val capture = LpExactCapture.capture(
             source,
-            LpReplaySettings(
-                "mixed-rows",
-                1L,
-                componentSplit = false,
-                solverKind = LpReplaySolverKind.PERSISTENT,
-            ),
+            persistentReplay("mixed-rows"),
             listOf(
                 LpExactReplayEvent.Push(),
                 LpExactReplayEvent.Extend(emptyList(), rows, true, setOf(0L)),
@@ -91,16 +82,11 @@ class LpCaptureTest {
             listOf(0 to third, 1 to one),
             one,
             exactColumn(0L),
-            ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(11))),
+            guardedRow(11),
         )
         val capture = LpExactCapture.capture(
             source,
-            LpReplaySettings(
-                "structural-extension",
-                1L,
-                componentSplit = false,
-                solverKind = LpReplaySolverKind.PERSISTENT,
-            ),
+            persistentReplay("structural-extension"),
             listOf(LpExactReplayEvent.Push(), LpExactReplayEvent.Extend(listOf(column), listOf(row), true)),
         )
 
@@ -133,12 +119,7 @@ class LpCaptureTest {
         coefficients.reverse()
         val capture = LpExactCapture.capture(
             source,
-            LpReplaySettings(
-                "scoped-row-terms",
-                1L,
-                componentSplit = false,
-                solverKind = LpReplaySolverKind.PERSISTENT,
-            ),
+            persistentReplay("scoped-row-terms"),
             listOf(LpExactReplayEvent.Append(row, false)),
         )
 
@@ -406,6 +387,9 @@ class LpCaptureTest {
             ).validateFormat()
         }
     }
+
+    private fun persistentReplay(name: String): LpReplaySettings =
+        LpReplaySettings(name, 1L, componentSplit = false, solverKind = LpReplaySolverKind.PERSISTENT)
 
     private fun assertModelEquals(expected: LpModel, actual: LpModel) {
         assertEquals(expected.n, actual.n)

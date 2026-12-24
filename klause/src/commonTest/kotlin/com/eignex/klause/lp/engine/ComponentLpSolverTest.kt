@@ -23,6 +23,17 @@ class ComponentLpSolverTest {
         return next
     }
 
+    private fun editedTrail(state: LpExactState): LpBoundTrail {
+        val next = LpBoundTrail(state)
+        assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
+        assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
+            exactColumn(0L)), false))
+        return next
+    }
+
+    private fun openChild(model: LpModel, token: ExecutionControl, work: Long): PersistentLpSolver =
+        newPersistentLpSolver(model, cancellation = token, workLimit = work)
+
     @Test
     fun `a stopped component construction should retire its existing children`() {
         val model = separateCovers(2)
@@ -69,9 +80,7 @@ class ComponentLpSolverTest {
             state.componentOwner().use { owner ->
                 val before = assertNotNull(owner.solve())
 
-                val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
-                    newPersistentLpSolver(model, cancellation = token, workLimit = work)
-                }
+                val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 0L, ::openChild)
                 val after = assertNotNull(owner.solve())
 
                 assertFalse(accepted)
@@ -84,10 +93,7 @@ class ComponentLpSolverTest {
     @Test
     fun `cancellation before publication leaves the scalar owner usable`() {
         val state = separateCovers(3, coefficient = 2L).authorityState()
-        val next = LpBoundTrail(state)
-        assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-        assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-            exactColumn(0L)), false))
+        val next = editedTrail(state)
         var cancelled = false
 
         state.componentOwner().use { owner ->
@@ -99,9 +105,7 @@ class ComponentLpSolverTest {
                     ))
                     cancelled = true
                     adoption
-                }) { model, token, work ->
-                newPersistentLpSolver(model, cancellation = token, workLimit = work)
-            }
+                }, engine = ::openChild)
 
             assertFalse(accepted)
             assertEquals(1L, owner.lastMetrics.componentScalarStages)
@@ -119,10 +123,7 @@ class ComponentLpSolverTest {
         var closed = 0
         state.componentOwner().use { owner ->
             val original = assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                exactColumn(0L)), false))
+            val next = editedTrail(state)
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 100_000L,
                 fork = { source, previous, target, warm, token, staging ->
@@ -139,9 +140,7 @@ class ComponentLpSolverTest {
                             }
                         }
                     }
-                }) { model, token, work ->
-                newPersistentLpSolver(model, cancellation = token, workLimit = work)
-            }
+                }, engine = ::openChild)
             cancelled = false
             val repeated = assertNotNull(owner.solve())
 
@@ -192,9 +191,7 @@ class ComponentLpSolverTest {
             assertNotNull(it.solve())
             assertTrue(trail.append(emptyList(), added, scoped = false))
 
-            assertTrue(it.appendLocalRows(trail.state, ExecutionControl.Never, 0L) { model, token, work ->
-                newPersistentLpSolver(model, cancellation = token, workLimit = work)
-            })
+            assertTrue(it.appendLocalRows(trail.state, ExecutionControl.Never, 0L, ::openChild))
             val result = assertNotNull(it.solve())
 
             assertEquals(3, result.blocks)
@@ -345,10 +342,7 @@ class ComponentLpSolverTest {
         val factory = RecordingLpEngineFactory()
         state.componentOwner(factory).use { owner ->
             assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                exactColumn(0L)), false))
+            val next = editedTrail(state)
 
             assertTrue(owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
                 newPersistentLpSolver(model, cancellation = token, workLimit = work, factory = factory)
@@ -389,13 +383,7 @@ class ComponentLpSolverTest {
     @Test
     fun `fresh guidance retains returned children after parent cancellation`() {
         for (completed in listOf(false, true)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-            builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-            builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-            builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-            builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-            val state = builder.build(Sense.MINIMIZE).authorityState()
+            val state = unevenComponents().authorityState()
             var queryCancelled = false
             var queries = 0
             val factory = persistentEngineFactory { request ->
@@ -616,8 +604,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `checked component bounds should not bypass a different acceptance policy`() {
-        val state = separateCovers(2).authorityState()
-        state.componentOwner().use {
+        separateCovers(2).authorityState().componentOwner().use {
             assertNotNull(it.solve())
             assertNotNull(it.exactBound())
 
@@ -629,18 +616,12 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a numerical component solve should seat an isolated zero cost column at zero inside its box`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addRealVar(0.0, 3.0)
-            builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.GE, 1.0)
-        }
-        val isolated = builder.addRealVar(-1.0, 3.0)
-        val exact = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val model = assertNotNull(LpExactState(exact).ownerWorkingModel())
+        val source = separateRealRows(2, Relation.GE, 1.0, extend = { addRealVar(-1.0, 3.0) }) { addRealVar(0.0, 3.0) }
+        val model = assertNotNull(source.authorityState().ownerWorkingModel())
 
         val result = newRetainedLpSolver(model, numericalDeductions = true).use { it.solve() }
 
-        assertEquals(0.0, assertNotNull(result).primal[isolated])
+        assertEquals(0.0, assertNotNull(result).primal[2])
     }
 
     @Test
@@ -666,13 +647,7 @@ class ComponentLpSolverTest {
     fun `retained components should preserve fresh exact bounds across nested scopes and objective changes`() {
         val trail = LpBoundTrail(assertNotNull(separateCovers(2).authoritativeModel()))
         val factory = RecordingLpEngineFactory()
-        val owner = assertIs<RetainedComponentLpSolverCapability>(
-            newRetainedLpSolver(
-                assertNotNull(trail.state.ownerWorkingModel()),
-                factory = factory,
-            ),
-        )
-        owner.use {
+        trail.state.componentOwner(factory).use {
             assertNotNull(it.solve())
             assertTrue(trail.push())
             assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
@@ -704,18 +679,15 @@ class ComponentLpSolverTest {
 
     @Test
     fun `an unbounded isolated objective should retain an exact source direction`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val x = builder.addVar(0L, 3L)
-            builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        val source = separateRows(2, 1L, Relation.GE, 1L, extend = { addFreeVar(4L, null, cost = -1L) }) {
+            addVar(0L, 3L)
         }
-        val isolated = builder.addFreeVar(4L, null, cost = -1L)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = assertNotNull(source.authorityState().ownerWorkingModel())
 
         val result = solveAndCertify(model)
 
         assertEquals(LpVerdict.UNBOUNDED, result.verdict)
-        assertTrue(assertNotNull(result.unboundedness).direction[isolated] > BigFraction.ZERO)
+        assertTrue(assertNotNull(result.unboundedness).direction[2] > BigFraction.ZERO)
     }
 
     @Test
@@ -774,17 +746,13 @@ class ComponentLpSolverTest {
 
     @Test
     fun `component solve should preserve a child work stop`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 4L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
+        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 4L, cost = 1L) }
         var part = 0
         val solver = assertNotNull(
             componentLpSolverOrNull(
-                builder.build(Sense.MINIMIZE),
+                model,
                 com.eignex.klause.util.ExecutionControl.Never,
-                { model, _ -> RevisedSimplex(model, workLimit = if (part++ == 0) 0L else 1L) },
+                { child, _ -> RevisedSimplex(child, workLimit = if (part++ == 0) 0L else 1L) },
             ),
         )
         solver.use {
@@ -817,12 +785,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `component certificates should sum before rounding the objective`() {
-        val builder = LpBuilder()
-        val first = builder.addVar(0L, 1L, cost = 1L)
-        val second = builder.addVar(0L, 1L, cost = 1L)
-        builder.addRow(intArrayOf(first), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(second), longArrayOf(2L), Relation.GE, 1L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = separateRows(2, 2L, Relation.GE, 1L) { addVar(0L, 1L, cost = 1L) }
         val solver = assertIs<ComponentLpSolver>(newLpSolver(model))
 
         assertNotNull(solver.solve())
@@ -831,12 +794,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `an interrupted component should not promote a mixed proof to an attained optimum`() {
-        val model = LpBuilder().apply {
-            repeat(2) {
-                val x = addVar(0L, 3L, cost = 1L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
         var index = 0
         val solver = assertNotNull(
             componentLpSolverOrNull(
@@ -876,12 +834,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `component bounds should include logical costs in the full objective`() {
-        val model = LpBuilder().apply {
-            repeat(2) {
-                val x = addVar(0L, 3L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 3L) }
         for (column in model.n until model.numVars) model.cost[column] = -1L
 
         assertIs<ComponentLpSolver>(newLpSolver(model)).use { solver ->
@@ -894,12 +847,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a component bound should lose authority when the shared objective changes`() {
-        val model = LpBuilder().apply {
-            repeat(2) {
-                val x = addVar(0L, 3L, cost = 1L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
 
         assertIs<ComponentLpSolver>(newLpSolver(model)).use { solver ->
             assertNotNull(solver.solve())

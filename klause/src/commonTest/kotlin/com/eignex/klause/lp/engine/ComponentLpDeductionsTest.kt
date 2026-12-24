@@ -5,7 +5,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -13,8 +12,7 @@ import kotlin.test.assertTrue
 class ComponentLpDeductionsTest {
     @Test
     fun `component checking honors the remaining shared work allowance`() {
-        val state = separateCovers(2).authorityState()
-        state.componentOwner().use {
+        separateCovers(2).authorityState().componentOwner().use {
             val result = assertNotNull(it.solve())
             assertNotNull(it.nodeDeductions(result.duals))
             val meter = MixedCertificateMeter(ExecutionControl.Never)
@@ -35,8 +33,7 @@ class ComponentLpDeductionsTest {
         builder.addVar(1L, 5L, cost = 2L)
         val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(model))
-        owner.use {
+        state.componentOwner().use {
             val result = assertNotNull(it.solve())
             val wholeAlternatives = ArrayList<LpDeductionCertificate>()
             val whole = assertNotNull(nodeDualCertificate(model, result.duals,
@@ -80,8 +77,7 @@ class ComponentLpDeductionsTest {
                 if (metrics.phase == LpSolvePhase.NODE_DEDUCTION && metrics.outcome == "INTEGER_COMPLETE") checks++
             }
         }
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(previous))
-        owner.use {
+        trail.state.componentOwner().use {
             val first = assertNotNull(it.solve())
             assertNotNull(it.nodeDeductions(first.duals, observer))
             assertEquals(2, checks)
@@ -101,8 +97,7 @@ class ComponentLpDeductionsTest {
 
     @Test
     fun `cancelled deduction reuse withholds authority without discarding compatible checks`() {
-        val state = separateCovers(2).authorityState()
-        state.componentOwner().use {
+        separateCovers(2).authorityState().componentOwner().use {
             val result = assertNotNull(it.solve())
             val expected = assertNotNull(it.nodeDeductions(result.duals)).primary.exactObjectiveBound()
 
@@ -114,15 +109,9 @@ class ComponentLpDeductionsTest {
 
     @Test
     fun `continuous components retain the whole model deduction route`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addRealVar(0.0, 5.0, cost = 1.0)
-            builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.GE, 1.0)
-        }
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = separateRealRows(2, Relation.GE, 1.0) { addRealVar(0.0, 5.0, cost = 1.0) }.authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(model))
-        owner.use {
+        state.componentOwner().use {
             val result = assertNotNull(it.solve())
 
             assertNull(it.nodeDeductions(result.duals))

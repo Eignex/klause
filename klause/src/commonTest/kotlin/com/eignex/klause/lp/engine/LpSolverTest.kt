@@ -74,12 +74,7 @@ class LpSolverTest {
 
     @Test
     fun `component capability should survive an injected factory decorator`() {
-        val builder = LpBuilder()
-        repeat(50) {
-            val column = builder.addRealVar(0.0, 1.0)
-            builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.LE, 1.0)
-        }
-        val model = builder.build(Sense.MINIMIZE)
+        val model = separateRealRows(50, Relation.LE, 1.0) { addRealVar(0.0, 1.0) }
         val factory = object : DecoratedLpEngineFactory() {
             override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
                 val delegate = create()

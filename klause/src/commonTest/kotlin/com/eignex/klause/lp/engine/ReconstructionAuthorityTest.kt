@@ -101,10 +101,7 @@ class ReconstructionAuthorityTest {
         val source = assertNotNull(LpBuilder().apply { addVar(0L, 5L) }
             .build(Sense.MINIMIZE).authoritativeModel())
         ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), ReconstructionMeter())
-        val appended = source.appendScopedRow(LpScopedRow(
-            1L, listOf(0 to ExactLpNumber.of(3L)), ExactLpNumber.of(7L),
-            exactColumn(0L),
-        ))
+        val appended = source.appendScopedRow(scopedRow(1L, 0 to 3L, rhs = 7L))
 
         val current = ReconstructionAuthority(assertNotNull(LpExactState(appended).toWorkingModel()),
             ReconstructionMeter())

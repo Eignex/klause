@@ -33,12 +33,7 @@ class RevisedSimplexArtificialBoundsTest {
     @Test
     fun `a dual infeasible slack start should reach the exact optimum`() {
         // min −x₁ − x₂ over x₁ + 2x₂ ≤ 4, 3x₁ + x₂ ≤ 6 with x open above: optimum −14/5.
-        val model = working(
-            listOf(listOf(0 to 1L, 1 to 3L), listOf(0 to 2L, 1 to 1L)),
-            listOf(4L, 6L),
-            List(4) { nonnegative },
-            listOf(-1L, -1L, 0L, 0L),
-        )
+        val model = coupledModel()
         val primal = assertNotNull(RevisedSimplex(model).use { it.solvePrimal() })
 
         RevisedSimplex(model).use { solver ->
@@ -56,12 +51,7 @@ class RevisedSimplexArtificialBoundsTest {
     @Test
     fun `an artificial bound active at the boxed optimum should widen to the true optimum`() {
         // min −x₁ over x₁ − 10000x₂ ≤ 0, 2x₂ ≤ 1000: x₁ = 5e6 lies past the initial 1e6 box.
-        val model = working(
-            listOf(listOf(0 to 1L), listOf(0 to -10_000L, 1 to 2L)),
-            listOf(0L, 1000L),
-            List(4) { nonnegative },
-            listOf(-1L, 0L, 0L, 0L),
-        )
+        val model = wideningModel()
 
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
             val result = assertNotNull(solver.solve())
@@ -76,25 +66,7 @@ class RevisedSimplexArtificialBoundsTest {
 
     @Test
     fun `suspending boxed dual iteration should preserve widening and handoff paths`() {
-        val models = listOf(
-            working(
-                listOf(listOf(0 to 1L), listOf(0 to -10_000L, 1 to 2L)),
-                listOf(0L, 1000L),
-                List(4) { nonnegative },
-                listOf(-1L, 0L, 0L, 0L),
-            ),
-            working(
-                listOf(listOf(0 to 10_000L), listOf(0 to 1L)),
-                listOf(0L),
-                listOf(
-                    ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(500L))),
-                    ExactLpBounds(),
-                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L))),
-                ),
-                listOf(20_000L, 1L, 0L),
-            ),
-        )
-        for (model in models) {
+        for (model in listOf(wideningModel(), boxedRayModel())) {
             RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { uninterrupted ->
                 val expected = assertNotNull(uninterrupted.solve())
                 RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { sliced ->
@@ -151,16 +123,7 @@ class RevisedSimplexArtificialBoundsTest {
     fun `a ray of the boxed lp should not be reported as infeasibility of the real lp`() {
         // min 20000x₂ + x₃ over 10000x₂ + x₃ + s = 0, s ∈ [0, 1], x₂ ≥ 500, x₃ free: the start box x₃ ≥ −1e6
         // cannot reach x₃ ≈ −5e6, so the boxed LP is infeasible while the real one is not.
-        val model = working(
-            listOf(listOf(0 to 10_000L), listOf(0 to 1L)),
-            listOf(0L),
-            listOf(
-                ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(500L))),
-                ExactLpBounds(),
-                ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L))),
-            ),
-            listOf(20_000L, 1L, 0L),
-        )
+        val model = boxedRayModel()
 
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
             val result = assertNotNull(solver.solve())
@@ -225,14 +188,33 @@ class RevisedSimplexArtificialBoundsTest {
         }
     }
 
+    private fun coupledModel(): LpModel = working(
+        listOf(listOf(0 to 1L, 1 to 3L), listOf(0 to 2L, 1 to 1L)),
+        listOf(4L, 6L),
+        List(4) { nonnegative },
+        listOf(-1L, -1L, 0L, 0L),
+    )
+
+    private fun wideningModel(): LpModel = working(
+        listOf(listOf(0 to 1L), listOf(0 to -10_000L, 1 to 2L)),
+        listOf(0L, 1000L),
+        List(4) { nonnegative },
+        listOf(-1L, 0L, 0L, 0L),
+    )
+
+    private fun boxedRayModel(): LpModel = working(
+        listOf(listOf(0 to 10_000L), listOf(0 to 1L)),
+        listOf(0L),
+        listOf(
+            ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(500L))),
+            ExactLpBounds(),
+            ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L))),
+        ),
+        listOf(20_000L, 1L, 0L),
+    )
+
     private fun retractedTrail(): LpBoundTrail {
-        val model = working(
-            listOf(listOf(0 to 1L, 1 to 3L), listOf(0 to 2L, 1 to 1L)),
-            listOf(4L, 6L),
-            List(4) { nonnegative },
-            listOf(-1L, -1L, 0L, 0L),
-        )
-        val trail = LpBoundTrail(assertNotNull(model.exactState).model)
+        val trail = LpBoundTrail(assertNotNull(coupledModel().exactState).model)
         assertTrue(trail.push())
         assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(1L)), 0L))
         return trail
