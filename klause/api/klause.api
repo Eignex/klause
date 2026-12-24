@@ -12119,23 +12119,6 @@ public final class com/eignex/klause/solver/execution/SourceExecutionCallbacks {
 	public final fun getOnQuadraticIncumbent ()Lkotlin/jvm/functions/Function1;
 }
 
-public final class com/eignex/klause/solver/execution/SourceExecutionKind : java/lang/Enum {
-	public static final field FINITE Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field FUNCTIONS Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field HEURISTIC Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field LINEAR Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field NONLINEAR_INTEGER Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field POLYNOMIAL Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static final field REFUTED Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-	public static fun values ()[Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-}
-
-public final class com/eignex/klause/solver/execution/SourceExecutionKindKt {
-	public static final fun getExecutionKind (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/execution/SourceExecutionKind;
-}
-
 public final class com/eignex/klause/solver/execution/SourceExecutionPolicy {
 	public fun <init> ()V
 	public fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Ljava/lang/Integer;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Z)V
@@ -15659,6 +15642,23 @@ public final class com/eignex/klause/solver/source/SourceAttachment : com/eignex
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSettings ()Lcom/eignex/klause/ir/ProblemSettings;
 	public final fun withWitnessValidator (Lcom/eignex/klause/solver/source/SourceWitnessValidator;)Lcom/eignex/klause/solver/source/SourceAttachment;
+}
+
+public final class com/eignex/klause/solver/source/SourceExecutionKind : java/lang/Enum {
+	public static final field FINITE Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field FUNCTIONS Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field HEURISTIC Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field LINEAR Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field NONLINEAR_INTEGER Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field POLYNOMIAL Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field REFUTED Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static fun values ()[Lcom/eignex/klause/solver/source/SourceExecutionKind;
+}
+
+public final class com/eignex/klause/solver/source/SourceExecutionKindKt {
+	public static final fun getExecutionKind (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/source/SourceExecutionKind;
 }
 
 public final class com/eignex/klause/solver/source/SourceInvocationObjectiveKt {

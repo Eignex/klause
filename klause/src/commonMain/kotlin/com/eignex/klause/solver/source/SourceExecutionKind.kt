@@ -1,10 +1,4 @@
-package com.eignex.klause.solver.execution
-
-import com.eignex.klause.solver.source.AttachedSourceFormula
-import com.eignex.klause.solver.source.NativeSourceExecution
-import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceArithmetic
-import com.eignex.klause.solver.source.SourceProblemRoute
+package com.eignex.klause.solver.source
 
 /** Installed execution family, after source routing and operation admission. */
 enum class SourceExecutionKind {

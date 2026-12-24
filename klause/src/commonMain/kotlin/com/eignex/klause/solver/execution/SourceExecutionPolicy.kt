@@ -16,6 +16,7 @@ import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptionScope
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.solver.source.presolve
 import com.eignex.klause.util.ExecutionControl

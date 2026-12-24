@@ -17,6 +17,8 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.ExecutionControl
 
 // Diagnostic observers of one finite portfolio, each absent unless a caller attached it.

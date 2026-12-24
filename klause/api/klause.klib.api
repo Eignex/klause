@@ -682,22 +682,6 @@ final enum class com.eignex.klause.solver.execution/FiniteSolveVerdict : kotlin/
     final fun values(): kotlin/Array<com.eignex.klause.solver.execution/FiniteSolveVerdict> // com.eignex.klause.solver.execution/FiniteSolveVerdict.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.solver.execution/SourceExecutionKind : kotlin/Enum<com.eignex.klause.solver.execution/SourceExecutionKind> { // com.eignex.klause.solver.execution/SourceExecutionKind|null[0]
-    enum entry FINITE // com.eignex.klause.solver.execution/SourceExecutionKind.FINITE|null[0]
-    enum entry FUNCTIONS // com.eignex.klause.solver.execution/SourceExecutionKind.FUNCTIONS|null[0]
-    enum entry HEURISTIC // com.eignex.klause.solver.execution/SourceExecutionKind.HEURISTIC|null[0]
-    enum entry LINEAR // com.eignex.klause.solver.execution/SourceExecutionKind.LINEAR|null[0]
-    enum entry NONLINEAR_INTEGER // com.eignex.klause.solver.execution/SourceExecutionKind.NONLINEAR_INTEGER|null[0]
-    enum entry POLYNOMIAL // com.eignex.klause.solver.execution/SourceExecutionKind.POLYNOMIAL|null[0]
-    enum entry REFUTED // com.eignex.klause.solver.execution/SourceExecutionKind.REFUTED|null[0]
-
-    final val entries // com.eignex.klause.solver.execution/SourceExecutionKind.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.execution/SourceExecutionKind> // com.eignex.klause.solver.execution/SourceExecutionKind.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.execution/SourceExecutionKind // com.eignex.klause.solver.execution/SourceExecutionKind.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.execution/SourceExecutionKind> // com.eignex.klause.solver.execution/SourceExecutionKind.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.open/OpenBranching : kotlin/Enum<com.eignex.klause.solver.open/OpenBranching> { // com.eignex.klause.solver.open/OpenBranching|null[0]
     enum entry Activity // com.eignex.klause.solver.open/OpenBranching.Activity|null[0]
     enum entry Automatic // com.eignex.klause.solver.open/OpenBranching.Automatic|null[0]
@@ -980,6 +964,22 @@ final enum class com.eignex.klause.solver.source/SourceArithmetic : kotlin/Enum<
 
     final fun valueOf(kotlin/String): com.eignex.klause.solver.source/SourceArithmetic // com.eignex.klause.solver.source/SourceArithmetic.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.solver.source/SourceArithmetic> // com.eignex.klause.solver.source/SourceArithmetic.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.solver.source/SourceExecutionKind : kotlin/Enum<com.eignex.klause.solver.source/SourceExecutionKind> { // com.eignex.klause.solver.source/SourceExecutionKind|null[0]
+    enum entry FINITE // com.eignex.klause.solver.source/SourceExecutionKind.FINITE|null[0]
+    enum entry FUNCTIONS // com.eignex.klause.solver.source/SourceExecutionKind.FUNCTIONS|null[0]
+    enum entry HEURISTIC // com.eignex.klause.solver.source/SourceExecutionKind.HEURISTIC|null[0]
+    enum entry LINEAR // com.eignex.klause.solver.source/SourceExecutionKind.LINEAR|null[0]
+    enum entry NONLINEAR_INTEGER // com.eignex.klause.solver.source/SourceExecutionKind.NONLINEAR_INTEGER|null[0]
+    enum entry POLYNOMIAL // com.eignex.klause.solver.source/SourceExecutionKind.POLYNOMIAL|null[0]
+    enum entry REFUTED // com.eignex.klause.solver.source/SourceExecutionKind.REFUTED|null[0]
+
+    final val entries // com.eignex.klause.solver.source/SourceExecutionKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/SourceExecutionKind> // com.eignex.klause.solver.source/SourceExecutionKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/SourceExecutionKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.source/SourceExecutionKind> // com.eignex.klause.solver.source/SourceExecutionKind.values|values#static(){}[0]
 }
 
 final enum class com.eignex.klause.solver.source/ValSelectorKind : kotlin/Enum<com.eignex.klause.solver.source/ValSelectorKind> { // com.eignex.klause.solver.source/ValSelectorKind|null[0]
@@ -19731,10 +19731,10 @@ final val com.eignex.klause.ir/values // com.eignex.klause.ir/values|@com.eignex
     final fun (com.eignex.klause.ir/IntDomain).<get-values>(): com.eignex.klause.ir/IntSpan // com.eignex.klause.ir/values.<get-values>|<get-values>@com.eignex.klause.ir.IntDomain(){}[0]
 final val com.eignex.klause.propagation/baked // com.eignex.klause.propagation/baked|@com.eignex.klause.ir.Problem{}baked[0]
     final fun (com.eignex.klause.ir/Problem).<get-baked>(): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/baked.<get-baked>|<get-baked>@com.eignex.klause.ir.Problem(){}[0]
-final val com.eignex.klause.solver.execution/executionKind // com.eignex.klause.solver.execution/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
-    final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.execution/SourceExecutionKind // com.eignex.klause.solver.execution/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS|{}BACKTRACK_OVERRIDE_KEYS[0]
     final fun <get-BACKTRACK_OVERRIDE_KEYS>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS.<get-BACKTRACK_OVERRIDE_KEYS>|<get-BACKTRACK_OVERRIDE_KEYS>(){}[0]
+final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.solver.source/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
+    final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/maximizeSourceObjective // com.eignex.klause.solver.source/maximizeSourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}maximizeSourceObjective[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-maximizeSourceObjective>(): kotlin/Boolean // com.eignex.klause.solver.source/maximizeSourceObjective.<get-maximizeSourceObjective>|<get-maximizeSourceObjective>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/sourceLinearObjective // com.eignex.klause.solver.source/sourceLinearObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}sourceLinearObjective[0]
