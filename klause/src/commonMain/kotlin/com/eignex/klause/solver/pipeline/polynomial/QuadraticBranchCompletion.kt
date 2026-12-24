@@ -114,11 +114,7 @@ internal class QuadraticBranchCompletion(
         assignment: QfNraAssignment, finite: Sample, algebraic: AlgebraicArithmetic,
     ): QuadraticIncumbent {
         val full = model.capture(assignment, finite.bools, finite.ints)
-        val sample = if (request.sharedModel != null) full else Sample(
-            BooleanArray(request.problem.sourceBoolCount) { full.boolValue(it) }, full.ints,
-            DoubleArray(request.problem.sourceRealCount) { full.approximateRealValue(it) },
-            algebraicReals = requireNotNull(full.algebraicReals).take(request.problem.sourceRealCount),
-        )
+        val sample = if (request.sharedModel != null) full else request.capture(full)
         val value = objective.evaluateExact(sample, algebraic)
         algebraic.arithmetic.step()
         return QuadraticIncumbent(sample, value)

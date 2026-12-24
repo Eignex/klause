@@ -18,6 +18,7 @@ import com.eignex.klause.solver.plan.polynomial
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.resumeOwned
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
@@ -43,13 +44,8 @@ internal fun prepareQuadraticSourceWitness(
                 point.numRealVars != plan.sourceRealCount
             ) SourceEvidenceCheck.Rejected("quadratic witness has different source coordinates")
             else when (val source = plan.originalSource) {
-                is PolynomialRealProblem -> {
-                    val cursor = prepareProjectedPolynomialWitness(source, point, cancellation, limits)
-                    own(cursor)
-                    val checked = resumeSourceCheck(cursor)
-                    own(null)
-                    checked
-                }
+                is PolynomialRealProblem ->
+                    resumeOwned(prepareProjectedPolynomialWitness(source, point, cancellation, limits), own)
                 is NonlinearIntegerProblem ->
                     checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits, own)
                 is Problem -> {
@@ -121,6 +117,6 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
         point.bools, values, cancellation, arithmetic, limits, own)
 }
 
-private fun exactQuadraticReals(point: Sample, arithmetic: AlgebraicArithmetic): List<AlgebraicReal>? =
+internal fun exactQuadraticReals(point: Sample, arithmetic: AlgebraicArithmetic): List<AlgebraicReal>? =
     point.algebraicReals ?: point.exactReals?.map(arithmetic::rational)
         ?: if (point.numRealVars == 0) emptyList() else null
