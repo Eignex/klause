@@ -21,6 +21,7 @@ import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
+import com.eignex.klause.bench.target.SelectedProblem
 import com.eignex.klause.bench.target.collectionOf
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.JsonObject
@@ -109,59 +110,140 @@ internal object KlauseLabSuite : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> = plan(request, LabInputs::resolve)
 
+    private class CaseExpansion(
+        val suffix: String,
+        val comparisonSuffix: String,
+        val seedText: String,
+        val repeatText: String,
+        val parameters: Map<String, String>,
+    )
+
     internal fun plan(
         request: BenchRequest,
         resolveInputs: (ProblemRef, Boolean) -> List<BenchInput>,
     ): List<BenchCase> {
         val settings = LabSettings(request.parameters)
-        val selectedProblems = settings.selections.flatMap { selection ->
-            KlauseCli.selectProblems(selection).also { selected ->
-                require(selected.isNotEmpty()) { "No problems match selection: $selection" }
-            }
-        }
-            .distinctBy { it.suite to it.ref.name }
-        val resolved = selectedProblems.map { selected ->
-            val ref = selected.ref
+        val selected = selectDistinctProblems(settings)
+        val resolvedInputs = Array<List<BenchInput>?>(selected.size) { index ->
+            val ref = checkNotNull(selected[index]).ref
             require(ref.source !is ProblemSource.InCode) { "Lab subprocess solves require file-backed inputs" }
-            selected to resolveInputs(ref, settings.inputOnly)
+            resolveInputs(ref, settings.inputOnly)
         }
+        val parametersByVariant = HashMap<Pair<String, Long>, Map<String, String>>()
+        val expansions = settings.expand { engine, variant, seed, repeat ->
+            CaseExpansion(
+                suffix = "/$engine/$seed/$repeat",
+                comparisonSuffix = "/$variant$seed/$repeat",
+                seedText = seed.toString(),
+                repeatText = repeat.toString(),
+                parameters = parametersByVariant.getOrPut(engine to seed) { settings.caseParameters(engine, seed) },
+            )
+        }
+        val budgetMs = settings.timeout.toString()
+        val plainResources = settings.resources(compilerStaged = false)
+        val compilerResources by lazy { settings.resources(compilerStaged = true) }
         val compilerTrees = mutableMapOf<Path, String>()
-        return resolved.flatMap { (selected, inputs) ->
-            val ref = selected.ref
+        val declaredFeatureCache = HashMap<Pair<Format, String>, Map<String, String>>()
+        val cases = ArrayList<BenchCase>(selected.size * expansions.size)
+        for (index in selected.indices) {
+            val item = checkNotNull(selected[index])
+            val inputs = checkNotNull(resolvedInputs[index])
+            // Release per-problem descriptors as cases materialize so large reference plans stay bounded.
+            selected[index] = null
+            resolvedInputs[index] = null
             val trees = LabInputs.treeHashes(inputs, compilerTrees)
-            val collection = collectionOf(ref)
-            val features = declaredFeatures(ref, collection, inputs)
-            settings.expand { engine, variant, seed, repeat ->
-                BenchCase(
-                    "${selected.suite}/${ref.name}/$engine/$seed/$repeat",
-                    settings.caseParameters(engine, seed),
-                    settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
-                    inputs = inputs,
-                    attributes = trees + features + mapOf(
-                        "suite" to selected.suite,
-                        "comparisonKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                        "pairKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                        "seed" to seed.toString(),
-                        "budgetMs" to settings.timeout.toString(),
-                        "problem" to ref.name,
-                        "collection" to collection,
-                        "family" to (ref.family ?: ref.name.substringBefore('/')),
-                        "format" to ref.format.name,
-                        "category" to ref.category.name,
-                        "license" to ref.license,
-                        "expected" to ref.expected.toString(),
-                        "tags" to ref.tags.sorted().joinToString(","),
-                        "recordSchema" to "solver-v1",
-                        "repeat" to repeat.toString(),
-                        "validationPolicy" to "reported-result-v1",
-                    ),
-                )
-            }
-        }.also { require(it.isNotEmpty()) { "Selection matched no problems" } }
+            val collection = collectionOf(item.ref)
+            val features = declaredFeatures(item.ref, collection, inputs, declaredFeatureCache)
+            val resources = if (inputs.any { it.role == "compiler" }) compilerResources else plainResources
+            appendCases(cases, item, inputs, trees, collection, features, resources, budgetMs, expansions)
+        }
+        return cases
     }
 
-    internal fun declaredFeatures(ref: ProblemRef, collection: String, inputs: List<BenchInput>): Map<String, String> {
-        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return it.attributes() }
+    private fun selectDistinctProblems(settings: LabSettings): Array<SelectedProblem?> {
+        val seen = HashSet<Pair<String, String>>()
+        val selectedProblems = ArrayList<SelectedProblem>()
+        for (selection in settings.selections) {
+            val matched = KlauseCli.selectProblems(selection)
+            require(matched.isNotEmpty()) { "No problems match selection: $selection" }
+            for (problem in matched) {
+                if (seen.add(problem.suite to problem.ref.name)) selectedProblems.add(problem)
+            }
+        }
+        require(selectedProblems.isNotEmpty()) { "Selection matched no problems" }
+        return Array(selectedProblems.size) { selectedProblems[it] }
+    }
+
+    @Suppress("LongParameterList")
+    private fun appendCases(
+        cases: MutableList<BenchCase>,
+        item: SelectedProblem,
+        inputs: List<BenchInput>,
+        trees: Map<String, String>,
+        collection: String,
+        features: Map<String, String>,
+        resources: BenchResources,
+        budgetMs: String,
+        expansions: List<CaseExpansion>,
+    ) {
+        val ref = item.ref
+        val basePrefix = "${item.suite}/${ref.name}"
+        val family = ref.family ?: ref.name.substringBefore('/')
+        val formatName = ref.format.name
+        val categoryName = ref.category.name
+        val expectedText = ref.expected.toString()
+        val tagsText = when (ref.tags.size) {
+            0 -> ""
+            1 -> ref.tags.first()
+            else -> ref.tags.sorted().joinToString(",")
+        }
+        for (expansion in expansions) {
+            val comparisonKey = basePrefix + expansion.comparisonSuffix
+            val attributes = buildMap(trees.size + features.size + 16) {
+                if (trees.isNotEmpty()) putAll(trees)
+                if (features.isNotEmpty()) putAll(features)
+                put("suite", item.suite)
+                put("comparisonKey", comparisonKey)
+                put("pairKey", comparisonKey)
+                put("seed", expansion.seedText)
+                put("budgetMs", budgetMs)
+                put("problem", ref.name)
+                put("collection", collection)
+                put("family", family)
+                put("format", formatName)
+                put("category", categoryName)
+                put("license", ref.license)
+                put("expected", expectedText)
+                put("tags", tagsText)
+                put("recordSchema", "solver-v1")
+                put("repeat", expansion.repeatText)
+                put("validationPolicy", "reported-result-v1")
+            }
+            cases.add(
+                BenchCase(
+                    basePrefix + expansion.suffix,
+                    expansion.parameters,
+                    resources,
+                    inputs = inputs,
+                    attributes = attributes,
+                ),
+            )
+        }
+    }
+
+    internal fun declaredFeatures(
+        ref: ProblemRef,
+        collection: String,
+        inputs: List<BenchInput>,
+        declaredCache: MutableMap<Pair<Format, String>, Map<String, String>>? = null,
+    ): Map<String, String> {
+        val key = ref.format to collection
+        declaredCache?.get(key)?.let { return it }
+        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { features ->
+            val attrs = features.attributes()
+            declaredCache?.put(key, attrs)
+            return attrs
+        }
         CommittedCorpusFeatures.lookup(ref, collection, inputs)?.let { entry ->
             return featureAttributes(entry.structure, entry.logic, entry.themes)
         }

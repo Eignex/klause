@@ -81,6 +81,27 @@ class LabAdapterTest {
         assertEquals(8, cases.map { it.id }.distinct().size)
     }
 
+    @Test
+    fun `overlapping selections deduplicate and share invariant parameters and resources across cases`() {
+        val cases = KlauseLabSuite.plan(
+            BenchRequest(parameters = mapOf(
+                "selections" to """[{"suite":"dimacs-core","name":"php4"},
+                    {"suite":"dimacs-core","name":"php4"},
+                    {"suite":"mps-core","name":"blend-tiny"}]""",
+                "solver-seeds" to "1,3",
+                "repeats" to "2",
+                "input-only" to "true",
+            )),
+        )
+
+        assertEquals(8, cases.size)
+        val seedOneCases = cases.filter { it.attributes["seed"] == "1" }
+        assertEquals(4, seedOneCases.size)
+        assertTrue(seedOneCases.all { it.parameters === seedOneCases.first().parameters })
+        assertTrue(cases.all { it.resources === cases.first().resources })
+        assertTrue(cases.all { it.attributes["comparisonKey"] == it.attributes["pairKey"] })
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["param.source-validation", "param.source-validation-gzip"])
     fun `source checks are requested from the lab instead of the solver`(key: String) {
