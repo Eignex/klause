@@ -124,66 +124,43 @@ class LpScopedSolverProgressTest {
     @Test
     fun `child gains are withheld when observation changes the parent`() {
         for (n in listOf(3, 12)) {
-            val builder = LpBuilder()
-            repeat(n) { builder.addVar(0, 1, cost = if (n == 3) longArrayOf(3L, 2L, 4L)[it] else 38L) }
-            repeat(n) { row ->
-                if (n == 3) {
-                    builder.addRow(intArrayOf(row, (row + 1) % n), longArrayOf(1, 1), Relation.GE, 1L)
-                } else {
-                    builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 16L else 2L }, Relation.GE, 19L)
-                }
-            }
-            val state = builder.build(Sense.MINIMIZE).authorityState()
-            LpScopedSolver(state).use { owner ->
+            val covers = if (n == 3) pairCovers(3L, 2L, 4L) else diagonalCovers()
+            LpScopedSolver(covers.authorityState()).use { owner ->
                 assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
                 val point = assertNotNull(owner.state.ownerWorkingModel())
-                var completed = 0
-                var work = 0L
+                val ledger = ProbeLedger()
                 var seeded = false
-                var decline: LpProbeDecline? = null
 
                 val gains = owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
                     1_000_000L, ExecutionControl.Never) {
-                    work += it.work
-                    completed += it.completed
-                    decline = it.decline
+                    ledger.record(it)
                     seeded = seeded || it.numerical?.parentValues == true
-                    if (it.completed > 0 && completed == 4) {
+                    if (it.completed > 0 && ledger.completed == 4) {
                         assertTrue(owner.push())
                         assertTrue(owner.assertBound(0, true, ExactLpSide(ExactLpNumber.of(0L)), 1L))
                     }
                 }
 
                 assertNull(gains)
-                assertEquals(4, completed)
+                assertEquals(4, ledger.completed)
                 assertEquals(n == 12, seeded)
-                assertEquals(LpProbeDecline.STALE_POINT, decline)
-                assertTrue(work in 1L..1_000_000L)
+                assertEquals(LpProbeDecline.STALE_POINT, ledger.decline)
+                assertTrue(ledger.work in 1L..1_000_000L)
             }
         }
     }
 
     @Test
     fun `a producer retired during a seeded query supplies no advice`() {
-        val n = 12
-        val builder = LpBuilder()
-        repeat(n) { builder.addVar(0, 1, cost = 38L) }
-        repeat(n) { row ->
-            builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 16L else 2L }, Relation.GE, 19L)
-        }
-        LpScopedSolver(builder.build(Sense.MINIMIZE).authorityState()).use { owner ->
+        LpScopedSolver(diagonalCovers().authorityState()).use { owner ->
             assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
             val point = assertNotNull(owner.state.ownerWorkingModel())
             var seeded = false
-            var completed = 0
-            var work = 0L
-            var decline: LpProbeDecline? = null
+            val ledger = ProbeLedger()
 
             val gains = owner.directionalGains(point, intArrayOf(0), longArrayOf(0), 1_000_000L,
                 ExecutionControl.Never) {
-                completed += it.completed
-                work += it.work
-                decline = it.decline
+                ledger.record(it)
                 if (it.numerical?.parentValues == true) {
                     seeded = true
                     owner.close()
@@ -192,9 +169,9 @@ class LpScopedSolverProgressTest {
 
             assertNull(gains)
             assertTrue(seeded)
-            assertEquals(2, completed)
-            assertEquals(LpProbeDecline.OWNER, decline)
-            assertTrue(work in 1L..1_000_000L)
+            assertEquals(2, ledger.completed)
+            assertEquals(LpProbeDecline.OWNER, ledger.decline)
+            assertTrue(ledger.work in 1L..1_000_000L)
         }
     }
 
@@ -225,16 +202,8 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `paused row multipliers admit exact checking without completing the query`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source)).use { owner ->
-            var proposal: DoubleArray? = null
-            repeat(8) {
-                if (proposal == null) {
-                    assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-                    proposal = owner.pausedDualProposal(ExecutionControl.Never)
-                }
-            }
-            val first = assertNotNull(proposal)
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            val first = owner.advanceToDualProposal()
             val paid = owner.lastMetrics
 
             val checked = certifyLpBoundOnly(assertNotNull(owner.state.ownerWorkingModel()), first,
@@ -251,16 +220,8 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `changed bounds retire paused dual proposals`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source)).use { owner ->
-            var proposal: DoubleArray? = null
-            repeat(8) {
-                if (proposal == null) {
-                    assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-                    proposal = owner.pausedDualProposal(ExecutionControl.Never)
-                }
-            }
-            assertNotNull(proposal)
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            owner.advanceToDualProposal()
 
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
 
@@ -271,16 +232,8 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `cancelled paused dual reads withhold copied values`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source)).use { owner ->
-            var proposal: DoubleArray? = null
-            repeat(8) {
-                if (proposal == null) {
-                    assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-                    proposal = owner.pausedDualProposal(ExecutionControl.Never)
-                }
-            }
-            assertNotNull(proposal)
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            owner.advanceToDualProposal()
             for (stopAt in listOf(1, 4)) {
                 var polls = 0
 
@@ -308,23 +261,22 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `basis costs reject the point after a bound edit`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0, 2)
-        val y = builder.addVar(0, 1, cost = 3)
-        val z = builder.addVar(0, 1, cost = 5)
-        builder.addRow(intArrayOf(x, y, z), longArrayOf(2, 2, -2), Relation.EQ, 1)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRowLp(longArrayOf(2, 2, -2), Relation.EQ, 1) {
+            addVar(0, 2)
+            addVar(0, 1, cost = 3)
+            addVar(0, 1, cost = 5)
+        }.authorityState()
         val pointModel = assertNotNull(state.ownerWorkingModel())
         LpScopedSolver(state).use { owner ->
             assertNotNull(owner.solveFloat()?.second)
-            assertNotNull(owner.directionalCosts(pointModel, intArrayOf(x), 100_000L, ExecutionControl.Never) {
+            assertNotNull(owner.directionalCosts(pointModel, intArrayOf(0), 100_000L, ExecutionControl.Never) {
                 assertTrue(it > 0L)
             })
             assertTrue(owner.push())
-            assertTrue(owner.assertBound(x, true, ExactLpSide(ExactLpNumber.of(0L)), 1L))
+            assertTrue(owner.assertBound(0, true, ExactLpSide(ExactLpNumber.of(0L)), 1L))
             var work = 0L
 
-            val costs = owner.directionalCosts(pointModel, intArrayOf(x), 100_000L,
+            val costs = owner.directionalCosts(pointModel, intArrayOf(0), 100_000L,
                 ExecutionControl.Never) { work += it }
 
             assertNull(costs)
@@ -572,5 +524,17 @@ class LpScopedSolverProgressTest {
 
         assertFalse(owner.floatPaused)
         assertEquals(owner.metrics.createdOwners, owner.metrics.closedOwners)
+    }
+
+    // Advances the paused solve by single work units until it offers the multipliers of its rows.
+    private fun LpScopedSolver.advanceToDualProposal(): DoubleArray {
+        var proposal: DoubleArray? = null
+        repeat(8) {
+            if (proposal == null) {
+                assertNull(advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+                proposal = pausedDualProposal(ExecutionControl.Never)
+            }
+        }
+        return assertNotNull(proposal)
     }
 }

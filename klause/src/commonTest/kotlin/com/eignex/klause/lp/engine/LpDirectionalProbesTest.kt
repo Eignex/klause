@@ -17,37 +17,23 @@ import kotlin.test.assertTrue
 class LpDirectionalProbesTest {
     @Test
     fun `cancellation after a seeded child withholds advice and retains work`() {
-        val n = 12
-        val diagonal = n / 2 + 2L
-        val rhs = diagonal + n - 1L
-        val builder = LpBuilder()
-        repeat(n) { builder.addVar(0, 1, cost = 2L * rhs) }
-        repeat(n) { row ->
-            builder.addRow(IntArray(n) { it }, LongArray(n) {
-                2L * if (it == row) diagonal else 1L
-            }, Relation.GE, rhs)
-        }
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = assertNotNull(diagonalCovers().authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val point = assertNotNull(parent.solve())
             val before = parent.lastMetrics
             var cancelled = false
-            var charged = 0L
-            var completed = 0
-            var decline: LpProbeDecline? = null
+            val ledger = ProbeLedger()
 
             val gains = parent.directionalGains(model, intArrayOf(0), longArrayOf(0), 1_000_000L,
                 ExecutionControl { cancelled }) {
-                charged += it.work
-                completed += it.completed
-                decline = it.decline
+                ledger.record(it)
                 if (it.numerical?.parentValues == true) cancelled = true
             }
 
             assertNull(gains)
-            assertEquals(1, completed)
-            assertEquals(LpProbeDecline.CANCELLED, decline)
-            assertTrue(charged in 1L..1_000_000L)
+            assertEquals(1, ledger.completed)
+            assertEquals(LpProbeDecline.CANCELLED, ledger.decline)
+            assertTrue(ledger.work in 1L..1_000_000L)
             assertEquals(before, parent.lastMetrics)
             assertEquals(point.objective, assertNotNull(parent.resolveBounds()).objective, 1e-7)
         }
@@ -87,24 +73,20 @@ class LpDirectionalProbesTest {
             assertNotNull(parent.solve())
             val metrics = parent.lastMetrics
             var cancelled = false
-            var work = 0L
-            var completed = 0
+            val ledger = ProbeLedger()
             var copies = 0
-            var decline: LpProbeDecline? = null
 
             assertNull(parent.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
                 10_000L, ExecutionControl { cancelled }) {
-                work += it.work
-                completed += it.completed
+                ledger.record(it)
                 if (it.numerical?.factorCopy == true) copies++
-                decline = it.decline
-                if (completed == 1) cancelled = true
+                if (ledger.completed == 1) cancelled = true
             })
 
-            assertEquals(1, completed)
+            assertEquals(1, ledger.completed)
             assertEquals(1, copies)
-            assertEquals(LpProbeDecline.CANCELLED, decline)
-            assertTrue(work in 1L..10_000L)
+            assertEquals(LpProbeDecline.CANCELLED, ledger.decline)
+            assertTrue(ledger.work in 1L..10_000L)
             assertEquals(metrics, parent.lastMetrics)
             assertEquals(4.5, assertNotNull(parent.resolveBounds()).objective, 1e-7)
         }
@@ -125,28 +107,22 @@ class LpDirectionalProbesTest {
                         assertNotNull(owner.directionalValues(source, intArrayOf(column), longArrayOf(0),
                             1_000_000L, ExecutionControl.Never) { independentWork += it.work }).single()
                     }
-                    var pooledWork = 0L
-                    val preflights = ArrayList<LpProbePreflight>()
-                    val numerical = ArrayList<LpProbeNumerical>()
-                    var decline: LpProbeDecline? = null
+                    val ledger = ProbeLedger()
+                    val numerical = ledger.numerical
+                    val preflights = ledger.preflights
 
                     val result = owner.directionalValues(source, columns, longArrayOf(0, 0),
-                        independentWork - 1L, ExecutionControl.Never) {
-                        pooledWork += it.work
-                        it.preflight?.let(preflights::add)
-                        it.numerical?.let(numerical::add)
-                        decline = it.decline
-                    }
+                        independentWork - 1L, ExecutionControl.Never, ledger::record)
                     val pooled = assertNotNull(result,
-                        "scale=$rowScale columns=${columns.toList()} independent=$independentWork work=$pooledWork " +
-                            "decline=$decline preflights=$preflights")
+                        "scale=$rowScale columns=${columns.toList()} independent=$independentWork " +
+                            "work=${ledger.work} decline=${ledger.decline} preflights=$preflights")
 
                     assertEquals(independent.size, pooled.size)
                     for (index in pooled.indices) {
                         assertEquals(independent[index].down, pooled[index].down, 1e-7)
                         assertEquals(independent[index].up, pooled[index].up, 1e-7)
                     }
-                    assertTrue(pooledWork in 1L until independentWork)
+                    assertTrue(ledger.work in 1L until independentWork)
                     assertEquals(4, preflights.size)
                     assertEquals(4, numerical.size)
                     assertEquals(0, numerical.count { it.orderHint })
@@ -173,45 +149,27 @@ class LpDirectionalProbesTest {
     fun `cancellation after a pooled child retires private factors`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             val model = assertNotNull(pairCovers(3L, 2L, 4L, rowScale = rowScale).authorityState().ownerWorkingModel())
-            var created = 0
-            var closed = 0
-            RevisedSimplex(model, basisSolverFactory = { matrix ->
-                created++
-                val backend = KotlinBasisSolver(matrix)
-                object : BasisSolver by backend {
-                    private var retired = false
-                    override fun close() {
-                        if (!retired) {
-                            retired = true
-                            closed++
-                        }
-                        backend.close()
-                    }
-                }
-            }).use { owner ->
+            val solvers = CountedBasisSolvers()
+            RevisedSimplex(model, basisSolverFactory = solvers::open).use { owner ->
                 assertNotNull(owner.solve())
-                val parentLive = created - closed
+                val parentLive = solvers.created - solvers.closed
                 var cancelled = false
-                var completed = 0
-                var work = 0L
-                var decline: LpProbeDecline? = null
+                val ledger = ProbeLedger()
 
                 val gains = owner.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
                     1_000_000L, ExecutionControl { cancelled }) {
-                    work += it.work
-                    completed += it.completed
-                    decline = it.decline
+                    ledger.record(it)
                     if (it.completed > 0) cancelled = true
                 }
 
                 assertNull(gains)
-                assertEquals(1, completed)
-                assertEquals(LpProbeDecline.CANCELLED, decline)
-                assertEquals(parentLive, created - closed)
-                assertTrue(work in 1L..1_000_000L)
+                assertEquals(1, ledger.completed)
+                assertEquals(LpProbeDecline.CANCELLED, ledger.decline)
+                assertEquals(parentLive, solvers.created - solvers.closed)
+                assertTrue(ledger.work in 1L..1_000_000L)
                 assertEquals(4.5, assertNotNull(owner.resolveBounds()).objective, 1e-7)
             }
-            assertEquals(created, closed)
+            assertEquals(solvers.created, solvers.closed)
         }
     }
 
@@ -219,52 +177,38 @@ class LpDirectionalProbesTest {
     fun `scaled child failures decline without constructing an unscaled retry`() {
         val model = assertNotNull(pairCovers(3L, 2L, 4L, rowScale = 1_000_000L).authorityState().ownerWorkingModel())
         var probing = false
-        var created = 0
-        var closed = 0
+        val solvers = CountedBasisSolvers()
         RevisedSimplex(model, basisSolverFactory = { matrix ->
-            created++
-            val backend = KotlinBasisSolver(matrix)
+            val backend = solvers.open(matrix)
             val fail = probing
             object : BasisSolver by backend {
-                private var retired = false
                 override fun ftran(x: IndexedVector, expectedDensity: Double) {
                     backend.ftran(x, expectedDensity)
                     if (fail) throw BasisArithmeticException("injected private child failure")
-                }
-                override fun close() {
-                    if (!retired) {
-                        retired = true
-                        closed++
-                    }
-                    backend.close()
                 }
             }
         }).use { owner ->
             assertNotNull(owner.solve())
             assertTrue(owner.scalingMetrics.applied)
-            val beforeCreated = created
-            val beforeClosed = closed
+            val beforeCreated = solvers.created
+            val beforeClosed = solvers.closed
             val parentMetrics = owner.lastMetrics
             val parentScaling = owner.scalingMetrics
             probing = true
-            var work = 0L
-            var decline: LpProbeDecline? = null
+            val ledger = ProbeLedger()
 
             val gains = owner.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) {
-                work += it.work
-                decline = it.decline
-            }
+                1_000_000L, ExecutionControl.Never, ledger::record)
 
             assertNull(gains)
-            assertEquals(LpProbeDecline.CHILD, decline)
-            assertEquals(beforeCreated + 1, created)
-            assertEquals(beforeClosed + 1, closed)
-            assertTrue(work in 1L..1_000_000L)
+            assertEquals(LpProbeDecline.CHILD, ledger.decline)
+            assertEquals(beforeCreated + 1, solvers.created)
+            assertEquals(beforeClosed + 1, solvers.closed)
+            assertTrue(ledger.work in 1L..1_000_000L)
             assertEquals(parentMetrics, owner.lastMetrics)
             assertEquals(parentScaling, owner.scalingMetrics)
         }
-        assertEquals(created, closed)
+        assertEquals(solvers.created, solvers.closed)
     }
 
     @Test
@@ -273,19 +217,7 @@ class LpDirectionalProbesTest {
             for (scale in listOf(1L, 4L)) {
                 for (origin in listOf(0L, 7L, -3L)) {
                     for (negative in listOf(false, true)) {
-                        val builder = LpBuilder()
-                        val sign = (if (sense == Sense.MAXIMIZE) -1L else 1L) * (if (negative) -1L else 1L)
-                        repeat(3) { builder.addVar(origin, origin + 1L, cost = longArrayOf(3L, 2L, 4L)[it] * sign) }
-                        repeat(3) {
-                            builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1),
-                                if (negative) Relation.LE else Relation.GE, 2L * origin + 1L)
-                        }
-                        val trail = LpBoundTrail(assertNotNull(builder.build(sense).authoritativeModel()))
-                        if (origin != 0L) assertTrue(trail.recenter(List(3) { ExactLpNumber.of(origin) }))
-                        val objective = trail.state.model.objective
-                        assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
-                            scale = ExactLpNumber.of(scale), externalConstant = ExactLpNumber.of(1L shl 60))))
-                        val model = assertNotNull(trail.state.ownerWorkingModel())
+                        val model = shiftedPairCovers(sense, scale, origin, negative, recenter = origin != 0L)
                         RevisedSimplex(model).use { owner ->
                             val point = assertNotNull(owner.solve())
                             var completed = 0
@@ -314,22 +246,18 @@ class LpDirectionalProbesTest {
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
             var cancelled = false
-            var work = 0L
-            var completed = 0
-            var decline: LpProbeDecline? = null
+            val ledger = ProbeLedger()
 
             val gains = solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
                 1_000_000L, ExecutionControl { cancelled }) {
-                work += it.work
-                completed += it.completed
-                decline = it.decline
+                ledger.record(it)
                 if (it.preparationWork > 0L) cancelled = true
             }
 
             assertNull(gains)
-            assertEquals(LpProbeDecline.CANCELLED, decline)
-            assertTrue(work in 1L..1_000_000L)
-            assertEquals(0, completed)
+            assertEquals(LpProbeDecline.CANCELLED, ledger.decline)
+            assertTrue(ledger.work in 1L..1_000_000L)
+            assertEquals(0, ledger.completed)
             assertEquals(4.5, assertNotNull(solver.resolveBounds()).objective, 1e-7)
         }
     }
@@ -347,21 +275,14 @@ class LpDirectionalProbesTest {
             assertTrue(owner.assertBound(auxiliary, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
             assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
             val point = assertNotNull(owner.state.ownerWorkingModel())
-            var decline: LpProbeDecline? = null
-            var completed = 0
+            val ledger = ProbeLedger()
 
             val gains = owner.directionalGains(point, intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) {
-                decline = it.decline
-                completed += it.completed
-            }
+                1_000_000L, ExecutionControl.Never, ledger::record)
 
-            assertNotNull(gains, decline.toString())
-            assertEquals(4, completed)
-            assertEquals(1.5, gains[0].down, 1e-7)
-            assertEquals(0.5, gains[0].up, 1e-7)
-            assertEquals(2.5, gains[1].down, 1e-7)
-            assertEquals(0.5, gains[1].up, 1e-7)
+            assertNotNull(gains, ledger.decline.toString())
+            assertEquals(4, ledger.completed)
+            assertPairCoverGains(gains)
         }
     }
 
@@ -370,35 +291,18 @@ class LpDirectionalProbesTest {
         for (sense in listOf(Sense.MINIMIZE, Sense.MAXIMIZE)) {
             for (scale in listOf(1L, 4L)) {
                 for (origin in listOf(0L, 7L, -3L)) {
-                    val builder = LpBuilder()
-                    val sign = if (sense == Sense.MAXIMIZE) -1L else 1L
-                    repeat(3) { builder.addVar(origin, origin + 1L, cost = longArrayOf(3L, 2L, 4L)[it] * sign) }
-                    repeat(3) {
-                        builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 2L * origin + 1L)
-                    }
-                    val trail = LpBoundTrail(assertNotNull(builder.build(sense).authoritativeModel()))
-                    val objective = trail.state.model.objective
-                    assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
-                        scale = ExactLpNumber.of(scale), externalConstant = ExactLpNumber.of(1L shl 60))))
-                    val model = assertNotNull(trail.state.ownerWorkingModel())
+                    val model = shiftedPairCovers(sense, scale, origin)
                     RevisedSimplex(model).use { solver ->
                         assertNotNull(solver.solve())
-                        var work = 0L
-                        var completed = 0
+                        val ledger = ProbeLedger()
 
                         val gains = assertNotNull(solver.directionalGains(
                             model, intArrayOf(0, 1), longArrayOf(origin, origin),
-                            1_000_000L, ExecutionControl.Never) {
-                            work += it.work
-                            completed += it.completed
-                        })
+                            1_000_000L, ExecutionControl.Never, ledger::record))
 
-                        assertEquals(1.5 / scale, gains[0].down, 1e-7)
-                        assertEquals(0.5 / scale, gains[0].up, 1e-7)
-                        assertEquals(2.5 / scale, gains[1].down, 1e-7)
-                        assertEquals(0.5 / scale, gains[1].up, 1e-7)
-                        assertEquals(4, completed)
-                        assertTrue(work in 1L..1_000_000L)
+                        assertPairCoverGains(gains, scale)
+                        assertEquals(4, ledger.completed)
+                        assertTrue(ledger.work in 1L..1_000_000L)
                     }
                 }
             }
@@ -413,25 +317,20 @@ class LpDirectionalProbesTest {
             RevisedSimplex(model).use { parent ->
                 val optimum = assertNotNull(parent.solve())
                 var children = 0
-                var work = 0L
-                var completed = 0
+                val ledger = ProbeLedger()
                 val token = ExecutionControl { children == 2 }
                 val probes = LpDirectionalProbes(state, optimum.basis, 4.5) { child, grant, _, view ->
                     children++
                     RevisedSimplex(child, cancellation = token, workLimit = grant, initialScaling = view)
                 }
 
-                val observe: (LpProbeMetrics) -> Unit = {
-                    work += it.work
-                    completed += it.completed
-                }
                 val gains = if (valueMode) {
-                    probes.runValues(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
-                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                    probes.runValues(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, ledger::record)
+                } else probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, ledger::record)
 
                 assertNull(gains)
-                assertEquals(1, completed)
-                assertTrue(work in 1L..1_000_000L)
+                assertEquals(1, ledger.completed)
+                assertTrue(ledger.work in 1L..1_000_000L)
                 assertEquals(4.5, assertNotNull(parent.resolveBounds()).objective, 1e-7)
             }
         }
@@ -451,14 +350,8 @@ class LpDirectionalProbesTest {
                     val statuses = before.basis.status.copyOf()
                     val metrics = solver.lastMetrics
 
-                    val result = if (valueMode) {
-                        solver.directionalValues(LpProbeSource(model, before.basis), intArrayOf(0, 1),
-                            longArrayOf(0, 0), 1_000_000L, ExecutionControl.Never) {}
-                    } else {
-                        solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                            1_000_000L, ExecutionControl.Never) {}
-                    }
-                    assertNotNull(result)
+                    assertNotNull(solver.probeDirections(valueMode, LpProbeSource(model, before.basis),
+                        intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, ExecutionControl.Never) {})
 
                     assertTrue(trail.state === state)
                     assertContentEquals(basic, assertNotNull(solver.retainedBasis()).basicVars)
@@ -481,21 +374,15 @@ class LpDirectionalProbesTest {
             val headings = point.basis.basicVars.copyOf()
             headings[1] = headings[0]
             val source = LpProbeSource(model, Basis(headings, point.basis.status))
-            var work = 0L
-            var completed = 0
-            var decline: LpProbeDecline? = null
+            val ledger = ProbeLedger()
 
             val values = owner.directionalValues(source, intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) {
-                work += it.work
-                completed += it.completed
-                decline = it.decline
-            }
+                1_000_000L, ExecutionControl.Never, ledger::record)
 
             assertNull(values)
-            assertEquals(LpProbeDecline.SPLIT, decline)
-            assertTrue(work in 1L..1_000_000L)
-            assertEquals(0, completed)
+            assertEquals(LpProbeDecline.SPLIT, ledger.decline)
+            assertTrue(ledger.work in 1L..1_000_000L)
+            assertEquals(0, ledger.completed)
             assertEquals(metrics, owner.lastMetrics)
         }
     }
@@ -504,45 +391,30 @@ class LpDirectionalProbesTest {
     fun `cancelled child queries retire scratch factors and preserve the parent`() {
         for (valueMode in listOf(false, true)) {
             val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
-            var created = 0
-            var closed = 0
+            val solvers = CountedBasisSolvers()
             var probing = false
             var cancelled = false
             RevisedSimplex(model, basisSolverFactory = { matrix ->
-                created++
                 if (probing) cancelled = true
-                val backend = KotlinBasisSolver(matrix)
-                object : BasisSolver by backend {
-                    private var retired = false
-                    override fun close() {
-                        if (!retired) {
-                            retired = true
-                            closed++
-                        }
-                        backend.close()
-                    }
-                }
+                solvers.open(matrix)
             }).use { solver ->
                 val point = assertNotNull(solver.solve())
-                val beforeCreated = created
-                val beforeLive = created - closed
+                val beforeCreated = solvers.created
+                val beforeLive = solvers.created - solvers.closed
                 probing = true
                 var work = 0L
 
                 val token = ExecutionControl { cancelled }
-                val observe: (LpProbeMetrics) -> Unit = { work += it.work }
-                val gains = if (valueMode) {
-                    solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
-                        1_000_000L, token, observe)
-                } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token, observe)
+                val gains = solver.probeDirections(valueMode, LpProbeSource(model, point.basis),
+                    intArrayOf(0, 1), longArrayOf(0, 0), 1_000_000L, token) { work += it.work }
 
                 assertNull(gains)
-                assertTrue(created > beforeCreated)
-                assertEquals(beforeLive, created - closed)
+                assertTrue(solvers.created > beforeCreated)
+                assertEquals(beforeLive, solvers.created - solvers.closed)
                 assertTrue(work > 0L)
                 assertEquals(4.5, assertNotNull(solver.resolveBounds()).objective, 1e-7)
             }
-            assertEquals(created, closed)
+            assertEquals(solvers.created, solvers.closed)
         }
     }
 
@@ -552,27 +424,41 @@ class LpDirectionalProbesTest {
             val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
             RevisedSimplex(model).use { solver ->
                 val point = assertNotNull(solver.solve())
-                var work = 0L
-                var completed = 0
-                var decline: LpProbeDecline? = null
+                val ledger = ProbeLedger()
 
-                val observe: (LpProbeMetrics) -> Unit = {
-                    work += it.work
-                    completed += it.completed
-                    decline = it.decline
-                }
-                val gains = if (valueMode) {
-                    solver.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
-                        100L, ExecutionControl.Never, observe)
-                } else solver.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    100L, ExecutionControl.Never, observe)
+                val gains = solver.probeDirections(valueMode, LpProbeSource(model, point.basis),
+                    intArrayOf(0, 1), longArrayOf(0, 0), 100L, ExecutionControl.Never, ledger::record)
 
                 assertNull(gains)
-                assertTrue(work in 1L..100L)
-                assertEquals(0, completed)
-                assertEquals(LpProbeDecline.ALLOWANCE, decline)
+                assertTrue(ledger.work in 1L..100L)
+                assertEquals(0, ledger.completed)
+                assertEquals(LpProbeDecline.ALLOWANCE, ledger.decline)
                 assertEquals(4.5, assertNotNull(solver.resolveBounds()).objective, 1e-7)
             }
         }
+    }
+
+    // pairCovers(3, 2, 4) with every column moved by `origin` and an objective of the given sense and scale.
+    // `negative` turns the signs of the costs and the direction of the rows around.
+    private fun shiftedPairCovers(
+        sense: Sense,
+        scale: Long,
+        origin: Long,
+        negative: Boolean = false,
+        recenter: Boolean = false,
+    ): LpModel {
+        val builder = LpBuilder()
+        val sign = (if (sense == Sense.MAXIMIZE) -1L else 1L) * (if (negative) -1L else 1L)
+        repeat(3) { builder.addVar(origin, origin + 1L, cost = longArrayOf(3L, 2L, 4L)[it] * sign) }
+        repeat(3) {
+            builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1),
+                if (negative) Relation.LE else Relation.GE, 2L * origin + 1L)
+        }
+        val trail = LpBoundTrail(assertNotNull(builder.build(sense).authoritativeModel()))
+        if (recenter) assertTrue(trail.recenter(List(3) { ExactLpNumber.of(origin) }))
+        val objective = trail.state.model.objective
+        assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
+            scale = ExactLpNumber.of(scale), externalConstant = ExactLpNumber.of(1L shl 60))))
+        return assertNotNull(trail.state.ownerWorkingModel())
     }
 }
