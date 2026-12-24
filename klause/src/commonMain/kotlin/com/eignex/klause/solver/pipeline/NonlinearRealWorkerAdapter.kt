@@ -40,6 +40,9 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.quadraticBoxBound

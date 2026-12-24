@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.bnb.linear.BooleanColumnModel
 import com.eignex.klause.evidence.SourceCoordinate

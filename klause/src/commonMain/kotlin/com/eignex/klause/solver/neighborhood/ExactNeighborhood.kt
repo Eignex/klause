@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult

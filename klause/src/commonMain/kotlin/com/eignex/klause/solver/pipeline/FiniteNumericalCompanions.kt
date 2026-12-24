@@ -39,6 +39,9 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.neighborhood.JointLinearRepair
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.floorDouble

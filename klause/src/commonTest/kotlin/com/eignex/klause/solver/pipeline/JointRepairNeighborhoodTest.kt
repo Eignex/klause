@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.premise
+import com.eignex.klause.solver.neighborhood.JointRepairNeighborhood
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

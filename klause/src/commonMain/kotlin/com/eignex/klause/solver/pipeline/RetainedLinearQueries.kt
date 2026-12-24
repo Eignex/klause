@@ -7,6 +7,9 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheorySolveState

@@ -14,6 +14,10 @@ import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.neighborhood.NumericalJointRepair
+import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
+import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams

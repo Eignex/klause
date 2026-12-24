@@ -5,6 +5,7 @@ import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
