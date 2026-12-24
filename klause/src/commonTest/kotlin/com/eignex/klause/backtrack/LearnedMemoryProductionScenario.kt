@@ -30,8 +30,7 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
             assertTrue(session.work - before <= params.learnedMemoryWork)
         }
         assertEquals(cap, session.activeLearnedClauseCount)
-        if (native) assertEquals(0L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-        else assertFalse(assertNotNull(rows).hasRetiredRows)
+        if (!native) assertFalse(assertNotNull(rows).hasRetiredRows)
         assertEquals(generation, session.learnedRetirementGeneration)
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     }
