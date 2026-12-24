@@ -342,4 +342,23 @@ class LpModeTest {
 
     @Test
     fun `probe default minimum`() = assertPrints(probe("Minimize\n obj: - n", null), "s OPTIMUM FOUND", "o -7")
+
+    private fun curved(objective: String, row: String): String = solveMip(
+        "$objective\nSubject To\n $row\nBounds\n 0 <= n <= 9\nGenerals\n n\nEnd\n",
+        "--param", "node-limit=2000",
+        suffix = ".lp",
+        engine = null,
+    )
+
+    @Test
+    fun `probe curved minimum of units`() =
+        assertPrints(curved("Minimize\n obj: n", "[ n^2 ] >= 10"), "s OPTIMUM FOUND", "o 4")
+
+    @Test
+    fun `probe curved minimum of tenths`() =
+        assertPrints(curved("Minimize\n obj: 0.1 n", "[ n^2 ] >= 10"), "s OPTIMUM FOUND", "o 0.4")
+
+    @Test
+    fun `probe curved maximum of tenths`() =
+        assertPrints(curved("Maximize\n obj: 0.1 n", "[ n^2 ] <= 10"), "s OPTIMUM FOUND", "o 0.3")
 }
