@@ -138,18 +138,8 @@ class LocalSearchStateTest {
                 Clause(intArrayOf(Lit.make(0, !positive), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(0, positive), Lit.make(1, false))),
             )
-            val sweep = assertNotNull(
-                DefinitionalSweep.infer(
-                    problem,
-                    boolFolds = listOf(
-                        BoolFoldDefinition(1, intArrayOf(Lit.make(0, positive)), true),
-                    ),
-                ),
-            )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.invariants = sweep.network(0, 2)
-            sweep.sweep(state.assignment, state.rootDomains)
-            state.recompute()
+            val sweep = foldSweep(problem, BoolFoldDefinition(1, intArrayOf(Lit.make(0, positive)), true))
+            val state = sweep.maintainedState(problem, seed = 0)
 
             state.apply(Move.BoolFlip(0))
 

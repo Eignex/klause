@@ -282,9 +282,7 @@ class LocalSearchStateRepairTest {
                     assertEquals(target, move.newValue, "$op $coefficient $indicator")
                     assertEquals(indicator, state.assignment.boolValue(0))
                     assertEquals(-before, predicted)
-                    assertEquals(0L, state.cost)
-                    state.recompute()
-                    assertEquals(0L, state.cost)
+                    state.assertCostSurvivesRecompute(0L)
                 }
             }
         }
@@ -327,9 +325,7 @@ class LocalSearchStateRepairTest {
                     assertEquals(target, coordinate.newValue, "$op $coefficient $indicator")
                     assertEquals(desiredTruth, state.assignment.boolValue(0))
                     assertEquals(-before, predicted)
-                    assertEquals(0L, state.cost)
-                    state.recompute()
-                    assertEquals(0L, state.cost)
+                    state.assertCostSurvivesRecompute(0L)
                 }
             }
         }

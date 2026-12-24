@@ -63,18 +63,8 @@ class RepairChainsTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(4, true))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
         )
-        val sweep = assertNotNull(
-            DefinitionalSweep.infer(
-                problem,
-                boolFolds = listOf(
-                    BoolFoldDefinition(1, intArrayOf(Lit.make(0, false)), true),
-                ),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = sweep.network(0, 5)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
+        val state = foldSweep(problem, BoolFoldDefinition(1, intArrayOf(Lit.make(0, false)), true))
+            .maintainedState(problem)
         val proposals = MoveSink().also { it.setInvariants(state.invariants) }
 
         val picked = state.pickChainRepair(0, IntHashSet(), proposals)

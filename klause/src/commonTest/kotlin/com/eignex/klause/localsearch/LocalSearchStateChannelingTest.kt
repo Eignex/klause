@@ -17,6 +17,22 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LocalSearchStateChannelingTest {
+    // Adds the definition of integer 3 as three times integer 1, in a row that gives integer 3 `outputCoefficient`.
+    private fun InvariantNetwork.withTripledOutput(outputCoefficient: Long) = InvariantNetwork(
+        List(size) { node(it) } + DefinitionalSweep.SweepNode.IntDef(
+            FunctionalObjective.Lin(
+                3,
+                outputCoefficient,
+                longArrayOf(-3 * outputCoefficient),
+                arrayOf(FunctionalObjective.Operand.v(1)),
+                0,
+            ),
+            intArrayOf(1),
+        ),
+        4,
+        1,
+    )
+
     @Test
     fun `scaled maintained literal channels should backsolve exact binary targets`() {
         for ((bound, outputCoefficient) in listOf(0 to 1L, 1 to 1L, 0 to -1L, 1 to -1L)) {
@@ -26,22 +42,7 @@ class LocalSearchStateChannelingTest {
             val problem = indicatorChannelProblem(domains, source = 0, channel = bound, rewrite.replacement.single())
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(4, 1)
-            state.invariants = InvariantNetwork(
-                List(network.size) { network.node(it) } + listOf(
-                    DefinitionalSweep.SweepNode.IntDef(
-                        FunctionalObjective.Lin(
-                            3,
-                            outputCoefficient,
-                            longArrayOf(-3 * outputCoefficient),
-                            arrayOf(FunctionalObjective.Operand.v(1)),
-                            0,
-                        ),
-                        intArrayOf(1),
-                    ),
-                ),
-                4,
-                1,
-            )
+            state.invariants = network.withTripledOutput(outputCoefficient)
             state.assignAndRecompute(if (bound == 1) 0 else 1, 1, 3, 3, bools = booleanArrayOf(bound == 1))
 
             state.moveSink.addChannelingIntSet(state, 3, 1)
@@ -88,22 +89,7 @@ class LocalSearchStateChannelingTest {
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(4, 1)
-            state.invariants = InvariantNetwork(
-                List(network.size) { network.node(it) } + listOf(
-                    DefinitionalSweep.SweepNode.IntDef(
-                        FunctionalObjective.Lin(
-                            3,
-                            1,
-                            longArrayOf(-3),
-                            arrayOf(FunctionalObjective.Operand.v(1)),
-                            0,
-                        ),
-                        intArrayOf(1),
-                    ),
-                ),
-                4,
-                1,
-            )
+            state.invariants = network.withTripledOutput(1)
             val owned = when (protection) {
                 "choice owner" -> 0
                 "channel owner" -> 1
@@ -290,9 +276,7 @@ class LocalSearchStateChannelingTest {
             assertEquals(1L, state.assignment.intValue(1))
             assertEquals(0L, state.assignment.intValue(2))
             assertEquals(0L, predicted)
-            assertEquals(0L, state.cost)
-            state.recompute()
-            assertEquals(0L, state.cost)
+            state.assertCostSurvivesRecompute(0L)
         }
     }
 
@@ -313,9 +297,7 @@ class LocalSearchStateChannelingTest {
         assertEquals(1L, state.assignment.intValue(1))
         assertEquals(0L, state.assignment.intValue(2))
         assertEquals(0L, predicted)
-        assertEquals(0L, state.cost)
-        state.recompute()
-        assertEquals(0L, state.cost)
+        state.assertCostSurvivesRecompute(0L)
     }
 
     @Test
@@ -335,9 +317,7 @@ class LocalSearchStateChannelingTest {
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, predicted)
-        assertEquals(1L, state.cost)
-        state.recompute()
-        assertEquals(1L, state.cost)
+        state.assertCostSurvivesRecompute(1L)
     }
 
     @Test

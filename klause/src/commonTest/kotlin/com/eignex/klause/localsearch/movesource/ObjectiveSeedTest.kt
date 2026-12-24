@@ -9,12 +9,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.foldSweep
+import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -23,14 +22,7 @@ class ObjectiveSeedTest {
     @Test
     fun `functional Boolean objective leaves should generate source moves under pins`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray())
-        val sweep = assertNotNull(
-            DefinitionalSweep.infer(
-                problem,
-                boolFolds = listOf(
-                    BoolFoldDefinition(1, intArrayOf(Lit.make(0, false)), true),
-                ),
-            ),
-        )
+        val sweep = foldSweep(problem, BoolFoldDefinition(1, intArrayOf(Lit.make(0, false)), true))
         val objective = assertNotNull(
             sweep.functionalObjective(
                 intArrayOf(),
@@ -43,10 +35,7 @@ class ObjectiveSeedTest {
         )
         for (pinned in listOf(false, true)) {
             val assumptions = if (pinned) Assumptions(bools = mapOf(0 to false)) else Assumptions.None
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
-            state.invariants = sweep.network(0, 2)
-            sweep.sweep(state.assignment, state.rootDomains)
-            state.recompute()
+            val state = sweep.maintainedState(problem, pins = assumptions)
             state.shaping.objective = objective
             val proposals = MoveSink(assumptions).also { it.setInvariants(state.invariants) }
 
@@ -65,11 +54,7 @@ class ObjectiveSeedTest {
             numBoolVars = 1,
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = sweep.network(3, 1)
-        state.assignment.setInt(1, 3)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
+        val state = sweep.maintainedState(problem, 0, 3)
         state.shaping.objective = assertNotNull(sweep.functionalObjective(intArrayOf(2), longArrayOf(1), 0, true))
         val proposals = MoveSink().also {
             it.setInvariants(state.invariants)

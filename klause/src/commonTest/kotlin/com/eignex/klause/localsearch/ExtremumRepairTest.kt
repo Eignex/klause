@@ -28,9 +28,7 @@ class ExtremumRepairTest {
 
             assertEquals(2L, state.assignment.intValue(2))
             assertEquals(2L, state.assignment.intValue(3))
-            assertEquals(0L, state.cost)
-            state.recompute()
-            assertEquals(0L, state.cost)
+            state.assertCostSurvivesRecompute(0L)
         }
     }
 
@@ -123,9 +121,7 @@ class ExtremumRepairTest {
 
             assertEquals(if (negativeInput) -2L else 2L, state.assignment.intValue(0))
             assertEquals(target, state.assignment.intValue(1))
-            assertEquals(0L, state.cost)
-            state.recompute()
-            assertEquals(0L, state.cost)
+            state.assertCostSurvivesRecompute(0L)
         }
     }
 

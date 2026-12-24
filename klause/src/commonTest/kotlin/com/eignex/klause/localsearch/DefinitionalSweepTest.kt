@@ -14,8 +14,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -44,20 +46,24 @@ class DefinitionalSweepTest {
         assertEquals(charged(clausesOnly = false), charged(clausesOnly = true))
     }
 
+    // The functional view of minimizing integer 3, which `element` defines from an index and two cells.
+    private fun selectionObjective(element: Element): IncrementalObjective {
+        val domains = arrayOf(IntDomain(0, 1), IntDomain(10, 20), IntDomain(10, 20), IntDomain(10, 20))
+        val sweep = assertNotNull(DefinitionalSweep.infer(Problem(0, 4, domains, listOf(element)), intArrayOf(3)))
+        return assertNotNull(sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))))
+    }
+
+    // The index selects the second of the cells 10 and 20.
+    private fun secondSelected() = Assignment(0, 4).apply {
+        for ((variable, value) in longArrayOf(1, 10, 20, 20).withIndex()) setInt(variable, value)
+    }
+
     @Test
     fun `element objective gradients should follow the selected index`() {
         for (variableArray in listOf(false, true)) {
-            val domains = arrayOf(IntDomain(0, 1), IntDomain(10, 20), IntDomain(10, 20), IntDomain(10, 20))
-            val source = Problem(0, 4, domains, listOf(Element(0, 3,
-                if (variableArray) longArrayOf(1, 2) else longArrayOf(10, 20), variableArray, indexOffset = 0)))
-            val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(3)))
-            val objective = assertNotNull(sweep.functionalObjective(
-                LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))))
-            val assignment = com.eignex.klause.solution.Assignment(0, 4)
-            assignment.setInt(0, 1)
-            assignment.setInt(1, 10)
-            assignment.setInt(2, 20)
-            assignment.setInt(3, 20)
+            val cells = if (variableArray) longArrayOf(1, 2) else longArrayOf(10, 20)
+            val objective = selectionObjective(Element(0, 3, cells, variableArray, indexOffset = 0))
+            val assignment = secondSelected()
 
             val delta = objective.deltaIfApplied(assignment, Move.IntSet(0, 0))
 
@@ -71,7 +77,7 @@ class DefinitionalSweepTest {
             listOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
         val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1)))
         val objective = assertNotNull(sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 1))))
-        val assignment = com.eignex.klause.solution.Assignment(0, 2)
+        val assignment = Assignment(0, 2)
         assignment.setInt(0, 1)
         assignment.setInt(1, 20)
 
@@ -82,17 +88,8 @@ class DefinitionalSweepTest {
 
     @Test
     fun `element objective gradients should read only the selected variable cell`() {
-        val source = Problem(0, 4,
-            arrayOf(IntDomain(0, 1), IntDomain(10, 20), IntDomain(10, 20), IntDomain(10, 20)),
-            listOf(Element(0, 3, longArrayOf(1, 2), arrIsVars = true, indexOffset = 0)))
-        val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(3)))
-        val objective = assertNotNull(sweep.functionalObjective(
-            LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))))
-        val assignment = com.eignex.klause.solution.Assignment(0, 4)
-        assignment.setInt(0, 1)
-        assignment.setInt(1, 10)
-        assignment.setInt(2, 20)
-        assignment.setInt(3, 20)
+        val objective = selectionObjective(Element(0, 3, longArrayOf(1, 2), arrIsVars = true, indexOffset = 0))
+        val assignment = secondSelected()
 
         for ((variable, expected) in listOf(1 to 0.0, 2 to -5.0)) {
             assertEquals(expected, objective.deltaIfApplied(assignment, Move.IntSet(variable, 15)))
@@ -118,7 +115,7 @@ class DefinitionalSweepTest {
         val inferred = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4))
         val source = listOf(DefinitionHint.Product(2,
             DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1)))
-        val assignment = com.eignex.klause.solution.Assignment(0, 5)
+        val assignment = Assignment(0, 5)
         assignment.setInt(0, 2)
         assignment.setInt(1, 3)
 
@@ -184,20 +181,20 @@ class DefinitionalSweepTest {
         Product(a = 3, b = 3, result = 4),
     )
 
-    @Test
-    fun `nested element results should follow their selected inputs`() {
+    // Integer 0 selects integer 2 from two copies of integer 1, and integer 3 from two copies of integer 2.
+    private fun nestedElementState(): LocalSearchState {
         val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
             Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
             Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
         )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3)))
-        state.invariants = sweep.network(4, 0)
-        sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-        state.recompute()
+        return sweep.maintainedState(problem, 0, 0, seed = 5, factors = problem.factors)
+    }
+
+    @Test
+    fun `nested element results should follow their selected inputs`() {
+        val state = nestedElementState()
         val move = Move.IntSet(1, 1)
         val predicted = state.netDelta(move)
 
@@ -206,25 +203,12 @@ class DefinitionalSweepTest {
         assertEquals(1L, state.assignment.intValue(2))
         assertEquals(1L, state.assignment.intValue(3))
         assertEquals(0L, predicted)
-        assertEquals(0L, state.cost)
-        state.recompute()
-        assertEquals(0L, state.cost)
+        state.assertCostSurvivesRecompute(0L)
     }
 
     @Test
     fun `nested element result repairs should reach an admissible source cell`() {
-        val problem = intProblem(
-            Array(4) { IntDomain(0, 1) },
-            Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
-            Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3)))
-        state.invariants = sweep.network(4, 0)
-        sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-        state.recompute()
+        val state = nestedElementState()
         state.moveSink.addChannelingIntSet(state, 3, 1)
         val move = state.moveSink.list.single()
         val predicted = state.netDelta(move)
@@ -235,9 +219,7 @@ class DefinitionalSweepTest {
         assertEquals(1L, state.assignment.intValue(2))
         assertEquals(1L, state.assignment.intValue(3))
         assertEquals(0L, predicted)
-        assertEquals(0L, state.cost)
-        state.recompute()
-        assertEquals(0L, state.cost)
+        state.assertCostSurvivesRecompute(0L)
     }
 
     @Test
@@ -248,20 +230,14 @@ class DefinitionalSweepTest {
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             numBoolVars = 1,
         )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
-        state.assignment.setInt(0, 0)
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
-        state.invariants = sweep.network(2, 1)
-        sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-        state.recompute()
+        val state = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
+            .maintainedState(problem, 0, seed = 5, factors = problem.factors)
 
         state.apply(Move.IntSet(0, 1))
 
         assertEquals(1L, state.assignment.intValue(1))
         assertEquals(false, state.assignment.boolValue(0))
-        assertEquals(1L, state.cost)
-        state.recompute()
-        assertEquals(1L, state.cost)
+        state.assertCostSurvivesRecompute(1L)
     }
 
     @Test
@@ -378,9 +354,7 @@ class DefinitionalSweepTest {
         assertEquals(8L, state.assignment.intValue(2))
         assertEquals(true, state.assignment.boolValue(0))
         assertEquals(1L, state.assignment.intValue(3))
-        assertEquals(0L, state.cost)
-        state.recompute()
-        assertEquals(0L, state.cost)
+        state.assertCostSurvivesRecompute(0L)
     }
 
     @Test
