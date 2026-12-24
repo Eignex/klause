@@ -1,12 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.portfolio.FiniteObjectiveBound
-import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.util.numbers.BigFraction
 
 /** Native global bound in original objective units. */
@@ -20,20 +14,3 @@ class LinearSourceBound internal constructor(
     /** Whether the bound was derived over the explicitly widened tolerance model. */
     val toleranceEnvelope: Boolean = false,
 )
-
-internal fun PreparedLinearSource.qualifyBound(
-    evidence: SourceEvidence?,
-    unrestricted: Boolean,
-    finite: FiniteObjectiveBound? = null,
-): LinearSourceBound? {
-    val claim = evidence?.claim as? SourceClaim.Bound ?: return null
-    val objective = view.source.objective ?: return null
-    val expected = if (finite == null) objective.sense else ObjectiveSense.MINIMIZE
-    if ((!view.exact && !acceptedModelExact) || !unrestricted || evidence.scope.condition != SourceCondition() ||
-        evidence.scope.objective?.sense != expected
-    ) return null
-    var value = finite?.value ?: (claim.value as? SourceValue.Rational)?.value ?: return null
-    if (finite != null && objective.sense == ObjectiveSense.MAXIMIZE) value = value.negated()
-    return LinearSourceBound(value * view.objectiveScale.reciprocal(), objective.sense, claim.strict,
-        toleranceEnvelope = acceptedModelExact)
-}
