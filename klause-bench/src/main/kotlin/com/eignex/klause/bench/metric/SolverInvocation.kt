@@ -315,6 +315,8 @@ internal object SolverInvocation {
         "source-large-coefficient",
         "unbounded-int-lo",
         "unbounded-int-hi",
+        "unbounded-real-lo",
+        "unbounded-real-hi",
     )
 
     private val sourceCliFormats = setOf(Format.MPS, Format.LP, Format.AMPL_NL)
