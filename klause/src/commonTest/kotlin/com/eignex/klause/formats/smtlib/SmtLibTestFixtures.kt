@@ -24,7 +24,7 @@ import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.finite.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.solver.source
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.SolveStats

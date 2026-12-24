@@ -46,8 +46,8 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.solveSample
-import com.eignex.klause.solver.source
+import com.eignex.klause.solver.pipeline.solveSample
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test

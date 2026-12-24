@@ -27,8 +27,8 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.openWitnessVerifier
 import com.eignex.klause.solver.pipeline.linear.toSample
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO

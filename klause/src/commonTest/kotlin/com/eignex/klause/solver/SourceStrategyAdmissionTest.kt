@@ -20,6 +20,7 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import kotlin.test.Test
 import kotlin.test.assertEquals

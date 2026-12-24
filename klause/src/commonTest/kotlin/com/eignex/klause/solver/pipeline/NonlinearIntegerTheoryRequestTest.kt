@@ -31,7 +31,6 @@ import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.theory.qfnra.PolynomialCondition

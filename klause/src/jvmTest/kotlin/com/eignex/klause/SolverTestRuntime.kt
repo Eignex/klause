@@ -29,7 +29,7 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.source
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.skema.SchemaDef

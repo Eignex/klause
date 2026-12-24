@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.solver.source
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -8,9 +8,8 @@ import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.source.ExactRealCertificationOutcome
-import com.eignex.klause.solver.source.certifyExactRealEqualities
-import com.eignex.klause.solver.source.exactRealSource
+import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.exactRealValue
 import com.eignex.klause.theory.transcendental.SourceTruth
 import com.eignex.klause.theory.transcendental.TranscendentalSourceCheck
 import com.eignex.klause.util.ExecutionControl

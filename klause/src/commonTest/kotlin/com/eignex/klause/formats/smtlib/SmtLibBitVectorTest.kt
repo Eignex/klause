@@ -18,9 +18,9 @@ import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.util.Cancellation
