@@ -103,22 +103,23 @@ internal object SpatialBnbGraphBuilder {
         quadratic: QuadraticSourceProblem?,
         functionReals: List<Pair<Int, Int>>?,
         stop: ExecutionControl = ExecutionControl.Never,
-        sourceFactorCount: Int = problem.numFactors,
+        toleranceSource: Problem = problem,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
         val intCount = problem.numIntVars
         val realCount = problem.numRealVars
+        val sourceFactorCount = toleranceSource.numFactors
         val boolOffset = 0
         val intOffset = boolCount
         val realOffset = boolCount + intCount
-        val tolerancePolicy = problem.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
+        val tolerancePolicy = toleranceSource.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
         val toleranceScope = if (tolerancePolicy != null && view == null) {
-            RealToleranceScope.of(problem)
+            RealToleranceScope.of(toleranceSource)
         } else {
             null
         }
         val toleranceRowScale = if (tolerancePolicy != null && view == null) {
-            problem.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
+            toleranceSource.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
         } else {
             null
         }

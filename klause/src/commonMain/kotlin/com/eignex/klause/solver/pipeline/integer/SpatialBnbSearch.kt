@@ -204,7 +204,7 @@ private fun searchNumericalNonlinearInteger(
         quadratic = null,
         functionReals = null,
         stop = stop,
-        sourceFactorCount = factorQuadratic?.sourceFactorCount ?: working.numFactors,
+        toleranceSource = source,
     )
     var incumbent: Sample? = null
     val terminal = when (built) {
