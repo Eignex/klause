@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.FloatSemantics
@@ -10,7 +8,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
@@ -80,7 +77,7 @@ class FlatZincSemanticsTest {
             ),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.solve()
 
         val assignment = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(2_000_001L, assignment.intValue(program.intVarsByName.getValue("x")))

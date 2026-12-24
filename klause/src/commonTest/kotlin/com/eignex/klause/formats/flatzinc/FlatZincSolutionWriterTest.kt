@@ -266,7 +266,7 @@ class FlatZincSolutionWriterTest {
             solve satisfy;
         """.trimIndent()
         val program = parseFlatZinc(src)
-        val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = program.solve()
         val sat = assertIs<SolveResult.Sat>(r)
         val output = writeFlatZincSolution(program, sat.assignment)
         assertTrue(output.contains("s = {1, 3};"), "got: $output")

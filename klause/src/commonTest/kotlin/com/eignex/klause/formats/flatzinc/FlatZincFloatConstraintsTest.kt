@@ -1,8 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,10 +8,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatZincFloatConstraintsTest {
-
-    private fun solve(src: String): SolveResult =
-        BacktrackSolver(parseFlatZinc(src).problem.bake())
-            .solve(BacktrackParams(randomSeed = 0L))
 
     @Test
     fun `purely linear float model should lower to continuous columns`() {
@@ -28,9 +21,7 @@ class FlatZincFloatConstraintsTest {
         )
         assertEquals(1, program.problem.numRealVars)
         assertEquals(0, program.problem.numIntVars)
-        val r = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val r = assertIs<SolveResult.Sat>(program.solve())
         val x = r.assignment.reals[0]
         assertTrue(2.0 * x <= 6.0 + 1e-6 && x in 0.0..10.0, "x=$x")
     }
@@ -57,7 +48,7 @@ class FlatZincFloatConstraintsTest {
             constraint float_le(5.0, 3.0);
             solve satisfy;
         """.trimIndent()
-        assertIs<SolveResult.Unsat>(solve(src))
+        assertIs<SolveResult.Unsat>(solveFlatZinc(src))
     }
 
     @Test
@@ -92,9 +83,7 @@ class FlatZincFloatConstraintsTest {
             exactFloats = true,
         )
 
-        val result = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val result = assertIs<SolveResult.Sat>(program.solve())
 
         assertEquals(9007199254740994.0, result.assignment.reals[0])
     }
