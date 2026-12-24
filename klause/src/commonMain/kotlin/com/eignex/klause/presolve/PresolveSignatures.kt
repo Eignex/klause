@@ -92,6 +92,19 @@ internal fun presolvedModelSignature(
     return hasher.digestHex()
 }
 
+// Deterministic digest across independently prepared blocks; null when no block reported a signature.
+internal fun composeBlockModelSignatures(signatures: List<String?>): String? {
+    if (signatures.none { it != null }) return null
+    val hasher = Sha256()
+    hasher.updateString("klause-presolved-blocks-v1")
+    hasher.updateInt(signatures.size)
+    for (signature in signatures) {
+        hasher.updateBoolean(signature != null)
+        if (signature != null) hasher.updateString(signature)
+    }
+    return hasher.digestHex()
+}
+
 private fun Sha256.hashDomain(domain: IntDomain) {
     updateLong(domain.min)
     updateLong(domain.max)
