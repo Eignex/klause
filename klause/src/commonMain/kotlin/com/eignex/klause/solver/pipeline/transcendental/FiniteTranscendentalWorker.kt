@@ -110,14 +110,22 @@ internal class FiniteTranscendentalWorker(
 
     private fun BacktrackParams.decisionLimit(): Long = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
 
-    private fun BacktrackParams.pass(
-        decisions: Long,
-        condition: TranscendentalCondition,
-        capture: (TranscendentalWitness) -> Sample,
-        depth: TranscendentalSplitDepth,
-        precision: TranscendentalComparisonPrecision,
-    ): BacktrackParams = copy(maxDecisions = decisions,
-        componentFactory = { listOf(component(condition, capture, depth, precision)) })
+    private inner class PassLimits(
+        private val condition: TranscendentalCondition,
+        private val capture: (TranscendentalWitness) -> Sample,
+    ) {
+        private val depth = TranscendentalSplitDepth(params.maximumDepth)
+        private val precision = TranscendentalComparisonPrecision()
+
+        fun deepen(): Boolean {
+            val deepenedDepth = depth.deepen()
+            val deepenedPrecision = precision.deepen()
+            return deepenedDepth || deepenedPrecision
+        }
+
+        fun pass(controls: BacktrackParams, decisions: Long): BacktrackParams = controls.copy(maxDecisions = decisions,
+            componentFactory = { listOf(component(condition, capture, depth, precision)) })
+    }
 
     private fun deepening(
         condition: TranscendentalCondition,
@@ -125,25 +133,15 @@ internal class FiniteTranscendentalWorker(
         capture: (TranscendentalWitness) -> Sample,
         open: (BacktrackParams) -> ResumableSolve,
     ): ResumableSolve {
-        val depth = TranscendentalSplitDepth(params.maximumDepth)
-        val precision = TranscendentalComparisonPrecision()
+        val limits = PassLimits(condition, capture)
         return DeepeningSolve(controls.decisionLimit(), stopped = { controls.cancellation() },
-            deepen = {
-                val deepenedDepth = depth.deepen()
-                val deepenedPrecision = precision.deepen()
-                deepenedDepth || deepenedPrecision
-            }) { open(controls.pass(it, condition, capture, depth, precision)) }
+            deepen = limits::deepen) { open(limits.pass(controls, it)) }
     }
 
     private fun solvePasses(controls: BacktrackParams, solve: (BacktrackParams) -> SolveResult): SolveResult {
-        val depth = TranscendentalSplitDepth(params.maximumDepth)
-        val precision = TranscendentalComparisonPrecision()
+        val limits = PassLimits(root, capture)
         return solveDeepening(controls.decisionLimit(), stopped = { controls.cancellation() },
-            deepen = {
-                val deepenedDepth = depth.deepen()
-                val deepenedPrecision = precision.deepen()
-                deepenedDepth || deepenedPrecision
-            }) { solve(controls.pass(it, root, capture, depth, precision)) }.publishSource()
+            deepen = limits::deepen) { solve(limits.pass(controls, it)) }.publishSource()
     }
 
     fun completeHandle(
