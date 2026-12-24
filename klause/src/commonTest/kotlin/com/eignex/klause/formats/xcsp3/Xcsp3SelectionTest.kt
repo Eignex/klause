@@ -140,9 +140,29 @@ class Xcsp3SelectionTest {
 
             assertIs<SolveResult.Unsat>(invalid)
             assertIs<SolveResult.Sat>(baked.solve())
-            assertTrue(parsed.problem.factors.none { it is Table })
-            assertEquals(3, parsed.problem.factors.filterIsInstance<Element>().size)
+            assertEquals(1, parsed.problem.factors.filterIsInstance<Table>().size)
         }
+    }
+
+    @Test
+    fun `repeated variable-array element conditions should merge into one element selection`() {
+        val parsed = Xcsp3.parse(
+            """
+            <instance><variables>
+                <array id="a" size="[3]">0..20</array>
+                <var id="idx">0..2</var>
+            </variables>
+            <constraints>
+                <element><list>a[]</list><index>idx</index><condition>(ge, 5)</condition></element>
+                <element><list>a[]</list><index>idx</index><condition>(le, 7)</condition></element>
+            </constraints></instance>
+            """.trimIndent(),
+        )
+        assertEquals(1, parsed.problem.factors.filterIsInstance<Element>().size)
+        val sat = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
+        val idxVal = sat.intValue(parsed.intVarNames.getValue("idx")).toInt()
+        val cellVal = sat.intValue(parsed.intVarNames.getValue("a[$idxVal]"))
+        assertTrue(cellVal in 5L..7L)
     }
 
     @Test
