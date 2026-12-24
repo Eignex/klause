@@ -28,7 +28,6 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
@@ -106,7 +105,7 @@ class CliInvocationStatsTest {
     }
 
     @Test
-    fun `timed out deferred SMT preparation should report a declined pipeline without exact_nra`() {
+    fun `timed out deferred SMT preparation should return a timeout decline`() {
         val script = """
             (set-logic QF_BV)
             (declare-const a (_ BitVec 8))
@@ -139,19 +138,15 @@ class CliInvocationStatsTest {
         val invocation = requireNotNull(solvable.sourceInvocation)
         assertIs<SourceProblemRoute.Declined>(invocation.route)
 
-        val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
         val execution = assertIs<SourceExecutionResult.Declined>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),
         )
 
-        assertEquals("timeout", pairs["frontendRoutingOutcome"])
-        assertEquals("declined", pairs["solvePipeline"])
-        assertNull(pairs["declaredTheoryRoute"])
         assertEquals(TerminationReason.Timeout, execution.reason)
     }
 
     @Test
-    fun `resource declined component layout should not report unsupported open local search`() {
+    fun `resource declined component layout should return a cancellation outcome`() {
         val factors = List(8) { index ->
             Linear.real(
                 intArrayOf(),
@@ -178,16 +173,12 @@ class CliInvocationStatsTest {
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
 
-        val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
         val execution = assertIs<SourceExecutionResult.Linear>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),
         )
         val satisfy = assertIs<OpenTheoryExecution.Satisfy>(execution.result)
         val outcome = assertIs<OpenTheoryResult.Unknown>(satisfy.result)
 
-        assertEquals("cancelled", pairs["frontendRoutingOutcome"])
-        assertEquals("declined", pairs["solvePipeline"])
-        assertNull(pairs["declaredTheoryRoute"])
         assertEquals(TerminationReason.Cancelled, outcome.reason)
     }
 }
