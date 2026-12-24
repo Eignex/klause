@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -282,12 +283,7 @@ class PreparedFactorProjectionsTest {
 
     @Test
     fun `custom relaxation should emit its rows and disable persistent reuse`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
         val selected = FactorProjectionProviders(
             relaxation = RelaxationProjectionProvider {
                 RelaxationProjection(RelaxationCapability.SOUND) { _, builder ->
@@ -306,9 +302,7 @@ class PreparedFactorProjectionsTest {
 
     @Test
     fun `omitted relaxation should not reinstall cumulative and circuit rows`() {
-        val source = Problem(
-            0,
-            5,
+        val source = intProblem(
             arrayOf(
                 IntDomain(0, 2),
                 IntDomain(0, 2),
@@ -316,12 +310,10 @@ class PreparedFactorProjectionsTest {
                 IntDomain(0, 1),
                 IntDomain(0, 1),
             ),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.GE, 2),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 1), LinearOp.GE, 2),
-                Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
-                Circuit(intArrayOf(3, 4)),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.GE, 2),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 1), LinearOp.GE, 2),
+            Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
+            Circuit(intArrayOf(3, 4)),
         )
         val selected = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null }).prepare(source)
 
@@ -347,12 +339,7 @@ class PreparedFactorProjectionsTest {
 
     @Test
     fun `default providers should keep built-in filtering and native SAT eligibility`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
         val selected = FactorProjectionProviders.Default.prepare(source)
         val session = PropagationSession(PropagationProblem(source, selected))
         val clauses = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))))
@@ -364,12 +351,7 @@ class PreparedFactorProjectionsTest {
 
     @Test
     fun `weaker custom propagator should keep the source solutions`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
                 PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) {
@@ -478,12 +460,7 @@ class PreparedFactorProjectionsTest {
 
     @Test
     fun `inert propagation should keep the source solution set`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
                 inertPropagation("The original source relation is checked at a complete point.")
@@ -586,14 +563,7 @@ class PreparedFactorProjectionsTest {
                 }
             },
         ).prepare(source)
-        val view = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))),
-            ),
-        )
+        val view = intProblem(factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))), IntDomain(0, 2))
 
         val baked = view.bake(selected.projected(view, intArrayOf(0)))
         val witnesses = BacktrackSolver(baked).enumerate(
@@ -636,14 +606,7 @@ class PreparedFactorProjectionsTest {
                 }
             },
         ).prepare(source)
-        val view = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))),
-            ),
-        )
+        val view = intProblem(factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))), IntDomain(0, 2))
         val state = LocalSearchState(
             LocalSearchModel.open(view),
             Random(1),
@@ -672,14 +635,7 @@ class PreparedFactorProjectionsTest {
                 }
             },
         ).prepare(source)
-        val view = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))),
-            ),
-        )
+        val view = intProblem(factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))), IntDomain(0, 2))
 
         val relaxation = CpToLpRelaxation(view, null, projections = selected.projected(view, intArrayOf(0)))
             .build(RootDomains(view))

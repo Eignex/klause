@@ -14,6 +14,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -489,12 +490,7 @@ class SourceStrategyTest {
 
     @Test
     fun `source solve should open an inert propagation projection and check its witness`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), IntDomain(0, 2))
         var openings = 0
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
@@ -526,11 +522,9 @@ class SourceStrategyTest {
     @Test
     fun `custom scorer should accept cumulative starts beyond Int range`() {
         val lower = Int.MAX_VALUE.toLong() + 10
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(lower, lower + 2)),
-            arrayOf(Cumulative(intArrayOf(0), longArrayOf(1), longArrayOf(1), 1)),
+        val source = intProblem(
+            Cumulative(intArrayOf(0), longArrayOf(1), longArrayOf(1), 1),
+            IntDomain(lower, lower + 2),
         )
         val providers = FactorProjectionProviders(
             scoring = ScoringProjectionProvider {

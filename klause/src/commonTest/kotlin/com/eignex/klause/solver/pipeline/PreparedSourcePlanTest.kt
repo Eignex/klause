@@ -10,6 +10,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -74,8 +75,7 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `operation binding should retain the canonical enforcing owner`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf(AllDifferent(intArrayOf(0, 1))))
+        val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)))
         val plan = source.prepareExecutionPlan(preferFinite = true)
 
         val bound = plan.withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
@@ -712,12 +712,7 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `unsupported deduction should identify its source factor during admission`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
 
         val admitted = source.prepareExecutionPlan(providers, preferFinite = true).capabilities

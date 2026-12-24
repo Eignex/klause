@@ -2,12 +2,12 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.MixedVars
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -18,11 +18,9 @@ import kotlin.test.assertTrue
 
 class VariablePartitionTest {
 
-    private fun problemOf(numInts: Int, vararg factors: Factor) = Problem(
-        numBoolVars = 0,
-        numIntVars = numInts,
-        intDomains = Array(numInts) { IntDomain(0, 10) },
-        factors = arrayOf(*factors),
+    private fun problemOf(numInts: Int, vararg factors: Factor) = intProblem(
+        Array(numInts) { IntDomain(0, 10) },
+        *factors,
     )
 
     private fun row(vararg vars: Int) = Linear(LongArray(vars.size) { 1L }, vars.toList().toIntArray(), LinearOp.LE, 5L)

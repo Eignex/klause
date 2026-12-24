@@ -68,6 +68,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class SourceExecutionTest {
+    private fun clausesBesideSquare() = Problem(2, 0, emptyArray(), arrayOf(
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+        Product.real(0, 0, 1),
+    ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+
     @Test
     fun `mixed source observations should retain the selected native worker binding`() {
         val source = LinearSourceProblem(listOf(
@@ -113,11 +119,7 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial source encoder rebuilding should retain its containing work`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Product.real(0, 0, 1),
-        ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = clausesBesideSquare()
         val original = source.pipelineRequest()
         val budget = PresolveBudget(1_000_000)
         val preparation = original.prepareSource(
@@ -135,11 +137,7 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial source probing should reduce Booleans beside a nonlinear real factor`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Product.real(0, 0, 1),
-        ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = clausesBesideSquare()
         val invocation = prepareSource(SourceAttachment(source))
         val budget = PresolveBudget(1_000_000)
 
@@ -158,11 +156,7 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial source rewrites should reconstruct the original Boolean assignment`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Product.real(0, 0, 1),
-        ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = clausesBesideSquare()
         val invocation = prepareSource(SourceAttachment(source))
 
         val result = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(SourceExecutionRequest(
@@ -177,11 +171,7 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial optimization should publish reconstructed source incumbents`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Product.real(0, 0, 1),
-        ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = clausesBesideSquare()
         val invocation = prepareSource(
             SourceAttachment(source),
             ExecutionOperation.OPTIMIZE,
@@ -203,11 +193,7 @@ class SourceExecutionTest {
 
     @Test
     fun `reconstructed polynomial witness checking should spend the containing native allowance`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Product.real(0, 0, 1),
-        ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = clausesBesideSquare()
         val original = source.pipelineRequest()
         val preparation = original.prepareSource(PresolveConfig.parse("off,+bve"), null,
             ExecutionControl.Never, ExecutionControl.Never, null)

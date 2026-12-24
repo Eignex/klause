@@ -10,6 +10,7 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -323,12 +324,7 @@ class SourceSetupTest {
                 BuiltInEncoderProvider.select(factor, target)
             },
         )
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
-        ).bake(providers)
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2), IntDomain(0, 2)).bake(providers)
 
         val invocation = prepareSource(SourceAttachment(source))
 

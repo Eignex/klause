@@ -38,6 +38,12 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class IndependentOpenComponentsTest {
+    private fun independentContradiction() = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
+        Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+    ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
+
     @Test
     fun `strict independent rows retain proof of the unattained infimum`() {
         val source = Problem(0, 0, emptyArray(), Array(2) { id ->
@@ -90,11 +96,7 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `an independent arithmetic contradiction should refute an open CP source`() {
-        val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
-            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
-        ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
+        val source = independentContradiction()
         assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, source.componentPlan().theoryPipeline)
 
         val invocation = prepareSource(SourceAttachment(source))
@@ -191,11 +193,7 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `an independent contradiction should prove infeasibility without an objective cutoff`() {
-        val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
-            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
-        ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
+        val source = independentContradiction()
 
         val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(),
             objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 1)), engine = FiniteEngine.BACKTRACK)
@@ -205,11 +203,7 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `a stopped independent check should withhold refutation`() {
-        val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
-            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
-        ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
+        val source = independentContradiction()
 
         val result = OpenTheoryPipeline.searchWithoutTheory(source,
             TheoryParams(cancellation = ExecutionControl { true }), objective = null, engine = FiniteEngine.BACKTRACK)

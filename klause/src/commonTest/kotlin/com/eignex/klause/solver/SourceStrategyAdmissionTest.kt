@@ -26,18 +26,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SourceStrategyAdmissionTest {
+    private fun openThreshold(numBoolVars: Int = 0) = Problem(
+        numBoolVars,
+        1,
+        arrayOf(IntDomain(-3, 3)),
+        arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42)),
+        openIntLo = booleanArrayOf(true),
+        openIntHi = booleanArrayOf(true),
+    )
+
     @Test
     fun `open source solve should decline boolean pins without changing the model`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openThreshold(numBoolVars = 1)
         val strategy = BacktrackSolver.source(source)
 
         val result = strategy.solve(BacktrackParams(
@@ -52,16 +52,7 @@ class SourceStrategyAdmissionTest {
     @Test
     fun `source solve should decline deduction scopes on every route`() {
         val finite = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val open = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val open = openThreshold()
         val polynomial = realProblem(
             Product.real(0, 0, 1),
             intDomains = arrayOf(IntDomain(0, 1)),
@@ -89,16 +80,7 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source optimize should decline deduction scopes`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openThreshold()
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 assumptions = Assumptions.None.withIntHole(0, 0),

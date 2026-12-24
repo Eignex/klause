@@ -71,20 +71,17 @@ class TheoryCompletionTest {
         assertTrue(x > BigFraction.ZERO && x < BigFraction.ONE, "x=$x")
     }
 
+    private fun guardedProblem() = realProblem(
+        reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+        reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+        numBoolVars = 1,
+        realLower = model.realLower,
+        realUpper = model.realUpper,
+    )
+
     @Test
     fun `pinned Boolean completion should preserve strict source rows`() {
-        val guarded = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            numRealVars = 1,
-            realLower = model.realLower,
-            realUpper = model.realUpper,
-            factors = arrayOf(
-                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-            ),
-        )
+        val guarded = guardedProblem()
         val candidate = Sample(booleanArrayOf(false), LongArray(0), doubleArrayOf(0.0))
 
         val completion = TheoryCompletion(guarded, TheoryParams()).complete(candidate, ExecutionControl.Never)
@@ -97,18 +94,7 @@ class TheoryCompletionTest {
 
     @Test
     fun `inconsistent pinned Boolean completion should be refuted`() {
-        val guarded = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            numRealVars = 1,
-            realLower = model.realLower,
-            realUpper = model.realUpper,
-            factors = arrayOf(
-                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-            ),
-        )
+        val guarded = guardedProblem()
         val candidate = Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(0.0))
 
         val completion = TheoryCompletion(guarded, TheoryParams()).complete(candidate, ExecutionControl.Never)
