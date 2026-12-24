@@ -100,17 +100,17 @@ internal object JointRayInspection {
 
     private fun verify(model: Any, ray: DoubleArray, negated: Boolean, stop: ExecutionControl): JsonObject {
         val started = System.nanoTime()
-        val limits = create("ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0)
+        val limits = create("ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0, 128, 16384)
         val meter = create("ReconstructionMeter", limits, stop)
         var run: Any? = null
         var decline: Any? = null
         try {
-            val authority = create("ReconstructionAuthority", model, meter)
+            val authority = create("ReconstructionAuthority", model, meter, true)
             val method = Class.forName(ENGINE + "ReconstructedCertificateKt").declaredMethods.single {
                 it.name == "reconstructIeee" && it.parameterCount == 2
             }.apply { isAccessible = true }
             val vector = method.invoke(null, ray, meter)
-            val current = create("ReconstructionRun", authority, meter)
+            val current = create("ReconstructionRun", authority, meter, false)
             run = current
             call(current, "dual", vector, true, false, null)
         } catch (failure: InvocationTargetException) {

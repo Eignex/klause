@@ -21,16 +21,23 @@ import java.lang.management.ManagementFactory
 import kotlin.time.Duration.Companion.seconds
 
 internal object MpsLpQuery {
-    fun measure(problem: Problem, objective: LinearObjective, out: File) {
+    private val defaultModes = listOf(
+        "full-cold", "full-retained", "prepared-cold", "prepared-retained", "prepared-session",
+        "feedback-cold", "feedback-session",
+        "query-session", "checkpoint-session",
+    )
+
+    fun measure(
+        problem: Problem,
+        objective: LinearObjective,
+        out: File,
+        modes: List<String> = defaultModes,
+    ) {
         val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
         check(bean.isThreadAllocatedMemorySupported)
         bean.isThreadAllocatedMemoryEnabled = true
         out.resolve("queries.jsonl").bufferedWriter().use { output ->
-            for (mode in listOf(
-                "full-cold", "full-retained", "prepared-cold", "prepared-retained", "prepared-session",
-                "feedback-cold", "feedback-session",
-                "query-session", "checkpoint-session",
-            )) {
+            for (mode in modes) {
                 queryMode(problem, objective, mode, bean) { report ->
                     output.appendLine(report.toString())
                     output.flush()
@@ -96,8 +103,10 @@ internal object MpsLpQuery {
                         rootBooleans = List(problem.numBoolVars, it::boolValue)
                     }
                 }
-                val prune = active.first.javaClass.methods.single { it.name == "pruneNode" }.invoke(
-                    active.first, session, Double.POSITIVE_INFINITY, -1, true,
+                val prune = active.first.javaClass.methods.single {
+                    it.name == "pruneNode" && it.parameterCount == 5
+                }.invoke(
+                    active.first, session, Double.POSITIVE_INFINITY, -1, true, false,
                 ) as Boolean
                 val pruneElapsed = System.nanoTime() - pruneNs
                 val pruneAllocated = bean.getThreadAllocatedBytes(thread) - pruneBytes
@@ -187,23 +196,34 @@ internal object MpsLpQuery {
         val sink = sinkType.getConstructor(String::class.java, routeType).newInstance("mps-lp-query", route)
         val type = Class.forName("com.eignex.klause.lp.bounding.LpEngine")
         val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }
-        check(constructor.parameterCount == 12)
-        val values = arrayOfNulls<Any>(12)
+        val count = constructor.parameterCount - 2
+        require(count in 5..31)
+        val policyType = Class.forName("com.eignex.klause.lp.bounding.LpRootQueryPolicy")
+        val policyIndex = constructor.parameterTypes.indexOf(policyType)
+        require(policyIndex in 4 until count)
+        val values = arrayOfNulls<Any>(constructor.parameterCount)
         values[0] = problem
         values[1] = objective
         values[2] = LpParams(plan, cancellation = token, solveBudgetMillis = 30_000, randomSeed = 3)
         values[3] = sink
-        values[5] = false
-        values[9] = Class.forName("com.eignex.klause.lp.bounding.LpRootQueryPolicy")
-            .enumConstants.single { it.toString() == rootPolicy }
-        values[10] = 527.inv()
+        for (index in 4 until count) {
+            values[index] = when (constructor.parameterTypes[index]) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                Double::class.javaPrimitiveType -> 0.0
+                else -> null
+            }
+        }
+        values[policyIndex] = policyType.enumConstants.single { it.toString() == rootPolicy }
+        values[count] = ((1 shl 0) or (1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl policyIndex)).inv()
         return (constructor.newInstance(*values) as AutoCloseable) to sink
     }
 
     private fun checkedRootBound(owner: AutoCloseable, token: ExecutionControl): Double {
         val relaxer = owner.javaClass.methods.single { it.name.startsWith("getLpRelaxer") }
             .invoke(owner)
-        val type = Class.forName("com.eignex.klause.lp.bounding.LpBoundingKt")
+        val type = Class.forName("com.eignex.klause.lp.bounding.LpRootBoundingKt")
         val method = type.methods.single { it.name == "rootLpRelaxationBound" && it.parameterCount == 4 }
         return method.invoke(null, owner, requireNotNull(relaxer), emptyList<Any>(), token) as Double
     }

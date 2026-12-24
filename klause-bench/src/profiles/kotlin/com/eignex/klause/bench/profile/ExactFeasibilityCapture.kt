@@ -8,6 +8,7 @@ import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.PlannedSearch
@@ -66,15 +67,8 @@ internal object ExactFeasibilityCapture {
         ))
         val request = (invocation.route as? SourceProblemRoute.OpenTheory)?.request
             ?: error("source did not select exact linear execution")
-        val factory = OpenTheoryPipeline.javaClass.declaredMethods.single {
-            it.name.startsWith("engineFor") && it.parameterCount == 1
-        }
-        val engine = requireNotNull(factory.invoke(OpenTheoryPipeline, request))
         val params = TheoryParams(timeout = stop, randomSeed = 3)
-        val stateType = Class.forName("com.eignex.klause.solver.open.OpenTheorySolveState")
-        val state = stateType.getDeclaredConstructor(TheoryParams::class.java).newInstance(params)
-        val begin = engine.javaClass.declaredMethods.single { it.name.startsWith("begin") && it.parameterCount == 3 }
-        val begun = requireNotNull(begin.invoke(engine, params, state, SearchNodePolicy.ExpandAll))
+        val begun = openSearch(request, params)
         val run = call(begun, "getRun") ?: error("opening decided before an inspectable search")
         val planned = field(run, "planned") as PlannedSearch
         val theory = requireNotNull(planned.theory)
@@ -175,7 +169,7 @@ internal object ExactFeasibilityCapture {
         }
     }
 
-    private fun encode(state: Any): ByteArray {
+    internal fun encode(state: Any): ByteArray {
         val prefix = "com.eignex.klause.lp.engine."
         val settingsType = Class.forName(prefix + "LpReplaySettings")
         val kind = Class.forName(prefix + "LpReplaySolverKind").enumConstants.single { it.toString() == "PERSISTENT" }
@@ -243,7 +237,20 @@ internal object ExactFeasibilityCapture {
         }.toString())
     }
 
-    private fun continuation(state: Any): JsonElement {
+    internal fun openSearch(request: OpenTheoryRequest, params: TheoryParams): Any {
+        val factory = OpenTheoryPipeline.javaClass.declaredMethods.single {
+            it.name.startsWith("engineFor") && it.parameterCount == 1
+        }
+        val engine = requireNotNull(factory.invoke(OpenTheoryPipeline, request))
+        val stateType = Class.forName("com.eignex.klause.solver.open.OpenTheorySolveState")
+        val state = stateType.getDeclaredConstructor(TheoryParams::class.java).newInstance(params)
+        val begin = engine.javaClass.declaredMethods.single {
+            it.name.startsWith("begin") && !it.name.endsWith("\$default") && it.parameterCount == 4
+        }
+        return requireNotNull(begin.invoke(engine, params, state, SearchNodePolicy.ExpandAll, false))
+    }
+
+    internal fun continuation(state: Any): JsonElement {
         val prefix = "com.eignex.klause.lp.engine."
         val exact = requireNotNull(call(state, "getModel"))
         val n = call(exact, "getN") as Int
@@ -263,8 +270,8 @@ internal object ExactFeasibilityCapture {
             }
             ReflectArray.set(statuses, j, statusType.enumConstants.single { it.toString() == name })
         }
-        val basis = Class.forName(prefix + "Basis").constructors.single { it.parameterCount == 3 }
-            .newInstance(IntArray(m) { n + it }, statuses, true)
+        val basis = Class.forName(prefix + "Basis").constructors.single { it.parameterCount == 7 }
+            .newInstance(IntArray(m) { n + it }, statuses, true, null, 0L, m, n)
         val cache = Class.forName(prefix + "LpExactContinuationCache").getConstructor().newInstance()
         val kernel = "com.eignex.klause.simplex.exact."
         val limits = Class.forName(kernel + "ExactContinuationLimits").getConstructor().newInstance()

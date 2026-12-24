@@ -1,5 +1,14 @@
 package com.eignex.klause.bench.profile
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.objective.LinearObjective
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -7,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class NumericalResidualProfileTest {
     @ParameterizedTest
@@ -29,5 +39,27 @@ class NumericalResidualProfileTest {
         val encoded = NumericalResidualProfile.json(statistics).toString()
 
         assertEquals(JsonArray(statistics.map(::JsonPrimitive)), Json.parseToJsonElement(encoded))
+    }
+
+    @Test
+    fun `probe should construct the wrapped basis solver during backtrack LP optimization`() {
+        val problem = Problem.of(
+            0,
+            2,
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            listOf(
+                Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+                Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.GE, 3),
+            ),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val probe = NumericalResidualProfile.Probe()
+        val solver = BacktrackSolver(problem.bake())
+        NumericalResidualProfile.set(solver, "lpSolveContext", probe.context)
+
+        solver.minimize(objective, BacktrackParams(lpPlan = LpPlan(bounding = true), randomSeed = 3))
+
+        assertTrue(probe.solves.isNotEmpty())
+        assertTrue(probe.builds.isNotEmpty())
     }
 }

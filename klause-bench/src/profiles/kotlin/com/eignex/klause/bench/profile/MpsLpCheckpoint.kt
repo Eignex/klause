@@ -56,8 +56,8 @@ internal object MpsLpCheckpoint {
         val thread = Thread.currentThread().threadId()
         val stop = ExecutionControl.after(10.seconds)
         val context = Class.forName(ENGINE + "LpSolveContext").getConstructor().newInstance()
-        val pricing = Class.forName(ENGINE + "LpPricingOptions").constructors.single { it.parameterCount == 4 }
-            .newInstance(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 3L, Long.MAX_VALUE, Long.MAX_VALUE)
+        val pricing = Class.forName(ENGINE + "LpPricingOptions").constructors.single { it.parameterCount == 5 }
+            .newInstance(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 3L, Long.MAX_VALUE, Long.MAX_VALUE, false)
         val type = Class.forName(ENGINE + "LpSolveSession")
         val owner = type.constructors.single { it.parameterCount == 3 }.newInstance(context, pricing, false)
         val solverField = type.getDeclaredField("solver").apply { isAccessible = true }
@@ -70,9 +70,13 @@ internal object MpsLpCheckpoint {
         val claim = Class.forName(ENGINE + "LpClaim").enumConstants.single {
             it.toString() == "ATTAINED_OPTIMUM"
         }
-        val defaultSolve = type.methods.single { it.name == "solve\$default" && it.parameterCount == 12 }
+        val continuationLimits = requireNotNull(call(context, "getContinuationLimits"))
+        val solveMethod = type.methods.single { it.name == "solve" && it.parameterCount == 11 }
         val cursor = if (mode == "checkpointed") {
-            requireNotNull(call(owner, "openSolve", model, stop, TOTAL_WORK, observer, null, 0.0, claim))
+            requireNotNull(call(
+                owner, "openSolve", model, stop, TOTAL_WORK, observer, null, 0.0, claim,
+                false, null, null, continuationLimits,
+            ))
         } else null
         var floatingWork = 0L
         var preparationWork = 0L
@@ -93,8 +97,9 @@ internal object MpsLpCheckpoint {
                 val step = cursor?.let { call(it, "advance", quantum, { false }) }
                 val completed = cursor == null || step?.javaClass?.simpleName == "Completed"
                 val result = if (cursor == null) {
-                    defaultSolve.invoke(null, owner, model, stop, quantum, observer, null, null, 0.0,
-                        null, claim, 240, null)
+                    solveMethod.invoke(
+                        owner, model, stop, quantum, observer, null, null, 0.0, null, claim, false, continuationLimits,
+                    )
                 } else if (completed) call(requireNotNull(step), "getValue") else null
                 val elapsed = System.nanoTime() - started
                 val bytes = bean.getThreadAllocatedBytes(thread) - allocated
@@ -145,7 +150,8 @@ internal object MpsLpCheckpoint {
                     put("solveThreadBytes", bytes)
                     put("headings", filename)
                     put("headingsSha256", sha256(headingBytes))
-                    put("artificialBounds", field(solver, "artificialLower") != null)
+                    val artificial = call(requireNotNull(field(solver, "artificialBounds")), "getActive") as Boolean
+                    put("artificialBounds", artificial)
                     put("phaseContinuation", field(solver, "activeSolve")?.let {
                         field(it, "continuation")?.toString()
                     })
