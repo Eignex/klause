@@ -414,4 +414,66 @@ class LpBoundTrailTest {
             assertEquals(0L, owner.metrics.currentOwners)
         }
     }
+
+    @Test
+    fun `multi column conflict recovery restores earlier conflicting column on backjump`() {
+        val source = exactModel(List(45) { exactColumn(0L, 10L) })
+        val trail = LpBoundTrail(source)
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(40, false, ExactLpSide(ExactLpNumber.of(12L)), 1L))
+        assertEquals(40, assertNotNull(trail.state.conflict).column)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(5, false, ExactLpSide(ExactLpNumber.of(15L)), 2L))
+        val innerConflict = assertNotNull(trail.state.conflict)
+        assertEquals(5, innerConflict.column)
+        assertEquals(2L, innerConflict.lower.witness)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(5, true, ExactLpSide(ExactLpNumber.of(4L)), 3L))
+        assertEquals(3L, assertNotNull(trail.state.conflict).upper.witness)
+
+        assertTrue(trail.pop(1))
+        val restoredConflict = assertNotNull(trail.state.conflict)
+        assertEquals(40, restoredConflict.column)
+        assertEquals(1L, restoredConflict.lower.witness)
+
+        assertTrue(trail.pop(0))
+        assertNull(trail.state.conflict)
+    }
+
+    @Test
+    fun `batch assertions on wide models tighten and pop cleanly without mutating prior snapshots`() {
+        val source = exactModel(List(1050) { exactColumn() })
+        val trail = LpBoundTrail(source)
+        val root = trail.state
+        assertTrue(trail.push())
+        val batch = listOf(
+            LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L, 1),
+            LpBoundAssertion(31, true, ExactLpSide(ExactLpNumber.of(9L)), 2L, 1),
+            LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(5L)), 3L, 1),
+            LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(3L)), 4L, 1),
+            LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(7L)), 5L, 1),
+            LpBoundAssertion(500, true, ExactLpSide(ExactLpNumber.of(4L), strict = true), 6L, 1),
+            LpBoundAssertion(1023, false, ExactLpSide(ExactLpNumber.of(2L)), 7L, 1),
+            LpBoundAssertion(1024, true, ExactLpSide(ExactLpNumber.of(6L)), 8L, 1),
+            LpBoundAssertion(1049, false, ExactLpSide(ExactLpNumber.of(8L)), 9L, 1),
+        )
+
+        assertEquals(LpBoundBatchResult.Applied(9), trail.assertBounds(batch))
+        val tightened = trail.state
+
+        assertEquals(listOf(0, 31, 32, 500, 1023, 1024, 1049), tightened.changedColumns)
+        assertEquals(5L, tightened.activeSide(32, false)?.witness)
+        assertEquals(ExactLpNumber.of(7L), tightened.model.column(32).bounds.lower?.number)
+        assertEquals(true, tightened.model.column(500).bounds.upper?.strict)
+        assertNull(root.activeSide(32, false))
+        assertNull(root.model.column(1024).bounds.upper)
+
+        assertTrue(trail.pop(0))
+        assertTrue(trail.state.assertions.isEmpty())
+        assertNull(trail.state.activeSide(32, false))
+        assertNull(trail.state.model.column(1049).bounds.lower)
+        assertEquals(5L, tightened.activeSide(32, false)?.witness)
+    }
 }

@@ -425,4 +425,131 @@ class LpExactStateTest {
         assertFalse(state.matrixProjectionDeclined)
         assertNotNull(state.toWorkingModel())
     }
+
+    @Test
+    fun `multi chunk column bounds match a fresh exact replay across batches and backjumps`() {
+        val columns = List(1060) { index ->
+            if (index < 4) exactColumn(0L, 20L) else exactColumn()
+        }
+        val source = exactModel(columns)
+        val trail = LpBoundTrail(source)
+        val snapshots = ArrayList<LpExactState>()
+        snapshots.add(trail.state)
+
+        assertTrue(trail.push())
+        assertEquals(
+            LpBoundBatchResult.Applied(6),
+            trail.assertBounds(
+                listOf(
+                    LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L, 1),
+                    LpBoundAssertion(31, true, ExactLpSide(ExactLpNumber.of(15L)), 2L, 1),
+                    LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(4L)), 3L, 1),
+                    LpBoundAssertion(1023, true, ExactLpSide(ExactLpNumber.of(9L)), 4L, 1),
+                    LpBoundAssertion(1024, false, ExactLpSide(ExactLpNumber.of(3L), strict = true), 5L, 1),
+                    LpBoundAssertion(1059, true, ExactLpSide(ExactLpNumber.of(8L)), 6L, 1),
+                ),
+            ),
+        )
+        snapshots.add(trail.state)
+
+        assertTrue(trail.push())
+        assertEquals(
+            LpBoundBatchResult.Applied(5),
+            trail.assertBounds(
+                listOf(
+                    LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(2L)), 7L, 2),
+                    LpBoundAssertion(32, false, ExactLpSide(ExactLpNumber.of(6L)), 8L, 2),
+                    LpBoundAssertion(1024, false, ExactLpSide(ExactLpNumber.of(3L)), 9L, 2),
+                    LpBoundAssertion(1024, true, ExactLpSide(ExactLpNumber.of(7L)), 10L, 2),
+                    LpBoundAssertion(1059, false, ExactLpSide(ExactLpNumber.of(5L)), 11L, 2),
+                ),
+            ),
+        )
+        snapshots.add(trail.state)
+
+        assertTrue(trail.pop(1))
+        snapshots.add(trail.state)
+        assertTrue(trail.pop(0))
+        snapshots.add(trail.state)
+
+        for (state in snapshots) {
+            val fresh = LpExactState(
+                state.baseModel,
+                state.assertions,
+                state.scopes,
+                matrixRevision = state.matrixRevision,
+                boundRevision = state.boundRevision,
+                objectiveRevision = state.objectiveRevision,
+                popRevision = state.popRevision,
+                changedColumns = state.changedColumns,
+                rows = state.rows,
+                rowRevision = state.rowRevision,
+            )
+            assertTrue(fresh.fullAuthorityEquals(state))
+            assertEquals(fresh.conflict, state.conflict)
+            for (j in listOf(0, 1, 31, 32, 33, 500, 1023, 1024, 1025, 1059)) {
+                assertEquals(fresh.model.column(j), state.model.column(j))
+                assertEquals(fresh.activeSide(j, false), state.activeSide(j, false))
+                assertEquals(fresh.activeSide(j, true), state.activeSide(j, true))
+            }
+        }
+    }
+
+    @Test
+    fun `diverging assertion prefixes match a fresh replay and preserve conflict order`() {
+        val source = exactModel(List(40) { exactColumn(0L, 10L) })
+        val shared = LpBoundAssertion(35, false, ExactLpSide(ExactLpNumber.of(12L)), 1L, 0)
+        val first = LpBoundAssertion(2, false, ExactLpSide(ExactLpNumber.of(11L)), 2L, 0)
+        val parent = LpExactState(source, listOf(shared, first))
+        assertEquals(2, assertNotNull(parent.conflict).column)
+
+        val replaced = listOf(
+            shared,
+            LpBoundAssertion(2, false, ExactLpSide(ExactLpNumber.of(4L)), 3L, 0),
+            LpBoundAssertion(35, true, ExactLpSide(ExactLpNumber.of(9L)), 4L, 0),
+        )
+        val incremental = LpExactState(source, replaced, previous = parent)
+        val fresh = LpExactState(source, replaced)
+
+        assertTrue(fresh.fullAuthorityEquals(incremental))
+        assertEquals(35, assertNotNull(incremental.conflict).column)
+        assertEquals(fresh.conflict, incremental.conflict)
+        assertEquals(ExactLpNumber.of(4L), incremental.activeSide(2, false)?.side?.number)
+        assertEquals(ExactLpNumber.of(11L), parent.activeSide(2, false)?.side?.number)
+    }
+
+    @Test
+    fun `assertion trail boundaries preserve order across appends and truncations`() {
+        val source = exactModel(List(4) { exactColumn() })
+        val trail = LpBoundTrail(source)
+        val checkpoints = LinkedHashMap<Int, LpExactState>()
+
+        for (index in 0 until 1030) {
+            if (index == 0 || index == 31 || index == 32 || index == 33 || index == 1023 || index == 1024) {
+                assertTrue(trail.push())
+            }
+            val col = index and 3
+            val bound = ExactLpNumber.of((index / 4).toLong())
+            assertTrue(trail.assertBound(col, false, ExactLpSide(bound), index.toLong()))
+            if (index + 1 in listOf(32, 33, 1024, 1025, 1030)) {
+                checkpoints[index + 1] = trail.state
+            }
+        }
+
+        for ((expectedSize, snapshot) in checkpoints) {
+            assertEquals(expectedSize, snapshot.assertions.size)
+            assertEquals((expectedSize - 1).toLong(), snapshot.assertions.last().witness)
+            assertEquals(0L, snapshot.assertions.first().witness)
+        }
+
+        assertTrue(trail.pop(5))
+        assertEquals(1024, trail.state.assertions.size)
+        assertTrue(trail.pop(2))
+        assertEquals(32, trail.state.assertions.size)
+        assertEquals(31L, trail.state.assertions.last().witness)
+        assertTrue(trail.pop(0))
+        assertTrue(trail.state.assertions.isEmpty())
+        assertNull(trail.state.activeSide(0, false))
+        assertEquals(1030, checkpoints.getValue(1030).assertions.size)
+    }
 }
