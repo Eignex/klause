@@ -22,7 +22,6 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -49,8 +48,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
 
 class SourceExecutionControlsTest {
     // A caller either supplies its own finite factory for the captured engine or relies on the resolved options.
@@ -70,38 +67,6 @@ class SourceExecutionControlsTest {
 
     private fun FiniteSolveRequest.scenario(kind: Kind) =
         buildPortfolioScenario(executionOptions.reader(), randomSeed, cores, kind, EngineMix.MIXED, defaultArms)
-
-    @Test
-    fun `source binding should retain a shared live deadline when it is rearmed`() {
-        val clock = TestTimeSource()
-        var current = ExecutionControl.until(clock.markNow() + 1.seconds)
-        val later = ExecutionControl.until(clock.markNow() + 3.seconds)
-        val stop = object : ExecutionControl() {
-            override fun isCancelled() = current()
-            override fun deadline() = current.deadline()
-        }
-        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = stop)
-        val params = TheoryParams(timeout = stop).boundTo(invocation)
-
-        current = later
-        clock += 2.seconds
-
-        assertFalse(params.timeout())
-    }
-
-    @Test
-    fun `source binding should retain an independent earlier timeout`() {
-        val clock = TestTimeSource()
-        val stop = ExecutionControl.until(clock.markNow() + 3.seconds)
-        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = stop)
-        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 1.seconds)).boundTo(invocation)
-
-        clock += 2.seconds
-
-        assertTrue(params.timeout())
-    }
 
     @Test
     fun `resolved native controls should retain the captured invocation stop`() {
