@@ -23,7 +23,6 @@ import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.cos
