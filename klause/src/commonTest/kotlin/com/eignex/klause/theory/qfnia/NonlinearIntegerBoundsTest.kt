@@ -1,10 +1,6 @@
 package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.integerSource
-import com.eignex.klause.ir.NonlinearIntegerProblem
-import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -30,7 +26,7 @@ class NonlinearIntegerBoundsTest {
             "(< $endpoint n)" to above,
         )
         for ((atom, expected) in cases) {
-            val source = problem("(declare-const n Int) (assert $atom)")
+            val source = integerProblem("(declare-const n Int) (assert $atom)")
 
             val bounds = source.integerBounds(PolynomialCondition(), PolynomialArithmetic())
 
@@ -51,7 +47,7 @@ class NonlinearIntegerBoundsTest {
             "(>= n (/ (- 3) 2))" to PolynomialCondition(lower = mapOf(0 to BigFraction.MINUS_ONE)),
         )
         for ((atom, expected) in cases) {
-            val source = problem("(declare-const n Int) (assert $atom)")
+            val source = integerProblem("(declare-const n Int) (assert $atom)")
 
             val bounds = source.integerBounds(PolynomialCondition(), PolynomialArithmetic())
 
@@ -61,7 +57,7 @@ class NonlinearIntegerBoundsTest {
 
     @Test
     fun `fractional integer equality should produce an empty exact intersection`() {
-        val source = problem("(declare-const n Int) (assert (= n (/ (- 3) 2)))")
+        val source = integerProblem("(declare-const n Int) (assert (= n (/ (- 3) 2)))")
 
         val bounds = source.integerBounds(PolynomialCondition(), PolynomialArithmetic())
 
@@ -76,7 +72,7 @@ class NonlinearIntegerBoundsTest {
 
     @Test
     fun `rounding conditioned integer windows should preserve original real and Boolean identities`() {
-        val source = problem("(declare-const r Real) (declare-const n Int) (declare-const b Bool) (assert b)")
+        val source = integerProblem("(declare-const r Real) (declare-const n Int) (declare-const b Bool) (assert b)")
         val fraction = BigFraction.of(bigIntOf(-3), bigIntOf(2))
         val condition = PolynomialCondition(
             bools = mapOf(0 to true),
@@ -99,7 +95,7 @@ class NonlinearIntegerBoundsTest {
 
     @Test
     fun `Boolean alternatives should supply no unconditional integer bound`() {
-        val source = problem(
+        val source = integerProblem(
             "(declare-const n Int) (declare-const b Bool) " +
                 "(assert (or (and b (< n 0)) (and (not b) (> n 0))))",
         )
@@ -112,7 +108,7 @@ class NonlinearIntegerBoundsTest {
 
     @Test
     fun `replacement condition should not retain integer windows from an earlier call`() {
-        val source = problem("(declare-const n Int) (assert (distinct n 0))")
+        val source = integerProblem("(declare-const n Int) (assert (distinct n 0))")
         val narrow = PolynomialCondition(lower = mapOf(0 to BigFraction.ONE))
         source.integerBounds(narrow, PolynomialArithmetic())
         val widened = PolynomialCondition(upper = mapOf(0 to BigFraction.ZERO))
@@ -120,10 +116,5 @@ class NonlinearIntegerBoundsTest {
         val bounds = source.integerBounds(widened, PolynomialArithmetic())
 
         assertEquals(widened, bounds)
-    }
-
-    private fun problem(text: String): NonlinearIntegerProblem {
-        val parsed = SmtLibPolynomial.parse(text, allowIntegers = true)
-        return parsed.integerSource(defaultIrSemantics)
     }
 }

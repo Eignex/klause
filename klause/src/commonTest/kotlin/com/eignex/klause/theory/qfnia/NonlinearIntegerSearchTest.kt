@@ -1,8 +1,5 @@
 package com.eignex.klause.theory.qfnia
 
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.integerSource
-import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -16,12 +13,10 @@ import kotlin.test.assertTrue
 class NonlinearIntegerSearchTest {
     @Test
     fun `search should discover exact integer witnesses outside machine words`() {
-        val source = SmtLibPolynomial.parse(
+        val problem = integerProblem(
             "(declare-const x Int) (assert (= x 100000000000000000000)) " +
                 "(assert (= (* x x) 10000000000000000000000000000000000000000))",
-            allowIntegers = true,
         )
-        val problem = source.integerSource(defaultIrSemantics)
 
         val execution = solveNonlinearIntegers(
             problem,
@@ -36,8 +31,7 @@ class NonlinearIntegerSearchTest {
 
     @Test
     fun `unsatisfiable integer candidate exhaustion should never refute an open source`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
-        val problem = source.integerSource(defaultIrSemantics)
+        val problem = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
 
         val execution = solveNonlinearIntegers(problem, NonlinearIntegerParams(maximumCandidates = 2))
 
@@ -47,11 +41,7 @@ class NonlinearIntegerSearchTest {
 
     @Test
     fun `heuristic strategies should search checked integer candidates`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Int) (assert (= (* x x) 4))",
-            allowIntegers = true,
-        )
-        val problem = source.integerSource(defaultIrSemantics)
+        val problem = integerProblem("(declare-const x Int) (assert (= (* x x) 4))")
 
         for (strategy in listOf(NonlinearIntegerStrategy.LOCAL_SEARCH, NonlinearIntegerStrategy.ALNS)) {
             val execution = solveNonlinearIntegers(
@@ -70,12 +60,9 @@ class NonlinearIntegerSearchTest {
 
     @Test
     fun `mixed source completion should preserve exact irrational real witnesses`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (declare-const x Real) (assert (= n 2)) " +
-                "(assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
+        val problem = integerProblem(
+            "(declare-const n Int) (declare-const x Real) (assert (= n 2)) (assert (= (* x x) (to_real n)))",
         )
-        val problem = source.integerSource(defaultIrSemantics)
 
         val execution = solveNonlinearIntegers(
             problem,
@@ -91,8 +78,7 @@ class NonlinearIntegerSearchTest {
 
     @Test
     fun `certified real refutation should terminate search and heuristic strategies`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x) (- 1)))", allowIntegers = true)
-        val problem = source.integerSource(defaultIrSemantics)
+        val problem = integerProblem("(declare-const x Int) (assert (= (* x x) (- 1)))")
 
         val search = solveNonlinearIntegers(problem, NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH))
         val heuristic = solveNonlinearIntegers(
@@ -109,8 +95,7 @@ class NonlinearIntegerSearchTest {
 
     @Test
     fun `one work allowance should cover candidate completion and original source checking`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
-        val problem = source.integerSource(defaultIrSemantics)
+        val problem = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
         var charged = 0L
         val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
 
