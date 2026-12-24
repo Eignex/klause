@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.model.PbOp
@@ -64,5 +65,24 @@ class PseudoBooleanTest {
         val hash = runCatching { factor.remapStructuralHash(coloring) }
 
         assertTrue(hash.isSuccess)
+    }
+
+    @Test
+    fun `structural reduction should rewrite unit weight clause shapes to clauses`() {
+        val x0 = Lit.make(0, true)
+        val nx1 = Lit.make(1, false)
+        val cases = listOf(
+            PseudoBoolean(longArrayOf(1, 1), intArrayOf(x0, nx1), PbOp.GE, 1) to listOf(x0, nx1),
+            PseudoBoolean(longArrayOf(1, 1), intArrayOf(x0, nx1), PbOp.LE, 1) to
+                listOf(Lit.negate(x0), Lit.negate(nx1)),
+            PseudoBoolean(longArrayOf(1), intArrayOf(x0), PbOp.EQ, 1) to listOf(x0),
+            PseudoBoolean(longArrayOf(1), intArrayOf(x0), PbOp.EQ, 0) to listOf(Lit.negate(x0)),
+        )
+
+        for ((factor, expected) in cases) {
+            val rewrite = assertIs<FactorReduction.Rewrite>(factor.structuralReduce(emptyArray()))
+            val clause = assertIs<Clause>(rewrite.replacement.single())
+            assertEquals(expected, clause.literals.toList())
+        }
     }
 }

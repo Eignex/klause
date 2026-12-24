@@ -68,9 +68,8 @@ class OpbTest {
     @Test
     fun `a terminator glued to the preceding token should be accepted`() {
         val out = prepare("+1 x1 +1 x2 >= 1;")
-        val pb = out.problem.factors[0] as PseudoBoolean
-        assertEquals(PbOp.GE, pb.op)
-        assertEquals(1L, pb.bound)
+        val clause = assertIs<Clause>(out.problem.factors.single())
+        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true)), clause.literals)
     }
 
     @Test
@@ -173,15 +172,14 @@ class OpbTest {
     fun `a product term should reify to an and indicator during preparation`() {
         val out = prepare("+1 x1 x2 >= 1 ;")
         assertEquals(3, out.problem.numBoolVars)
-        val pb = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
-        assertEquals(listOf(Lit.make(2, true)), pb.literals.toList())
-        assertEquals(listOf(1L), pb.weights.toList())
-        assertEquals(3, out.problem.factors.filterIsInstance<Clause>().size)
+        val clauses = out.problem.factors.filterIsInstance<Clause>()
+        assertEquals(4, clauses.size)
+        assertEquals(listOf(Lit.make(2, true)), clauses.last().literals.toList())
     }
 
     @Test
     fun `equal products should share one indicator`() {
-        val out = prepare("+1 x1 x2 +1 x2 x1 >= 1 ;")
+        val out = prepare("+1 x1 x2 +1 x2 x1 >= 2 ;")
         assertEquals(3, out.problem.numBoolVars)
         assertEquals(3, out.problem.factors.filterIsInstance<Clause>().size)
         val pb = out.problem.factors.filterIsInstance<PseudoBoolean>().single()

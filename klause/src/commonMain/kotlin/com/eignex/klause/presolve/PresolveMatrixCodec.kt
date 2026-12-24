@@ -603,7 +603,11 @@ internal object PresolveMatrixCodec {
             val lo = if (hasLower) lower.coerceAtLeast(0L) else 0L
             val hi = if (hasUpper) upper.coerceAtMost(n.toLong()) else n.toLong()
             if (lo in 0L..n.toLong() && hi in lo..n.toLong()) {
-                return listOf(Cardinality(lits, lo.toInt(), hi.toInt()))
+                return when {
+                    lo == 1L && hi == n.toLong() -> listOf(Clause(lits))
+                    lo == 0L && hi == n.toLong() - 1L -> listOf(Clause(IntArray(n) { Lit.negate(lits[it]) }))
+                    else -> listOf(Cardinality(lits, lo.toInt(), hi.toInt()))
+                }
             }
         }
         if (allUnit && hasLower && hasUpper && lower in 0L..n.toLong() && upper in lower..n.toLong()) {

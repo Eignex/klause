@@ -21,8 +21,8 @@ import com.eignex.klause.stats.ProblemProfile
 // What an arm needs from a model to do anything its siblings do not. A curated pool builds an arm only on
 // a model that offers all of them, and gives the slot to the next arm in its order.
 internal sealed interface ArmNeed {
-    // A pure clausal model, whose propagation and explanations stay Boolean.
-    data object Clausal : ArmNeed
+    // A pure Boolean model, whose propagation and explanations stay Boolean.
+    data object PureBoolean : ArmNeed
 
     // The arm steers by the objective, so on a satisfaction model it is a copy of its base arm.
     data object Objective : ArmNeed
@@ -56,7 +56,8 @@ internal class ProblemFacts(
     private val relaxations = HashMap<LpEmphasis, Boolean>()
 
     fun offers(need: ArmNeed): Boolean = when (need) {
-        ArmNeed.Clausal -> profile.problemClass == ProblemClass.Sat
+        ArmNeed.PureBoolean -> profile.problemClass == ProblemClass.Sat ||
+            profile.problemClass == ProblemClass.PseudoBoolean
         ArmNeed.Objective -> profile.optimizing
         ArmNeed.LinearObjective -> linearObjective
         ArmNeed.BooleanObjective -> booleanObjective

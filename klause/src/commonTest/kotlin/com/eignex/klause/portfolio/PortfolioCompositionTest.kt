@@ -622,4 +622,16 @@ class PortfolioCompositionTest {
 
         assertEquals(3, arms.size)
     }
+
+    @Test
+    fun `pseudo Boolean satisfaction should seat a pure CDCL arm alongside cutting planes`() {
+        val facts = ProblemFacts.assumed(Kind.CSP, ProblemClass.PseudoBoolean)
+        val scenario = PortfolioScenario.sequential(Kind.CSP)
+
+        val btArms = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
+        val pureCdcl = btArms.single { it.label == "clausal-balanced" }
+
+        assertEquals(false, pureCdcl.recipe.build(1L, null).pbLearning)
+        assertTrue(btArms.any { it.label == "satOptimized" && it.recipe.build(1L, null).pbLearning == null })
+    }
 }

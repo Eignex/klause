@@ -16,6 +16,7 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
@@ -95,9 +96,9 @@ class PseudoBoolean private constructor(
     private fun remapTerms(mapping: VarRemap): PseudoBooleanTerms =
         (authoredTerms ?: PseudoBooleanTerms(literals, constants)).remap(mapping)
 
-    // Unit weights make the row a `Cardinality`, sharing its counting propagator and dedup. A vacuous bound
-    // drops the factor; an infeasible one is left to propagation. Mixed-polarity literals carry over since
-    // `Cardinality` counts literals, not variables.
+    // Unit weights make the row a `Clause` (when one literal suffices or must be false) or a `Cardinality`,
+    // sharing its counting propagator and dedup. A vacuous bound drops the factor; an infeasible one is left to
+    // propagation. Mixed-polarity literals carry over since both `Clause` and `Cardinality` operate on literals.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
         val c = integerConstants ?: return Unchanged
         if ((0 until size).any { c.coeff(it) != 1L }) return Unchanged
@@ -110,6 +111,8 @@ class PseudoBoolean private constructor(
                 // infeasible; leave to propagation
                 bound < 0 -> Unchanged
 
+                bound == n.toLong() - 1L -> Rewrite(listOf(Clause(IntArray(n) { Lit.negate(literals[it]) })))
+
                 else -> Rewrite(listOf(Cardinality(literals, min = 0, max = bound.toInt())))
             }
 
@@ -120,13 +123,16 @@ class PseudoBoolean private constructor(
                 // infeasible
                 bound > n -> Unchanged
 
+                bound == 1L -> Rewrite(listOf(Clause(literals)))
+
                 else -> Rewrite(listOf(Cardinality(literals, min = bound.toInt(), max = n)))
             }
 
-            PbOp.EQ -> if (bound in 0..n.toLong()) {
-                Rewrite(listOf(Cardinality(literals, min = bound.toInt(), max = bound.toInt())))
-            } else {
-                Unchanged // infeasible
+            PbOp.EQ -> when {
+                bound !in 0..n.toLong() -> Unchanged // infeasible
+                n == 1 && bound == 1L -> Rewrite(listOf(Clause(literals)))
+                n == 1 && bound == 0L -> Rewrite(listOf(Clause(intArrayOf(Lit.negate(literals[0])))))
+                else -> Rewrite(listOf(Cardinality(literals, min = bound.toInt(), max = bound.toInt())))
             }
         }
     }
