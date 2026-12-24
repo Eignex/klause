@@ -48,16 +48,9 @@ class ContinuousProductEncoderTest {
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
-        val replacement = FactorProjectionProviders(
-            encoder = EncoderProvider { view, target ->
-                val selected = BuiltInEncoderProvider.select(view, target)
-                if (view !is Product || !view.isReal || target != EncodingTarget.LINEAR) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { projected, encoding -> selected.install(projected, encoding) }
-                }
-            },
-        )
+        val replacement = wrappedEncoders(
+            { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
+        ) { selected, projected, encoding -> selected.install(projected, encoding) }
         for (providers in listOf(FactorProjectionProviders.Default, replacement)) {
             LeafRealSolver(source.bake(providers), null).use { owner ->
                 val first = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))

@@ -16,11 +16,8 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.Encoder
-import com.eignex.klause.theory.EncoderProvider
+import com.eignex.klause.theory.wrappedEncoders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,19 +38,13 @@ class PreparedSourcePlanObjectiveBindingTest {
         )
         var installations = 0
         var stopped = false
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(selected.support) { view, encoding ->
-                        installations++
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { _, _, selected -> selected.enforcesSource },
+            support = { it.support },
+        ) { selected, view, encoding ->
+            installations++
+            selected.install(view, encoding)
+        }
         val plan = source.prepareExecutionPlan(providers, cancellation = ExecutionControl { stopped })
         val preparedInstallations = installations
         val objective = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)

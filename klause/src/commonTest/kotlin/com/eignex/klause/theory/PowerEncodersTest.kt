@@ -134,29 +134,23 @@ class PowerEncodersTest {
                 "constraint float_pow(x, 3.0, y); constraint float_eq(y, 8.0); solve satisfy;",
             exactFloats = true,
         ).problem
-        val fallback = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                if (factor !is Power || target != EncodingTarget.POLYNOMIAL) {
-                    BuiltInEncoderProvider.select(factor, target)
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        view as Power
-                        val base = encoding.real((view.base as Power.Coordinate.Real).id)
-                        val output = encoding.real((view.result as Power.Coordinate.Real).id)
-                        encoding.polynomial(
-                            PolynomialRealFormula.Atom(
-                                PolynomialExpression.Product(
-                                    listOf(base, PolynomialExpression.Product(listOf(base, base))),
-                                ),
-                                PolynomialRelation.EQ,
-                                output,
-                            ),
-                        )
-                        null
-                    }
-                }
-            },
-        )
+        val fallback = replacedEncoders(
+            { factor, target -> factor is Power && target == EncodingTarget.POLYNOMIAL },
+        ) { view, encoding ->
+            view as Power
+            val base = encoding.real((view.base as Power.Coordinate.Real).id)
+            val output = encoding.real((view.result as Power.Coordinate.Real).id)
+            encoding.polynomial(
+                PolynomialRealFormula.Atom(
+                    PolynomialExpression.Product(
+                        listOf(base, PolynomialExpression.Product(listOf(base, base))),
+                    ),
+                    PolynomialRelation.EQ,
+                    output,
+                ),
+            )
+            null
+        }
         for (providers in listOf(FactorProjectionProviders.Default, fallback)) {
             val model = assertNotNull(source.prepareExecutionPlan(providers).polynomialModel)
             val attribution = model.encodingAttributions.first()

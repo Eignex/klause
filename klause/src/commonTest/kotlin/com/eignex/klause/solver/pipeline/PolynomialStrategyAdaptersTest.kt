@@ -8,21 +8,18 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -150,14 +147,7 @@ class PolynomialStrategyAdaptersTest {
                 if (factor !== clause) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original clause is checked at complete points.",
-                    ) {
-                        opened++
-                        NoPropagator
-                    }
+                    inertPropagation("The original clause is checked at complete points.") { opened++ }
                 }
             },
         )
