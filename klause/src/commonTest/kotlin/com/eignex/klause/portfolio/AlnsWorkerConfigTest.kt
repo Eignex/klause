@@ -18,18 +18,7 @@ class AlnsWorkerConfigTest {
     fun `inner search should initialize shared definitions before spending moves`() {
         val problem = intProblem(Product(0, 1, 2), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 9)).bake()
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
-        val worker = AlnsWorkerConfig().materialize(
-            problem,
-            index = 0,
-            armId = 0,
-            seed = 0L,
-            lsLambda = 1.0,
-            objective = null,
-            lsObjective = null,
-            definitionalSweep = sweep,
-            onEvent = null,
-            pools = null,
-        )
+        val worker = AlnsWorkerConfig().materializeAlone(problem, definitionalSweep = sweep)
         try {
             val result = assertIs<SolveResult.Sat>(worker.solve(ExecutionControl.Never, maxInstructions = 1))
 

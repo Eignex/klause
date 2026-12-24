@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
@@ -42,24 +43,25 @@ class WeightedClauseWorkersTest {
         ).attachment.weightedClauses,
     )
 
-    @Test
-    fun `weighted ALNS publishes extended incumbents to shared solutions pool`() {
-        val source = prepareSource()
-        val hard = source.problem.bake()
-        val exchange = IncumbentExchange.minimizing<Sample>()
-        var relaxation: WeightedClauseRelaxation? = null
-        val workers = WeightedClauseWorkers(
+    private fun workers(source: WeightedClauseSource, completePools: (WeightedClauseRelaxation) -> SharedPools) =
+        WeightedClauseWorkers(
             source,
-            hard,
+            source.problem.bake(),
             PortfolioScenario(kind = Kind.COP, arms = 1, engine = EngineMix.MIXED, cores = 1),
             hasCompletePeers = true,
             cancellation = ExecutionControl.Never,
-        ) { view ->
+            completePools = completePools,
+        )
+
+    private fun assertPublishesExtendedIncumbents(config: WorkerConfig) {
+        val exchange = IncumbentExchange.minimizing<Sample>()
+        var relaxation: WeightedClauseRelaxation? = null
+        val workers = workers(prepareSource()) { view ->
             relaxation = view
             SharedPools(clauses = null, cuts = null, solutions = exchange)
         }
 
-        val worker = workers.materialize(AlnsWorkerConfig(), index = 0, armId = 0, seed = 1L, lsLambda = 1.0, null)
+        val worker = workers.materialize(config, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, onEvent = null)
         try {
             val found = assertNotNull(
                 worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 200L)
@@ -79,17 +81,15 @@ class WeightedClauseWorkersTest {
     }
 
     @Test
+    fun `weighted ALNS publishes extended incumbents to shared solutions pool`() {
+        assertPublishesExtendedIncumbents(AlnsWorkerConfig())
+    }
+
+    @Test
     fun `weighted ALNS adopts a better extended incumbent from shared solutions pool`() {
         val source = prepareSource()
-        val hard = source.problem.bake()
         val exchange = IncumbentExchange.minimizing<Sample>()
-        val workers = WeightedClauseWorkers(
-            source,
-            hard,
-            PortfolioScenario(kind = Kind.COP, arms = 1, engine = EngineMix.MIXED, cores = 1),
-            hasCompletePeers = true,
-            cancellation = ExecutionControl.Never,
-        ) { view ->
+        val workers = workers(source) { view ->
             val optimalSource = Sample(booleanArrayOf(false, true, false, true, false), LongArray(0))
             val extended = assertNotNull(view.extend(optimalSource, ExecutionControl.Never))
             exchange.offer(extended, 2.0)
@@ -116,51 +116,11 @@ class WeightedClauseWorkersTest {
 
     @Test
     fun `weighted local search publishes extended incumbents to shared solutions pool`() {
-        val source = prepareSource()
-        val hard = source.problem.bake()
-        val exchange = IncumbentExchange.minimizing<Sample>()
-        var relaxation: WeightedClauseRelaxation? = null
-        val workers = WeightedClauseWorkers(
-            source,
-            hard,
-            PortfolioScenario(kind = Kind.COP, arms = 1, engine = EngineMix.MIXED, cores = 1),
-            hasCompletePeers = true,
-            cancellation = ExecutionControl.Never,
-        ) { view ->
-            relaxation = view
-            SharedPools(clauses = null, cuts = null, solutions = exchange)
-        }
-
-        val worker = workers.materialize(
-            LocalSearchWorkerConfig.byLabel("cbls/fixed"),
-            index = 0,
-            armId = 0,
-            seed = 1L,
-            lsLambda = 1.0,
-            onEvent = null,
-        )
-        try {
-            val found = assertNotNull(
-                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 200L)
-                    .filterIsInstance<MinimizeResult.WithSample>()
-                    .lastOrNull(),
-            )
-            val view = assertNotNull(relaxation)
-            val pooled = assertNotNull(exchange.current())
-            assertEquals(view.problem.numBoolVars, pooled.assignment.numBoolVars)
-            assertEquals(
-                workers.objective.evaluateExact(found.sample),
-                view.objective.evaluateExact(pooled.assignment),
-            )
-        } finally {
-            worker.close()
-        }
+        assertPublishesExtendedIncumbents(LocalSearchWorkerConfig.byLabel("cbls/fixed"))
     }
 
     @Test
     fun `projected weighted backtrack worker activates cutoff row from canonical shared incumbent`() {
-        val source = prepareSource()
-        val hard = source.problem.bake()
         var observed: PropagationSession? = null
         val values = ArrayList<Boolean?>()
         val attempts = object : SearchBranchAttemptObserver {
@@ -174,13 +134,7 @@ class WeightedClauseWorkersTest {
                 observed = session
             }
         }
-        val workers = WeightedClauseWorkers(
-            source,
-            hard,
-            PortfolioScenario(kind = Kind.COP, arms = 1, engine = EngineMix.MIXED, cores = 1),
-            hasCompletePeers = true,
-            cancellation = ExecutionControl.Never,
-        ) { _ ->
+        val workers = workers(prepareSource()) { _ ->
             SharedPools(clauses = null, cuts = null, solutions = IncumbentExchange.minimizing())
         }
         val recipe = BacktrackWorkerConfig.ofParams(

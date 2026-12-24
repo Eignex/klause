@@ -178,18 +178,7 @@ class BacktrackWorkerConfigTest {
 
     private fun signalsOf(recipe: BacktrackRecipe, objective: LinearObjective?, pools: SharedPools): Set<Signal> {
         val problem = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 1, max = 3)).bake()
-        return BacktrackWorkerConfig(recipe).materialize(
-            problem,
-            index = 0,
-            armId = 0,
-            seed = 0L,
-            lsLambda = 1.0,
-            objective = objective,
-            lsObjective = null,
-            definitionalSweep = null,
-            onEvent = null,
-            pools = pools,
-        ).use { it.signals }
+        return BacktrackWorkerConfig(recipe).materializeAlone(problem, objective, pools).use { it.signals }
     }
 
     private fun allPools() = SharedPools(
@@ -241,18 +230,9 @@ class BacktrackWorkerConfigTest {
     @Test
     fun `a materialized arm should record the clause traffic of its search`() {
         val problem = boolProblem(6, Cardinality(IntArray(6) { Lit.make(it, true) }, min = 3, max = 6)).bake()
-        val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materialize(
-            problem,
-            index = 0,
-            armId = 0,
-            seed = 0L,
-            lsLambda = 1.0,
-            objective = LinearObjective(boolWeights = longArrayOf(4L, 1L, 6L, 2L, 5L, 3L)),
-            lsObjective = null,
-            definitionalSweep = null,
-            onEvent = null,
-            pools = allPools(),
-        )
+        val objective = LinearObjective(boolWeights = longArrayOf(4L, 1L, 6L, 2L, 5L, 3L))
+        val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven"))
+            .materializeAlone(problem, objective, allPools())
 
         worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
@@ -271,11 +251,8 @@ class BacktrackWorkerConfigTest {
             ).bake()
             val pool = SharedClausePool(measureMemory = true)
             pool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
-            val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materialize(
-                problem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
-                objective = objective,
-                lsObjective = null, definitionalSweep = null, onEvent = null,
-                pools = SharedPools(clauses = pool, cuts = null, bounds = null, varBounds = null),
+            val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materializeAlone(
+                problem, objective, SharedPools(clauses = pool, cuts = null, bounds = null, varBounds = null),
             )
 
             worker.use {
@@ -318,14 +295,8 @@ class BacktrackWorkerConfigTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
         val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-default"))
 
-        val linearWorker = config.materialize(
-            linearProblem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
-            objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null, pools = allPools(),
-        )
-        val globalWorker = config.materialize(
-            globalProblem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
-            objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null, pools = allPools(),
-        )
+        val linearWorker = config.materializeAlone(linearProblem, objective, allPools())
+        val globalWorker = config.materializeAlone(globalProblem, objective, allPools())
 
         val linearResult = linearWorker.use {
             it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()

@@ -35,17 +35,8 @@ class LocalSearchWorkerConfigTest : RuntimeInitializedTest() {
         exchange: IncumbentExchange<Sample, Double>,
         seed: Long,
         budget: Long,
-    ): MinimizeResult = config.materialize(
-        problem(),
-        index = 0,
-        armId = 0,
-        seed = seed,
-        lsLambda = 1.0,
-        objective = objective,
-        lsObjective = null,
-        definitionalSweep = null,
-        onEvent = null,
-        pools = SharedPools(clauses = SharedClausePool(), cuts = null, solutions = exchange),
+    ): MinimizeResult = config.materializeAlone(
+        problem(), objective, SharedPools(clauses = SharedClausePool(), cuts = null, solutions = exchange), seed,
     ).use { worker ->
         worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = budget).last()
     }
@@ -83,10 +74,7 @@ class LocalSearchWorkerConfigTest : RuntimeInitializedTest() {
         )
 
         for (config in workers) {
-            val result = config.withNumericalLp().materialize(
-                working, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, objective = objective,
-                lsObjective = null, definitionalSweep = null, onEvent = null, pools = null,
-            ).use { worker ->
+            val result = config.withNumericalLp().materializeAlone(working, objective, seed = 1L).use { worker ->
                 worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 10L).last()
             }
 

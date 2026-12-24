@@ -67,18 +67,8 @@ class PortfolioTest {
         val problem = Problem(2, 0, emptyArray(), listOf(clause)).bake()
         val projection = checkNotNull(PropagationProblem.forNativeWorkers(problem))
         val seed = projection.nativeWatchSeed()
-        val worker = AlnsWorkerConfig(nodeBudget = NodeBudget(10)).materialize(
-            problem,
-            index = 0,
-            armId = 0,
-            seed = 0L,
-            lsLambda = 1.0,
-            objective = null,
-            lsObjective = null,
-            definitionalSweep = null,
-            onEvent = null,
-            pools = SharedPools(null, null, nativeProjection = projection),
-        )
+        val worker = AlnsWorkerConfig(nodeBudget = NodeBudget(10))
+            .materializeAlone(problem, pools = SharedPools(null, null, nativeProjection = projection))
 
         Portfolio.thompson(listOf(worker)).use { it.solve() }
 
@@ -119,26 +109,24 @@ class PortfolioTest {
         assertIs<SolveResult.Unsat>(Portfolio.thompson(btArms(problem, 2)).use { it.solve() })
     }
 
-    @Test
-    fun `sequential minimize should exhaust a small problem and prove the optimum`() {
-        // Optimum 3 at x=3, y=0.
+    // Optimum 3 at x=3, y=0.
+    private fun smallMinimizationArms(): List<PortfolioWorker> {
         val problem = intProblem(
             Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
             IntDomain(0, 5), IntDomain(0, 5),
         )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
-        val r = Portfolio.thompson(btArms(problem, 3, obj)).use { it.minimize() }
+        return btArms(problem, 3, LinearObjective(intCoefficients = longArrayOf(1L, 2L)))
+    }
+
+    @Test
+    fun `sequential minimize should exhaust a small problem and prove the optimum`() {
+        val r = Portfolio.thompson(smallMinimizationArms()).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
     }
 
     @Test
     fun `any kumulant policy should also prove the optimum`() {
-        val problem = intProblem(
-            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            IntDomain(0, 5), IntDomain(0, 5),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
-        val arms = btArms(problem, 3, obj)
+        val arms = smallMinimizationArms()
         val r = Portfolio(arms, MultiArmedBandit(arms.size, UCB1(), Random(0))).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
     }

@@ -61,9 +61,8 @@ class CoreGuidedWorkerConfigTest {
                 cancelled = true
             })
         }
-        val worker = BacktrackWorkerConfig(recipe).withCoreRefinement(CoreRefinementMode.REASONS).materialize(
-            problem, 0, 0, 3L, 1.0, objective, null, null, null, null,
-        )
+        val worker = BacktrackWorkerConfig(recipe).withCoreRefinement(CoreRefinementMode.REASONS)
+            .materializeAlone(problem, objective, seed = 3L)
 
         worker.use {
             requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY },
@@ -97,9 +96,7 @@ class CoreGuidedWorkerConfigTest {
                 if (it == 1.0) cancelled = true
             })
         }
-        val worker = BacktrackWorkerConfig(recipe).materialize(
-            source.bake(), 0, 0, 3L, 1.0, objective, null, null, null, null,
-        )
+        val worker = BacktrackWorkerConfig(recipe).materializeAlone(source.bake(), objective, seed = 3L)
         val handle = requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never))
 
         val paused = handle.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1) { error("unfinished core") }
@@ -125,9 +122,8 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(9_007_199_254_740_995L))
         val model = ModelIdentity.of(problem, objective)
         val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val worker = BacktrackWorkerConfig.byLabel("core-guided").materialize(
-            problem, 0, 0, 3L, 1.0, objective, null, null, null, null,
-        ).let { it.bindSource(SourceWorkerBinding(invocation, provesResults = it.permitsSourceProofs)) }
+        val worker = BacktrackWorkerConfig.byLabel("core-guided").materializeAlone(problem, objective, seed = 3L)
+            .let { it.bindSource(SourceWorkerBinding(invocation, provesResults = it.permitsSourceProofs)) }
         val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(invocation)
         val handle = requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never))
         val result = assertIs<MinimizeResult.Optimal>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -147,9 +143,8 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(5))
         val model = ModelIdentity.of(problem, objective)
         val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val worker = CoreGuidedWorkerConfig().materialize(
-            problem, 0, 0, 3L, 1.0, objective, null, null, null, null,
-        ).let { it.bindSource(SourceWorkerBinding(invocation, provesResults = it.permitsSourceProofs)) }
+        val worker = CoreGuidedWorkerConfig().materializeAlone(problem, objective, seed = 3L)
+            .let { it.bindSource(SourceWorkerBinding(invocation, provesResults = it.permitsSourceProofs)) }
         val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(invocation)
         val handle = requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never))
         val result = assertIs<MinimizeResult.Optimal>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
