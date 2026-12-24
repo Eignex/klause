@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.opb
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -21,6 +22,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -113,8 +115,12 @@ internal object OpbDecoder {
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
             builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
-                if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound, retainHardConstants)
-                else ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
+                if (sat == null) {
+                    hardUnitClauseOrNull(signedWeights, literals, relation.op, bound)
+                        ?: PseudoBoolean(signedWeights, literals, relation.op, bound, retainHardConstants)
+                } else {
+                    ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
+                }
             } else {
                 val weights = if (terms is OpbTerms) {
                     Array(terms.size) { terms.coefficient(it) }
@@ -122,8 +128,12 @@ internal object OpbDecoder {
                     val iterator = terms.iterator()
                     Array(terms.size) { iterator.next().coefficient }
                 }
-                if (sat == null) PseudoBoolean(weights, literals, relation.op, relation.bound)
-                else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
+                if (sat == null) {
+                    hardUnitClauseOrNull(weights, literals, relation.op, relation.bound)
+                        ?: PseudoBoolean(weights, literals, relation.op, relation.bound)
+                } else {
+                    ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
+                }
             }
             if (sat != null) {
                 val cost = checkNotNull(softCost)
@@ -283,6 +293,35 @@ internal object OpbDecoder {
                 indicator
             }
         }
+    }
+
+    private fun hardUnitClauseOrNull(weights: LongArray, literals: IntArray, op: PbOp, bound: Long): Clause? =
+        hardUnitClauseOrNull(literals, op, bound) { weights[it] == 1L }
+
+    private fun hardUnitClauseOrNull(weights: Array<BigInt>, literals: IntArray, op: PbOp, bound: BigInt): Clause? =
+        if (bound.fitsLong()) hardUnitClauseOrNull(literals, op, bound.toLongExact()) { weights[it] == BIG_ONE }
+        else null
+
+    private inline fun hardUnitClauseOrNull(
+        literals: IntArray,
+        op: PbOp,
+        bound: Long,
+        isUnit: (Int) -> Boolean,
+    ): Clause? {
+        val n = literals.size
+        if (n == 0) return null
+        val positiveClause = when (op) {
+            PbOp.GE -> if (bound == 1L) true else return null
+            PbOp.LE -> if (bound == n.toLong() - 1L) false else return null
+            PbOp.EQ -> when {
+                n != 1 -> return null
+                bound == 1L -> true
+                bound == 0L -> false
+                else -> return null
+            }
+        }
+        for (i in 0 until n) if (!isUnit(i)) return null
+        return if (positiveClause) Clause(literals) else Clause(IntArray(n) { Lit.negate(literals[it]) })
     }
 
     // A loader owns a bounded cache of immutable numeric rows. Literal arrays stay with their factors.

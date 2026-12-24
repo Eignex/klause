@@ -57,6 +57,7 @@ class StructuralReductionTest {
     fun `clauses should leave Boolean global and custom rewrites available`() {
         for (source in listOf(true, false)) {
             val literals = intArrayOf(Lit.make(0, true), Lit.make(1, true))
+            val threeLiterals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))
             val clause = Clause(literals)
             val custom = object : Factor by clause, Propagator by clause.propagatorProjection() {
                 override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
@@ -65,13 +66,13 @@ class StructuralReductionTest {
             val factors = listOf(
                 clause,
                 Cardinality(literals, min = 0, max = 2),
-                PseudoBoolean(longArrayOf(1, 1), literals, PbOp.LE, 1),
+                PseudoBoolean(longArrayOf(1, 1, 1), threeLiterals, PbOp.LE, 1),
                 Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false),
                 custom,
                 clause,
             )
             val problem = BakedProblem(
-                2, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)), factors.toTypedArray(), alreadyFolded = true,
+                3, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)), factors.toTypedArray(), alreadyFolded = true,
             )
 
             val (matrix, result) = runStructural(problem, finite = !source)

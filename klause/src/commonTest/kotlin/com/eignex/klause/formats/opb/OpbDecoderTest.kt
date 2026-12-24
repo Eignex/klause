@@ -2,6 +2,7 @@ package com.eignex.klause.formats.opb
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
@@ -49,12 +50,39 @@ class OpbDecoderTest {
 
     @Test
     fun `hard rows with colliding coefficient hashes should keep distinct constants`() {
-        val text = "1 x1 >= 1 ; 4294967296 x2 >= 1 ;"
+        val text = "1 x1 >= 2 ; 4294967296 x2 >= 2 ;"
 
         val problem = assertIs<Problem>(prepareReady(Opb.parse(text)).attachment.originalSource)
         val rows = problem.factors.filterIsInstance<PseudoBoolean>()
 
         assertEquals(listOf(1L, 4294967296L), rows.map { it.coeff(0) })
+    }
+
+    @Test
+    fun `unit weight clause shaped hard rows should decode directly to clauses`() {
+        val text = """
+            +1 x1 +1 ~x2 >= 1 ;
+            +1 x1 +1 x2 <= 1 ;
+            +1 x3 = 1 ;
+            +1 x4 = 0 ;
+            +2 x1 +1 x2 >= 1 ;
+            [3] +1 x1 +1 x2 >= 1 ;
+        """.trimIndent()
+
+        val problem = assertIs<Problem>(prepareReady(Opb.parse(text)).attachment.originalSource)
+        val clauses = problem.factors.filterIsInstance<Clause>()
+
+        assertEquals(
+            listOf(
+                listOf(Lit.make(0, true), Lit.make(1, false)),
+                listOf(Lit.make(0, false), Lit.make(1, false)),
+                listOf(Lit.make(2, true)),
+                listOf(Lit.make(3, false)),
+            ),
+            clauses.map { it.literals.toList() },
+        )
+        assertEquals(1, problem.factors.filterIsInstance<PseudoBoolean>().size)
+        assertEquals(1, problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
     }
 
     @Test

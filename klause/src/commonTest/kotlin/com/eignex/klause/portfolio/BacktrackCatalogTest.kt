@@ -59,13 +59,27 @@ class BacktrackCatalogTest {
     }
 
     @Test
-    fun `non clausal models should exclude clause only recipes`() {
-        for (problemClass in listOf(ProblemClass.PseudoBoolean, ProblemClass.FiniteCp, ProblemClass.Continuous)) {
+    fun `pseudo Boolean models should rank a pure CDCL recipe behind the SAT guard`() {
+        for (kind in Kind.entries) {
+            val facts = ProblemFacts.assumed(kind, ProblemClass.PseudoBoolean)
+
+            val recipes = BacktrackCatalog.ranked(kind, facts)
+
+            assertEquals(listOf("satOptimized", "clausal-balanced"), recipes.take(2).map { it.label }, "$kind")
+            assertEquals(false, recipes[1].build(1L, null).pbLearning, "$kind")
+        }
+    }
+
+    @Test
+    fun `non Boolean models should exclude pure Boolean clausal recipes`() {
+        for (problemClass in listOf(
+            ProblemClass.FiniteCp, ProblemClass.MixedInteger, ProblemClass.Continuous, ProblemClass.Open,
+        )) {
             val facts = ProblemFacts.assumed(Kind.CSP, problemClass)
 
             val recipes = BacktrackCatalog.ranked(Kind.CSP, facts)
 
-            assertFalse(recipes.any { it.label.startsWith("clausal-") })
+            assertFalse(recipes.any { it.label.startsWith("clausal-") }, "$problemClass")
         }
     }
 

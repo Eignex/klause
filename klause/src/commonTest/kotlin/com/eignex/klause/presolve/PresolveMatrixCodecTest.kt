@@ -483,29 +483,41 @@ class PresolveMatrixCodecTest {
     }
 
     @Test
-    fun `unconditional unit weight boolean rows materialize as Cardinality`() {
+    fun `unconditional unit weight boolean rows materialize as Cardinality or Clause`() {
         val b0 = Lit.make(0, true)
         val b1 = Lit.make(1, true)
         val b2 = Lit.make(2, true)
+        val b3 = Lit.make(3, true)
         val problem = Problem.of(
-            numBoolVars = 4,
+            numBoolVars = 5,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                PseudoBoolean(longArrayOf(1L, 1L, 1L), intArrayOf(b0, b1, b2), PbOp.LE, 2L),
-                ReifiedCardinality(3, intArrayOf(b0, b1, b2), min = 0, max = 2),
+                PseudoBoolean(longArrayOf(1L, 1L, 1L, 1L), intArrayOf(b0, b1, b2, b3), PbOp.LE, 2L),
+                ReifiedCardinality(4, intArrayOf(b0, b1, b2, b3), min = 0, max = 2),
+                PseudoBoolean(longArrayOf(1L, 1L, 1L), intArrayOf(b0, b1, b3), PbOp.GE, 2L),
+                PseudoBoolean(longArrayOf(1L, 1L, 1L), intArrayOf(b0, b1, b3), PbOp.LE, 2L),
             ),
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.pinBool(4, true)
         matrix.pinBool(3, true)
-        matrix.pinBool(2, true)
         assertTrue(matrix.propagateFixedColumns())
 
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix, reuseUnmodifiedOrigins = false))
         val cards = materialized.factors.filterIsInstance<Cardinality>()
+        val clauses = materialized.factors.filterIsInstance<Clause>()
         assertEquals(2, cards.size)
+        assertEquals(2, clauses.size)
         assertTrue(materialized.factors.none { it is PseudoBoolean })
-        assertTrue(cards.all { it.min == 0 && it.max == 1 && it.literals.toList() == listOf(b0, b1) })
+        assertTrue(cards.all { it.min == 0 && it.max == 1 && it.literals.toList() == listOf(b0, b1, b2) })
+        assertEquals(
+            setOf(
+                listOf(b0, b1),
+                listOf(Lit.negate(b0), Lit.negate(b1)),
+            ),
+            clauses.map { it.literals.toList() }.toSet(),
+        )
     }
 
     @Test

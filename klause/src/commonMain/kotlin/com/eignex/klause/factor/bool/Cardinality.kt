@@ -13,6 +13,7 @@ import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -52,8 +53,13 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
 
     override fun remap(mapping: VarRemap): Factor = Cardinality(terms.remap(mapping), min, max)
 
-    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
-        if (min == 0 && max == terms.count) Rewrite(emptyList()) else Unchanged
+    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction = when {
+        min == 0 && max == terms.count -> Rewrite(emptyList())
+        min == 1 && max == terms.count && terms.distinct.isNotEmpty() -> Rewrite(listOf(Clause(terms.distinct)))
+        min == 0 && max == terms.count - 1 && terms.distinct.isNotEmpty() ->
+            Rewrite(listOf(Clause(IntArray(terms.distinct.size) { Lit.negate(terms.distinct[it]) })))
+        else -> Unchanged
+    }
 
     /** Exact linear view of both sides, with the multiplicity as the coefficient of each distinct literal. */
     override val linearForm: LinearForm = run {

@@ -196,11 +196,15 @@ object BacktrackCatalog {
 
     internal fun rankedArms(kind: Kind, facts: ProblemFacts): List<BacktrackArm> {
         val order = rankedArms(kind)
+        val problemClass = facts.profile.problemClass
         val ranked = when {
-            kind == Kind.CSP && facts.profile.problemClass == ProblemClass.Sat ->
+            kind == Kind.CSP && problemClass == ProblemClass.Sat ->
                 listOf(BacktrackArm.ClausalBalanced) + order.filter { it != BacktrackArm.ClausalBalanced }
-            facts.profile.problemClass == ProblemClass.Continuous ->
+            problemClass == ProblemClass.Continuous ->
                 listOf(BacktrackArm.LpDefault) + order.filter { it != BacktrackArm.LpDefault }
+            problemClass == ProblemClass.PseudoBoolean ->
+                listOf(BacktrackArm.SatOptimized, BacktrackArm.ClausalBalanced) +
+                    order.filter { it != BacktrackArm.SatOptimized && it != BacktrackArm.ClausalBalanced }
             else -> order
         }
         return ranked.filter { facts.eligibility(it.label, it.needs).admitted }
@@ -221,8 +225,8 @@ internal val BacktrackRecipe.arm: BacktrackArm? get() = origin as? BacktrackArm
 internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs: Set<ArmNeed> = emptySet()) :
     BacktrackRecipeOrigin {
     SatOptimized("satOptimized", ArmRole.LearningProof),
-    ClausalBalanced("clausal-balanced", ArmRole.LearningProof, setOf(ArmNeed.Clausal)),
-    ClausalStable("clausal-stable", ArmRole.LearningProof, setOf(ArmNeed.Clausal)),
+    ClausalBalanced("clausal-balanced", ArmRole.LearningProof, setOf(ArmNeed.PureBoolean)),
+    ClausalStable("clausal-stable", ArmRole.LearningProof, setOf(ArmNeed.PureBoolean)),
     ConflictDriven("conflictDriven", ArmRole.LearningProof),
     SupportAware("support-aware", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
     PropagationGuided("propagation-guided", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
