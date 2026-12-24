@@ -819,12 +819,16 @@ final enum class com.eignex.klause.solver.plan/FiniteEngine : kotlin/Enum<com.ei
     enum entry LOCAL_SEARCH // com.eignex.klause.solver.plan/FiniteEngine.LOCAL_SEARCH|null[0]
     enum entry MIXED // com.eignex.klause.solver.plan/FiniteEngine.MIXED|null[0]
 
+    final val acceptedNames // com.eignex.klause.solver.plan/FiniteEngine.acceptedNames|{}acceptedNames[0]
+        final fun <get-acceptedNames>(): kotlin.collections/Set<kotlin/String> // com.eignex.klause.solver.plan/FiniteEngine.acceptedNames.<get-acceptedNames>|<get-acceptedNames>(){}[0]
     final val entries // com.eignex.klause.solver.plan/FiniteEngine.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.plan/FiniteEngine> // com.eignex.klause.solver.plan/FiniteEngine.entries.<get-entries>|<get-entries>#static(){}[0]
     final val id // com.eignex.klause.solver.plan/FiniteEngine.id|{}id[0]
         final fun <get-id>(): kotlin/String // com.eignex.klause.solver.plan/FiniteEngine.id.<get-id>|<get-id>(){}[0]
     final val pureLocalSearch // com.eignex.klause.solver.plan/FiniteEngine.pureLocalSearch|{}pureLocalSearch[0]
         final fun <get-pureLocalSearch>(): kotlin/Boolean // com.eignex.klause.solver.plan/FiniteEngine.pureLocalSearch.<get-pureLocalSearch>|<get-pureLocalSearch>(){}[0]
+    final val shortId // com.eignex.klause.solver.plan/FiniteEngine.shortId|{}shortId[0]
+        final fun <get-shortId>(): kotlin/String // com.eignex.klause.solver.plan/FiniteEngine.shortId.<get-shortId>|<get-shortId>(){}[0]
 
     final fun valueOf(kotlin/String): com.eignex.klause.solver.plan/FiniteEngine // com.eignex.klause.solver.plan/FiniteEngine.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.solver.plan/FiniteEngine> // com.eignex.klause.solver.plan/FiniteEngine.values|values#static(){}[0]
@@ -832,6 +836,8 @@ final enum class com.eignex.klause.solver.plan/FiniteEngine : kotlin/Enum<com.ei
     final object Companion { // com.eignex.klause.solver.plan/FiniteEngine.Companion|null[0]
         final val DEFAULT // com.eignex.klause.solver.plan/FiniteEngine.Companion.DEFAULT|{}DEFAULT[0]
             final fun <get-DEFAULT>(): com.eignex.klause.solver.plan/FiniteEngine // com.eignex.klause.solver.plan/FiniteEngine.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
+
+        final fun of(kotlin/String): com.eignex.klause.solver.plan/FiniteEngine? // com.eignex.klause.solver.plan/FiniteEngine.Companion.of|of(kotlin.String){}[0]
     }
 }
 

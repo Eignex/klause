@@ -178,6 +178,16 @@ class LabAdapterTest {
     }
 
     @Test
+    fun `requested engine names stay unchanged in planned cases`() {
+        val cases = KlauseLabSuite.plan(
+            BenchRequest(parameters = mapOf("suite" to "dimacs-core", "name" to "php4", "engines" to "bt,default")),
+        )
+
+        assertEquals(listOf("bt", "default"), cases.map { it.parameters["engine"] })
+        assertEquals(listOf("bt", "default"), cases.map { it.id.split('/').takeLast(3).first() })
+    }
+
+    @Test
     fun `comparison controls distinguish resource and deadline policies`() {
         fun controls(parameters: Map<String, String>): Map<String, String> {
             val settings = LabSettings(parameters)

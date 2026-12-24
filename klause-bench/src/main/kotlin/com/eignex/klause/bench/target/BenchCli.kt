@@ -17,6 +17,7 @@ import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusUnavailable
 import com.eignex.klause.bench.source.ProblemKind
+import com.eignex.klause.solver.plan.FiniteEngine
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -183,14 +184,10 @@ object BenchCli {
         println("${record.problem}: feasible=${record.feasible} objective=${record.objective} proven=${record.proven}")
     }
 
-    private fun parseEngine(name: String): String = when (name.lowercase()) {
-        "cp", "backtrack", "bt" -> "cp"
-        "ls", "localsearch", "local-search" -> "ls"
-        "mixed", "portfolio", "pf" -> "mixed"
-        "alns", "lns", "hybrid-lns" -> "alns"
-        "fixed", "fd" -> "fixed"
-        else -> error("engine must be fixed|cp|mixed|ls|alns, got '$name'")
-    }
+    private fun parseEngine(name: String): String = FiniteEngine.of(name)?.shortId
+        ?: error("engine must be ${engineLabels()}, got '$name'")
+
+    private fun engineLabels(): String = FiniteEngine.entries.joinToString("|") { it.shortId }
 
     // Dynamic suites resolve uncapped, so per-family sampling uses each provider's own family key; a suite's default
     // cap applies only when `per-family` is unset. Families are counted per suite. `kind` is checked only on instances
@@ -298,7 +295,7 @@ object BenchCli {
             |select:    suite=a,b (suite=core = in-process core) set=a,b kind=cop|csp category=SAT,OPTIMIZATION
             |           tag=… name=<glob>[,…] (comma=OR) per-family=N max=N seed=N balance=format
             |           files=true (model/data/includeDirs) features=true (structure/logic/themes)
-            |solve-one: engine=fixed|cp|mixed|ls|alns processors=N solver-seed=N timeout=<ms>
+            |solve-one: engine=${engineLabels()} processors=N solver-seed=N timeout=<ms>
             |           lp=off|conservative|default|aggressive[±id] presolve=off|conservative|default|aggressive[,±pass]
             |           param=key=value (repeatable CLI setting) exact=true (klause-cli --exact)
             |
