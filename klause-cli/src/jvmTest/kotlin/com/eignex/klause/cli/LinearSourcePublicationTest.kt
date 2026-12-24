@@ -8,6 +8,7 @@ import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -82,7 +83,10 @@ class LinearSourcePublicationTest {
         )
         val context = RunContext(CliOptions(engine = "fixed", exact = true))
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val output = RecordingOutput(SmtLibOutput())
+        val output = object : RecordingOutput(SmtLibOutput()) {
+            override fun onLinearResult(result: LinearOptimizationResult) =
+                error("a linear source states its bound in its own statistics")
+        }
 
         SolveCore.solve(solvable, context, output)
 

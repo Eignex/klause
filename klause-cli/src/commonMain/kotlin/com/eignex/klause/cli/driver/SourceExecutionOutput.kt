@@ -3,23 +3,20 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.cli.output.reportQuadraticOptimization
+import com.eignex.klause.cli.output.asArithmetic
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.LpStats
 import com.eignex.util.process.printErrorLine
 import kotlin.time.Duration
 
@@ -59,159 +56,116 @@ internal fun solveCapturedSource(
             }
         }),
     )
-    val reporting = object : ForwardingOutput(output) {
-        override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-            val observed = stats.copy(presolve = result.preparationStats ?: stats.presolve)
-            output.onStatistics(observed, solveTimeMs, solutions)
-        }
-    }
-    val complete = result.completeSearchAdmitted
-    when (result) {
-        is SourceExecutionResult.Linear -> {
-            when (val execution = result.result) {
-                is OpenTheoryExecution.Optimize -> reportOpenTheoryOptimum(
-                    execution, solvable.maximize, rendering.render, context.statistics, reporting,
-                    solvable.routingLpStats, solvable.routingElapsedMs,
-                    completePool = complete,
-                    publication = publication, budgetExhausted = budgetSpent,
-                )
-
-                is OpenTheoryExecution.Satisfy -> {
-                    val outcome = execution.result
-                    val stats = outcome.stats.copy(lp = outcome.stats.lp.mergedWith(solvable.routingLpStats))
-                    reporting.onVerdictContext(VerdictContext(
-                        budgetExhausted = budgetSpent(stats.run.timedOut),
-                        terminationReason = (outcome as? OpenTheoryResult.Unknown)?.reason,
-                    ))
-                    reportSatisfaction(outcome, stats, rendering, reporting, context.statistics,
-                        solvable.routingElapsedMs)
-                }
-            }
-            controls.presolveBudget?.let { budget ->
-                cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-                    "presolve [open]: work ${budget.spent()} of ${budget.allowance}"
-                }
-            }
-        }
-
-        is SourceExecutionResult.Refuted -> {
-            reporting.onComplete(Verdict.UNSATISFIABLE)
-            if (context.statistics) reporting.onStatistics(
-                SolveStats(lp = solvable.routingLpStats, presolve = result.preparationStats),
-                solvable.routingElapsedMs + (result.preparationStats?.effort?.elapsed?.inWholeMilliseconds ?: 0L), 0L,
-            )
-        }
-
-        is SourceExecutionResult.Quadratic -> reportQuadraticOptimization(
-            result.result,
-            { rendering.render(polynomialAssignment(it)) },
-            reporting,
-            context.statistics,
-            solvable.routingElapsedMs,
-            complete,
-            publication,
-        )
-
-        is SourceExecutionResult.Polynomial -> reportNativeSatisfaction(
-            result.result,
-            rendering,
-            reporting,
-            context.statistics,
-            solvable.routingElapsedMs,
-            complete,
-        )
-
-        is SourceExecutionResult.Transcendental -> reportNativeSatisfaction(
-            PolynomialTheoryExecution(
-                result.result.result,
-                PolynomialTheoryStats(workSpent = result.result.workSpent),
-                nativeWorkScope = "transcendental",
-                nativeResource = if (result.result.representationDeclined) "RepresentationLimit" else null,
-            ),
-            rendering,
-            reporting,
-            context.statistics,
-            solvable.routingElapsedMs,
-            complete,
-        )
-
-        is SourceExecutionResult.TranscendentalOptimization -> {
-            reportOpenTheoryOptimum(result.result.result, solvable.maximize, rendering.render, context.statistics,
-                reporting, solvable.routingLpStats, solvable.routingElapsedMs, complete, publication, budgetSpent)
-            if (context.statistics) reporting.onAllowanceStatistics(
-                transcendentalStatistics(result.result.workSpent,
-                    "RepresentationLimit".takeIf { result.result.representationDeclined }))
-        }
-
-        is SourceExecutionResult.Declined -> {
-            reporting.onVerdictContext(VerdictContext(terminationReason = result.reason, completePool = complete))
-            reporting.onComplete(Verdict.UNKNOWN)
-            if (context.statistics) reporting.onStatistics(
-                SolveStats(presolve = result.preparationStats), solvable.routingElapsedMs, 0L,
-            )
-        }
-
-        is SourceExecutionResult.Finite -> error("finite source execution requires its finite renderer")
-        is SourceExecutionResult.Prepared -> error("preparation diagnostics require their diagnostic renderer")
-    }
-}
-
-private fun transcendentalStatistics(work: Long, resource: String?): List<Pair<String, String>> =
-    listOf("transcendentalWork" to work.toString()) +
-        resource?.let { listOf("transcendentalResource" to it) }.orEmpty()
-
-private fun reportSatisfaction(
-    result: OpenTheoryResult,
-    stats: SolveStats,
-    rendering: SourceRendering.ExactSource,
-    output: OutputProtocol,
-    statistics: Boolean,
-    routingElapsedMs: Long,
-) {
-    when (result) {
-        is OpenTheoryResult.Sat -> {
-            output.onSolution(rendering.render(result.assignment), null)
-            output.onComplete(Verdict.SATISFIABLE)
-        }
-        is OpenTheoryResult.Unsat -> output.onComplete(Verdict.UNSATISFIABLE)
-        is OpenTheoryResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
-    }
-    if (statistics) output.onStatistics(
-        stats, stats.run.wallMs + routingElapsedMs, if (result is OpenTheoryResult.Sat) 1L else 0L,
+    val statement = exactSourceStatement(result, rendering.render)
+    reportResult(
+        statement, output, publication, context.statistics, solvable.routingLpStats, solvable.routingElapsedMs,
+        budgetSpent,
     )
+    if (statement.kind.logsPreparationWork) controls.presolveBudget?.let { budget ->
+        cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
+            "presolve [open]: work ${budget.spent()} of ${budget.allowance}"
+        }
+    }
 }
 
-internal fun reportNativeSatisfaction(
-    execution: PolynomialTheoryExecution,
-    rendering: SourceRendering.ExactSource,
+// Reports how a run ended, after the points it streamed: its last point, its verdict and its statistics.
+internal fun reportResult(
+    statement: ResultStatement,
     output: OutputProtocol,
-    statistics: Boolean,
-    routingElapsedMs: Long,
-    completePool: Boolean?,
+    publication: ArithmeticPublication,
+    statistics: Boolean = false,
+    routingLpStats: LpStats = LpStats(),
+    routingElapsedMs: Long = 0L,
+    budgetSpent: (timedOut: Boolean) -> Boolean = { it },
 ) {
-    val result = execution.result
+    val kind = statement.kind
+    if (!kind.readsBudgetAfterLastPoint) sendVerdictContext(statement, output, budgetSpent)
+    val published = statement.publishLastPoint?.invoke(publication)
+    if (kind.readsBudgetAfterLastPoint) sendVerdictContext(statement, output, budgetSpent)
+    val arithmetic = output.asArithmetic()
+    statement.linearSourceResult?.let(arithmetic::onLinearSourceResult)
+    if (kind.statesNativeOptimum && published != false) {
+        statement.linearOptimum?.let(arithmetic::onLinearResult)
+        statement.quadraticOptimum?.let { arithmetic.onQuadraticResult(null, it) }
+    }
+    val solutions = statement.finite?.solutions
+        ?: if (statement.optimizes) publication.solutions else publication.witnesses
+    output.onComplete(statement.verdict(published, solutions))
+    if (!statistics) return
+    if (kind.printsCountersFirst) output.onAllowanceStatistics(statement.counters)
+    reportStatistics(statement, output, routingLpStats, routingElapsedMs, solutions)
+    if (!kind.printsCountersFirst) output.onAllowanceStatistics(statement.counters)
+}
+
+private fun sendVerdictContext(
+    statement: ResultStatement,
+    output: OutputProtocol,
+    budgetSpent: (timedOut: Boolean) -> Boolean,
+) {
+    val kind = statement.kind
+    if (!kind.statesVerdictContext) return
+    val timedOut = statement.stats.run.timedOut
     output.onVerdictContext(
         VerdictContext(
-            terminationReason = (result as? OpenTheoryResult.Unknown)?.reason,
-            completePool = completePool,
+            budgetExhausted = when (kind.budget) {
+                BudgetFlag.NEVER -> false
+                BudgetFlag.ENGINE -> timedOut
+                BudgetFlag.DEADLINE -> budgetSpent(timedOut)
+            },
+            terminationReason = when (kind.cause) {
+                StatedCause.INCOMPLETE -> statement.reason
+                StatedCause.PROOF -> statement.linearOptimum?.reason
+                StatedCause.TIMEOUT -> TerminationReason.Timeout.takeIf { timedOut }
+                StatedCause.RECORDED -> statement.finite?.recordedReason
+            },
+            completePool = statement.completePool.takeIf { kind.statesCompletePool },
         ),
     )
-    reportSatisfaction(result, result.stats, rendering, output, statistics, routingElapsedMs)
-    if (!statistics) return
-    val native = execution.stats
-    val pairs = if (execution.nativeWorkScope == "transcendental") {
-        transcendentalStatistics(native.workSpent, execution.nativeResource)
-    } else {
-        listOf(
-            "nraWork" to native.workSpent.toString(),
-            "nraProjectedPolynomials" to native.projectedPolynomials.toString(),
-            "nraLiftedCells" to native.liftedCells.toString(),
-        ) + listOfNotNull(
-            native.dyadicAttempts?.let { "nraDyadicAttempts" to it.toString() },
-            native.dyadicBases?.let { "nraDyadicBases" to it.toString() },
-            native.coupledWorkDeclines?.let { "nraCoupledWorkDeclines" to it.toString() },
-            native.dyadicPreExtractionDeclines?.let { "nraDyadicPreExtractionDeclines" to it.toString() },
-        ) + execution.resource?.let { listOf("nraResource" to it.name) }.orEmpty()
+}
+
+// `published` is absent when the run ended without a point of its own. A refused point leaves only what the run
+// streamed before it.
+private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdict {
+    finite?.let { return it.verdict }
+    val feasible = if (optimizes) Verdict.BEST_FOUND else Verdict.SATISFIABLE
+    val streamed = if (solutions > 0L) feasible else Verdict.UNKNOWN
+    val claims = published ?: kind.claimsWithoutPoint
+    return when (answer) {
+        SourceAnswer.Infeasible -> Verdict.UNSATISFIABLE
+
+        is SourceAnswer.Optimal -> if (claims) Verdict.OPTIMAL else streamed
+
+        // The witness is reported like any other solution. The verdict beside it says that the objective reaches past
+        // it without limit rather than that this is the best value found.
+        is SourceAnswer.Unbounded -> if (claims) Verdict.UNBOUNDED else streamed
+
+        is SourceAnswer.Limit -> if (claims) feasible else streamed
+
+        is SourceAnswer.Satisfied, is SourceAnswer.Incumbent -> streamed
+
+        is SourceAnswer.Undecided ->
+            if (published == null && kind.forgetsStreamedPoints) Verdict.UNKNOWN else streamed
+
+        SourceAnswer.Prepared, is SourceAnswer.Scored -> error("a source run ended without a source answer")
     }
-    output.onAllowanceStatistics(pairs)
+}
+
+private fun reportStatistics(
+    statement: ResultStatement,
+    output: OutputProtocol,
+    routingLpStats: LpStats,
+    routingElapsedMs: Long,
+    solutions: Long,
+) {
+    val kind = statement.kind
+    val engine = statement.stats
+    val stats = engine.copy(
+        ls = statement.incumbentObjective?.let { engine.ls.copy(incumbentObjective = it) } ?: engine.ls,
+        lp = if (kind.countsRoutingLp) engine.lp.mergedWith(routingLpStats) else engine.lp,
+        presolve = statement.preparation.takeIf { kind.statesPreparation } ?: engine.presolve,
+    )
+    val solveMs = statement.finite?.elapsedMs ?: engine.run.wallMs
+    val preparationMs = if (!kind.countsPreparationTime) 0L
+    else statement.preparation?.effort?.elapsed?.inWholeMilliseconds ?: 0L
+    output.onStatistics(stats, solveMs + routingElapsedMs + preparationMs, solutions)
 }

@@ -9,8 +9,6 @@ import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
-import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
 import com.eignex.klause.cli.stats.presolveEffortStats
 import com.eignex.klause.cli.usageError
@@ -21,8 +19,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.FiniteSolveResult
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -96,10 +92,10 @@ internal object SolveCore {
                 }
 
             SourceRendering.FiniteCp ->
-                executeFinite(rawSolvable, context, output, engine, requireNotNull(sourceControls.presolveConfig),
-                    sourceControls.presolveBudget) { callbacks ->
+                executeFinite(rawSolvable, context, output, publication, engine,
+                    requireNotNull(sourceControls.presolveConfig), sourceControls.presolveBudget) { callbacks ->
                     val result = SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
-                    (result as SourceExecutionResult.Finite).result
+                    result as SourceExecutionResult.Finite
                 }
         }
     }
@@ -180,10 +176,11 @@ internal object SolveCore {
         solvable: Solvable,
         context: RunContext,
         output: OutputProtocol,
+        publication: ArithmeticPublication,
         engine: FiniteEngine,
         presolveConfig: PresolveConfig,
         presolveBudget: PresolveBudget?,
-        execute: (FiniteSolveCallbacks) -> FiniteSolveResult,
+        execute: (FiniteSolveCallbacks) -> SourceExecutionResult.Finite,
     ) {
         val workBefore = presolveBudget?.spent() ?: 0L
         val callbacks = FiniteSolveCallbacks(
@@ -214,7 +211,8 @@ internal object SolveCore {
                 }
             },
         )
-        val result = execute(callbacks)
+        val execution = execute(callbacks)
+        val result = execution.result
         val preparation = result.preparation
         cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
             val p0 = solvable.finiteProblem
@@ -245,44 +243,17 @@ internal object SolveCore {
 
             is FiniteSolveOutcome.Completed -> {
                 output.begin(solvable.optimize, solvable.maximize)
-                output.onVerdictContext(
-                    VerdictContext(
-                        budgetExhausted = budgetSpent(context, outcome.stats.run.timedOut),
-                        terminationReason = outcome.terminationReason,
-                        completePool = result.completeSearchAdmitted,
+                val stats = outcome.stats.copy(
+                    presolve = (outcome.stats.presolve ?: PresolveStats()).copy(
+                        effort = presolveEffortStats(presolveConfig, presolveBudget, result.preparationElapsed),
                     ),
                 )
-                output.onComplete(outcome.verdict.toCliVerdict())
-                stats(
-                    context,
-                    output,
-                    withModelObjective(
-                        outcome.stats.copy(
-                            presolve = (outcome.stats.presolve ?: PresolveStats()).copy(
-                                effort = presolveEffortStats(
-                                    presolveConfig,
-                                    presolveBudget,
-                                    result.preparationElapsed,
-                                ),
-                            ),
-                        ),
-                        solvable,
-                        outcome.bestSample,
-                    ),
-                    outcome.elapsedMs + solvable.routingElapsedMs,
-                    outcome.solutions,
-                )
+                reportResult(
+                    finiteStatement(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample)),
+                    output, publication, context.statistics, solvable.routingLpStats, solvable.routingElapsedMs,
+                ) { budgetSpent(context, it) }
             }
         }
-    }
-
-    private fun FiniteSolveVerdict.toCliVerdict(): Verdict = when (this) {
-        FiniteSolveVerdict.SAT -> Verdict.SATISFIABLE
-        FiniteSolveVerdict.UNSAT -> Verdict.UNSATISFIABLE
-        FiniteSolveVerdict.UNKNOWN -> Verdict.UNKNOWN
-        FiniteSolveVerdict.OPTIMAL -> Verdict.OPTIMAL
-        FiniteSolveVerdict.BEST_FOUND -> Verdict.BEST_FOUND
-        FiniteSolveVerdict.UNBOUNDED -> Verdict.UNBOUNDED
     }
 
     // Returns the objective pair so callers such as arm attribution need not re-evaluate it.
@@ -302,24 +273,14 @@ internal object SolveCore {
         return objective to continuousObjective
     }
 
-    private fun stats(context: RunContext, output: OutputProtocol, s: SolveStats, ms: Long, solutions: Long) {
-        if (context.statistics) output.onStatistics(s, ms, solutions)
-    }
-
     // The engine records the LS incumbent in its minimizing frame; the sign-corrected objectiveValue
     // re-expresses it in the model's orientation.
-    private fun withModelObjective(s: SolveStats, solvable: Solvable, sample: Sample?): SolveStats {
-        val routed = s.copy(lp = s.lp.mergedWith(solvable.routingLpStats))
-        if (sample == null || s.ls.incumbentObjective.isNaN()) return routed
+    private fun modelObjective(stats: SolveStats, solvable: Solvable, sample: Sample?): Double? {
+        if (sample == null || stats.ls.incumbentObjective.isNaN()) return null
         // The statistic is a Double, so it reports the continuous contribution where there is one
         // rather than the discrete part alone.
-        solvable.exactObjectiveValue?.let { exact ->
-            return routed.copy(ls = routed.ls.copy(incumbentObjective = exact(sample).toDouble()))
-        }
-        solvable.continuousObjectiveValue?.let { exact ->
-            return routed.copy(ls = routed.ls.copy(incumbentObjective = exact(sample)))
-        }
-        val objectiveValue = solvable.objectiveValue ?: return routed
-        return routed.copy(ls = routed.ls.copy(incumbentObjective = objectiveValue(sample).toDouble()))
+        solvable.exactObjectiveValue?.let { exact -> return exact(sample).toDouble() }
+        solvable.continuousObjectiveValue?.let { exact -> return exact(sample) }
+        return solvable.objectiveValue?.invoke(sample)?.toDouble()
     }
 }
