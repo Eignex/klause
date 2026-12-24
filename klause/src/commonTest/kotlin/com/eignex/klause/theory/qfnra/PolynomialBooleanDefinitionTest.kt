@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -16,10 +17,8 @@ import kotlin.test.assertTrue
 class PolynomialBooleanDefinitionTest {
     @Test
     fun `numeric regions omit definitions outside the supporting source implicant`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) " +
-                "(declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (= b (> (^ x 10) 0)) (= c (> y 0)) (or (not b) (not c))))",
+        val source = polynomialSource(
+            "(and (= b (> (^ x 10) 0)) (= c (> y 0)) (or (not b) (not c)))", reals = "x y", bools = "b c",
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -57,9 +56,7 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `conditioned Boolean pins constrain their predicates and retract between queries`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (assert (= b (> x 0)))",
-        )
+        val source = polynomialSource("(= b (> x 0))", reals = "x", bools = "b")
         val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.realCount).invocation()
 
         try {
@@ -81,10 +78,7 @@ class PolynomialBooleanDefinitionTest {
     fun `negated predicate definitions reconstruct the opposite Boolean truth`() {
         for ((value, truth) in listOf(1L to false, -1L to true)) {
             val numeral = if (value < 0) "(- 1)" else "1"
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (declare-const b Bool) " +
-                    "(assert (and (= b (not (> x 0))) (= x $numeral)))",
-            )
+            val source = polynomialSource("(and (= b (not (> x 0))) (= x $numeral))", reals = "x", bools = "b")
 
             val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
@@ -95,9 +89,8 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `an optional guarded definition retains an off definition witness`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (or (and c (= b (> x 0))) (and (not c) b (= x (- 1)))))",
+        val source = polynomialSource(
+            "(or (and c (= b (> x 0))) (and (not c) b (= x (- 1))))", reals = "x", bools = "b c",
         )
 
         val result = source.solve(QfNraParams(maximumWork = 500_000), PolynomialCondition(bools = mapOf(1 to false)))
@@ -110,10 +103,7 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `multiple definitions retain the required correlation between numeric predicates`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
-                "(assert (and (= b (> x 0)) (= b (< y 0)) (= x 1) (= y 1)))",
-        )
+        val source = polynomialSource("(and (= b (> x 0)) (= b (< y 0)) (= x 1) (= y 1))", reals = "x y", bools = "b")
 
         val result = source.solve(QfNraParams(maximumWork = 500_000))
 
@@ -122,10 +112,7 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `alternative conjunctions define the same total Boolean predicate`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) " +
-                "(assert (or (and b (> x 0)) (and (not b) (not (> x 0)))))",
-        )
+        val source = polynomialSource("(or (and b (> x 0)) (and (not b) (not (> x 0))))", reals = "x", bools = "b")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
@@ -141,9 +128,7 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `containing cancellation withholds a partially substituted Boolean formula`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (assert (= b (> x 0)))",
-        )
+        val source = polynomialSource("(= b (> x 0))", reals = "x", bools = "b")
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         val arithmetic = PolynomialArithmetic(ExecutionControl { true })
 
@@ -152,10 +137,7 @@ class PolynomialBooleanDefinitionTest {
 
     @Test
     fun `containing work exhaustion withholds a reconstructed Boolean witness`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) " +
-                "(assert (and (= b (> x 0)) (= x 1)))",
-        )
+        val source = polynomialSource("(and (= b (> x 0)) (= x 1))", reals = "x", bools = "b")
         val completed = assertIs<QfNraResult.Satisfiable>(source.solve(QfNraParams(maximumWork = 500_000)))
 
         val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))

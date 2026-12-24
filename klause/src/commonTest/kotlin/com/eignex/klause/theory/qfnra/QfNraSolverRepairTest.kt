@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -22,13 +23,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `successive scalar equality repairs should retain the positive completed point within caller work`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (* x x) 2) (= (* y y) 3) (> x 0) (> y 0)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x x) 2) (= (* y y) 3) (> x 0) (> y 0))", reals = "x y")
         val work = QfNraWork(QfNraParams(maximumWork = 8192))
         val arithmetic = PolynomialArithmetic(work)
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -48,15 +43,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `coupled line completion should retain checked irrational coordinates and source fixings`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (declare-const fixed Real)
-            (declare-const unused Real)
-            (assert (and (= (* x x) 2) (= y x) (> x 0) (= fixed 3)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x x) 2) (= y x) (> x 0) (= fixed 3))", reals = "x y fixed unused")
         val fixed = mapOf(2 to BigFraction.ofLong(3))
         val work = QfNraWork(QfNraParams())
         val coupled = CoupledProbe(source, fixed, work)
@@ -109,14 +96,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `successive witness proposals should keep exact powers isolated`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (= (* x x) 2))
-            (assert (= y (+ (^ x 4) (^ x 2))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= (* x x) 2)", "(= y (+ (^ x 4) (^ x 2)))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
@@ -170,15 +150,7 @@ class QfNraSolverRepairTest {
     fun `admission snapshots should retain complements and fresh fixed query values`() {
         for (negated in listOf(false, true)) {
             val comparison = if (negated) "(not (<= (* x y) fixed))" else "(> (* x y) fixed)"
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (declare-const fixed Real)
-                (declare-const unused Real)
-                (assert (and $comparison (not (<= x 0)) (not (<= y 0))))
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and $comparison (not (<= x 0)) (not (<= y 0)))", reals = "x y fixed unused")
             val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
             service.invocation().use { invocation ->
                 for (value in listOf(BigFraction.ONE, BigFraction.ofLong(2))) {
@@ -211,13 +183,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `containing dyadic interruption should not count as a private work decline`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (> (* x y) 1))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(> (* x y) 1)", reals = "x y")
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         val guides = requireNotNull(formula.conjunctiveAtoms(PolynomialArithmetic(), 128))
         val counts = guides.map { it.polynomial.terms.size }
@@ -254,16 +220,8 @@ class QfNraSolverRepairTest {
             } else {
                 "(> x (* y z)) (> y z) (>= z 1)"
             }
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (declare-const z Real)
-                (declare-const fixed Real)
-                (declare-const unused Real)
-                (assert (and (> x 0) (> y 0) (> z 0) $comparisons (= fixed 2)))
-                (check-sat)
-                """.trimIndent(),
+            val source = polynomialSource(
+                "(and (> x 0) (> y 0) (> z 0) $comparisons (= fixed 2))", reals = "x y z fixed unused",
             )
             val coupled = CoupledProbe(source, fixed = mapOf(3 to BigFraction.ofLong(2)))
 
@@ -292,14 +250,7 @@ class QfNraSolverRepairTest {
             } else {
                 "(< (* 3 x) 1) (> y x)"
             }
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (assert (and (> x 0) (> y 0) (> (* x y) 0) $comparisons))
-                (check-sat)
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and (> x 0) (> y 0) (> (* x y) 0) $comparisons)", reals = "x y")
 
             val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
 
@@ -322,14 +273,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `incomplete monomial domination should retain the existing positive center`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (> (* x y) 0) (> x (/ 1 2)) (< x 2)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (> (* x y) 0) (> x (/ 1 2)) (< x 2))", reals = "x y")
 
         val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
 
@@ -339,14 +283,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `unresolved equalities should retain affine completion instead of monomial domination`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (+ x y) 3) (> x y) (> y 0) (> (* x y) 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (+ x y) 3) (> x y) (> y 0) (> (* x y) 0))", reals = "x y")
 
         val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
 
@@ -361,14 +298,7 @@ class QfNraSolverRepairTest {
     fun `conflicting effective relations should reject every monomial proposal`() {
         for (negated in listOf(false, true)) {
             val upper = if (negated) "(not (> (* x y) 0))" else "(<= (* x y) 0)"
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (assert (and (> (* x y) 1) $upper))
-                (check-sat)
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and (> (* x y) 1) $upper)", reals = "x y")
 
             assertNull(CoupledProbe(source).propose())
         }
@@ -376,14 +306,7 @@ class QfNraSolverRepairTest {
 
     @Test
     fun `shared boundaries should follow each changed point and coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (> (* x y) 2) (>= (* x y) 2)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (> (* x y) 2) (>= (* x y) 2))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val guides = requireNotNull(formula.conjunctiveAtoms(arithmetic, 128))
@@ -416,14 +339,7 @@ class QfNraSolverRepairTest {
     fun `declined or interrupted conjunction extraction should not publish partial source indices`() {
         for (alternative in listOf(false, true)) {
             val tail = if (alternative) "(or (> y 0) (< y 0))" else "(> y 0)"
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (assert (and (> x 0) $tail))
-                (check-sat)
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and (> x 0) $tail)", reals = "x y")
             val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             val indices = arrayListOf(77)
 
