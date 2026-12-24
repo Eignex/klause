@@ -28,8 +28,7 @@ import kotlin.test.assertTrue
 
 class LabAdapterTest {
     @Test
-    fun `planned shared includes remain valid after staging every selected source`() {
-        val root = Files.createTempDirectory("lab-plan-includes-")
+    fun `planned shared includes remain valid after staging every selected source`(@TempDir root: Path) {
         val previous = System.getProperty("klause.workspace.root")
         try {
             System.setProperty("klause.workspace.root", root.toString())
@@ -54,7 +53,6 @@ class LabAdapterTest {
             } else {
                 System.setProperty("klause.workspace.root", previous)
             }
-            root.toFile().deleteRecursively()
         }
     }
 

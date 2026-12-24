@@ -13,7 +13,10 @@ import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -21,34 +24,30 @@ import kotlin.test.assertTrue
 
 class CorpusFeaturesTest {
     @Test
-    fun `committed feature table round trips and classifies compressed models`() {
-        val workspace = Files.createTempDirectory("features-ws").toFile()
-        val cache = Files.createTempDirectory("features-cache").toFile()
-        try {
-            val collection = cache.resolve("demo").apply { mkdirs() }
-            collection.resolve("plain.mzn").writeText("var 1..4: x;\nconstraint x > 1;\nsolve satisfy;\n")
-            val mps = collection.resolve("tiny.mps").apply {
-                writeText(
-                    "NAME t\nROWS\n N obj\nCOLUMNS\n    M 'MARKER' 'INTORG'\n" +
-                        "    x obj 1\n    M 'MARKER' 'INTEND'\nENDATA\n",
-                )
-            }
-            CorpusFiles.compress(mps)
-            collection.resolve("ignored.dzn").writeText("n = 4;\n")
-            collection.resolve("ignored.cnf").writeText("p cnf 1 1\n1 0\n")
-
-            val table = CommittedCorpusFeatures.fromCollection("demo", collection)
-            CommittedCorpusFeatures.write(table, workspace)
-            val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", workspace))
-
-            assertEquals(listOf("plain.mzn", "tiny.mps"), loaded.entries.map { it.path }.sorted())
-            assertEquals(setOf("finite-cp"), loaded.entry("plain.mzn")?.themes)
-            assertEquals("MIP", loaded.entry("tiny.mps")?.logic)
-            assertEquals(setOf("mip"), loaded.entry("tiny.mps")?.themes)
-        } finally {
-            workspace.deleteRecursively()
-            cache.deleteRecursively()
+    fun `committed feature table round trips and classifies compressed models`(
+        @TempDir workspace: File,
+        @TempDir cache: File,
+    ) {
+        val collection = cache.resolve("demo").apply { mkdirs() }
+        collection.resolve("plain.mzn").writeText("var 1..4: x;\nconstraint x > 1;\nsolve satisfy;\n")
+        val mps = collection.resolve("tiny.mps").apply {
+            writeText(
+                "NAME t\nROWS\n N obj\nCOLUMNS\n    M 'MARKER' 'INTORG'\n" +
+                    "    x obj 1\n    M 'MARKER' 'INTEND'\nENDATA\n",
+            )
         }
+        CorpusFiles.compress(mps)
+        collection.resolve("ignored.dzn").writeText("n = 4;\n")
+        collection.resolve("ignored.cnf").writeText("p cnf 1 1\n1 0\n")
+
+        val table = CommittedCorpusFeatures.fromCollection("demo", collection)
+        CommittedCorpusFeatures.write(table, workspace)
+        val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", workspace))
+
+        assertEquals(listOf("plain.mzn", "tiny.mps"), loaded.entries.map { it.path }.sorted())
+        assertEquals(setOf("finite-cp"), loaded.entry("plain.mzn")?.themes)
+        assertEquals("MIP", loaded.entry("tiny.mps")?.logic)
+        assertEquals(setOf("mip"), loaded.entry("tiny.mps")?.themes)
     }
 
     @Test
@@ -130,8 +129,7 @@ class CorpusFeaturesTest {
     }
 
     @Test
-    fun `corpus features bench adapter plans from index and classifies staged inputs`() {
-        val root = Files.createTempDirectory("corpus-features-adapter")
+    fun `corpus features bench adapter plans from index and classifies staged inputs`(@TempDir root: Path) {
         val workspace = root.resolve("ws").toFile().apply { mkdirs() }
         val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
         val out = root.resolve("out").apply { Files.createDirectories(this) }
@@ -161,13 +159,11 @@ class CorpusFeaturesTest {
         } finally {
             if (savedWorkspace == null) System.clearProperty("klause.workspace.root")
             else System.setProperty("klause.workspace.root", savedWorkspace)
-            root.toFile().deleteRecursively()
         }
     }
 
     @Test
-    fun `corpus features bench adapter stages sibling minizinc includes when filtering paths`() {
-        val root = Files.createTempDirectory("corpus-features-mzn")
+    fun `corpus features bench adapter stages sibling minizinc includes when filtering paths`(@TempDir root: Path) {
         val workspace = root.resolve("ws").toFile().apply { mkdirs() }
         val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
         val out = root.resolve("out").apply { Files.createDirectories(this) }
@@ -195,7 +191,6 @@ class CorpusFeaturesTest {
         } finally {
             if (savedWorkspace == null) System.clearProperty("klause.workspace.root")
             else System.setProperty("klause.workspace.root", savedWorkspace)
-            root.toFile().deleteRecursively()
         }
     }
 }

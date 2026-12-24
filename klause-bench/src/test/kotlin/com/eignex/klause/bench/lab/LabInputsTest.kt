@@ -85,8 +85,8 @@ class LabInputsTest {
         name: String,
         inSource: Boolean,
         expectedRoot: BenchInputRoot,
+        @TempDir root: Path,
     ) {
-        val root = Files.createTempDirectory("lab-inputs-")
         val workspaceProperty = System.getProperty("klause.workspace.root")
         val corpusProperty = System.getProperty("klause.bench.corpusCache")
         try {
@@ -131,7 +131,6 @@ class LabInputsTest {
             } else {
                 System.setProperty("klause.bench.corpusCache", corpusProperty)
             }
-            root.toFile().deleteRecursively()
         }
     }
 
@@ -157,8 +156,8 @@ class LabInputsTest {
     fun `only compiler identities are shared within a plan and execution checks changed trees`(
         role: String,
         shared: Boolean,
+        @TempDir root: Path,
     ) {
-        val root = Files.createTempDirectory("planned-compiler-")
         val workspaceProperty = System.getProperty("klause.workspace.root")
         try {
             System.setProperty("klause.workspace.root", root.toString())
@@ -184,7 +183,6 @@ class LabInputsTest {
             } else {
                 System.setProperty("klause.workspace.root", workspaceProperty)
             }
-            root.toFile().deleteRecursively()
         }
     }
 
