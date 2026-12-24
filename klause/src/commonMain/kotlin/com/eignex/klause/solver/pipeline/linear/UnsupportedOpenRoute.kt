@@ -9,6 +9,8 @@ import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declineBeforeExecution
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.incompleteOpenExecution
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.linearWorkingPlan
@@ -24,7 +26,16 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
         val invocation = run.invocation
         val route = run.route
         if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-            invocation.declineBeforeExecution(route.preparedPlan)?.let { return it }
+            invocation.declineBeforeExecution(route.preparedPlan)?.let { declined ->
+                return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+                    declined
+                } else {
+                    val objective = invocation.request.finiteObjective(invocation.workingLinearObjective)
+                    val incomplete = incompleteOpenExecution(objective, declined.reason)
+                        .withSourceSemantics(invocation.source.semantics)
+                    SourceExecutionResult.Linear(invocation, incomplete, incomplete.sourceAnswer(invocation))
+                }
+            }
         }
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
             return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
