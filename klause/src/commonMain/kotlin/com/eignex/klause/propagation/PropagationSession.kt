@@ -864,17 +864,13 @@ class PropagationSession private constructor(
 
     private fun pushRestriction(variable: Int, apply: () -> Boolean): PropagationResult {
         val base = state.undoTop
-        val applied = applyDecision {
+        val refutation = refuteDecision {
             state.levelToDecisionVar.add(encInt(variable))
             state.currentLevel = state.levelToDecisionVar.size
             state.currentFactor = -1
             apply()
         }
-        if (applied == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
-        val conflict = if (applied == null) null else {
-            state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        }
-        if (conflict != null) return revertAndUnsat(conflict)
+        if (refutation != null) return refutation
         trail.add(encInt(variable))
         levelPush(state.mark())
         return impliedSince(base)
@@ -1058,14 +1054,10 @@ class PropagationSession private constructor(
     private fun pushIntBound(v: Int, bound: Long, atMost: Boolean, reportImplied: Boolean = true): PropagationResult {
         bakedUnsat?.let { return it }
         val base = state.undoTop
-        val pinned = applyDecision {
+        val refutation = refuteDecision {
             if (atMost) state.setIntMaxAsDecision(v, bound) else state.setIntMinAsDecision(v, bound)
         }
-        if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
-        val conflict = if (pinned == null) null else {
-            state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        }
-        if (conflict != null) return revertAndUnsat(conflict)
+        if (refutation != null) return refutation
         trail.add(encInt(v))
         levelPush(state.mark())
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
@@ -2004,12 +1996,7 @@ class PropagationSession private constructor(
         val want = if (value) 1 else 0
         if (decisionBoolPin(v) == want) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
-        val pinned = applyDecision { state.pinBoolAsDecision(v, value) }
-        if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
-        val conflict = if (pinned == null) null else {
-            state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        }
-        if (conflict != null) return revertAndUnsat(conflict)
+        refuteDecision { state.pinBoolAsDecision(v, value) }?.let { return it }
         setDecisionBoolPin(v, want)
         trail.add(encBool(v))
         levelPush(state.mark())
@@ -2019,12 +2006,7 @@ class PropagationSession private constructor(
     private fun pushInt(v: Int, value: Long, integerProbe: Boolean = false): PropagationResult {
         if (intPinnedSet[v] && intPinnedVal[v] == value) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
-        val pinned = applyDecision { state.setIntAsDecision(v, value) }
-        if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray(), integerProbe)
-        val conflict = if (pinned == null) null else {
-            state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        }
-        if (conflict != null) return revertAndUnsat(conflict, integerProbe)
+        refuteDecision(integerProbe) { state.setIntAsDecision(v, value) }?.let { return it }
         intPinnedSet[v] = true
         intPinnedVal[v] = value
         intPinnedLevel[v] = trail.size + 1
@@ -2033,17 +2015,24 @@ class PropagationSession private constructor(
         return if (integerProbe) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
-    private fun applyDecision(operation: () -> Boolean): Boolean? {
+    // Applies one decision and runs its fixpoint. Null when the decision stands or was interrupted.
+    private fun refuteDecision(integerProbe: Boolean = false, decision: () -> Boolean): PropagationResult.Unsat? {
         state.finiteWork.cancellation = cancellation
         state.finiteMutationInterruptible = true
-        return try {
-            operation()
+        val applied = try {
+            decision()
         } catch (_: FinitePropagationInterrupted) {
             state.runCancelled = true
-            null
+            return null
         } finally {
             state.finiteMutationInterruptible = false
         }
+        val conflict = if (applied) {
+            state.runToFixpoint(allFactors = false, cancellation = cancellation)
+        } else {
+            state.conflictLevels ?: emptyIntArray()
+        }
+        return if (conflict == null) null else revertAndUnsat(conflict, integerProbe)
     }
 
     // `levels` uses the failed push's level encoding, which the restore wipes.
