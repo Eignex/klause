@@ -3,18 +3,16 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -50,34 +48,30 @@ class QuadraticObjectiveProgressTest(
         @BeforeClass
         fun initializeSolver() {
             OpenTheoryPipeline.minimize(
-                Problem(
-                    0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)), numRealVars = 2,
-                    realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
-                ).pipelineRequest(),
-                QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
-                    SemanticRational.ONE, QuadraticVariable.Real(SourceRealId(0)),
-                ))),
-                engine = FiniteEngine.BACKTRACK,
+                rootOfTwo().pipelineRequest(), rootObjective(), engine = FiniteEngine.BACKTRACK,
             )
         }
+
+        private fun rootOfTwo() = realProblem(
+            Product.real(0, 0, 1), realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
+        )
+
+        private fun rootObjective() =
+            QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, realVariable())))
     }
 
     @Test
     fun `quadratic progress should publish the nearest objective in source direction`() {
         val x = PolynomialExpression.Variable(SourceRealId(1))
         val formula = PolynomialRealFormula.And(listOf(
-            PolynomialRealFormula.Atom(
-                PolynomialExpression.Variable(SourceRealId(0)), PolynomialRelation.EQ,
-                PolynomialExpression.Constant.of(parseBigInt("0")),
-            ),
+            columnAtom(0, PolynomialRelation.EQ, parseBigInt("0")),
             PolynomialRealFormula.Atom(
                 PolynomialExpression.Power(x, 2), PolynomialRelation.EQ,
                 PolynomialExpression.Constant.of(parseBigInt("2")),
             ),
-            PolynomialRealFormula.Atom(x, PolynomialRelation.GT, PolynomialExpression.Constant.of(parseBigInt("0"))),
+            columnAtom(1, PolynomialRelation.GT, parseBigInt("0")),
         ))
-        val coordinate = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, coordinate)))
+        val objective = rootObjective()
         val events = mutableListOf<Double>()
         val listener: (SearchEvent) -> Unit = { if (it is SearchEvent.Incumbent) events += it.objective }
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
@@ -87,17 +81,11 @@ class QuadraticObjectiveProgressTest(
 
         val execution = if (openInteger) {
             OpenTheoryPipeline.minimize(
-                NonlinearIntegerProblem(formula, 2, 0, mapOf("i" to 0), mapOf("x" to 1), emptyMap()).pipelineRequest(),
+                integerBesideReal(formula).pipelineRequest(),
                 objective, NonlinearIntegerTheoryParams(polynomial = params, maximumMoves = 1), engine, sense,
             )
         } else {
-            OpenTheoryPipeline.minimize(
-                Problem(
-                    0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)), numRealVars = 2,
-                    realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
-                ).pipelineRequest(),
-                objective, params, engine, sense,
-            )
+            OpenTheoryPipeline.minimize(rootOfTwo().pipelineRequest(), objective, params, engine, sense)
         }
 
         val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
