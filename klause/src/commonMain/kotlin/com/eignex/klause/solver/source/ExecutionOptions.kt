@@ -538,7 +538,7 @@ class ExecutionOption<T> private constructor(
         /** Cheap root scan work ceiling. */
         val inprocessingRootWork: ExecutionOption<Long> = long(
             "inprocessing-root-work", CAT_BACKTRACK, "Work cap for root-level scan during inprocessing.", "unlimited",
-            backtrack.sets { copy(inprocessingRootWork = it) },
+            backtrack.sets { copy(inprocessingProbeWork = it) },
         )
 
         /** Failed-literal probe work ceiling. */
