@@ -786,6 +786,19 @@ private inline fun verifyRationalCertificate(
     return reconstructed(run, decline, meter, cancellation)
 }
 
+// Reports the certificate that `check` returns as one claim, unless `observer` already reports a claim.
+private inline fun observedCertificate(
+    claim: LpClaim,
+    observer: LpCertificationObserver?,
+    check: (LpCertificationObserver?) -> ReconstructedCertificate,
+): ReconstructedCertificate {
+    val observation = observer?.takeUnless { it is LpClaimObservation }?.let { LpClaimObservation(claim, it) }
+    val checked = check(observation ?: observer)
+    observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
+        false, { null }, reconstruction = checked.metrics))
+    return checked
+}
+
 internal fun certifyLpConflictOnly(
     model: LpModel,
     ray: DoubleArray,
@@ -793,51 +806,17 @@ internal fun certifyLpConflictOnly(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-): ReconstructedCertificate {
-    val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
-        LpClaimObservation(LpClaim.CONTRADICTION, it)
-    }
-    val checked = certifyLpConflictOnlyWithin(model, ray, limits, cancellation, observation ?: observer, policy)
-    observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
-        false, { null }, reconstruction = checked.metrics))
-    return checked
-}
-
-private fun certifyLpConflictOnlyWithin(
-    model: LpModel,
-    ray: DoubleArray,
-    limits: ReconstructionLimits,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    observer: LpCertificationObserver? = null,
-    policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-): ReconstructedCertificate {
-    val timer = LpPhaseTimer(observer, LpSolvePhase.CONFLICT_CERTIFICATE)
+): ReconstructedCertificate = observedCertificate(LpClaim.CONTRADICTION, observer) { observation ->
+    val timer = LpPhaseTimer(observation, LpSolvePhase.CONFLICT_CERTIFICATE)
     val checked = reconstructCertificate(model, ray = ray, cancellation = cancellation, limits = limits)
     val metrics = checked.metrics
     val conflict = checked.conflict
     val accepted = policy.acceptNullable(LpCertifier.RATIONAL, conflict)
-    if (conflict != null && accepted == null) (observer as? LpClaimObservation)?.refuse("POLICY_REFUSED")
-    observer?.observe(LpCertifier.RATIONAL, conflict != null, LpCertifierCost.Metered(metrics.work))
+    if (conflict != null && accepted == null) (observation as? LpClaimObservation)?.refuse("POLICY_REFUSED")
+    observation?.observe(LpCertifier.RATIONAL, conflict != null, LpCertifierCost.Metered(metrics.work))
     timer.finish(metrics.decline?.name ?: if (accepted != null) "CONFLICT" else "REFUSED", metrics.work)
-    return ReconstructedCertificate(null, null, accepted, checked.conflictSupport.takeIf { accepted != null },
+    ReconstructedCertificate(null, null, accepted, checked.conflictSupport.takeIf { accepted != null },
         false, false, metrics)
-}
-
-internal fun certifyLpIntegerBoundOnly(
-    model: LpModel,
-    duals: DoubleArray,
-    limits: ReconstructionLimits,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    observer: LpCertificationObserver? = null,
-    policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-): ReconstructedCertificate {
-    val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
-        LpClaimObservation(LpClaim.BOUND, it)
-    }
-    val checked = certifyLpIntegerBoundWithin(model, duals, limits, cancellation, observation ?: observer, policy)
-    observation?.finish(CertifiedLpResult(null, checked.bound, null, null, null,
-        false, { null }, reconstruction = checked.metrics))
-    return checked
 }
 
 private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: ReconstructionMeter) {
@@ -862,15 +841,15 @@ private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: Re
     meter.storage(vectorBytes + scanBytes)
 }
 
-private fun certifyLpIntegerBoundWithin(
+internal fun certifyLpIntegerBoundOnly(
     model: LpModel,
     duals: DoubleArray,
     limits: ReconstructionLimits,
-    cancellation: ExecutionControl,
-    observer: LpCertificationObserver?,
-    policy: LpCertificationPolicy,
-): ReconstructedCertificate {
-    val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    observer: LpCertificationObserver? = null,
+    policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
+): ReconstructedCertificate = observedCertificate(LpClaim.BOUND, observer) { observation ->
+    val timer = LpPhaseTimer(observation, LpSolvePhase.BOUND_CERTIFICATE)
     val meter = ReconstructionMeter(limits, cancellation)
     var bound: CertifiedLpBound? = null
     var decline: ReconstructionDecline? = null
@@ -892,16 +871,16 @@ private fun certifyLpIntegerBoundWithin(
         decline = stopped.reason
     }
     val accepted = policy.acceptNullable(LpCertifier.INTEGER, bound)
-    if (bound != null && accepted == null) (observer as? LpClaimObservation)?.refuse("POLICY_REFUSED")
+    if (bound != null && accepted == null) (observation as? LpClaimObservation)?.refuse("POLICY_REFUSED")
     val result = if (cancellation()) {
         decline = ReconstructionDecline.CANCELLED
-        (observer as? LpClaimObservation)?.refuse("CANCELLED")
+        (observation as? LpClaimObservation)?.refuse("CANCELLED")
         null
     } else accepted
     val metrics = meter.snapshot(decline)
-    observer?.observe(LpCertifier.INTEGER, bound != null, LpCertifierCost.Metered(metrics.work))
+    observation?.observe(LpCertifier.INTEGER, bound != null, LpCertifierCost.Metered(metrics.work))
     timer.finish("INTEGER_${decline?.name ?: if (result != null) "BOUND" else "REFUSED"}", metrics.work)
-    return ReconstructedCertificate(null, result, null, null, false, false, metrics)
+    ReconstructedCertificate(null, result, null, null, false, false, metrics)
 }
 
 // Dual evidence has its own admission and spending; exact-primal reconstruction is not a prerequisite.
@@ -913,34 +892,14 @@ internal fun certifyLpBoundOnly(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
-): ReconstructedCertificate {
-    val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
-        LpClaimObservation(LpClaim.BOUND, it)
-    }
-    val checked = certifyObservedLpBound(
-        model, duals, limits, cancellation, observation ?: observer, policy, basis,
-    )
-    observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
-        false, { null }, reconstruction = checked.metrics))
-    return checked
-}
-
-private fun certifyObservedLpBound(
-    model: LpModel,
-    duals: DoubleArray,
-    limits: ReconstructionLimits,
-    cancellation: ExecutionControl,
-    observer: LpCertificationObserver?,
-    policy: LpCertificationPolicy,
-    basis: Basis?,
-): ReconstructedCertificate {
-    val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
+): ReconstructedCertificate = observedCertificate(LpClaim.BOUND, observer) { observation ->
+    val timer = LpPhaseTimer(observation, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
         model.n, model.m, 0, duals.size, 0, null,
         { meter -> reconstructIeee(duals, meter) }, null, basis, cancellation, limits,
         { ReconstructionAuthority(model, it) },
         goal = ReconstructionGoal.BOUND,
-        inputObserver = observer,
+        inputObserver = observation,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())
@@ -951,13 +910,13 @@ private fun certifyObservedLpBound(
     val bound = checked.bound
     val rational = policy.acceptNullable(LpCertifier.RATIONAL, bound)
     val accepted = if (checked.boundUsesBasis) policy.acceptNullable(LpCertifier.EXACT_BASIS, rational) else rational
-    if (bound != null && accepted == null) (observer as? LpClaimObservation)?.refuse("POLICY_REFUSED")
-    observer?.observe(LpCertifier.RATIONAL, bound != null, LpCertifierCost.Metered(metrics.work - metrics.basisWork))
+    if (bound != null && accepted == null) (observation as? LpClaimObservation)?.refuse("POLICY_REFUSED")
+    observation?.observe(LpCertifier.RATIONAL, bound != null, LpCertifierCost.Metered(metrics.work - metrics.basisWork))
     if (metrics.basisWork > 0L) {
-        observer?.observe(LpCertifier.EXACT_BASIS, bound != null && checked.boundUsesBasis,
+        observation?.observe(LpCertifier.EXACT_BASIS, bound != null && checked.boundUsesBasis,
             LpCertifierCost.Metered(metrics.basisWork))
     }
     timer.finish(metrics.decline?.name ?: if (accepted != null) "BOUND" else "REFUSED", metrics.work)
-    return ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
+    ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
         boundUsesBasis = accepted != null && checked.boundUsesBasis)
 }
