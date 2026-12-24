@@ -11,14 +11,12 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.formats.mps.mpsSemantics
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.bounding.LpConfig
@@ -32,12 +30,11 @@ import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -364,11 +361,7 @@ class FinitePipelineTest {
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The original source is checked at complete points.",
-                ) { NoPropagator }
+                inertPropagation("The original source is checked at complete points.")
             },
             relaxation = RelaxationProjectionProvider { null },
         )
@@ -397,11 +390,7 @@ class FinitePipelineTest {
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The source row is checked at a complete point.",
-                ) { NoPropagator }
+                inertPropagation("The source row is checked at a complete point.")
             },
         )
         val plan = source.prepareExecutionPlan(providers, preferFinite = true)
@@ -429,11 +418,7 @@ class FinitePipelineTest {
                 if (factor !== row) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original source row is checked at a complete point.",
-                    ) { NoPropagator }
+                    inertPropagation("The original source row is checked at a complete point.")
                 }
             },
         )

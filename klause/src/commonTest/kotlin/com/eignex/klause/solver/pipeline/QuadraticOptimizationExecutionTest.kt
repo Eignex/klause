@@ -8,12 +8,10 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
@@ -27,9 +25,8 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -147,14 +144,7 @@ class QuadraticOptimizationExecutionTest {
                 if (factor !== clause) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original clause is checked at complete points.",
-                    ) {
-                        opened++
-                        NoPropagator
-                    }
+                    inertPropagation("The original clause is checked at complete points.") { opened++ }
                 }
             },
         )

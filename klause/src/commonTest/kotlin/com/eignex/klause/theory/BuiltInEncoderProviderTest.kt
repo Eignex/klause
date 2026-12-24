@@ -87,16 +87,9 @@ class BuiltInEncoderProviderTest {
                 realLower = doubleArrayOf(-10.0, -10.0),
                 realUpper = doubleArrayOf(10.0, 10.0),
             )
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (factor !== mapped || target != EncodingTarget.POLYNOMIAL) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding -> selected.install(view, encoding) }
-                    }
-                },
-            )
+            val providers = wrappedEncoders(
+                { factor, target, _ -> factor === mapped && target == EncodingTarget.POLYNOMIAL },
+            ) { selected, view, encoding -> selected.install(view, encoding) }
             val model = assertNotNull(source.prepareExecutionPlan(providers).polynomialModel)
             for (x in -1L..3L) {
                 for (y in -1L..3L) {
@@ -182,30 +175,24 @@ class BuiltInEncoderProviderTest {
                 realLower = doubleArrayOf(-5.0, -5.0),
                 realUpper = doubleArrayOf(5.0, 5.0),
             )
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    if (factor !is Product || !factor.isInteger || target != EncodingTarget.POLYNOMIAL) {
-                        BuiltInEncoderProvider.select(factor, target)
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            view as Product
-                            encoding.polynomial(
-                                PolynomialRealFormula.Atom(
-                                    PolynomialExpression.Product(
-                                        listOf(
-                                            encoding.integer(SourceIntId(view.a)),
-                                            encoding.integer(SourceIntId(view.b)),
-                                        ),
-                                    ),
-                                    PolynomialRelation.EQ,
-                                    encoding.integer(SourceIntId(view.result)),
-                                ),
-                            )
-                            null
-                        }
-                    }
-                },
-            )
+            val providers = replacedEncoders(
+                { factor, target -> factor is Product && factor.isInteger && target == EncodingTarget.POLYNOMIAL },
+            ) { view, encoding ->
+                view as Product
+                encoding.polynomial(
+                    PolynomialRealFormula.Atom(
+                        PolynomialExpression.Product(
+                            listOf(
+                                encoding.integer(SourceIntId(view.a)),
+                                encoding.integer(SourceIntId(view.b)),
+                            ),
+                        ),
+                        PolynomialRelation.EQ,
+                        encoding.integer(SourceIntId(view.result)),
+                    ),
+                )
+                null
+            }
             val plan = source.prepareExecutionPlan(providers)
             val model = assertNotNull(plan.polynomialModel)
             val state = LocalSearchState(

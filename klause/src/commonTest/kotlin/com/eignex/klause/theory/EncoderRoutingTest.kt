@@ -232,19 +232,12 @@ class EncoderRoutingTest {
                 var installations = 0
                 var charged = 0L
                 val caller = ExecutionControl(accounting = WorkMeter { charged += it })
-                val providers = FactorProjectionProviders(
-                    encoder = EncoderProvider { factor, target ->
-                        val selected = BuiltInEncoderProvider.select(factor, target)
-                        if (target != EncodingTarget.POLYNOMIAL) {
-                            selected
-                        } else {
-                            Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                                installations++
-                                selected.install(view, encoding)
-                            }
-                        }
-                    },
-                )
+                val providers = wrappedEncoders(
+                    { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+                ) { selected, view, encoding ->
+                    installations++
+                    selected.install(view, encoding)
+                }
 
                 val result = BacktrackSolver.source(source).withProjectionProviders(providers)
                     .solve(PolynomialTheoryParams(maximumWork = allowance, cancellation =
@@ -321,20 +314,13 @@ class EncoderRoutingTest {
         )
         var spent = 0L
         val token = ExecutionControl(Cancellation { spent >= 4 }, WorkMeter { spent += it })
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (target != EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        val result = selected.install(view, encoding)
-                        encoding.cancellation.charge(4)
-                        result
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+        ) { selected, view, encoding ->
+            val result = selected.install(view, encoding)
+            encoding.cancellation.charge(4)
+            result
+        }
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(
             source.pipelineRoute(
@@ -378,19 +364,12 @@ class EncoderRoutingTest {
             ),
         ).compile()
         var products = 0
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (factor !is Product || !factor.isReal || target != EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        products++
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { factor, target, _ -> factor is Product && factor.isReal && target == EncodingTarget.POLYNOMIAL },
+        ) { selected, view, encoding ->
+            products++
+            selected.install(view, encoding)
+        }
         val plan = compiled.problem.prepareExecutionPlan(providers)
 
         val result = OpenTheoryPipeline.execute(plan.polynomialRequest()).result
@@ -687,22 +666,15 @@ class EncoderRoutingTest {
             var installations = 0
             var charged = 0L
             val stop = ExecutionControl(Cancellation { cancelled }, WorkMeter { charged += it })
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target != EncodingTarget.LINEAR || !selected.enforcesSource) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            installations++
-                            val decline = selected.install(view, encoding)
-                            encoding.cancellation.charge(1)
-                            cancelled = true
-                            decline
-                        }
-                    }
-                },
-            )
+            val providers = wrappedEncoders(
+                { _, target, selected -> target == EncodingTarget.LINEAR && selected.enforcesSource },
+            ) { selected, view, encoding ->
+                installations++
+                val decline = selected.install(view, encoding)
+                encoding.cancellation.charge(1)
+                cancelled = true
+                decline
+            }
             val model = source.bake(providers)
             val params = TheoryParams(cancellation = stop)
 

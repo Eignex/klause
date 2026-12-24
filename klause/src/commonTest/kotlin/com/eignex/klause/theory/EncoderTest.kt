@@ -66,70 +66,64 @@ class EncoderTest {
             override val linearForm: LinearForm? = null
         }
         val source = realProblem(relation, realLower = doubleArrayOf(-2.0, 3.0), realUpper = doubleArrayOf(-2.0, 3.0))
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                if (factor !== relation || target != EncodingTarget.LINEAR) {
-                    BuiltInEncoderProvider.select(factor, target)
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
-                        val auxiliary = encoding.auxiliary()
-                        encoding.define(
-                            auxiliary,
-                            EncodingAffineExpression(
-                                listOf(
-                                    EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.ONE),
-                                ),
-                            ),
-                        )
-                        val result = encoding.realAuxiliary()
-                        encoding.linearFormula(
-                            LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                                        EncodingLinearTerm.source(Term.ofRealVar(1), BigFraction.MINUS_ONE),
-                                    ),
-                                ),
-                                LinearOp.EQ,
-                                BigFraction.ZERO,
-                            ),
-                        )
-                        val positive = EncodingAffineExpression(
-                            listOf(
-                                EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                                EncodingLinearTerm.auxiliary(auxiliary, BigFraction.MINUS_ONE),
-                            ),
-                        )
-                        val negative = EncodingAffineExpression(
-                            listOf(
-                                EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                                EncodingLinearTerm.auxiliary(auxiliary, BigFraction.ONE),
-                            ),
-                        )
-                        val alternatives = encoding.guard()
-                        encoding.define(
-                            alternatives,
-                            LinearEncodingFormula.Or(
-                                listOf(
-                                    LinearEncodingFormula.Comparison(positive, LinearOp.EQ, BigFraction.ZERO),
-                                    LinearEncodingFormula.Comparison(negative, LinearOp.EQ, BigFraction.ZERO),
-                                ),
-                            ),
-                        )
-                        encoding.linearFormula(
-                            LinearEncodingFormula.And(
-                                listOf(
-                                    LinearEncodingFormula.Comparison(positive, LinearOp.GE, BigFraction.ZERO),
-                                    LinearEncodingFormula.Comparison(negative, LinearOp.GE, BigFraction.ZERO),
-                                    LinearEncodingFormula.Guard(alternatives),
-                                ),
-                            ),
-                        )
-                        null
-                    }
-                }
-            },
-        )
+        val providers = replacedEncoders(
+            { factor, target -> factor === relation && target == EncodingTarget.LINEAR },
+        ) { _, encoding ->
+            val auxiliary = encoding.auxiliary()
+            encoding.define(
+                auxiliary,
+                EncodingAffineExpression(
+                    listOf(
+                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.ONE),
+                    ),
+                ),
+            )
+            val result = encoding.realAuxiliary()
+            encoding.linearFormula(
+                LinearEncodingFormula.Comparison(
+                    EncodingAffineExpression(
+                        listOf(
+                            EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                            EncodingLinearTerm.source(Term.ofRealVar(1), BigFraction.MINUS_ONE),
+                        ),
+                    ),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                ),
+            )
+            val positive = EncodingAffineExpression(
+                listOf(
+                    EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                    EncodingLinearTerm.auxiliary(auxiliary, BigFraction.MINUS_ONE),
+                ),
+            )
+            val negative = EncodingAffineExpression(
+                listOf(
+                    EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                    EncodingLinearTerm.auxiliary(auxiliary, BigFraction.ONE),
+                ),
+            )
+            val alternatives = encoding.guard()
+            encoding.define(
+                alternatives,
+                LinearEncodingFormula.Or(
+                    listOf(
+                        LinearEncodingFormula.Comparison(positive, LinearOp.EQ, BigFraction.ZERO),
+                        LinearEncodingFormula.Comparison(negative, LinearOp.EQ, BigFraction.ZERO),
+                    ),
+                ),
+            )
+            encoding.linearFormula(
+                LinearEncodingFormula.And(
+                    listOf(
+                        LinearEncodingFormula.Comparison(positive, LinearOp.GE, BigFraction.ZERO),
+                        LinearEncodingFormula.Comparison(negative, LinearOp.GE, BigFraction.ZERO),
+                        LinearEncodingFormula.Guard(alternatives),
+                    ),
+                ),
+            )
+            null
+        }
         val prepared = source.prepareExecutionPlan(providers)
         val plan = assertNotNull(prepared.componentPlan)
 
@@ -259,39 +253,31 @@ class EncoderTest {
             realLower = doubleArrayOf(3.0),
             realUpper = doubleArrayOf(3.0),
         )
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                if (target != EncodingTarget.LINEAR) {
-                    BuiltInEncoderProvider.select(factor, target)
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
-                        val private = encoding.auxiliary()
-                        encoding.define(
-                            private,
-                            EncodingAffineExpression(
-                                listOf(
-                                    EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE),
-                                    EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ofLong(2)),
-                                    EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
-                                ),
-                            ),
-                        )
-                        encoding.linearFormula(
-                            LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                                    ),
-                                ),
-                                LinearOp.EQ,
-                                BigFraction.ofLong(3),
-                            ),
-                        )
-                        null
-                    }
-                }
-            },
-        )
+        val providers = replacedEncoders({ _, target -> target == EncodingTarget.LINEAR }) { _, encoding ->
+            val private = encoding.auxiliary()
+            encoding.define(
+                private,
+                EncodingAffineExpression(
+                    listOf(
+                        EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE),
+                        EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ofLong(2)),
+                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
+                    ),
+                ),
+            )
+            encoding.linearFormula(
+                LinearEncodingFormula.Comparison(
+                    EncodingAffineExpression(
+                        listOf(
+                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
+                        ),
+                    ),
+                    LinearOp.EQ,
+                    BigFraction.ofLong(3),
+                ),
+            )
+            null
+        }
         val plan = source.prepareExecutionPlan(providers)
         val request = OpenTheoryRequest(source, componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan)
             .withPresolve(PresolveConfig.NONE)
@@ -370,22 +356,13 @@ class EncoderTest {
         var cancelled = false
         var entered = 0
         val token = ExecutionControl { cancelled }
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        entered++
-                        encoding.linear(assertNotNull(view.linearForm))
-                        cancelled = true
-                        assertTrue(encoding.cancellation())
-                        null
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders({ _, _, selected -> selected.enforcesSource }) { _, view, encoding ->
+            entered++
+            encoding.linear(assertNotNull(view.linearForm))
+            cancelled = true
+            assertTrue(encoding.cancellation())
+            null
+        }
 
         val plan = source.prepareExecutionPlan(providers, cancellation = token)
 
@@ -403,19 +380,10 @@ class EncoderTest {
                     "(assert (<= x y)) (assert (< y x))",
             )).source.originalSource)
         var installations = 0
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        installations++
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders({ _, _, selected -> selected.enforcesSource }) { selected, view, encoding ->
+            installations++
+            selected.install(view, encoding)
+        }
         val model = input
         val plan = model.prepareExecutionPlan(providers)
         val request = OpenTheoryRequest(model, componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan)
@@ -478,39 +446,32 @@ class EncoderTest {
             realUpper = doubleArrayOf(1.0, 1.0),
         )
         var borrowed: PolynomialExpression? = null
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (target != EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        if (view === first) {
-                            val value = encoding.real(SourceRealId(0))
-                            borrowed = encoding.conditional(
-                                PolynomialRealFormula.Atom(
-                                    value,
-                                    PolynomialRelation.GE,
-                                    PolynomialExpression.Constant.of(bigIntOf(0)),
-                                ),
-                                value,
-                                value,
-                            )
-                            selected.install(view, encoding)
-                        } else {
-                            encoding.polynomial(
-                                PolynomialRealFormula.Atom(
-                                    assertNotNull(borrowed),
-                                    PolynomialRelation.EQ,
-                                    encoding.real(SourceRealId(1)),
-                                ),
-                            )
-                            null
-                        }
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+        ) { selected, view, encoding ->
+            if (view === first) {
+                val value = encoding.real(SourceRealId(0))
+                borrowed = encoding.conditional(
+                    PolynomialRealFormula.Atom(
+                        value,
+                        PolynomialRelation.GE,
+                        PolynomialExpression.Constant.of(bigIntOf(0)),
+                    ),
+                    value,
+                    value,
+                )
+                selected.install(view, encoding)
+            } else {
+                encoding.polynomial(
+                    PolynomialRealFormula.Atom(
+                        assertNotNull(borrowed),
+                        PolynomialRelation.EQ,
+                        encoding.real(SourceRealId(1)),
+                    ),
+                )
+                null
+            }
+        }
 
         assertFailsWith<IllegalArgumentException> { source.prepareExecutionPlan(providers) }
     }
@@ -522,18 +483,9 @@ class EncoderTest {
                 "(declare-const b Bool) (declare-const x Real) " +
                     "(assert (or (not b) (>= x 1))) (assert (= x 0))",
             )).source.originalSource)
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders({ _, _, selected -> selected.enforcesSource }) { selected, view, encoding ->
+            selected.install(view, encoding)
+        }
         val source = input
         val plan = source.prepareExecutionPlan(providers)
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
@@ -559,19 +511,10 @@ class EncoderTest {
             admitSmt(
                 "(declare-const x Real) (assert (= x 1))",
             )).source.originalSource)
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        selected.install(view, encoding)
-                        EncoderDecline.RESOURCE
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders({ _, _, selected -> selected.enforcesSource }) { selected, view, encoding ->
+            selected.install(view, encoding)
+            EncoderDecline.RESOURCE
+        }
 
         val plan = input.prepareExecutionPlan(providers)
 
@@ -584,18 +527,9 @@ class EncoderTest {
             admitSmt(
                 "(declare-const x Real) (assert (= x 1)) (minimize x)",
             ))
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, _ ->
-                        EncoderDecline.RESOURCE
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders({ _, _, selected -> selected.enforcesSource }) { _, _, _ ->
+            EncoderDecline.RESOURCE
+        }
 
         val result = BacktrackSolver.source(input.model).withProjectionProviders(providers)
             .optimizeOpen(assertNotNull(input.objective).toLinearObjective())
@@ -619,21 +553,14 @@ class EncoderTest {
         var cancelled = false
         var installations = 0
         val stop = ExecutionControl { cancelled }
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (target != EncodingTarget.LINEAR || !selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        installations++
-                        val decline = selected.install(view, encoding)
-                        cancelled = true
-                        decline
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { _, target, selected -> target == EncodingTarget.LINEAR && selected.enforcesSource },
+        ) { selected, view, encoding ->
+            installations++
+            val decline = selected.install(view, encoding)
+            cancelled = true
+            decline
+        }
 
         val plan = source.prepareExecutionPlan(providers, cancellation = stop)
 
@@ -642,40 +569,32 @@ class EncoderTest {
     }
 
     private fun privateRealCopyProviders(op: LinearOp, value: BigFraction, onInstall: () -> Unit = {}) =
-        FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                if (target != EncodingTarget.LINEAR) {
-                    BuiltInEncoderProvider.select(factor, target)
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
-                        val private = encoding.realAuxiliary()
-                        encoding.linearFormula(
-                            LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
-                                    ),
-                                ),
-                                LinearOp.EQ,
-                                BigFraction.ZERO,
-                            ),
-                        )
-                        encoding.linearFormula(
-                            LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                                    ),
-                                ),
-                                op,
-                                value,
-                            ),
-                        )
-                        onInstall()
-                        null
-                    }
-                }
-            },
-        )
+        replacedEncoders({ _, target -> target == EncodingTarget.LINEAR }) { _, encoding ->
+            val private = encoding.realAuxiliary()
+            encoding.linearFormula(
+                LinearEncodingFormula.Comparison(
+                    EncodingAffineExpression(
+                        listOf(
+                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
+                            EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
+                        ),
+                    ),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                ),
+            )
+            encoding.linearFormula(
+                LinearEncodingFormula.Comparison(
+                    EncodingAffineExpression(
+                        listOf(
+                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
+                        ),
+                    ),
+                    op,
+                    value,
+                ),
+            )
+            onInstall()
+            null
+        }
 }
