@@ -937,8 +937,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
     @Test
     fun `cancellation before row analysis should publish no learned result`() {
-        val state = PropagationState(doublingProblem(), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(doublingProblem())
         state.integerRowLearning = true
         assertTrue(state.setIntMaxAsDecision(2, 7))
         state.runToFixpoint(allFactors = true)

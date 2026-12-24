@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchConflictResolution
@@ -101,9 +100,8 @@ class SelectedElementIntegerSourceTest {
 
     @Test
     fun `a selected cell cannot supply an equality before its historical selection`() {
-        val state = PropagationState(Problem(0, 4, Array(3) { IntDomain(0, 6) } + IntDomain(0, 1),
-            arrayOf(Element(3, 2, longArrayOf(0, 1), true, 0))), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(0, 4, Array(3) { IntDomain(0, 6) } + IntDomain(0, 1),
+            arrayOf(Element(3, 2, longArrayOf(0, 1), true, 0))))
         val before = state.undo.size
         assertTrue(state.setIntMaxAsDecision(3, 0))
 

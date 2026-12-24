@@ -110,8 +110,7 @@ class PropagationStateTest {
 
     @Test
     fun `a conflicting Boolean pin should preserve the first value until undo`() {
-        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(2, 0, emptyArray(), emptyArray()))
         assertTrue(state.pinBool(0, false))
         val mark = state.mark()
         assertTrue(state.pinLit(Lit.make(1, true)))
@@ -197,10 +196,8 @@ class PropagationStateTest {
         assertEquals(2, d.values.size)
     }
 
-    private fun freshState(numVars: Int, hi: Int): PropagationState {
-        val problem = intColumns(*Array(numVars) { IntDomain(0, hi.toLong()) })
-        return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
-    }
+    private fun freshState(numVars: Int, hi: Int): PropagationState =
+        recordingState(intColumns(*Array(numVars) { IntDomain(0, hi.toLong()) }))
 
     private fun enterLevel(s: PropagationState, v: Int) {
         s.levelToDecisionVar.add(s.problem.numBoolVars + v)
