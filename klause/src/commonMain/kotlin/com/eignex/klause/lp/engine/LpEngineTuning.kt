@@ -80,6 +80,11 @@ internal const val MAX_POINT_DENOMINATOR: Long = 1L shl 40
 internal const val MAX_POINT_REPAIRS: Int = 4
 internal const val MAX_POINT_REPAIR_CANDIDATES: Int = 32
 
+// Row count above which requested sparse exact-point recovery runs before exact basis factorization in refinement.
+// Below it, direct basis verification is cheap enough that scanning for a point first adds overhead; exceeding it
+// only changes certification order and falls back to refinement when point recovery declines.
+internal const val SPARSE_POINT_RECOVERY_MIN_ROWS: Int = 128
+
 // Integer dual bounds: the power of two that scales the multipliers. The default is fine enough to keep rounding
 // loss negligible; `chooseScale` caps it.
 internal const val DEFAULT_DUAL_SCALE_BITS: Int = 40

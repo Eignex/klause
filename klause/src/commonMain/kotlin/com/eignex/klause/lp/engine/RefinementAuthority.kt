@@ -25,8 +25,8 @@ internal data class LpRefinementLimits(
     val maxWork: Long = 1_000_000L,
     val maxAllocation: Long = 32L * 1024 * 1024,
     val maxPivots: Int = 256,
-    val maxBasisDimension: Int = 128,
-    val maxBasisFill: Int = 16384,
+    val maxBasisDimension: Int = Int.MAX_VALUE,
+    val maxBasisFill: Int = Int.MAX_VALUE,
     // Unlimited by default: a clock limit makes whether a certificate stands depend on machine speed and load,
     // which changes the search tree. The deterministic limits bound the work; a caller can still set a time.
     val time: Duration = Duration.INFINITE,

@@ -13,18 +13,17 @@ import kotlin.time.Duration
 
 class RationalBasisFactorsTest {
     @Test
-    fun `caller funded factors should solve beyond the default dimension`() {
+    fun `default factors should admit bases beyond 128 rows while explicit limits still decline`() {
         val size = 129
         val matrix = List(size) { row ->
             List(size) { column ->
                 if (row == column) BigFraction.ONE else BigFraction.ZERO
             }
         }
-        val limits = RationalBasisLimits(dimension = size)
 
-        val declined = RationalBasisFactors.factor(matrix)
-        val funded = assertIs<RationalBasisBuild.Ready>(RationalBasisFactors.factor(matrix, limits = limits))
-        val result = funded.factors.solve(List(size) { BigFraction.ONE }, limits = limits)
+        val declined = RationalBasisFactors.factor(matrix, limits = RationalBasisLimits(dimension = size - 1))
+        val built = assertIs<RationalBasisBuild.Ready>(RationalBasisFactors.factor(matrix))
+        val result = built.factors.solve(List(size) { BigFraction.ONE })
 
         assertEquals(RationalBasisDecline.DIMENSION, assertIs<RationalBasisBuild.Declined>(declined).reason)
         assertEquals(List(size) { BigFraction.ONE }, assertIs<RationalBasisSolve.Solved>(result).values)
