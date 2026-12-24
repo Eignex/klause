@@ -1,8 +1,8 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,12 +10,7 @@ import kotlin.test.assertEquals
 class ConflictTest {
     @Test
     fun `factor core extraction should follow remapped learned reasons`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true))))
         val state = PropagationState(problem, Assumptions.None)
         state.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))), lbd = 2)
         val first = state.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))), lbd = 2)

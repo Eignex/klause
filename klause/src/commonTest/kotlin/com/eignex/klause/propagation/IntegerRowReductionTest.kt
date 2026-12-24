@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
@@ -65,8 +66,7 @@ class IntegerRowReductionTest {
     fun `box degree should negate the minimum signed bound exactly`() {
         val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0), arrayOf(bigIntOf(1)),
             bigIntOf(Long.MIN_VALUE), useLo = true))
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1)),
-            emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1)), Assumptions.None)
 
         val reduced = assertNotNull(row.reduced(state))
 
@@ -103,8 +103,7 @@ class IntegerRowReductionTest {
         for (sign in listOf(-1L, 1L)) {
             for (offset in listOf(-3L, 0L, 4L)) {
                 val row = atMostRow(intArrayOf(0, 1), longArrayOf(3 * sign, -2), offset)
-                val state = PropagationState(Problem(0, 2,
-                    arrayOf(IntDomain(-2, 3), IntDomain(-1, 4)), emptyArray()), Assumptions.None)
+                val state = PropagationState(intColumns(IntDomain(-2, 3), IntDomain(-1, 4)), Assumptions.None)
                 for (divisor in 1L..5L) {
                     val reduced = assertNotNull(row.reduced(state, bigIntOf(divisor)))
                     for (x in -2L..3L) {
@@ -142,8 +141,7 @@ class IntegerRowReductionTest {
     fun `a reason divided to a unit pivot should keep every feasible tight point`() {
         for (fixedAtDeclaredMinimum in listOf(false, true)) {
             val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, -2), 7)
-            val state = PropagationState(Problem(0, 2,
-                arrayOf(IntDomain(0, 3), IntDomain(-3, 0)), emptyArray()), Assumptions.None)
+            val state = PropagationState(intColumns(IntDomain(0, 3), IntDomain(-3, 0)), Assumptions.None)
             state.undoLogging = true
             if (fixedAtDeclaredMinimum) assertTrue(state.tightenIntMax(1, -3))
 
@@ -172,8 +170,7 @@ class IntegerRowReductionTest {
     @Test
     fun `branch tightening should not enter a box reduction`() {
         val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, -2), 0)
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(-2, 3), IntDomain(-1, 4)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(-2, 3), IntDomain(-1, 4)), Assumptions.None)
         val before = assertNotNull(row.reduced(state, bigIntOf(3)))
         state.undoLogging = true
         assertTrue(state.tightenIntMax(0, 1))

@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -371,15 +371,12 @@ class PropagationStateTest {
     }
 
     private fun state(): PropagationState {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 4)),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 4)),
             // Two static factors so learned-clause ids start at numFactors = 2.
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            numBoolVars = 4,
         )
         return PropagationState(p, Assumptions.None)
     }

@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -54,12 +55,7 @@ internal fun recordingState(problem: Problem, level: Int = 0): PropagationState 
     return state
 }
 
-internal fun twoIntVars(): Problem = Problem(
-    numBoolVars = 0,
-    numIntVars = 2,
-    intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-    factors = emptyList(),
-)
+internal fun twoIntVars(): Problem = intColumns(IntDomain(0, 5), IntDomain(0, 5))
 
 internal fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
     for (v in 0 until numVars) {

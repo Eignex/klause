@@ -274,17 +274,14 @@ class CpSearchComponentTest {
     fun `shared native bound chains should preserve source coordinates and their Boolean premise`() {
         val mapping = intArrayOf(4, 7, 9, 12, 14)
         val native = PropagationSession(
-            Problem(
-                1,
-                5,
+            intProblem(
                 Array(5) { IntDomain(0, 10) },
-                arrayOf(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
-                ),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
+                numBoolVars = 1,
             ),
         )
         val cp = CpSearchComponent(native, mapping)
@@ -307,17 +304,14 @@ class CpSearchComponentTest {
     fun `a repeated native bound should explain through the new sibling Boolean premise`() {
         val cp = CpSearchComponent(
             PropagationSession(
-                Problem(
-                    2,
-                    4,
+                intProblem(
                     Array(4) { IntDomain(0, 10) },
-                    arrayOf(
-                        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                        Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                        Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
-                        Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
-                    ),
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
+                    numBoolVars = 2,
                 ),
             ),
             intArrayOf(4, 7, 9, 12),
@@ -514,11 +508,10 @@ class CpSearchComponentTest {
         for (value in listOf(false, true)) {
             val cp = CpSearchComponent(
                 PropagationSession(
-                    Problem(
-                        1,
-                        1,
+                    intProblem(
                         arrayOf(IntDomain(0, 10)),
-                        arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5)),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+                        numBoolVars = 1,
                     ),
                 ),
             )

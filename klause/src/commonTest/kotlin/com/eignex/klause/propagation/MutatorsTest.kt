@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -83,12 +83,7 @@ class MutatorsTest {
     }
 
     private fun freshState(hi: Int): PropagationState {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, hi.toLong())),
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, hi.toLong()))
         return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
     }
 

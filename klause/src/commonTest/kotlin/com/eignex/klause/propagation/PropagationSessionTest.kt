@@ -390,14 +390,11 @@ class PropagationSessionTest {
     @Test
     fun `a late mixed clause implication should survive an asserting backjump`() {
         val session = PropagationSession(
-            Problem(
-                3,
-                2,
+            intProblem(
                 Array(2) { IntDomain(0, 2) },
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+                numBoolVars = 3,
             ),
         )
         assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 1))
@@ -676,14 +673,11 @@ class PropagationSessionTest {
 
     @Test
     fun `reseedFrom should leave the session identical to a fresh seed of the same set`() {
-        fun problem() = Problem(
+        fun problem() = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
             numBoolVars = 3,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-            ),
         )
         val cases = listOf(
             Assumptions(bools = mapOf(0 to false)) to Assumptions(bools = mapOf(2 to true), ints = mapOf(0 to 3L)),

@@ -1,4 +1,5 @@
 package com.eignex.klause.propagation
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -81,13 +82,6 @@ class RootPropagationTest {
         assertEquals(problem.rootIntDomain(0), session.intDomain(0))
     }
 
-    private fun boolProblem(numBoolVars: Int, vararg clauses: IntArray): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = clauses.map { Clause(it) },
-    )
-
     private fun lit(v: Int, pos: Boolean) = Lit.make(v, pos)
 
     private fun implied(r: PropagationResult): PropagationResult.Implied =
@@ -113,10 +107,10 @@ class RootPropagationTest {
     fun `a clause conflict should report the factors that forced its false literals`() {
         val p = boolProblem(
             3,
-            intArrayOf(lit(0, true)),
-            intArrayOf(lit(0, false), lit(1, true)),
-            intArrayOf(lit(1, false)),
-            intArrayOf(lit(2, true)),
+            Clause(intArrayOf(lit(0, true))),
+            Clause(intArrayOf(lit(0, false), lit(1, true))),
+            Clause(intArrayOf(lit(1, false))),
+            Clause(intArrayOf(lit(2, true))),
         )
 
         val result = assertIs<PropagationResult.Unsat>(p.propagate())
@@ -127,15 +121,11 @@ class RootPropagationTest {
     @Test
     fun `a cardinality conflict should report its transitive forcing factors`() {
         val implied = 2_047
-        val problem = Problem(
-            numBoolVars = implied + 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(lit(0, true))),
-                Cardinality.exactlyOne(intArrayOf(lit(0, false), lit(implied, true))),
-                Clause(intArrayOf(lit(implied, false))),
-            ),
+        val problem = boolProblem(
+            implied + 1,
+            Clause(intArrayOf(lit(0, true))),
+            Cardinality.exactlyOne(intArrayOf(lit(0, false), lit(implied, true))),
+            Clause(intArrayOf(lit(implied, false))),
         )
 
         val result = assertIs<PropagationResult.Unsat>(problem.propagate())
@@ -145,14 +135,10 @@ class RootPropagationTest {
 
     @Test
     fun `exactlyOne and a clause should cascade pins together`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality(intArrayOf(lit(0, true), lit(1, true)), 1, 1),
-                Clause(intArrayOf(lit(0, false), lit(2, true))),
-            ),
+        val p = boolProblem(
+            3,
+            Cardinality(intArrayOf(lit(0, true), lit(1, true)), 1, 1),
+            Clause(intArrayOf(lit(0, false), lit(2, true))),
         )
         val r = implied(p.propagate(Assumptions(bools = mapOf(1 to false))))
         assertEquals(mapOf(0 to true, 2 to true), r.bools)

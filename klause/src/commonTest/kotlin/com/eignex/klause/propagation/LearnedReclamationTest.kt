@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -157,8 +158,7 @@ class LearnedReclamationTest {
         for (native in listOf(false, true)) {
             var limit = Long.MAX_VALUE
             lateinit var session: PropagationSession
-            session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native,
+            session = PropagationSession(boolProblem(4, Clause(intArrayOf(6, 7))), nativeSat = native,
                 cancellation = ExecutionControl { limit != Long.MAX_VALUE && session.work >= limit })
             assertEquals(native, session.usesNativeSat)
             repeat(3) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 2) }
