@@ -21,6 +21,7 @@ import com.eignex.klause.meta.alns.DestroyOperator
 import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -28,7 +29,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 

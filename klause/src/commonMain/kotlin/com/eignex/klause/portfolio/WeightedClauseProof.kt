@@ -1,12 +1,12 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.util.ExecutionControl
 
 internal class WeightedClauseProof(

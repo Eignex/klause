@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.meta.weighted
 
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.IncumbentBootstrapSearch

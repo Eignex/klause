@@ -87,8 +87,5 @@ internal const val NONLINEAR_NEIGHBORHOOD_CANDIDATES: Long = 16L
 // Bounds one neighborhood traversal, so an undecidable one yields to the next move.
 internal const val QUADRATIC_NEIGHBORHOOD_DECISIONS: Long = 1024L
 
-// Variables projected from a weighted clause relaxation between charges and cancellation polls.
-internal const val CLAUSE_PROJECTION_BATCH: Long = 1_024L
-
 // Polls one publication may spend narrowing its algebraic values.
 internal const val PUBLICATION_NARROWING_POLLS: Int = 1 shl 16
