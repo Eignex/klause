@@ -6,21 +6,7 @@ import kotlin.test.assertTrue
 class MpsQuadraticModeTest {
     @Test
     fun `a triangular objective uses a half multiplier on the diagonal`() {
-        val output = solveMip(
-            """
-            NAME QP
-            ROWS
-             N OBJ
-            COLUMNS
-                X OBJ -4
-            BOUNDS
-             UP B X 4
-            QUADOBJ
-                X X 2
-            ENDATA
-            """.trimIndent(),
-            "--exact",
-        )
+        val output = solveMip(triangularObjective, "--exact")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o -4" in output.lines(), output)
@@ -180,22 +166,7 @@ class MpsQuadraticModeTest {
     @Test
     fun `a numerical quadratic row should use the original activity for relative tolerance`() {
         val output = solveMip(
-            """
-            NAME QC
-            ROWS
-             L CAP
-            COLUMNS
-                MARK0 'MARKER' 'INTORG'
-                X CAP 0
-                MARK1 'MARKER' 'INTEND'
-            RHS
-                R CAP 3.75
-            BOUNDS
-             FX B X 2
-            QCMATRIX CAP
-                X X 1
-            ENDATA
-            """.trimIndent(),
+            fixedSquareRow(capacity = "3.75"),
             "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
         )
 
@@ -204,25 +175,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a quadratic row outside its absolute tolerance should be infeasible`() {
-        val output = solveMip(
-            """
-            NAME QC
-            ROWS
-             L CAP
-            COLUMNS
-                MARK0 'MARKER' 'INTORG'
-                X CAP 0
-                MARK1 'MARKER' 'INTEND'
-            RHS
-                R CAP 3.25
-            BOUNDS
-             FX B X 2
-            QCMATRIX CAP
-                X X 1
-            ENDATA
-            """.trimIndent(),
-            "--source-absolute-tolerance", "1/2",
-        )
+        val output = solveMip(fixedSquareRow(capacity = "3.25"), "--source-absolute-tolerance", "1/2")
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
@@ -259,21 +212,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a stopped numerical spatial solve should withhold a quadratic verdict`() {
-        val output = solveMip(
-            """
-            NAME QP
-            ROWS
-             N OBJ
-            COLUMNS
-                X OBJ -4
-            BOUNDS
-             UP B X 4
-            QUADOBJ
-                X X 2
-            ENDATA
-            """.trimIndent(),
-            "--param", "nra-work-limit=0",
-        )
+        val output = solveMip(triangularObjective, "--param", "nra-work-limit=0")
 
         assertTrue("s UNKNOWN" in output.lines(), output)
     }
@@ -354,6 +293,36 @@ class MpsQuadraticModeTest {
             X Y 3
             Y X 3
             Y Y 2
+        ENDATA
+    """.trimIndent()
+
+    private val triangularObjective = """
+        NAME QP
+        ROWS
+         N OBJ
+        COLUMNS
+            X OBJ -4
+        BOUNDS
+         UP B X 4
+        QUADOBJ
+            X X 2
+        ENDATA
+    """.trimIndent()
+
+    private fun fixedSquareRow(capacity: String): String = """
+        NAME QC
+        ROWS
+         L CAP
+        COLUMNS
+            MARK0 'MARKER' 'INTORG'
+            X CAP 0
+            MARK1 'MARKER' 'INTEND'
+        RHS
+            R CAP $capacity
+        BOUNDS
+         FX B X 2
+        QCMATRIX CAP
+            X X 1
         ENDATA
     """.trimIndent()
 }

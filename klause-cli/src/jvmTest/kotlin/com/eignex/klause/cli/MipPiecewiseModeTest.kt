@@ -7,17 +7,8 @@ class MipPiecewiseModeTest {
     @Test
     fun `a piecewise LP jump should admit either incident value at the breakpoint`() {
         val output = solveMip(
-            """
-            Maximize y
-            Subject To
-            Bounds
-                x = 1
-            General Constraints
-                jump: y = PWL ( x ) : (0, 0) (1, 0) (1, 4) (2, 4)
-            End
-            """.trimIndent(),
-            "--exact",
-            suffix = ".lp",
+            lpSource("jump: y = PWL ( x ) : (0, 0) (1, 0) (1, 4) (2, 4)", "x = 1", maximize = "y"),
+            "--exact", suffix = ".lp",
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
