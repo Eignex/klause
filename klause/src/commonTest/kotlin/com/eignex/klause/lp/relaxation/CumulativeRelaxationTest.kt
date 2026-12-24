@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -98,11 +99,9 @@ class CumulativeRelaxationTest {
 
     @Test
     fun `relaxation should not apply without a makespan link`() {
-        val p = Problem(
-            0,
-            3,
+        val p = intProblem(
             Array(3) { IntDomain(0, 20) },
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), 1)),
+            Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), 1),
         )
         assertTrue(!CumulativeRelaxation(p).applicable)
     }
@@ -133,20 +132,16 @@ class CumulativeRelaxationTest {
 
     @Test
     fun `relaxation should not apply with variable durations`() {
-        val p = Problem(
-            0,
-            5,
+        val p = intProblem(
             Array(5) { IntDomain(0, 20) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(4, 0), LinearOp.GE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(4, 1), LinearOp.GE, 0),
-                Cumulative(
-                    starts = intArrayOf(0, 1),
-                    durations = longArrayOf(2, 2),
-                    resources = longArrayOf(1, 1),
-                    capacity = 1,
-                    durationVars = intArrayOf(2, 3),
-                ),
+            Linear(intArrayOf(1, -1), intArrayOf(4, 0), LinearOp.GE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(4, 1), LinearOp.GE, 0),
+            Cumulative(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(2, 2),
+                resources = longArrayOf(1, 1),
+                capacity = 1,
+                durationVars = intArrayOf(2, 3),
             ),
         )
         assertTrue(!CumulativeRelaxation(p).applicable)

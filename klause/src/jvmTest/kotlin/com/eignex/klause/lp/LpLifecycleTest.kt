@@ -3,7 +3,7 @@ package com.eignex.klause.lp
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -431,42 +431,31 @@ class LpLifecycleTest {
     private fun wideProblem(): Problem {
         val n = 6
         val vars = IntArray(n) { it }
-        return Problem(
-            0,
-            n,
+        return intProblem(
             Array(n) { IntDomain(0, 3) },
-            arrayOf<Factor>(
-                Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-                Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-                Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-            ),
+            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
+            Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
+            Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
         )
     }
 
-    private fun enumerationProblem(): Problem = Problem(
-        0,
-        3,
+    private fun enumerationProblem(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1)),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
     )
 
-    private fun lpInfeasibleProblem(): Problem = Problem(
-        0,
-        3,
+    private fun lpInfeasibleProblem(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
-        ),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
     )
 
-    private fun reifiedProblem(): Problem = Problem(
-        1,
-        1,
+    private fun reifiedProblem(): Problem = intProblem(
         arrayOf(IntDomain(0, 2)),
-        arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        numBoolVars = 1,
     )
 
     private fun reifiedEngine(factory: LifecycleFactory): LpEngine {

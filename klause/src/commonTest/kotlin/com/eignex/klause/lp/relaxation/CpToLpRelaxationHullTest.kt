@@ -6,6 +6,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -293,13 +294,9 @@ class CpToLpRelaxationHullTest {
 
     @Test
     fun `regular flow hull should admit alphabet symbols from a wide domain`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(-1000000000000L, 1000000000000L)),
-            factors = arrayOf<Factor>(
-                Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
-            ),
+        val problem = intProblem(
+            Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
+            IntDomain(-1000000000000L, 1000000000000L),
         )
 
         val relaxation = CpToLpRelaxation(

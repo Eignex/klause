@@ -3,7 +3,8 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -166,11 +167,9 @@ class LpBoundingReducedCostFixingTest {
     }
 
     // Optimum 5 at (5, 0); x1 has reduced cost 9, so a tight incumbent fixes it.
-    private fun weighted(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5)),
+    private fun weighted(): Problem = intProblem(
+        arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
     )
 
     private val obj = LinearObjective(intCoefficients = longArrayOf(1L, 10L))
@@ -330,9 +329,7 @@ class LpBoundingReducedCostFixingTest {
 
     @Test
     fun `a fixing reason should keep the bound sides a row-implied open side reads`() {
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(0, 10), IntDomain(0, 5), IntDomain(0, 100), IntDomain(0, 1)), arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 10), IntDomain(0, 5), IntDomain(0, 100), IntDomain(0, 1))
         val session = PropagationSession(problem)
         session.implyIntAtLeast(1, 1L)
         session.implyIntAtMost(1, 4L)

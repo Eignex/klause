@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -151,14 +152,11 @@ class CpLpAdapterTest {
 
     @Test
     fun `source nodes should reclaim discarded rows and restore fresh bounds on nested pop`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 128) },
-            arrayOf(
-                ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-            ),
+            ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            numBoolVars = 1,
         )
         LpEngine(
             problem,
@@ -212,11 +210,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `retained cut infeasibility should be certified and explained against the augmented model`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(2, 3) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 2, domainSize = 2)),
+            AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 2, domainSize = 2),
         )
         val sink = SolveStatsSink(backend = "retained-cut-conflict")
         LpEngine(
@@ -246,11 +242,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `retained local cut bound reasons should cite their source interval premises`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(2, 6) },
-            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 2, domainSize = 5)),
+            AllDifferent(intArrayOf(0, 1), domainMin = 2, domainSize = 5),
         )
         boundingEngine(
             problem,
@@ -281,11 +275,10 @@ class CpLpAdapterTest {
 
     @Test
     fun `live source rows should match fresh bounds through same level edits and nested pops`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+            numBoolVars = 1,
         )
         boundingEngine(
             problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "source-rows"),
@@ -410,11 +403,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `local tableau cut should follow its source bound through pop and sibling`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 5) },
-            arrayOf(Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 9)),
+            Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 9),
         )
         LpEngine(
             problem,
@@ -616,16 +607,13 @@ class CpLpAdapterTest {
 
     @Test
     fun `cancelled column should retain its live M guard through recursive cuts and siblings`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
+            numBoolVars = 1,
         )
         val objective = LinearObjective(intCoefficients = LongArray(3))
         LpEngine(
@@ -957,17 +945,13 @@ class CpLpAdapterTest {
     @Test
     fun `wide exact integer rows should use the fixed persistent layout`() {
         val wide = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    listOf(wide, wide),
-                    LinearOp.GE,
-                    wide * BigFraction.ofLong(3L),
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                listOf(wide, wide),
+                LinearOp.GE,
+                wide * BigFraction.ofLong(3L),
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L))

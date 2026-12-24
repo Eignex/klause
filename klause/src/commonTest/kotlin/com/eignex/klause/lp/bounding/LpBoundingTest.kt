@@ -8,6 +8,7 @@ import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -44,15 +45,11 @@ import kotlin.test.assertTrue
 
 class LpBoundingTest : RuntimeInitializedTest() {
     // Optimum 3 at (1,1,1); the separable per-term bound sees only zero minima, so only the LP prunes.
-    private fun triangle(rhs: Int = 2): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 3,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, rhs),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, rhs),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, rhs),
-        ),
+    private fun triangle(rhs: Int = 2): Problem = intProblem(
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, rhs),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, rhs),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, rhs),
     )
 
     private val sumObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
@@ -242,9 +239,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `checked cut infeasibility supplies no numeric hint sample`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf<Factor>(
-            Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1),
-        ))
+        val problem = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 1))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val sink = SolveStatsSink(backend = "infeasible-cut-hints")
         val session = PropagationSession(problem)
@@ -266,16 +261,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
     @Test
     fun `objective-variable divisor rounding should preserve the optimum`() {
         // v = 2(a+b+c) and a+b+c >= 2: the LP relaxes v to 3.0, and rounding to the next even value gives 4.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 12), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, -2, -2, -2), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 12), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+            Linear(intArrayOf(1, -2, -2, -2), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L, 0L))
         val off = BacktrackSolver(problem.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
@@ -404,16 +395,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
     @Test
     fun `affine objective propagation should use source variable units with either reason policy`() {
         for (learn in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                    Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-                ),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+                Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
             )
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 2), constant = 5L)
             val sink = SolveStatsSink(backend = "source-propagation")
@@ -442,14 +429,10 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `starved root LP budget should still find the optimum`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 4) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 2), intArrayOf(0, 1, 2), LinearOp.LE, 7),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-            ),
+            Linear(intArrayOf(1, 1, 2), intArrayOf(0, 1, 2), LinearOp.LE, 7),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(-3L, 2L, -5L))
         val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
@@ -554,11 +537,9 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical relaxation bound prune should round up a fractional bound on an integer objective`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(2, 2, -5), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            Linear(intArrayOf(2, 2, -5), intArrayOf(0, 1, 2), LinearOp.GE, 0),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
         val sink = SolveStatsSink(backend = "numerical-fractional-integral-prune")

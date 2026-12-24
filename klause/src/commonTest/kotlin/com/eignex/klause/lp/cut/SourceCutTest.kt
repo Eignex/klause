@@ -1,10 +1,9 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
@@ -445,11 +444,9 @@ class SourceCutTest {
 
     @Test
     fun `guarded parent row should stay guarded through real assembly and tableau generation`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 5) },
-            arrayOf<Factor>(Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         )
         val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(-1, 0)))
         val session = PropagationSession(problem)
@@ -553,12 +550,7 @@ class SourceCutTest {
 
     @Test
     fun `globally justified tableau cuts should export with their exact rounding proof`() {
-        val p = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 3)),
-        )
+        val p = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 3), IntDomain(0, 5))
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1))).build(PropagationSession(p))
         val cut = integerTableauCuts(
             r.model,

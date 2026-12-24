@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -116,9 +117,7 @@ class LpPreparationTemplatesTest {
 
     @Test
     fun `repeated factor roles should retain one component reference`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf<Factor>(
-            Element(0, 0, longArrayOf(0, 1), false, 0),
-        ))
+        val problem = intProblem(Element(0, 0, longArrayOf(0, 1), false, 0), IntDomain(0, 1))
         val captured = FactorProjectionProviders.Default.prepare(problem)
 
         val templates = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never))
@@ -430,9 +429,7 @@ class LpPreparationTemplatesTest {
     @Test
     fun `bound metadata should retain integers beyond floating precision`() {
         val lower = 9_007_199_254_740_993L
-        val problem = Problem(0, 1, arrayOf(IntDomain(lower, lower + 2)), arrayOf<Factor>(
-            Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, lower),
-        ))
+        val problem = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, lower), IntDomain(lower, lower + 2))
         val captured = FactorProjectionProviders.Default.prepare(problem)
         val relaxer = CpToLpRelaxation(problem, null, projections = captured, reuseTemplateMetadata = true)
 

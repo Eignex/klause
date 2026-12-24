@@ -8,7 +8,7 @@ import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.MpsObjective
 import com.eignex.klause.formats.mps.MpsVar
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -307,12 +307,7 @@ class LpDeclineDisciplineTest {
                 ),
             )
 
-            val rootProblem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-            )
+            val rootProblem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
             boundingEngine(
                 rootProblem, LinearObjective(intCoefficients = longArrayOf(0L)), SolveStatsSink("runtime-warmup"),
             ).rootLpInfeasibleNoBake(ExecutionControl.Never)
@@ -526,12 +521,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `bound shaving should emit no bound after decline`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 5)),
-        )
+        val problem = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 5), IntDomain(0, 10))
         val harness = harness()
 
         val declined = engine(problem, unitObjective, harness).rootLpBoundsNoBake(ExecutionControl.Never)
@@ -544,12 +534,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `redundant row detection should emit no row after decline`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 4)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4), IntDomain(0, 4))
         val harness = harness()
 
         val declined = engine(problem, unitObjective, harness).redundantConstraints(ExecutionControl.Never)
@@ -627,14 +612,10 @@ class LpDeclineDisciplineTest {
 
     private val triangleObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
 
-    private fun triangleCover(): Problem = Problem(
-        0,
-        3,
+    private fun triangleCover(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
     )
 }

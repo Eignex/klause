@@ -1,11 +1,10 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.authoritativeModel
@@ -133,13 +132,9 @@ class ExactRelaxationRowsTest {
     fun `long linear row exceeding exact double mantissa normalizes into exact LP row`() {
         val coeff = 27_774_900_668_203_008L
         val rhs = 84_856_462_743_934_165L
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(coeff, coeff), intArrayOf(0, 1), LinearOp.LE, rhs),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(longArrayOf(coeff, coeff), intArrayOf(0, 1), LinearOp.LE, rhs),
         )
 
         for (reuseTemplates in listOf(false, true)) {
@@ -161,23 +156,19 @@ class ExactRelaxationRowsTest {
         val coeff2 = 18_000_000_000_000_003L
         val rhs = 350_000_000_000_000_000L
         val factor = bigIntOf(78_125L)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
-                    listOf(
-                        BigFraction.of(bigIntOf(coeff0) * factor, BIG_ONE),
-                        BigFraction.of(bigIntOf(coeff1) * factor, BIG_ONE),
-                        BigFraction.of(bigIntOf(coeff2) * factor, BIG_ONE),
-                    ),
-                    LinearOp.LE,
-                    BigFraction.of(bigIntOf(rhs) * factor, BIG_ONE),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
+                listOf(
+                    BigFraction.of(bigIntOf(coeff0) * factor, BIG_ONE),
+                    BigFraction.of(bigIntOf(coeff1) * factor, BIG_ONE),
+                    BigFraction.of(bigIntOf(coeff2) * factor, BIG_ONE),
                 ),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 5),
+                LinearOp.LE,
+                BigFraction.of(bigIntOf(rhs) * factor, BIG_ONE),
             ),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 5),
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig(), PresolveContext.EMPTY).problem
