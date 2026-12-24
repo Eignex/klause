@@ -7,11 +7,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 
-internal class CoverDominanceResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
-
 internal object CoverColumnDominance {
     private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
@@ -69,11 +64,9 @@ internal object CoverColumnDominance {
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-    ): CoverDominanceResult {
-        if (costs.isEmpty() || matrix.numBoolVars == 0) {
-            return CoverDominanceResult(changed = false, interrupted = false)
-        }
-        if (control()) return CoverDominanceResult(changed = false, interrupted = true)
+    ): MatrixPassResult {
+        if (costs.isEmpty() || matrix.numBoolVars == 0) return MatrixPassResult.UNCHANGED
+        if (control()) return MatrixPassResult.INTERRUPTED
         return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work, control) }
     }
 
@@ -82,38 +75,34 @@ internal object CoverColumnDominance {
         costs: Map<Int, Long>,
         work: Work,
         control: ExecutionControl,
-    ): CoverDominanceResult {
-        if (!work.admitCosts(costs)) {
-            return CoverDominanceResult(changed = false, interrupted = work.stopped)
-        }
+    ): MatrixPassResult {
+        if (!work.admitCosts(costs)) return MatrixPassResult(changed = false, interrupted = work.stopped)
         work.flush()
         val numBools = matrix.numBoolVars
-        if (!control.fitsPresolveEntry(numBools.toLong() + matrix.slotCount)) {
-            return CoverDominanceResult(changed = false, interrupted = true)
-        }
+        if (!control.fitsPresolveEntry(numBools.toLong() + matrix.slotCount)) return MatrixPassResult.INTERRUPTED
         val columns = matrix.columns
         val eligible = BooleanArray(numBools) { true }
         val colMeta = arrayOfNulls<Column>(numBools)
         for (v in 0 until numBools) {
-            if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+            if (!work.visit()) return MatrixPassResult.INTERRUPTED
             if (columns.isBoolPinned(v)) eligible[v] = false
         }
 
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
-            if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+            if (!work.visit()) return MatrixPassResult.INTERRUPTED
             val row = matrix.rowOrNull(slot)
             if (row != null) {
                 // Any MatrixRow (Cardinality, PseudoBoolean, reified Linear, etc.) excludes its Boolean columns.
                 for (k in 0 until row.size) {
                     val ref = row.refs[k]
                     if (Term.isBool(ref)) {
-                        if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+                        if (!work.visit()) return MatrixPassResult.INTERRUPTED
                         eligible[Lit.variable(Term.lit(ref))] = false
                     }
                 }
                 if (!row.isUnconditional) {
-                    if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+                    if (!work.visit()) return MatrixPassResult.INTERRUPTED
                     eligible[row.activator] = false
                 }
                 continue
@@ -123,12 +112,12 @@ internal object CoverColumnDominance {
             var cover = clause != null && clause.literals.size > 1
             if (clause != null) {
                 for (lit in clause.literals) {
-                    if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+                    if (!work.visit()) return MatrixPassResult.INTERRUPTED
                     if (!Lit.isPositive(lit) || Lit.variable(lit) >= numBools) cover = false
                 }
             }
             for (v in factor.boolVars) {
-                if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
+                if (!work.visit()) return MatrixPassResult.INTERRUPTED
                 if (cover) {
                     val width = checkNotNull(clause).literals.size
                     val col = colMeta[v] ?: Column().also { colMeta[v] = it }
@@ -143,19 +132,19 @@ internal object CoverColumnDominance {
                 }
             }
         }
-        if (!work.beginComparisons()) return CoverDominanceResult(changed = false, interrupted = true)
+        if (!work.beginComparisons()) return MatrixPassResult.INTERRUPTED
 
         val slotMarks = GenerationMarks(matrix.slotCount)
         var changed = false
         for (x in 0 until numBools) {
-            if (!work.visit()) return CoverDominanceResult(changed = changed, interrupted = true)
+            if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
             val column = colMeta[x] ?: continue
             val cost = costs[x] ?: 0L
             if (!eligible[x] || cost <= 0L) continue
             val anchor = matrix.factorOrNull(column.anchor) as? Clause ?: continue
             val xSlots = matrix.liveBoolSlots(x, ExecutionControl.Never)
             for (lit in anchor.literals) {
-                if (!work.visit()) return CoverDominanceResult(changed = changed, interrupted = true)
+                if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
                 val y = Lit.variable(lit)
                 val otherCost = costs[y] ?: 0L
                 if (!eligible[y] || otherCost < 0L || cost <= otherCost) continue
@@ -169,7 +158,7 @@ internal object CoverColumnDominance {
                 slotMarks.clear()
                 val contained = containsAllSlots(ySlots, xSlots, slotMarks, work)
                 when (contained) {
-                    null -> return CoverDominanceResult(changed = changed, interrupted = true)
+                    null -> return MatrixPassResult(changed = changed, interrupted = true)
                     false -> continue
                     true -> {
                         if (matrix.pinBool(x, false, ExecutionControl.Never)) changed = true
@@ -178,7 +167,7 @@ internal object CoverColumnDominance {
                 }
             }
         }
-        return CoverDominanceResult(changed = changed, interrupted = false)
+        return MatrixPassResult(changed = changed)
     }
 
     private fun containsAllSlots(

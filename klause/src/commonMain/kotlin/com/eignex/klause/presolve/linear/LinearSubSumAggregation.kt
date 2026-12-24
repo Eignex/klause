@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.util.ExecutionControl
@@ -18,12 +19,6 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
-
-internal class SubSumMatrixResult(
-    val changed: Boolean = false,
-    val infeasible: Boolean = false,
-    val interrupted: Boolean = false,
-)
 
 // The contracting counterpart of `AffineSingletons`: given a definition y = B + sum(A_j * x_j), a row containing
 // the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
@@ -70,15 +65,15 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-    ): SubSumMatrixResult {
+    ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 3, control)?.let { return it }
 
         val work = Work(control)
         val definitions = collectMatrixDefinitions(matrix, work)
-        if (work.stopped) return SubSumMatrixResult(interrupted = true)
+        if (work.stopped) return MatrixPassResult.INTERRUPTED
         if (definitions.isEmpty()) {
             matrix.syncCursor(cursor)
-            return SubSumMatrixResult()
+            return MatrixPassResult.UNCHANGED
         }
 
         val occ = matrix.occurrences
@@ -114,7 +109,7 @@ internal object LinearSubSumAggregation {
         }
         val interrupted = work.stopped
         if (!interrupted) matrix.syncCursor(cursor)
-        return SubSumMatrixResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     // --- Matrix-native row sparsification ---
@@ -123,7 +118,7 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-    ): SubSumMatrixResult {
+    ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 1, control)?.let { return it }
 
         val work = Work(control)
@@ -131,19 +126,19 @@ internal object LinearSubSumAggregation {
         val equalityMagnitudes = LongArrayList()
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
-            if (!work.visit()) return SubSumMatrixResult(interrupted = true)
+            if (!work.visit()) return MatrixPassResult.INTERRUPTED
             val row = matrix.rowOrNull(slot) ?: continue
             if (!isSparsifiableEquality(row)) continue
             val longRow = row as MatrixRow.LongRow
             PresolveMatrix.recordRowVisit(control, 1L)
             val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
-            if (work.stopped) return SubSumMatrixResult(interrupted = true)
+            if (work.stopped) return MatrixPassResult.INTERRUPTED
             equalities.add(slot)
             equalityMagnitudes.add(mag)
         }
         if (equalities.isEmpty()) {
             matrix.syncCursor(cursor)
-            return SubSumMatrixResult()
+            return MatrixPassResult.UNCHANGED
         }
 
         val occ = matrix.occurrences
@@ -191,7 +186,7 @@ internal object LinearSubSumAggregation {
         }
         val interrupted = work.stopped
         if (!interrupted) matrix.syncCursor(cursor)
-        return SubSumMatrixResult(
+        return MatrixPassResult(
             changed = changed || matrix.infeasible,
             infeasible = matrix.infeasible,
             interrupted = interrupted,
@@ -203,10 +198,10 @@ internal object LinearSubSumAggregation {
     // The result of a pass with nothing to do, or null when the matrix has rows to look at.
     private fun unvisited(
         matrix: PresolveMatrix, cursor: MatrixChangeCursor, minimumIntVars: Int, control: ExecutionControl,
-    ): SubSumMatrixResult? {
-        if (matrix.infeasible) return SubSumMatrixResult(infeasible = true)
-        if (matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) return SubSumMatrixResult()
-        return if (control()) SubSumMatrixResult(interrupted = true) else null
+    ): MatrixPassResult? {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) return MatrixPassResult.UNCHANGED
+        return if (control()) MatrixPassResult.INTERRUPTED else null
     }
 
     private fun isExactIntMatrixRow(row: MatrixRow?): Boolean {

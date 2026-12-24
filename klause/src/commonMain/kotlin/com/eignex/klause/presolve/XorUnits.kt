@@ -15,12 +15,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
 
-internal class XorUnitsResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 internal object XorUnits {
 
     // One-shot GF(2) elimination directly over PresolveMatrix: reads live Xor factors and unconditional
@@ -30,27 +24,21 @@ internal object XorUnits {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-    ): XorUnitsResult {
-        if (matrix.infeasible) {
-            return XorUnitsResult(changed = false, infeasible = true, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
-            return XorUnitsResult(changed = false, infeasible = false, interrupted = false)
-        }
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) return MatrixPassResult.UNCHANGED
         return ScanMeter(control).use { work ->
-            if (!work.check()) return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
+            if (!work.check()) return@use MatrixPassResult.INTERRUPTED
             val system = MatrixParitySystem(matrix, work, control)
-            if (!system.collect() || !work.check()) {
-                return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (!system.collect() || !work.check()) return@use MatrixPassResult.INTERRUPTED
             if (system.infeasible) {
                 matrix.markInfeasible()
                 matrix.syncCursor(cursor)
-                return@use XorUnitsResult(changed = true, infeasible = true, interrupted = false)
+                return@use MatrixPassResult.REFUTED
             }
             if (system.rows.isEmpty() || system.columns.isEmpty()) {
                 matrix.syncCursor(cursor)
-                return@use XorUnitsResult(changed = false, infeasible = false, interrupted = false)
+                return@use MatrixPassResult.UNCHANGED
             }
             val vars = system.columns.toLongArray()
             val indexOf = MutableLongIntMap(vars.size)
@@ -59,12 +47,10 @@ internal object XorUnits {
             val rowCount = system.rows.size
             if (rowCount.toLong() * minOf(rowCount, vars.size) > XOR_ELIMINATION_WORK_CAP / words) {
                 matrix.syncCursor(cursor)
-                return@use XorUnitsResult(changed = false, infeasible = false, interrupted = false)
+                return@use MatrixPassResult.UNCHANGED
             }
             val initWork = rowCount.toLong() * words
-            if (!control.fitsPresolveWork(initWork) || control()) {
-                return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (!control.fitsPresolveWork(initWork) || control()) return@use MatrixPassResult.INTERRUPTED
             control.charge(initWork)
             val rows = Array(rowCount) { LongArray(words) }
             val rhs = IntArray(rowCount)
@@ -76,9 +62,7 @@ internal object XorUnits {
             var pivotRow = 0
             for (col in vars.indices) {
                 val searchWork = (rows.size - pivotRow).coerceAtLeast(1).toLong()
-                if (!control.fitsPresolveWork(searchWork) || control()) {
-                    return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
-                }
+                if (!control.fitsPresolveWork(searchWork) || control()) return@use MatrixPassResult.INTERRUPTED
                 control.charge(searchWork)
                 var sel = -1
                 for (r in pivotRow until rows.size) {
@@ -89,9 +73,7 @@ internal object XorUnits {
                 }
                 if (sel < 0) continue
                 val elimWork = rowCount.toLong() * words
-                if (!control.fitsPresolveWork(elimWork) || control()) {
-                    return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
-                }
+                if (!control.fitsPresolveWork(elimWork) || control()) return@use MatrixPassResult.INTERRUPTED
                 control.charge(elimWork)
                 if (sel != pivotRow) {
                     val tmpMask = rows[pivotRow]
@@ -111,14 +93,14 @@ internal object XorUnits {
                 if (pivotRow == rows.size) break
             }
 
-            if (control()) return@use XorUnitsResult(changed = false, infeasible = false, interrupted = true)
+            if (control()) return@use MatrixPassResult.INTERRUPTED
             val forced = HashMap<Long, Boolean>()
             for (r in rows.indices) {
                 when (PackedBits.popcount(rows[r])) {
                     0 -> if (rhs[r] == 1) {
                         matrix.markInfeasible()
                         matrix.syncCursor(cursor)
-                        return@use XorUnitsResult(changed = true, infeasible = true, interrupted = false)
+                        return@use MatrixPassResult.REFUTED
                     }
                     1 -> {
                         val column = vars[PackedBits.firstSet(rows[r])]
@@ -126,7 +108,7 @@ internal object XorUnits {
                         if ((forced.put(column, value) ?: value) != value) {
                             matrix.markInfeasible()
                             matrix.syncCursor(cursor)
-                            return@use XorUnitsResult(changed = true, infeasible = true, interrupted = false)
+                            return@use MatrixPassResult.REFUTED
                         }
                     }
                     else -> {}
@@ -144,11 +126,11 @@ internal object XorUnits {
                 }
                 if (matrix.infeasible) {
                     matrix.syncCursor(cursor)
-                    return@use XorUnitsResult(changed = true, infeasible = true, interrupted = false)
+                    return@use MatrixPassResult.REFUTED
                 }
             }
             matrix.syncCursor(cursor)
-            XorUnitsResult(changed = changed, infeasible = false, interrupted = false)
+            MatrixPassResult(changed = changed)
         }
     }
 

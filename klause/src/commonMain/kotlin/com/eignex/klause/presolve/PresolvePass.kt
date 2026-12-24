@@ -20,9 +20,15 @@ import com.eignex.klause.util.ExecutionControl
 
 internal class MatrixPassResult(
     val changed: Boolean,
-    val infeasible: Boolean,
+    val infeasible: Boolean = false,
     val interrupted: Boolean = false,
-)
+) {
+    companion object {
+        val UNCHANGED = MatrixPassResult(changed = false)
+        val INTERRUPTED = MatrixPassResult(changed = false, interrupted = true)
+        val REFUTED = MatrixPassResult(changed = true, infeasible = true)
+    }
+}
 
 // Per-session mutable cursor and incremental cache state shared across rounds on one PresolveMatrix.
 internal class MatrixPassState(
@@ -479,7 +485,7 @@ enum class PresolvePass(
     ): MatrixPassResult = when (this) {
         RECOVER_INTEGER_STRUCTURE -> {
             if (state.recoveredIntegerStructure) {
-                MatrixPassResult(changed = false, infeasible = false)
+                MatrixPassResult.UNCHANGED
             } else {
                 val result = IntegerStructure.recover(matrix, control)
                 state.recoveredIntegerStructure = !result.interrupted
@@ -495,48 +501,33 @@ enum class PresolvePass(
                 reduceDiophantine = state.hasDiophantine,
                 carveSmallDomains = state.isFinite,
             )
-            val r = MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
         }
 
         REDUCE_DIOPHANTINE -> {
             if (state.hasStrengthen &&
                 matrix.changeLog.unchangedSince(state.sweepCursor, bools = true, ints = true, reals = true)
             ) {
-                MatrixPassResult(changed = false, infeasible = false)
+                MatrixPassResult.UNCHANGED
             } else {
-                val options = if (state.hasStrengthen) {
-                    RowSweepOptions(
-                        foldFixed = true,
-                        tightenActivity = true,
-                        strengthenCoefficients = true,
-                        reduceDiophantine = true,
-                        carveSmallDomains = state.isFinite,
-                    )
-                } else {
-                    RowSweepOptions(
-                        foldFixed = false,
-                        tightenActivity = false,
-                        strengthenCoefficients = false,
-                        reduceDiophantine = true,
-                        carveSmallDomains = state.isFinite,
-                    )
-                }
-                val r = MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
-                MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+                val options = RowSweepOptions(
+                    foldFixed = state.hasStrengthen,
+                    tightenActivity = state.hasStrengthen,
+                    strengthenCoefficients = state.hasStrengthen,
+                    reduceDiophantine = true,
+                    carveSmallDomains = state.isFinite,
+                )
+                MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
             }
         }
 
-        DERIVE_XOR_UNITS -> {
-            val r = XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
 
         REMOVE_REDUNDANT -> {
             val p12 = state.parallelRows.reconcile(matrix, control)
             when {
-                p12.infeasible -> MatrixPassResult(changed = true, infeasible = true)
-                p12.interrupted -> MatrixPassResult(changed = p12.changed, infeasible = false, interrupted = true)
+                p12.infeasible -> MatrixPassResult.REFUTED
+                p12.interrupted -> MatrixPassResult(changed = p12.changed, interrupted = true)
                 else -> {
                     val p35Changed = RedundantConstraints.applyPhases3To5OnMatrix(
                         matrix, state.subsets, state.subsetCursor, state.globalCursor, control,
@@ -550,36 +541,24 @@ enum class PresolvePass(
             }
         }
 
-        ELIMINATE_AFFINE_SINGLETONS -> {
-            val r = AffineSingletons.eliminateOnMatrix(
-                matrix,
-                state.affineCursor,
-                AffineMatrixOptions(
-                    objectiveIntVars = ctx.objectiveIntVars,
-                    objective = ctx.linearObjective,
-                    isFinite = state.isFinite,
-                    capWide = state.isFinite && ctx.affineUnderdetermined,
-                    pivotOrder = ctx.affinePivotOrder,
-                ),
-                control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        ELIMINATE_AFFINE_SINGLETONS -> AffineSingletons.eliminateOnMatrix(
+            matrix,
+            state.affineCursor,
+            AffineMatrixOptions(
+                objectiveIntVars = ctx.objectiveIntVars,
+                objective = ctx.linearObjective,
+                isFinite = state.isFinite,
+                capWide = state.isFinite && ctx.affineUnderdetermined,
+                pivotOrder = ctx.affinePivotOrder,
+            ),
+            control,
+        )
 
-        AGGREGATE_SUB_SUMS -> {
-            val r = LinearSubSumAggregation.aggregateOnMatrix(matrix, state.aggregateCursor, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        AGGREGATE_SUB_SUMS -> LinearSubSumAggregation.aggregateOnMatrix(matrix, state.aggregateCursor, control)
 
-        SPARSIFY_LINEAR_ROWS -> {
-            val r = LinearSubSumAggregation.sparsifyOnMatrix(matrix, state.sparsifyCursor, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        SPARSIFY_LINEAR_ROWS -> LinearSubSumAggregation.sparsifyOnMatrix(matrix, state.sparsifyCursor, control)
 
-        DROP_DEPENDENT_EQUALITIES -> {
-            val r = DependentEqualities.dropImpliedOnMatrix(matrix, state.dependentCursor, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        DROP_DEPENDENT_EQUALITIES -> DependentEqualities.dropImpliedOnMatrix(matrix, state.dependentCursor, control)
 
         REDUCE_STRUCTURAL -> {
             val r = StructuralReduction.reduceOnMatrix(
@@ -594,18 +573,15 @@ enum class PresolvePass(
             MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
 
-        FOLD_COMPARISON_CLAUSES -> {
-            val r = ComparisonClauseFold.foldOnMatrix(
-                matrix,
-                state.comparisonCursor,
-                ctx.objectiveBoolVars,
-                ctx.keepBinaryComparisons,
-                ctx.objectiveIntVars,
-                control,
-                foldImplied = !ctx.solutionCoverage,
-            )
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
-        }
+        FOLD_COMPARISON_CLAUSES -> ComparisonClauseFold.foldOnMatrix(
+            matrix,
+            state.comparisonCursor,
+            ctx.objectiveBoolVars,
+            ctx.keepBinaryComparisons,
+            ctx.objectiveIntVars,
+            control,
+            foldImplied = !ctx.solutionCoverage,
+        )
 
         MERGE_DUPLICATE_COLUMNS -> {
             val r = DuplicateColumns.mergeOnMatrix(
@@ -621,12 +597,9 @@ enum class PresolvePass(
             MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
         }
 
-        PROJECT_SINGLETON_INEQUALITIES -> {
-            val r = SingletonInequalityProjection.projectOnMatrix(
-                matrix, state.singletonCursor, ctx.objectiveIntVars, control,
-            )
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
-        }
+        PROJECT_SINGLETON_INEQUALITIES -> SingletonInequalityProjection.projectOnMatrix(
+            matrix, state.singletonCursor, ctx.objectiveIntVars, control,
+        )
 
         BREAK_OBJECTIVE_SYMMETRIES -> {
             val r = SymmetryBreaking.breakOnMatrix(
@@ -661,64 +634,44 @@ enum class PresolvePass(
             MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
 
-        DUAL_FIX -> {
-            val r = DominatedVariables.fixOnMatrix(
-                matrix, state.dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        DUAL_FIX -> DominatedVariables.fixOnMatrix(
+            matrix, state.dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control,
+        )
 
-        PROBE_OPEN_RANGES -> {
-            val r = Probing.probeIntervalOnMatrix(matrix, state.probeOpenCursor, PROBE_PASS_MAX_CANDIDATES, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        PROBE_OPEN_RANGES ->
+            Probing.probeIntervalOnMatrix(matrix, state.probeOpenCursor, PROBE_PASS_MAX_CANDIDATES, control)
 
         PROBE -> {
             val base = state.finiteBase
-            val r = if (state.isFinite && base != null) {
+            if (state.isFinite && base != null) {
                 Probing.probeFiniteOnMatrix(matrix, state.probeCursor, base, PROBE_PASS_MAX_CANDIDATES, control)
             } else {
                 Probing.probeIntervalOnMatrix(matrix, state.probeCursor, PROBE_PASS_MAX_CANDIDATES, control)
             }
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
 
-        IMPLICATION_GRAPH -> {
-            val r = ImplicationGraph.reduceOnMatrix(
-                matrix,
-                state.implicationCursor,
-                isFinite = state.isFinite,
-                maxCandidates = IMPLICATION_GRAPH_MAX_CANDIDATES,
-                objectiveBoolVars = ctx.objectiveBoolVars,
-                finiteProblem = state.finiteBase,
-                control = control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        IMPLICATION_GRAPH -> ImplicationGraph.reduceOnMatrix(
+            matrix,
+            state.implicationCursor,
+            isFinite = state.isFinite,
+            maxCandidates = IMPLICATION_GRAPH_MAX_CANDIDATES,
+            objectiveBoolVars = ctx.objectiveBoolVars,
+            finiteProblem = state.finiteBase,
+            control = control,
+        )
 
-        ELIMINATE_BOOL_VARS -> {
-            val r = BoundedVariableElimination.eliminateOnMatrix(
-                matrix, state.bveCursor, ctx.objectiveBoolVars, control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        ELIMINATE_BOOL_VARS -> BoundedVariableElimination.eliminateOnMatrix(
+            matrix, state.bveCursor, ctx.objectiveBoolVars, control,
+        )
 
-        SUBSUME_CLAUSES -> {
-            val r = OriginalClauseSubsumption.simplifyOnMatrix(matrix, state.clauseSubsumeCursor, control)
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
-        }
+        SUBSUME_CLAUSES -> OriginalClauseSubsumption.simplifyOnMatrix(matrix, state.clauseSubsumeCursor, control)
 
-        ELIMINATE_BLOCKED_CLAUSES -> {
-            val r = BlockedClauseElimination.eliminateOnMatrix(
-                matrix, state.bceCursor, ctx.objectiveBoolVars, control,
-            )
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
-        }
+        ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
+            matrix, state.bceCursor, ctx.objectiveBoolVars, control,
+        )
 
-        MERGE_AMO_CLIQUES -> {
-            val r = AmoCliqueMerge.mergeOnMatrix(matrix, state.amoCursor, source = !state.isFinite, control = control)
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
-        }
+        MERGE_AMO_CLIQUES ->
+            AmoCliqueMerge.mergeOnMatrix(matrix, state.amoCursor, source = !state.isFinite, control = control)
 
         else -> error("$name is a $stage pass and has no Stage.PROBLEM matrix hook")
     }

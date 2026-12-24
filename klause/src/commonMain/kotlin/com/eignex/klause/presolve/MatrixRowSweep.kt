@@ -66,13 +66,6 @@ internal data class RowSweepOptions(
     }
 }
 
-// Outcome of one MatrixRowSweep invocation.
-internal class RowSweepResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 // Fused changed-row sweep directly over PresolveMatrix.
 // Round 1 visits all live linear rows (and indicator / relaxation factor slots); later rounds
 // drain only rows dirtied since the caller's MatrixChangeCursor and iterate newly dirtied rows
@@ -87,9 +80,9 @@ internal object MatrixRowSweep {
         cursor: MatrixChangeCursor,
         options: RowSweepOptions = RowSweepOptions(),
         control: ExecutionControl = ExecutionControl.Never,
-    ): RowSweepResult {
-        if (matrix.infeasible) return RowSweepResult(changed = false, infeasible = true, interrupted = false)
-        if (control.presolveStopped()) return RowSweepResult(changed = false, infeasible = false, interrupted = true)
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
         val slotLogStart = matrix.changeLog.slotLogSize
@@ -97,9 +90,9 @@ internal object MatrixRowSweep {
         val intLogStart = matrix.changeLog.intColLogSize
         val realLogStart = matrix.changeLog.realColLogSize
 
-        fun interruptedSweep(): RowSweepResult {
+        fun interruptedSweep(): MatrixPassResult {
             cursor.restoreFrom(savedCursor)
-            return RowSweepResult(
+            return MatrixPassResult(
                 changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
                 infeasible = matrix.infeasible,
                 interrupted = true,
@@ -107,9 +100,7 @@ internal object MatrixRowSweep {
         }
 
         PresolveScan(control).use { scan ->
-            if (scan.poll()) {
-                return RowSweepResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (scan.poll()) return MatrixPassResult.INTERRUPTED
 
             val queue = IntArrayList(64)
             val queued = DynamicBits(matrix.slotCount)
@@ -296,7 +287,7 @@ internal object MatrixRowSweep {
                     if (!propagatePinnedBools()) return interruptedSweep()
                     if (matrix.infeasible) {
                         matrix.syncCursor(cursor)
-                        return RowSweepResult(changed = true, infeasible = true, interrupted = false)
+                        return MatrixPassResult.REFUTED
                     }
                     if (head >= queue.size) continue
                 }
@@ -311,13 +302,13 @@ internal object MatrixRowSweep {
                 val completed = visitSlot(matrix, slot, options, scan)
                 if (matrix.infeasible) {
                     matrix.syncCursor(cursor)
-                    return RowSweepResult(changed = true, infeasible = true, interrupted = false)
+                    return MatrixPassResult.REFUTED
                 }
                 if (!completed || !harvestNewlyDirtied(slot)) return interruptedSweep()
             }
 
             matrix.syncCursor(cursor)
-            return RowSweepResult(
+            return MatrixPassResult(
                 changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
                 infeasible = matrix.infeasible,
                 interrupted = false,

@@ -34,12 +34,6 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal class ProbeResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 internal object Probing {
 
     // The result when there is nothing to probe or no budget to do it with, null when probing should run.
@@ -47,12 +41,12 @@ internal object Probing {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl,
-    ): ProbeResult? {
-        if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
+    ): MatrixPassResult? {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
-            return ProbeResult(changed = false, infeasible = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
-        return if (control()) ProbeResult(changed = false, infeasible = false, interrupted = true) else null
+        return if (control()) MatrixPassResult.INTERRUPTED else null
     }
 
     // Interval/open-range probing directly on PresolveMatrix across Bool, Int, and Real columns.
@@ -62,21 +56,21 @@ internal object Probing {
         cursor: MatrixChangeCursor,
         maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
-    ): ProbeResult {
+    ): MatrixPassResult {
         withoutProbing(matrix, cursor, control)?.let { return it }
         val probe = MatrixIntervalProbe(matrix, control)
         if (!probe.hasRows) {
             if (!probe.stopped) matrix.syncCursor(cursor)
-            return ProbeResult(changed = false, infeasible = false, interrupted = probe.stopped)
+            return MatrixPassResult(changed = false, interrupted = probe.stopped)
         }
         if (!probe.propagateRoot() || !probe.probeAll(maxCandidates)) {
             matrix.markInfeasible()
             matrix.syncCursor(cursor)
-            return ProbeResult(changed = true, infeasible = true, interrupted = false)
+            return MatrixPassResult.REFUTED
         }
         val changed = probe.commitToMatrix(matrix, control)
         if (!probe.stopped && !control()) matrix.syncCursor(cursor)
-        return ProbeResult(
+        return MatrixPassResult(
             changed = changed,
             infeasible = matrix.infeasible,
             interrupted = probe.stopped || control(),
@@ -92,7 +86,7 @@ internal object Probing {
         problem: BakedProblem,
         maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
-    ): ProbeResult {
+    ): MatrixPassResult {
         withoutProbing(matrix, cursor, control)?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
@@ -106,10 +100,10 @@ internal object Probing {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> {
                     matrix.syncCursor(cursor)
-                    return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                    return MatrixPassResult.REFUTED
                 }
                 LocalProbeView.Interrupted -> {
-                    return ProbeResult(changed = false, infeasible = false, interrupted = true)
+                    return MatrixPassResult.INTERRUPTED
                 }
             }
             val candidates = probeProblem.freeBooleanProbeCandidates(maxCandidates, control)
@@ -117,7 +111,7 @@ internal object Probing {
                 val admitted = budget == null || budget.admitsRootConstruction(probeProblem, control)
                 if (!admitted) {
                     budget.activeInvocation?.interrupted = true
-                    return ProbeResult(changed = false, infeasible = false, interrupted = true)
+                    return MatrixPassResult.INTERRUPTED
                 }
                 val domains = probeProblem.rootIntDomains()
                 var domainsChanged = false
@@ -141,14 +135,14 @@ internal object Probing {
                 }
                 if (matrix.infeasible) {
                     matrix.syncCursor(cursor)
-                    return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                    return MatrixPassResult.REFUTED
                 }
                 if (domainsChanged) {
                     for (v in domains.indices) {
                         if (matrix.restrictIntDomain(v, domains[v], control)) changed = true
                         if (matrix.infeasible) {
                             matrix.syncCursor(cursor)
-                            return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                            return MatrixPassResult.REFUTED
                         }
                     }
                 }
@@ -158,16 +152,14 @@ internal object Probing {
             val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), maxCandidates, control)
             if (realRes.infeasible) {
                 matrix.syncCursor(cursor)
-                return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                return MatrixPassResult.REFUTED
             }
             if (realRes.changed) changed = true
-            if (realRes.interrupted) {
-                return ProbeResult(changed = changed, infeasible = false, interrupted = true)
-            }
+            if (realRes.interrupted) return MatrixPassResult(changed = changed, interrupted = true)
         }
         val interrupted = control()
         if (!interrupted) matrix.syncCursor(cursor)
-        return ProbeResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     // Every solution lies under `v = true` or `v = false`, so the union of the two ranges is valid.

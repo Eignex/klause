@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
@@ -10,11 +11,6 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
-
-internal class SingletonProjectionResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
 
 // Fourier-Motzkin elimination of a column that occurs in exactly one linear inequality and not in the objective:
 // a*x + rest <=/>= b becomes rest <=/>= b - a*x_best with x pinned at the bound giving rest the most room.
@@ -28,11 +24,11 @@ internal object SingletonInequalityProjection {
         cursor: MatrixChangeCursor,
         objectiveIntVars: Set<Int>,
         control: ExecutionControl = ExecutionControl.Never,
-    ): SingletonProjectionResult {
+    ): MatrixPassResult {
         if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numIntVars == 0, ints = true)) {
-            return SingletonProjectionResult(changed = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
-        if (control()) return SingletonProjectionResult(changed = false, interrupted = true)
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         PresolveScan(control).use { scan ->
             val columns = matrix.columns
@@ -131,7 +127,7 @@ internal object SingletonInequalityProjection {
             }
             val interrupted = scan.stopped
             if (!interrupted) matrix.syncCursor(cursor)
-            return SingletonProjectionResult(changed = steps.isNotEmpty(), interrupted = interrupted)
+            return MatrixPassResult(changed = steps.isNotEmpty(), interrupted = interrupted)
         }
     }
 

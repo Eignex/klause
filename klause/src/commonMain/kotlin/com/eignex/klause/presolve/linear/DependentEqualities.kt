@@ -11,6 +11,7 @@ import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
@@ -30,16 +31,6 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 
-internal class DependentEqualitiesResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
-private val UNCHANGED = DependentEqualitiesResult(changed = false, infeasible = false, interrupted = false)
-private val INTERRUPTED = DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
-private val REFUTED = DependentEqualitiesResult(changed = true, infeasible = true, interrupted = false)
-
 // Exact sparse elimination over unconditional equalities directly on PresolveMatrix. Tagged coordinates keep
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
 // non-linear factors remain premises. Binary partition equations retain finite search structure.
@@ -50,12 +41,10 @@ internal object DependentEqualities {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-    ): DependentEqualitiesResult {
-        if (matrix.infeasible) {
-            return DependentEqualitiesResult(changed = false, infeasible = true, interrupted = false)
-        }
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (cursor.hasVisitedSlots) {
-            if (!matrix.changeLog.hasPendingSlots(cursor)) return UNCHANGED
+            if (!matrix.changeLog.hasPendingSlots(cursor)) return MatrixPassResult.UNCHANGED
             val touched = matrix.drainChangedSlots(cursor, control)
             val relaxed = matrix.columns.relaxesRows
             var anyNewEq = false
@@ -84,7 +73,7 @@ internal object DependentEqualities {
             }
             if (!anyNewEq) {
                 matrix.syncCursor(cursor)
-                return UNCHANGED
+                return MatrixPassResult.UNCHANGED
             }
         }
         return PresolveScan(control).use { scan -> dropImpliedWithin(matrix, cursor, scan) }
@@ -97,7 +86,7 @@ internal object DependentEqualities {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         scan: PresolveScan,
-    ): DependentEqualitiesResult {
+    ): MatrixPassResult {
         val columns = MutableIntIntMap()
         val references = IntArrayList()
         val droppableSlotOf = IntArrayList()
@@ -112,21 +101,21 @@ internal object DependentEqualities {
 
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
-            if (scan.poll()) return INTERRUPTED
+            if (scan.poll()) return MatrixPassResult.INTERRUPTED
             scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
             val mRow = matrix.rowOrNull(slot)
             if (mRow != null) {
                 if (!isUnconditionalExactEquality(mRow)) continue
-                if (scan.poll()) return INTERRUPTED
+                if (scan.poll()) return MatrixPassResult.INTERRUPTED
                 PresolveMatrix.recordRowVisit(scan, 1L)
                 if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow)) continue
                 if (exactOverLimit) continue
                 val exact = exactMatrixRow(mRow, scan) ?: continue
-                if (scan.poll()) return INTERRUPTED
+                if (scan.poll()) return MatrixPassResult.INTERRUPTED
                 if (exact.first.isEmpty()) {
                     if (!exact.second.isZero()) {
                         matrix.markInfeasible()
-                        return REFUTED
+                        return MatrixPassResult.REFUTED
                     }
                     constantDrops.add(slot)
                     continue
@@ -135,7 +124,7 @@ internal object DependentEqualities {
                 if (entries > limits.maxTotalEntries) {
                     if (!relaxed) {
                         matrix.syncCursor(cursor)
-                        return UNCHANGED
+                        return MatrixPassResult.UNCHANGED
                     }
                     exactOverLimit = true
                     continue
@@ -148,18 +137,18 @@ internal object DependentEqualities {
             } else {
                 val factor = matrix.factorOrNull(slot) ?: continue
                 for (declared in factor.impliedLinearRows) {
-                    if (scan.poll()) return INTERRUPTED
+                    if (scan.poll()) return MatrixPassResult.INTERRUPTED
                     if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
                         continue
                     }
                     if (relaxed && !isIntegral(declared)) continue
                     if (exactOverLimit) continue
                     val exact = exactLinearRow(declared, scan) ?: continue
-                    if (scan.poll()) return INTERRUPTED
+                    if (scan.poll()) return MatrixPassResult.INTERRUPTED
                     if (exact.first.isEmpty()) {
                         if (!exact.second.isZero()) {
                             matrix.markInfeasible()
-                            return REFUTED
+                            return MatrixPassResult.REFUTED
                         }
                         continue
                     }
@@ -167,7 +156,7 @@ internal object DependentEqualities {
                     if (entries > limits.maxTotalEntries) {
                         if (!relaxed) {
                             matrix.syncCursor(cursor)
-                            return UNCHANGED
+                            return MatrixPassResult.UNCHANGED
                         }
                         exactOverLimit = true
                         continue
@@ -176,15 +165,15 @@ internal object DependentEqualities {
                 }
             }
         }
-        if (scan.stopped || scan.poll()) return INTERRUPTED
+        if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
         val exactDrops = IntArrayList()
         for (k in 0 until constantDrops.size) exactDrops.add(constantDrops[k])
         if (!exactOverLimit && rows.size >= 2) {
             val echelon = bareissEchelon(rows, columns.size, rhs.toTypedArray(), scan, limits)
-            if (scan.stopped || scan.poll()) return INTERRUPTED
+            if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
             if (echelon.inconsistent) {
                 matrix.markInfeasible()
-                return REFUTED
+                return MatrixPassResult.REFUTED
             }
             for (rowIdx in echelon.dependentRows) {
                 val s = droppableSlotOf[rowIdx]
@@ -201,10 +190,10 @@ internal object DependentEqualities {
                 }
             }
             val floatResult = FloatDependentEqualities.findDependentAndRefute(matrix, skipSlots, scan)
-            if (floatResult.interrupted || scan.stopped || scan.poll()) return INTERRUPTED
+            if (floatResult.interrupted || scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
             if (floatResult.infeasible) {
                 matrix.markInfeasible()
-                return REFUTED
+                return MatrixPassResult.REFUTED
             }
             floatResult.droppedSlots
         } else {
@@ -223,7 +212,7 @@ internal object DependentEqualities {
             }
         }
         matrix.syncCursor(cursor)
-        return DependentEqualitiesResult(changed = changed, infeasible = false, interrupted = false)
+        return MatrixPassResult(changed = changed)
     }
 
     private fun isIntegral(row: LinearRow): Boolean =

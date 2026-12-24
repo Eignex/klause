@@ -6,12 +6,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-internal class BveResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 // Bounded variable elimination over the pure-SAT part of the model. A Boolean `v` is eliminated by
 // replacing every clause on `v` with the non-tautological resolvents of its two polarities, only when
 // neither the clause count nor the literal volume grows; a monotone `v`'s clauses simply drop. Only
@@ -31,25 +25,23 @@ internal object BoundedVariableElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
-    ): BveResult {
-        if (matrix.infeasible) return BveResult(changed = false, infeasible = true, interrupted = false)
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
-            return BveResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control()) return BveResult(changed = false, infeasible = false, interrupted = true)
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
         val scope = matrix.cleanClauseColumns(objectiveBoolVars, BVE_WORK_WEIGHT, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
-            return BveResult(changed = changed, infeasible = false, interrupted = true)
+            return MatrixPassResult(changed = changed, interrupted = true)
         }
 
         val order = candidateOrderOnMatrix(matrix, scope.eligible, control)
         if (order == null) {
             cursor.restoreFrom(savedCursor)
-            return BveResult(changed = changed, infeasible = false, interrupted = true)
+            return MatrixPassResult(changed = changed, interrupted = true)
         }
 
         val eliminations = ArrayList<VarElim>()
@@ -64,7 +56,7 @@ internal object BoundedVariableElimination {
                 matrix.markInfeasible()
                 if (eliminations.isNotEmpty()) matrix.pushRebuild(eliminations.asRebuilds())
                 matrix.syncCursor(cursor)
-                return BveResult(changed = true, infeasible = true, interrupted = false)
+                return MatrixPassResult.REFUTED
             }
             if (outcome == 1) changed = true
         }
@@ -73,10 +65,10 @@ internal object BoundedVariableElimination {
         }
         if (interrupted || control()) {
             cursor.restoreFrom(savedCursor)
-            return BveResult(changed = changed, infeasible = matrix.infeasible, interrupted = true)
+            return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = true)
         }
         matrix.syncCursor(cursor)
-        return BveResult(changed = changed, infeasible = matrix.infeasible, interrupted = false)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible)
     }
 
     private fun candidateOrderOnMatrix(

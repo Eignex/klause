@@ -10,6 +10,7 @@ import com.eignex.klause.ir.mirrored
 import com.eignex.klause.presolve.BinaryColumnSubstitution
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
@@ -23,11 +24,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
-
-internal class ComparisonClauseFoldResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-)
 
 // Folds the reified encoding of a comparison disjunction into one `ComparisonClause`. A clause whose
 // indicators are each the sole-use aux of a single-variable reified comparison (`b ⇔ (c·x ⟨op⟩ k)`,
@@ -54,18 +50,14 @@ internal object ComparisonClauseFold {
         objectiveIntVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
         foldImplied: Boolean = true,
-    ): ComparisonClauseFoldResult {
+    ): MatrixPassResult {
         val empty = matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0
-        if (matrix.idleSince(cursor, empty, ints = true)) {
-            return ComparisonClauseFoldResult(changed = false, interrupted = false)
-        }
-        if (control()) return ComparisonClauseFoldResult(changed = false, interrupted = true)
+        if (matrix.idleSince(cursor, empty, ints = true)) return MatrixPassResult.UNCHANGED
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
         return PresolveScan(control).use { scan ->
-            if (scan.poll()) {
-                return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
-            }
+            if (scan.poll()) return@use MatrixPassResult.INTERRUPTED
             val occ = matrix.occurrences
             val candidateClauses = IntArrayList()
             val seenClause = IntHashSet()
@@ -97,7 +89,7 @@ internal object ComparisonClauseFold {
                 for (slot in 0 until matrix.slotCount) {
                     if ((slot and 63) == 0 && scan.poll()) {
                         cursor.restoreFrom(savedCursor)
-                        return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
+                        return@use MatrixPassResult.INTERRUPTED
                     }
                     collectSlot(slot)
                 }
@@ -120,7 +112,7 @@ internal object ComparisonClauseFold {
                 for (v in dirtyInts) {
                     if (scan.poll()) {
                         cursor.restoreFrom(savedCursor)
-                        return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
+                        return@use MatrixPassResult.INTERRUPTED
                     }
                     occ.forEachIntSlot(v, matrix, scan) { slot ->
                         collectSlot(slot)
@@ -131,7 +123,7 @@ internal object ComparisonClauseFold {
                     for (slot in 0 until matrix.slotCount) {
                         if ((slot and 63) == 0 && scan.poll()) {
                             cursor.restoreFrom(savedCursor)
-                            return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
+                            return@use MatrixPassResult.INTERRUPTED
                         }
                         collectSlot(slot)
                     }
@@ -140,7 +132,7 @@ internal object ComparisonClauseFold {
 
             if (candidateClauses.isEmpty()) {
                 matrix.syncCursor(cursor)
-                return@use ComparisonClauseFoldResult(changed = false, interrupted = false)
+                return@use MatrixPassResult.UNCHANGED
             }
 
             val orderedClauses = candidateClauses.toIntArray().also { it.sort() }
@@ -185,7 +177,7 @@ internal object ComparisonClauseFold {
             } else {
                 matrix.syncCursor(cursor)
             }
-            ComparisonClauseFoldResult(changed = changed, interrupted = interrupted)
+            MatrixPassResult(changed = changed, interrupted = interrupted)
         }
     }
 

@@ -17,12 +17,6 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 
-internal class ImplicationGraphResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-)
-
 // Harvests `lit -> lit` implications by pinning free Booleans as `Probing` does, then collapses each
 // mutual-implication cycle to one representative by renaming (rebuilt by `asRebuilds`), and drops each
 // binary clause whose implication is already reachable through other binary clauses.
@@ -39,15 +33,13 @@ internal object ImplicationGraph {
         objectiveBoolVars: Set<Int> = emptySet(),
         finiteProblem: BakedProblem? = null,
         control: ExecutionControl = ExecutionControl.Never,
-    ): ImplicationGraphResult {
-        if (matrix.infeasible) {
-            return ImplicationGraphResult(changed = false, infeasible = true, interrupted = false)
-        }
+    ): MatrixPassResult {
+        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)) {
-            return ImplicationGraphResult(changed = false, infeasible = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
         val work = GraphWork(control)
-        if (!work.check()) return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+        if (!work.check()) return MatrixPassResult.INTERRUPTED
 
         val implications = if (isFinite && finiteProblem != null && hasLiveUnfixedBool(matrix) &&
             (!matrix.modified || hasNonBinaryBoolFactor(matrix))
@@ -56,39 +48,39 @@ internal object ImplicationGraph {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> {
                     matrix.syncCursor(cursor)
-                    return ImplicationGraphResult(changed = true, infeasible = true, interrupted = false)
+                    return MatrixPassResult.REFUTED
                 }
                 LocalProbeView.Interrupted -> {
-                    return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+                    return MatrixPassResult.INTERRUPTED
                 }
             }
             val budget = control.presolveBudget()
             if (budget != null && !budget.admitsRootConstruction(probeProblem, control)) {
                 budget.activeInvocation?.interrupted = true
-                return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+                return MatrixPassResult.INTERRUPTED
             }
             harvestImplications(probeProblem, maxCandidates, control)
         } else {
             binaryMatrixImplications(matrix, work)
-                ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+                ?: return MatrixPassResult.INTERRUPTED
         }
-        if (!work.check()) return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+        if (!work.check()) return MatrixPassResult.INTERRUPTED
 
         val candidates = equivalentVariableMerges(matrix.numBoolVars, implications, objectiveBoolVars, work)
-            ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+            ?: return MatrixPassResult.INTERRUPTED
         val merges = compatibleMatrixMerges(matrix, candidates, work)
-            ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+            ?: return MatrixPassResult.INTERRUPTED
 
         var changed = false
         if (merges.isNotEmpty()) {
             val applied = applyMatrixMerges(matrix, merges, work, control)
             if (applied == null) {
-                return ImplicationGraphResult(changed = false, infeasible = matrix.infeasible, interrupted = true)
+                return MatrixPassResult(changed = false, infeasible = matrix.infeasible, interrupted = true)
             }
             changed = applied
             if (matrix.infeasible) {
                 matrix.syncCursor(cursor)
-                return ImplicationGraphResult(changed = true, infeasible = true, interrupted = false)
+                return MatrixPassResult.REFUTED
             }
         }
 
@@ -96,7 +88,7 @@ internal object ImplicationGraph {
         if (droppedTransitive) changed = true
         val interrupted = !work.check()
         if (!interrupted) matrix.syncCursor(cursor)
-        return ImplicationGraphResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     private fun hasNonBinaryBoolFactor(matrix: PresolveMatrix): Boolean {
