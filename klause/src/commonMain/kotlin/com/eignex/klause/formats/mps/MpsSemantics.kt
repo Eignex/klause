@@ -30,8 +30,6 @@ internal val mpsLiteralMagnitudes: SourceMagnitudes = SourceMagnitudes(mpsMagnit
 internal fun EffectiveSourceSemantics.effectiveMpsMagnitudes(): SourceMagnitudes = effective.magnitudes
     ?: if (relaxesFeasibility) mpsMagnitudes else mpsLiteralMagnitudes
 
-internal fun SemanticRational.toBigFraction(): BigFraction = BigFraction.of(numerator, denominator)
-
 /**
  * Default binary64 authority, wholly unranged declarations, an absolute feasibility slack, an optimality gap, the
  * infinity marker at 1e20 and the constraint coefficient thresholds 1e-16 and 1e100.
@@ -53,7 +51,7 @@ internal fun MpsModel.effectiveVariableBounds(
     binaryNames: Set<String>,
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? {
     val bounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(variables.size)
-    val infinite = policy.effectiveMpsMagnitudes().infiniteBound.toBigFraction()
+    val infinite = policy.effectiveMpsMagnitudes().infiniteBound.fraction()
     val origins = sourceBinaryRanges()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)

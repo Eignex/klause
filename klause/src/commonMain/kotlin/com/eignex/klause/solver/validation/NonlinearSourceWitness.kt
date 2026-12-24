@@ -367,5 +367,3 @@ private class NonlinearSourcePoint(
         return arithmetic.rational(maximum(BigFraction.ZERO, maximum(bounds.lower, bounds.upper.negated())))
     }
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

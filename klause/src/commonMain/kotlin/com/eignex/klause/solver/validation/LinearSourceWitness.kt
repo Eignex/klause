@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -237,5 +236,3 @@ private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFractio
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

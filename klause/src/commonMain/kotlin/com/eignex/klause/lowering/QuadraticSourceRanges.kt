@@ -155,5 +155,3 @@ private fun FloatInterval.logarithm(literal: BigFraction?, stop: ExecutionContro
 }
 
 private fun SemanticRational.outwardInterval(): FloatInterval? = fraction().outwardInterval()
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

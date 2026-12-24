@@ -219,8 +219,6 @@ internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
     }
 }
 
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
-
 private fun LinearSourceExtension.Extremum.lowerSourceExtremum(
     terms: IntArray,
     factors: MutableList<Factor>,

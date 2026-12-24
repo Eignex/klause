@@ -664,8 +664,6 @@ internal object AmplNlWitnessChecker {
             is PolynomialExpression.Sum -> operands.all { it.isFixed() }
             is PolynomialExpression.Product -> operands.all { it.isFixed() }
         }
-
-        private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
     }
 
     @Suppress("LongParameterList", "ReturnCount")

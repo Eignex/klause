@@ -22,6 +22,8 @@ class SemanticRational private constructor(
 
     override fun hashCode(): Int = value.hashCode()
 
+    internal fun fraction(): BigFraction = value
+
     internal fun toDouble(): Double = value.toDouble()
 
     // Fixed per value; concurrent readers build equal pairs, so the last write wins harmlessly.

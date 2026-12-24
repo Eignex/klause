@@ -438,5 +438,3 @@ private fun LinearSourceProblem.canProjectToDouble(stop: ExecutionControl): Bool
             supported(objective.constant) && objective.termValues.all { supported(it.coefficient) }
         } != false)
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

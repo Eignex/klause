@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -113,5 +112,3 @@ private class Poll(private val stop: ExecutionControl) {
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
