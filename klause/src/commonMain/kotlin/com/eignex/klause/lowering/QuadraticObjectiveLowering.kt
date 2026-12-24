@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldGraph
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
 
 private typealias QuadraticTerms = Map<List<Int>, BigFraction>
@@ -57,17 +58,8 @@ internal fun lowerQuadraticObjective(
                 for (operand in operands) product = multiply(product, operand) ?: return null
                 product
             }
-            is PolynomialExpression.Power -> {
-                var power = unit
-                var factor = operands.single()
-                var exponent = node.exponent
-                while (exponent > 0) {
-                    step()
-                    if (exponent and 1 != 0) power = multiply(power, factor) ?: return null
-                    exponent = exponent ushr 1
-                    if (exponent > 0) factor = multiply(factor, factor) ?: return null
-                }
-                power
+            is PolynomialExpression.Power -> powerBySquaring(operands.single(), unit, node.exponent, ::step) { a, b ->
+                multiply(a, b) ?: return null
             }
         }
     }

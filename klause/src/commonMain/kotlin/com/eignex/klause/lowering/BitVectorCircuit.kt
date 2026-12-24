@@ -25,14 +25,8 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun ite(condition: T, yes: List<T>, no: List<T>): List<T> {
         requireSameWidth(yes, no)
-        if (condition == one) {
-            gates.step()
-            return yes
-        }
-        if (condition == zero) {
-            gates.step()
-            return no
-        }
+        if (condition == one) return settled(yes)
+        if (condition == zero) return settled(no)
         return zip(yes, no) { a, b -> gates.ite(condition, a, b) }
     }
 
@@ -64,16 +58,8 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
     fun multiply(left: List<T>, right: List<T>): List<T> {
         requireSameWidth(left, right)
         val width = left.size
-        var leftNonZero = 0
-        for (bit in left) {
-            gates.step()
-            if (bit != zero) leftNonZero++
-        }
-        var rightNonZero = 0
-        for (bit in right) {
-            gates.step()
-            if (bit != zero) rightNonZero++
-        }
+        val leftNonZero = left.count { settled(it) != zero }
+        val rightNonZero = right.count { settled(it) != zero }
         if (leftNonZero == 0 || rightNonZero == 0) return List(width) { zero }
         val multiplicand: List<T>
         val multiplier: List<T>
@@ -276,23 +262,20 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
     private inline fun addBit(left: T, right: T, carry: T, needCarry: Boolean, onCarry: (T) -> Unit): T {
         if (carry == zero) {
             if (left == zero) {
-                gates.step()
                 onCarry(zero)
-                return right
+                return settled(right)
             }
             if (right == zero) {
-                gates.step()
                 onCarry(zero)
-                return left
+                return settled(left)
             }
             val sum = xorBit(left, right)
             onCarry(if (needCarry) andBit(left, right) else zero)
             return sum
         }
         if (left == zero && right == zero) {
-            gates.step()
             onCarry(zero)
-            return carry
+            return settled(carry)
         }
         if (left == zero) {
             val sum = xorBit(right, carry)
@@ -310,51 +293,30 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return bit
     }
 
+    // A value that needs no gate still costs one step.
+    private fun <V> settled(value: V): V {
+        gates.step()
+        return value
+    }
+
     private fun andBit(left: T, right: T): T = when {
-        left == zero || right == zero -> {
-            gates.step()
-            zero
-        }
-        left == one -> {
-            gates.step()
-            right
-        }
-        right == one -> {
-            gates.step()
-            left
-        }
+        left == zero || right == zero -> settled(zero)
+        left == one -> settled(right)
+        right == one -> settled(left)
         else -> gates.and(left, right)
     }
 
     private fun orBit(left: T, right: T): T = when {
-        left == one || right == one -> {
-            gates.step()
-            one
-        }
-        left == zero -> {
-            gates.step()
-            right
-        }
-        right == zero -> {
-            gates.step()
-            left
-        }
+        left == one || right == one -> settled(one)
+        left == zero -> settled(right)
+        right == zero -> settled(left)
         else -> gates.or(left, right)
     }
 
     private fun xorBit(left: T, right: T): T = when {
-        left == right -> {
-            gates.step()
-            zero
-        }
-        left == zero -> {
-            gates.step()
-            right
-        }
-        right == zero -> {
-            gates.step()
-            left
-        }
+        left == right -> settled(zero)
+        left == zero -> settled(right)
+        right == zero -> settled(left)
         left == one -> gates.not(right)
         right == one -> gates.not(left)
         else -> gates.xor(left, right)

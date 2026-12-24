@@ -25,7 +25,7 @@ internal fun equilibrateByPowersOfTwo(
     repeat(passes) {
         rowMaximum.fill(NO_MAGNITUDE)
         for (j in 0 until n) {
-            if (stopped(control, colPtr[j + 1] - colPtr[j])) return false
+            if (control.stoppedAfter(colPtr[j + 1] - colPtr[j] + 1L)) return false
             for (k in colPtr[j] until colPtr[j + 1]) {
                 val row = rowIdx[k]
                 if (rowMaximum[row] == NON_FINITE) continue
@@ -44,7 +44,7 @@ internal fun equilibrateByPowersOfTwo(
             }
         }
         for (j in 0 until n) {
-            if (stopped(control, colPtr[j + 1] - colPtr[j])) return false
+            if (control.stoppedAfter(colPtr[j + 1] - colPtr[j] + 1L)) return false
             var maximum = NO_MAGNITUDE
             for (k in colPtr[j] until colPtr[j + 1]) {
                 val log = roundedBinaryLog(abs(values[k]))
@@ -60,11 +60,6 @@ internal fun equilibrateByPowersOfTwo(
         }
     }
     return true
-}
-
-private fun stopped(control: ExecutionControl, entries: Int): Boolean {
-    control.charge(entries + 1L)
-    return control()
 }
 
 // Whether every nonzero magnitude lies inside the window where equilibration declines to scale.

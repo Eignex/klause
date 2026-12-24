@@ -16,6 +16,15 @@ import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+// Appends a free real column whose name is added to `names`, the names already taken.
+internal fun MutableList<LinearSourceVariable>.addRealColumn(names: MutableSet<String>): Int {
+    val id = size
+    var name = "_quadratic$id"
+    while (!names.add(name)) name += "_"
+    this += LinearSourceVariable(name, integer = false)
+    return id
+}
+
 internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val columns = source.variableValues.toMutableList()
     private val indices = columns.mapIndexed { index, column -> column.name to index }.toMap()
@@ -79,13 +88,7 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
         return realColumn()
     }
 
-    fun realColumn(): Int {
-        val id = columns.size
-        var name = "_quadratic$id"
-        while (!names.add(name)) name += "_"
-        columns += LinearSourceVariable(name, integer = false)
-        return id
-    }
+    fun realColumn(): Int = columns.addRealColumn(names)
 
     fun constrain(column: Int, lower: SemanticRational?, upper: SemanticRational? = null) {
         hardRows += LinearSourceRow(listOf(LinearSourceTerm(column, SemanticRational.ONE)), lower, upper)

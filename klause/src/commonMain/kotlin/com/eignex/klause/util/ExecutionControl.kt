@@ -170,6 +170,12 @@ private fun stopRoot(control: ExecutionControl): ExecutionControl {
     return root
 }
 
+// The charge lands first, so a stop that reads the meter sees the work it is asked about.
+internal fun ExecutionControl.stoppedAfter(units: Long = 1L): Boolean {
+    charge(units)
+    return this()
+}
+
 // Scope plumbing can retain a containing stop without attaching its complete predicate sequence again.
 // Explicit repetition within either sequence is preserved, as are independent quota and polling owners.
 internal fun ExecutionControl.includingStop(other: ExecutionControl): ExecutionControl {

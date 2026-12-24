@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
@@ -15,6 +14,7 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.unaryMinus
 
@@ -38,18 +38,11 @@ internal fun lowerQuadraticSource(
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     for (function in source.functions) {
         if (function is SourceRationalPower && function.logarithmic && !columns[function.input].integer) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             nonlinearRanges?.seedColumn(function.input)
         }
     }
-    fun realColumn(): Int {
-        val id = columns.size
-        var name = "_quadratic$id"
-        while (!names.add(name)) name += "_"
-        columns += LinearSourceVariable(name, integer = false)
-        return id
-    }
+    fun realColumn(): Int = columns.addRealColumn(names)
     val unit by lazy {
         val id = realColumn()
         columns[id] = columns[id].copy(lower = SemanticRational.ONE, upper = SemanticRational.ONE)
@@ -79,8 +72,7 @@ internal fun lowerQuadraticSource(
     val elementaries = ArrayList<QuadraticSourceDefinition.Elementary>()
     val hardExtensions = ArrayList<LinearSourceExtension>()
     for (definition in source.definitions) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         nonlinearRanges?.seed(definition, stop)
         when (definition) {
             is QuadraticSourceDefinition.Product -> products += definition.copy(
@@ -123,15 +115,13 @@ internal fun lowerQuadraticSource(
             )
 
             is QuadraticSourceDefinition.Selection -> {
-                stop.charge(definition.condition.nodes.size.toLong())
-                if (stop()) return null
+                if (stop.stoppedAfter(definition.condition.nodes.size.toLong())) return null
                 hardExtensions += definition.logicalLink()
             }
 
             is QuadraticSourceDefinition.Extremum -> {
                 val operands = definition.operands.map {
-                    stop.charge(1L)
-                    if (stop()) return null
+                    if (stop.stoppedAfter()) return null
                     LinearSourceExtension.Extremum.Operand(it)
                 }
                 hardExtensions += LinearSourceExtension.Extremum(definition.result, operands, null, definition.maximum)
@@ -140,14 +130,12 @@ internal fun lowerQuadraticSource(
     }
     for (function in source.functions) {
         if (function !is SourceLogisticFunction) continue
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         nonlinearRanges?.seedLogistic(function, stop)
     }
     val argumentsByImage = HashMap<Int, Int>()
     for (definition in exponentials) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val first = argumentsByImage.getOrPut(definition.result) { definition.argument }
         if (first != definition.argument) {
             // Equal exponential images imply equal arguments even when the image is below the float range.
@@ -166,8 +154,7 @@ internal fun lowerQuadraticSource(
         allowBooleanIndicators = allowBooleanIndicators, sourceRowCount = working.rowValues.size) ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
     val factors = products.map { product ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         Product.real(real(product.left), real(product.right), real(product.result))
     }
     val objective = objectiveColumn?.let { column ->

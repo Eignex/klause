@@ -2,6 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceProblem.integralRealBounds(
@@ -13,21 +14,18 @@ internal fun LinearSourceProblem.integralRealBounds(
     val upper = arrayOfNulls<BigFraction>(variableValues.size)
     val result = arrayOfNulls<Pair<BigFraction, BigFraction>>(variableValues.size)
     for ((id, variable) in variableValues.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         integral[id] = variable.integer
         lower[id] = variable.lower?.fraction()?.ceil()
         upper[id] = variable.upper?.fraction()?.floor()
     }
     val definitions = ArrayList<Pair<Map<Int, BigFraction>, BigFraction>>()
     for (row in rowValues) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (row.indicator != null || row.lower == null || row.lower != row.upper) continue
         val terms = linkedMapOf<Int, BigFraction>()
         for (term in row.termValues) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val sum = (terms[term.column] ?: BigFraction.ZERO) + term.coefficient.fraction()
             if (sum.isZero) terms.remove(term.column) else terms[term.column] = sum
         }
@@ -36,13 +34,11 @@ internal fun LinearSourceProblem.integralRealBounds(
     do {
         var changed = false
         for ((terms, bound) in definitions) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             var target = -1
             var multiple = false
             for (column in terms.keys) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 if (!integral[column]) {
                     if (target >= 0) multiple = true else target = column
                 }
@@ -55,8 +51,7 @@ internal fun LinearSourceProblem.integralRealBounds(
             var maximum = constant
             var supported = true
             for ((column, value) in terms) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 if (column == target) continue
                 val weight = (value * inverse).negated()
                 val lo = lower[column]

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 
 internal fun differenceFragmentOf(
     factors: Array<Factor>,
@@ -21,8 +22,7 @@ internal fun differenceFragmentOf(
     val zero = DifferenceFragment.ZERO
     val edges = ArrayList<DifferenceEdge>()
     for (factor in factors) {
-        stop.charge(1)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (complete && factor.intVars.isEmpty()) continue
         val before = edges.size
         val covered = appendFactorDifferenceEdges(factor, edges, stop)
@@ -31,14 +31,12 @@ internal fun differenceFragmentOf(
     if (edges.isEmpty()) return null
     val mentioned = HashSet<Int>()
     for (edge in edges) {
-        stop.charge(1)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (edge.source != zero) mentioned.add(edge.source)
         if (edge.target != zero) mentioned.add(edge.target)
     }
     for (variable in mentioned.toIntArray().sortedArray()) {
-        stop.charge(1)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (variable >= numIntVars) continue
         if (intBounds.hasUpper(variable)) {
             edges.add(DifferenceEdge(zero, variable, intBounds.upper(variable), domainBound = true))
@@ -47,8 +45,7 @@ internal fun differenceFragmentOf(
             edges.add(DifferenceEdge(variable, zero, -intBounds.lower(variable), domainBound = true))
         }
     }
-    stop.charge(edges.size.toLong() * 4L)
-    return if (stop()) null else DifferenceFragment(edges)
+    return if (stop.stoppedAfter(edges.size.toLong() * 4L)) null else DifferenceFragment(edges)
 }
 
 internal fun hasCompleteDifferenceCoverage(factors: Array<Factor>): Boolean {
@@ -68,8 +65,7 @@ private fun appendFactorDifferenceEdges(
 ): Boolean {
     var complete = factor.linearForm is LinearForm.Conjunction
     for (row in factor.impliedLinearRows) {
-        stop.charge(row.size + 1L)
-        if (stop()) return false
+        if (stop.stoppedAfter(row.size + 1L)) return false
         if (!row.isIntegerOnly || row.constants !is IntegerConstants || row.strict) {
             complete = false
             continue

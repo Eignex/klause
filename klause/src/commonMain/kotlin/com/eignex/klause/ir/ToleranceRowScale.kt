@@ -3,6 +3,7 @@ package com.eignex.klause.ir
 import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.equilibrateByPowersOfTwo
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.withinNoScalingWindow
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -65,8 +66,7 @@ internal class ToleranceRowScale private constructor(
                             if (magnitude > maximum) maximum = magnitude
                         }
                     }
-                    control.charge(entries.size - before + 1L)
-                    if (control()) return null
+                    if (control.stoppedAfter(entries.size - before + 1L)) return null
                 }
             }
             if (!finite || withinNoScalingWindow(minimum, maximum, entries.size)) {
@@ -147,8 +147,7 @@ internal val Factor.toleranceRows: List<LinearRow>
 internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? {
     val rows = Array<List<LinearRow>>(factors.size) { emptyList() }
     for (index in factors.indices) {
-        control.charge(1L)
-        if (control()) return null
+        if (control.stoppedAfter()) return null
         rows[index] = factors[index].toleranceRows
     }
     val columns = numBoolVars + numIntVars + numRealVars

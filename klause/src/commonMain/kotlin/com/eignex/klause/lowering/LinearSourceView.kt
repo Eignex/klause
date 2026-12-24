@@ -18,6 +18,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -100,8 +101,7 @@ internal fun lowerLinearSource(
     val sourceIntegers = ArrayList<Int>()
     val sourceReals = ArrayList<Int>()
     for (index in columns.indices) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val variable = source.variableValues[index]
         columns[index] = when {
             isBooleanIndicator(index) -> Term.ofLit(Lit.make(booleans++, true))
@@ -137,8 +137,7 @@ internal fun lowerLinearSource(
     fun toleranceAt(index: Int): LinearExtensionTolerance =
         checkNotNull(if (index < source.extensions.size) extensionTolerance else hardTolerance)
     for ((index, extension) in extensions.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val tolerance = toleranceAt(index)
         reals += extension.auxiliaryReals(tolerance)
         booleans += extension.auxiliaryBooleans(tolerance)
@@ -171,8 +170,7 @@ internal fun lowerLinearSource(
         )
     }
     for ((index, variable) in source.variableValues.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val reference = columns[index]
         if (Term.isBool(reference)) {
             fun excludes(value: SemanticRational): Boolean =
@@ -254,8 +252,7 @@ internal fun lowerLinearSource(
     }
     val sourceRowMap = MutableIntIntMap()
     for ((rowId, original) in source.rowValues.withIndex()) {
-        stop.charge(original.termValues.size.toLong() + 1L)
-        if (stop()) return null
+        if (stop.stoppedAfter(original.termValues.size.toLong() + 1L)) return null
         val factorStart = factors.size
         fun add(bound: BigFraction, relation: LinearOp) {
             val guard = original.indicator
@@ -321,8 +318,7 @@ internal fun lowerLinearSource(
         val boolIntegral = MutableList(booleans) { BigFraction.ZERO }
         var onlyDiscrete = true
         for (term in original.termValues) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val reference = columns[term.column]
             when {
                 Term.isReal(reference) -> onlyDiscrete = false
@@ -333,8 +329,7 @@ internal fun lowerLinearSource(
         var multiplier = BIG_ONE
         if (onlyDiscrete) {
             for (value in integral + boolIntegral + original.constant.fraction()) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 multiplier = (multiplier / multiplier.gcd(value.den)) * value.den
                 if (!multiplier.fitsLong()) break
             }
@@ -382,8 +377,7 @@ internal fun lowerLinearSource(
     val modelLower = DoubleArray(reals) { if (it < realLower.size) realLower[it] else Double.NEGATIVE_INFINITY }
     val modelUpper = DoubleArray(reals) { if (it < realUpper.size) realUpper[it] else Double.POSITIVE_INFINITY }
     for ((index, bound) in projectedRealBounds) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val reference = columns[index]
         check(Term.isReal(reference))
         val id = Term.realVar(reference)
@@ -422,8 +416,7 @@ private fun BigFraction.fitsObjectiveLong(): Boolean {
 
 private fun LinearSourceProblem.canProjectToDouble(stop: ExecutionControl): Boolean {
     fun supported(value: SemanticRational?): Boolean {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         if (value == null) return true
         val fraction = value.fraction()
         val projected = fraction.toDouble()
