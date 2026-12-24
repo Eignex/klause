@@ -9,7 +9,6 @@ import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.asArithmetic
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -112,7 +111,6 @@ private fun sendVerdictContext(
             terminationReason = when (statement.kind.cause) {
                 StatedCause.INCOMPLETE -> statement.reason
                 StatedCause.PROOF -> statement.linearOptimum?.reason
-                StatedCause.TIMEOUT -> TerminationReason.Timeout.takeIf { timedOut }
                 StatedCause.RECORDED -> statement.finite?.recordedReason
             },
             completePool = statement.completePool,
