@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -168,12 +169,7 @@ class DivModEncoderTest {
 
     @Test
     fun `interrupted formula expansion should discard the complete relation scope`() {
-        val source = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(-8, 8) },
-            arrayOf<Factor>(DivMod(0, bigIntOf(3), 1, 2)),
-        )
+        val source = intProblem(Array(3) { IntDomain(-8, 8) }, DivMod(0, bigIntOf(3), 1, 2))
         var work = 0L
         val stop = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
         var decline: EncoderDecline? = null

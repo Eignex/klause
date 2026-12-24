@@ -239,14 +239,13 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `candidate completion should optimize over the current discrete pins`() {
-        val source = Problem(
-            0, 1, arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Abs.real(0, 2),
-                Abs.real(1, 3),
-                Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-            ),
-            numRealVars = 4, realLower = oppositeMagnitudes.realLower, realUpper = oppositeMagnitudes.realUpper,
+        val source = realProblem(
+            Abs.real(0, 2),
+            Abs.real(1, 3),
+            Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = oppositeMagnitudes.realLower,
+            realUpper = oppositeMagnitudes.realUpper,
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
         val completion = LeafRealCompletion(source, objective)

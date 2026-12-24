@@ -44,11 +44,7 @@ import kotlin.test.assertTrue
 class QfLiraSolverBranchingTest {
     @Test
     fun `an alternate context should supply native operation controls without session casts`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-        )
+        val model = nonNegativeBinary()
         val controls = SearchExecutionControlAdapter(allowance = { ExecutionControl { true } })
         val context = object : SearchContext by SearchSession(emptyList()) {
             override val executionControls = controls
@@ -90,11 +86,7 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `branching should decline when its operation allowance expires`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-        )
+        val model = nonNegativeBinary()
         var spent = false
         val context = SearchSession(emptyList())
 
@@ -112,11 +104,7 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `successful theory assertions and checks should receive fresh operation allowances`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-        )
+        val model = nonNegativeBinary()
         val context = SearchSession(emptyList())
         var attempts = 0
         var firstSpent = false
@@ -513,6 +501,12 @@ class QfLiraSolverBranchingTest {
             assertIs<SearchResult.Exhausted>(session.solve(1))
         }
     }
+
+    private fun nonNegativeBinary() = Problem(
+        numBoolVars = 0,
+        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+        factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
+    )
 
     private fun realSignSplit(session: SearchContext) = assertNotNull(
         SourceBoundAtom.rationalSplit(

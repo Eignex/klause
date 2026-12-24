@@ -583,13 +583,4 @@ class QfLiraSolverHintsTest {
             realUpper = doubleArrayOf(0.0),
         )
     }
-
-    private fun partialModel(): Problem = Problem(
-        numBoolVars = 2,
-        intBounds = openBounds(),
-        factors = arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-        ),
-    )
 }

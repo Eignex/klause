@@ -28,16 +28,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RelativeIntegerBranchesTest {
+    private fun relatedColumns(upper: Int) = Problem(
+        numBoolVars = 1,
+        intBounds = openBounds(2),
+        factors = arrayOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, upper),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+        ),
+    )
+
     @Test
     fun `relative splits should retain both original coordinate outcomes across retraction`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 1)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
@@ -90,14 +92,7 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `unused registered relative names should impose no complementary bound at a leaf`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 3)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
@@ -116,14 +111,7 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `declined relative atom capacity should retain an original source witness`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 1)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1, maxAtoms = 0))

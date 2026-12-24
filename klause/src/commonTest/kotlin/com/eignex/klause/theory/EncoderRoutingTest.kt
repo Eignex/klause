@@ -11,6 +11,7 @@ import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -455,14 +456,10 @@ class EncoderRoutingTest {
 
     @Test
     fun `bounded linear propagation and encoding should retain one finite choice owner`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
@@ -515,30 +512,27 @@ class EncoderRoutingTest {
 
     @Test
     fun `bounded fractional rows should admit their retained finite and arithmetic peers`() {
-        val source = Problem(
-            1,
-            1,
+        val source = intProblem(
             arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(0.5),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.GE,
-                    0.5,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(0.5),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.LE,
-                    0.5,
-                ),
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(0),
+                doubleArrayOf(0.5),
+                intArrayOf(),
+                doubleArrayOf(),
+                LinearOp.GE,
+                0.5,
             ),
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(0),
+                doubleArrayOf(0.5),
+                intArrayOf(),
+                doubleArrayOf(),
+                LinearOp.LE,
+                0.5,
+            ),
+            numBoolVars = 1,
         )
         val prepared = source.prepareExecutionPlan()
         val plan = assertNotNull(prepared.componentPlan)

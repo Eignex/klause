@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
@@ -93,8 +94,7 @@ class DistinctEncodersTest {
         val distinct = AllDifferent((0..1).map {
             AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
-        val source = Problem(0, 0, emptyArray(), arrayOf(distinct), numRealVars = 2,
-            realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = realProblem(distinct, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             if (factor === distinct && target == EncodingTarget.POLYNOMIAL) AllDifferentEncoder.polynomial
             else BuiltInEncoderProvider.select(factor, target)

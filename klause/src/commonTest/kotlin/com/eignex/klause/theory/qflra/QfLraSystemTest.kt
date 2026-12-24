@@ -473,13 +473,11 @@ class QfLraSystemTest {
             realRow(intArrayOf(2, 3), doubleArrayOf(2.0, 1.0), LinearOp.EQ, 1.0),
             realRow(intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.5),
         )
-        val source = Problem(
-            0,
+        val source = realProblem(
+            *factors,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 4,
             realLower = DoubleArray(4) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
-            factors = factors,
         )
         withInstalledSystem(source) { lp, system ->
             for (factor in factors) {
