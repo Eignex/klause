@@ -11,7 +11,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
@@ -91,7 +90,7 @@ internal class FiniteExecutionRequest(
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
-    val sourceBlockRemap: VarRemap? = null,
+    val sourceBlockHints: ProjectedDefinitionHints? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
@@ -777,7 +776,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
                     strategies,
                     request.preparedPlan.capabilities,
                     clausesOnly = profile.problemClass == ProblemClass.Sat,
-                    blockRemap = request.sourceBlockRemap,
+                    blockHints = request.sourceBlockHints,
                 )
             }
         },
