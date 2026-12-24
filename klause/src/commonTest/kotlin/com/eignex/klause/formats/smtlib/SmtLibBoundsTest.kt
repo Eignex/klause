@@ -44,10 +44,7 @@ class SmtLibBoundsTest {
 
     @Test
     fun `preparation should close products and powers through affine operands`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (assert (>= (^ (+ (* y x) 1) 2) 1))",
-        )
+        val source = admitAssertions("(<= 1 x 3)", "(= y (+ x 1))", "(>= (^ (+ (* y x) 1) 2) 1)", ints = "x y")
         val y = source.intVarNames.getValue("y")
 
         val route = assertIs<SourceProblemRoute.Finite>(source.model.pipelineRoute())

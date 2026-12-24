@@ -94,8 +94,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `integer conversion should retain source coordinates past machine precision`() {
-        val parsed = admitSmt("(declare-const x Int) (assert (= x 36893488147419103233)) " +
-            "(assert (= ((_ int_to_bv 1) x) #b1))")
+        val parsed = admitAssertions("(= x 36893488147419103233)", "(= ((_ int_to_bv 1) x) #b1)", ints = "x")
         var work = 0L
         val meter = WorkMeter { work += it }
         val cancellation = ExecutionControl(Cancellation { work >= 500_000 }, meter)
@@ -296,9 +295,8 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `inactive outer ite branch should guard nested bitvector ite logarithmic condition`() {
-        val parsed = admitSmt(
-            "(declare-const x Real) (assert (= x 0.0)) " +
-                "(assert (= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1))",
+        val parsed = admitAssertions(
+            "(= x 0.0)", "(= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1)", reals = "x",
         )
         val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 

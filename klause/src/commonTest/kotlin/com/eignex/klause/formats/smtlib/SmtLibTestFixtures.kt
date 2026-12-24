@@ -55,25 +55,25 @@ internal fun admitSmt(
 ): SmtLibProblem = SmtLib.parse(text, unboundedIntLo, unboundedIntHi, semanticOverrides)
     .admit(settings, cancellation)
 
-internal fun admitSmt(
-    source: CharSource,
-    unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
-    unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): SmtLibProblem = SmtLib.parse(source, unboundedIntLo, unboundedIntHi, semanticOverrides)
-    .admit(settings, cancellation)
+internal fun admitSmt(source: CharSource): SmtLibProblem = SmtLib.parse(source).admit()
 
 internal fun admitSmt(
     openSource: () -> CharSource,
-    unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
-    unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    cancellation: ExecutionControl = ExecutionControl.Never,
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): SmtLibProblem = SmtLib.parse(openSource, unboundedIntLo, unboundedIntHi, semanticOverrides)
-    .admit(settings, cancellation)
+): SmtLibProblem = SmtLib.parse(openSource, semanticOverrides = semanticOverrides).admit()
+
+// Declares the space separated names, Booleans before integers before reals, and asserts every formula in turn.
+internal fun admitAssertions(
+    vararg assertions: String,
+    bools: String = "",
+    ints: String = "",
+    reals: String = "",
+): SmtLibProblem {
+    fun declare(names: String, sort: String) =
+        names.split(' ').filter { it.isNotEmpty() }.map { "(declare-const $it $sort)" }
+    val declarations = declare(bools, "Bool") + declare(ints, "Int") + declare(reals, "Real")
+    return admitSmt((declarations + assertions.map { "(assert $it)" }).joinToString("\n"))
+}
 
 internal fun SmtLibProblem.solveSource(): OpenTheoryResult =
     BacktrackSolver.source(model).solve(BacktrackParams(randomSeed = 0L))

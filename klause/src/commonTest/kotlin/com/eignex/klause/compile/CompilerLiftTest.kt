@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
@@ -364,12 +365,7 @@ class CompilerLiftTest {
 
     @Test
     fun `SMT division should retain a shared Euclidean relation with a negative divisor`() {
-        val parsed = admitSmt(
-            """
-            (declare-const a Int) (assert (<= (- 8) a 8))
-            (assert (= (div a (- 3)) 3)) (assert (= (mod a (- 3)) 2))
-            """.trimIndent(),
-        )
+        val parsed = admitAssertions("(<= (- 8) a 8)", "(= (div a (- 3)) 3)", "(= (mod a (- 3)) 2)", ints = "a")
         val factor = parsed.model.factors.filterIsInstance<DivMod>().single()
         val samples = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
             randomSeed = 0L,
@@ -427,9 +423,7 @@ class CompilerLiftTest {
             "FlatZinc" to parseFlatZinc(
                 "var 1..3: x; constraint int_times(x, x, 4); solve satisfy;",
             ).problem,
-            "SMT product" to admitSmt(
-                "(declare-const x Int) (assert (and (<= 1 x 3) (= (* x x) 4)))",
-            ).model,
+            "SMT product" to admitAssertions("(and (<= 1 x 3) (= (* x x) 4))", ints = "x").model,
             "XCSP3" to Xcsp3.parse(
                 """<instance><variables><var id="x">1..3</var></variables>
                     <constraints><intension>eq(mul(x,x),4)</intension></constraints></instance>""",
@@ -454,9 +448,7 @@ class CompilerLiftTest {
     @Test
     fun `native powers should preserve source grading with pinned outputs`() {
         for ((exponent, expected) in listOf(2 to 4L, 3 to 8L)) {
-            val parsed = admitSmt(
-                "(declare-const x Int) (assert (and (<= 1 x 3) (= (^ x $exponent) $expected)))",
-            )
+            val parsed = admitAssertions("(and (<= 1 x 3) (= (^ x $exponent) $expected))", ints = "x")
             val problem = parsed.model
             val power = problem.factors.filterIsInstance<Power>().single()
             val output = (power.result as Power.Coordinate.Integer).id.index
@@ -508,10 +500,7 @@ class CompilerLiftTest {
                         "product" to NamedConstraint((handle(left) * handle(right)) eq handle(result)),
                     ),
                 ).compile().problem,
-                admitSmt(
-                    "(declare-const x Int) (declare-const y Int) " +
-                        "(assert (and (<= 0 x 4) (<= 0 y 4) (= (* $left $right) $result)))",
-                ).model,
+                admitAssertions("(and (<= 0 x 4) (<= 0 y 4) (= (* $left $right) $result))", ints = "x y").model,
                 parseFlatZinc(
                     "var 0..4: x; var 0..4: y; " +
                         "constraint int_times($left, $right, $result); solve satisfy;",

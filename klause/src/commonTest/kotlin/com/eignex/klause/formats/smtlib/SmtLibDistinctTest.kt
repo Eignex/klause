@@ -56,8 +56,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `a false distinct reifier should require an original affine collision`() {
-        val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
-            "(assert (<= 0 x 1)) (assert (<= 0 y 1)) (assert (not (distinct (+ x 1) y)))")
+        val source = admitAssertions("(<= 0 x 1)", "(<= 0 y 1)", "(not (distinct (+ x 1) y))", ints = "x y")
 
         val points = BacktrackSolver(source.model.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             it.intValue(source.intVarNames.getValue("x")) to it.intValue(source.intVarNames.getValue("y"))
@@ -69,8 +68,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `three Boolean distinct operands should refute the original pigeonhole constraint`() {
-        val source = admitSmt("(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
-            "(assert (distinct a b c))")
+        val source = admitAssertions("(distinct a b c)", bools = "a b c")
 
         val result = BacktrackSolver(source.model.bake()).solve(BacktrackParams(randomSeed = 0L))
 
@@ -89,8 +87,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `mixed distinct operands should keep integer and real coordinate namespaces`() {
-        val source = admitSmt("(declare-const i Int) (declare-const x Real) " +
-            "(assert (= i 0)) (assert (= x 1.0)) (assert (distinct i x))")
+        val source = admitAssertions("(= i 0)", "(= x 1.0)", "(distinct i x)", ints = "i", reals = "x")
 
         val point = source.satisfyingAssignment()
         assertEquals("0", point.intValue(source.intVarNames.getValue("i")))
@@ -101,8 +98,7 @@ class SmtLibDistinctTest {
     @Test
     fun `wide affine distinct coefficients should retain their original integer coordinates`() {
         val coefficient = "100000000000000000000000000000000000001"
-        val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
-            "(assert (distinct (* $coefficient x) (* $coefficient y)))")
+        val source = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", ints = "x y")
 
         val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
 

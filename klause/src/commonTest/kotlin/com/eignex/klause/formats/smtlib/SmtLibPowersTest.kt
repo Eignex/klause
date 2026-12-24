@@ -13,10 +13,7 @@ import kotlin.test.assertIs
 class SmtLibPowersTest {
     @Test
     fun `lexical and bounded powers should agree with original signed roots`() {
-        val bounded = admitSmt(
-            "(declare-const x Int) " +
-                "(assert (and (<= (- 3) x 3) (= (^ x 4) 16)))",
-        )
+        val bounded = admitAssertions("(and (<= (- 3) x 3) (= (^ x 4) 16))", ints = "x")
         val lexical = admitSmt(
             "(declare-const x Int) (define-fun fourth ((y Int)) Int (^ y 4)) " +
                 "(assert (and (<= (- 3) x 3) (= (fourth x) 16)))",
@@ -40,9 +37,8 @@ class SmtLibPowersTest {
 
     @Test
     fun `wide fixed integer powers should preserve arbitrary precision source values`() {
-        val source = admitSmt(
-            "(declare-const x Int) (assert (= x 100000000000000000000)) " +
-                "(assert (= (^ x 2) 10000000000000000000000000000000000000000))",
+        val source = admitAssertions(
+            "(= x 100000000000000000000)", "(= (^ x 2) 10000000000000000000000000000000000000000)", ints = "x",
         )
 
         val result = source.solveSource()
@@ -52,10 +48,7 @@ class SmtLibPowersTest {
 
     @Test
     fun `a power beyond signed word range after affine closure should retain its exact witness`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (= y 3037000499)) (assert (= x (+ y 1))) (assert (> (^ x 2) 0))",
-        )
+        val source = admitAssertions("(= y 3037000499)", "(= x (+ y 1))", "(> (^ x 2) 0)", ints = "x y")
 
         val result = source.solveSource()
 
