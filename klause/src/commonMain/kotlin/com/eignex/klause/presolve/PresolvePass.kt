@@ -90,135 +90,72 @@ internal class MatrixPassState(
  * The catalogue of presolve passes; each entry co-locates its metadata with the transform it runs.
  *
  * @property id serializable form for [PresolveConfig.parse] and the CLI `--presolve` flag.
- * @property stage where the pass runs; [Stage.CONSTRUCTION] and [Stage.EXTERNAL] passes are only read via
- *  [PresolveConfig.resolved].
- * @property capability the least input representation the pass needs.
  * @property timing cost tier; a [PresolveEmphasis] enables a set of tiers.
  * @property preservesSolutionSet whether the pass leaves the solution set and count exactly intact. A pass
  *  may instead collapse the set (symmetry breaking, dual fixing) or inflate the count by leaving an
  *  eliminated variable unconstrained (affine elimination); such passes are disabled for
  *  solution-set-sensitive queries, including explicit overrides.
- * @property autoEligible whether emphasis may enable it; opt-in passes need an explicit override.
+ * @property stage where the pass runs; [Stage.CONSTRUCTION] and [Stage.EXTERNAL] passes are only read via
+ *  [PresolveConfig.resolved].
+ * @property capability the least input representation the pass needs.
  * @property skipAfterEmpty whether the round engine parks the pass after a completed miss until the host
  *  reports a changed relevant input revision.
  */
 enum class PresolvePass(
     val id: String,
-    val stage: Stage,
-    internal val capability: Capability,
     val timing: PresolveTiming,
     val preservesSolutionSet: Boolean,
-    val autoEligible: Boolean,
+    val stage: Stage = Stage.PROBLEM,
+    internal val capability: Capability = Capability.SOURCE,
     val skipAfterEmpty: Boolean = false,
 ) {
     /** Recover affine distinctness groups and Boolean channel sums from exact integer rows. */
-    RECOVER_INTEGER_STRUCTURE(
-        "integer-structure", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.MEDIUM,
-        preservesSolutionSet = true, autoEligible = true,
-    ),
+    RECOVER_INTEGER_STRUCTURE("integer-structure", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /** GCD + bounded-integer coefficient strengthening. */
-    STRENGTHEN_COEFFICIENTS(
-        "strengthen",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        true,
-        autoEligible = true,
-        skipAfterEmpty = true,
-    ),
+    STRENGTHEN_COEFFICIENTS("strengthen", PresolveTiming.FAST, preservesSolutionSet = true, skipAfterEmpty = true),
 
     /**
      * Modular bound tightening: `sum(a_i * x_i) = b` confines each `x_j` to a residue class
      * mod `gcd(a_i : i != j)`.
      */
-    REDUCE_DIOPHANTINE(
-        "diophantine",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
+    REDUCE_DIOPHANTINE("diophantine", PresolveTiming.FAST, preservesSolutionSet = true),
 
     /** One-shot GF(2) elimination over xor factors and integer-equality parities, emitting forced units. */
-    DERIVE_XOR_UNITS(
-        "xor-units",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        true,
-        autoEligible = true,
-        skipAfterEmpty = true,
-    ),
+    DERIVE_XOR_UNITS("xor-units", PresolveTiming.FAST, preservesSolutionSet = true, skipAfterEmpty = true),
 
     /**
      * Drops duplicate factors, fuses and tightens canonical parallel linear rows in place, and removes
      * dominated inequalities and vacuous globals. Runs before [ELIMINATE_AFFINE_SINGLETONS] so fused
      * equalities become affine pivots in the same round.
      */
-    REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true),
+    REMOVE_REDUNDANT("subsume", PresolveTiming.FAST, preservesSolutionSet = true),
 
     /**
      * Affine singleton elimination. The eliminated variable is left unconstrained and rebuilt from its
      * partner, so a complete enumerator would over-count; hence not solution-set preserving.
      */
-    ELIMINATE_AFFINE_SINGLETONS(
-        "affine",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    ELIMINATE_AFFINE_SINGLETONS("affine", PresolveTiming.FAST, preservesSolutionSet = false),
 
     /**
      * Folds a sub-sum that a unit-pivot equality defines as one variable back into every other row holding
      * it; the defining equality is retained. Runs before [REMOVE_REDUNDANT] so shrunk rows dedup.
      */
-    AGGREGATE_SUB_SUMS(
-        "aggregate",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
+    AGGREGATE_SUB_SUMS("aggregate", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /** Exact row subtraction against retained integer equalities to strictly fewer nonzero terms. */
-    SPARSIFY_LINEAR_ROWS(
-        "sparsify",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = true,
-        skipAfterEmpty = true,
-    ),
+    SPARSIFY_LINEAR_ROWS("sparsify", PresolveTiming.MEDIUM, preservesSolutionSet = true, skipAfterEmpty = true),
 
     /**
      * Drops equalities the other equalities imply and refutes a block with no rational solution, catching
      * dependence through three or more rows that pairwise fusion and subsumption miss.
      */
     DROP_DEPENDENT_EQUALITIES(
-        "dependent-rows",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = true,
-        skipAfterEmpty = true,
+        "dependent-rows", PresolveTiming.MEDIUM, preservesSolutionSet = true, skipAfterEmpty = true,
     ),
 
     /** Each factor rewrites itself into simpler factors when its structure pins it. Solution-set exact. */
-    REDUCE_STRUCTURAL(
-        "structural",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
+    REDUCE_STRUCTURAL("structural", PresolveTiming.FAST, preservesSolutionSet = true),
 
     /**
      * Folds a clause over sole-use single-variable reified-comparison indicators into one
@@ -226,192 +163,93 @@ enum class PresolvePass(
      * binary-column substitution converts unless enabled explicitly; see [PresolveConfig.keepsBinaryComparisons].
      * The dropped indicators are left unconstrained, so not solution-set preserving.
      */
-    FOLD_COMPARISON_CLAUSES(
-        "comparison-clause",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    FOLD_COMPARISON_CLAUSES("comparison-clause", PresolveTiming.FAST, preservesSolutionSet = false),
 
     /**
      * Folds two integer columns with coinciding coefficients into one aggregate, rebuilding the dropped
      * one from it. The dropped variable is left unconstrained, so not solution-set preserving.
      */
-    MERGE_DUPLICATE_COLUMNS(
-        "dup-columns",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    MERGE_DUPLICATE_COLUMNS("dup-columns", PresolveTiming.FAST, preservesSolutionSet = false),
 
     /**
      * Fourier-Motzkin projection of a non-objective variable occurring in exactly one linear inequality,
      * rebuilt at its most permissive bound. Not solution-set preserving.
      */
-    PROJECT_SINGLETON_INEQUALITIES(
-        "singleton-column",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    PROJECT_SINGLETON_INEQUALITIES("singleton-column", PresolveTiming.FAST, preservesSolutionSet = false),
 
     /** Verified finite variable symmetry preserving the exact current objective. */
     BREAK_OBJECTIVE_SYMMETRIES(
-        "objective-symmetry",
-        Stage.PROBLEM,
-        Capability.FINITE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = false,
-        autoEligible = true,
-        skipAfterEmpty = true,
+        "objective-symmetry", PresolveTiming.MEDIUM, preservesSolutionSet = false,
+        capability = Capability.FINITE, skipAfterEmpty = true,
     ),
 
     /**
      * Interchangeable-variable, block and value symmetry breaking. On a source model only the breaks a
      * theory can own are posted; see [SymmetryBreaking].
      */
-    BREAK_SYMMETRIES(
-        "symmetry",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = false,
-        autoEligible = true,
-        skipAfterEmpty = true,
-    ),
+    BREAK_SYMMETRIES("symmetry", PresolveTiming.MEDIUM, preservesSolutionSet = false, skipAfterEmpty = true),
 
     /**
      * Dual fixing: pins a variable to a bound when the objective and constraint structure guarantee an
      * optimum there. Not solution-set preserving.
      */
-    DUAL_FIX(
-        "dual-fix",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    DUAL_FIX("dual-fix", PresolveTiming.MEDIUM, preservesSolutionSet = false),
 
     /** Construction-time failed-literal probing, run by [RootBaker]. */
     PROBE_FAILED_LITERALS(
-        "probe-failed-literals",
-        Stage.CONSTRUCTION,
-        Capability.FINITE,
-        PresolveTiming.EXHAUSTIVE,
-        true,
-        autoEligible = true,
+        "probe-failed-literals", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+        stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
     ),
 
     /** Construction-time bound SAC. */
     PROBE_INT_BOUNDS(
-        "probe-int-bounds",
-        Stage.CONSTRUCTION,
-        Capability.FINITE,
-        PresolveTiming.EXHAUSTIVE,
-        true,
-        autoEligible = true,
+        "probe-int-bounds", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+        stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
     ),
 
     /** Construction-time interior-hole SAC; implies [PROBE_INT_BOUNDS]. */
     PROBE_INT_HOLES(
-        "probe-int-holes",
-        Stage.CONSTRUCTION,
-        Capability.FINITE,
-        PresolveTiming.EXHAUSTIVE,
-        true,
-        autoEligible = true,
+        "probe-int-holes", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+        stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
     ),
 
     /**
      * [PROBE]'s source form alone, run while some column is still open; the plan drops it wherever [PROBE]
      * runs.
      */
-    PROBE_OPEN_RANGES(
-        "probe-open",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        true,
-        autoEligible = true,
-    ),
+    PROBE_OPEN_RANGES("probe-open", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /** Failed-literal and common-bound probing to fixpoint. Solution-preserving. */
-    PROBE("probe", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.EXHAUSTIVE, true, autoEligible = true),
+    PROBE("probe", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true),
 
     /**
      * Collapses mutual-implication cycles to one representative and drops transitively redundant binary
      * clauses. A merged variable is left unconstrained, so not solution-set preserving.
      */
-    IMPLICATION_GRAPH(
-        "impl-graph",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.EXHAUSTIVE,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    IMPLICATION_GRAPH("impl-graph", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
 
     /**
      * Bounded variable elimination over the pure-SAT part. The eliminated variable is left unconstrained,
      * so not solution-set preserving.
      */
-    ELIMINATE_BOOL_VARS(
-        "bve",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.EXHAUSTIVE,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    ELIMINATE_BOOL_VARS("bve", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
 
     /** Subsumption and self-subsuming resolution of original short clauses, preserving every assignment. */
-    SUBSUME_CLAUSES(
-        "clause-subsume",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
+    SUBSUME_CLAUSES("clause-subsume", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /** Blocked-clause elimination over the pure-SAT part. Satisfiability-preserving only. */
-    ELIMINATE_BLOCKED_CLAUSES(
-        "bce",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.EXHAUSTIVE,
-        preservesSolutionSet = false,
-        autoEligible = true,
-    ),
+    ELIMINATE_BLOCKED_CLAUSES("bce", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
 
     /** Merges pairwise exclusions into maximal at-most-one cliques. Solution-set exact. */
-    MERGE_AMO_CLIQUES(
-        "amo-clique",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
+    MERGE_AMO_CLIQUES("amo-clique", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /**
      * Substitutes each `{0, 1}` integer column with a Boolean literal; see [BinaryColumnSubstitution].
      * Runs ahead of round one on the session matrix. Solution-set exact.
      */
     SUBSTITUTE_BINARY_COLUMNS(
-        "binary-columns",
-        Stage.EXTERNAL,
-        Capability.FINITE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = true,
-        autoEligible = true,
+        "binary-columns", PresolveTiming.FAST, preservesSolutionSet = true,
+        stage = Stage.EXTERNAL, capability = Capability.FINITE,
     ),
 
     /**
@@ -419,12 +257,8 @@ enum class PresolvePass(
      * it solves an LP per probe; it skips a relaxation too large to probe within the search's budget.
      */
     LP_HARVEST(
-        "lp-harvest",
-        Stage.EXTERNAL,
-        Capability.FINITE,
-        PresolveTiming.EXHAUSTIVE,
-        preservesSolutionSet = true,
-        autoEligible = true,
+        "lp-harvest", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+        stage = Stage.EXTERNAL, capability = Capability.FINITE,
     ),
     ;
 

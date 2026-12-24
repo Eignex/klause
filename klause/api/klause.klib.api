@@ -592,8 +592,6 @@ final enum class com.eignex.klause.presolve/PresolvePass : kotlin/Enum<com.eigne
     enum entry SUBSTITUTE_BINARY_COLUMNS // com.eignex.klause.presolve/PresolvePass.SUBSTITUTE_BINARY_COLUMNS|null[0]
     enum entry SUBSUME_CLAUSES // com.eignex.klause.presolve/PresolvePass.SUBSUME_CLAUSES|null[0]
 
-    final val autoEligible // com.eignex.klause.presolve/PresolvePass.autoEligible|{}autoEligible[0]
-        final fun <get-autoEligible>(): kotlin/Boolean // com.eignex.klause.presolve/PresolvePass.autoEligible.<get-autoEligible>|<get-autoEligible>(){}[0]
     final val entries // com.eignex.klause.presolve/PresolvePass.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/PresolvePass.entries.<get-entries>|<get-entries>#static(){}[0]
     final val guarantees // com.eignex.klause.presolve/PresolvePass.guarantees|{}guarantees[0]
