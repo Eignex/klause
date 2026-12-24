@@ -49,30 +49,25 @@ class LpDirectionalProbeFundingTest {
     }
 
     private fun finiteBoundFlip(origin: Long): Pair<LpModel, Int> {
-        val builder = LpBuilder()
-        val split = builder.addVar(origin, origin + 2L)
-        val short = builder.addVar(0, 1, cost = 1L)
-        val down = builder.addVar(0, 1, cost = 8L)
-        val up = builder.addVar(0, 1, cost = 10L)
-        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ,
-            4L * origin + 2L)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        return assertNotNull(state.ownerWorkingModel()) to split
+        val model = singleRowLp(longArrayOf(4, 1, 4, -4), Relation.EQ, 4L * origin + 2L) {
+            addVar(origin, origin + 2L)
+            addVar(0, 1, cost = 1L)
+            addVar(0, 1, cost = 8L)
+            addVar(0, 1, cost = 10L)
+        }
+        return assertNotNull(model.authorityState().ownerWorkingModel()) to 0
     }
 
     @Test
     fun `a zero price logical side declines a positive gain probe`() {
-        val builder = LpBuilder()
-        val split = builder.addVar(0, 2)
-        builder.addRow(intArrayOf(split), longArrayOf(2L), Relation.GE, 1L)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRowLp(longArrayOf(2L), Relation.GE, 1L) { addVar(0, 2) }.authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
             val declines = ArrayList<LpProbeDecline>()
 
             solver.numericalDirectionalBounds(
-                model, split, 0L, 20_000L, 1.0, ExecutionControl.Never,
+                model, 0, 0L, 20_000L, 1.0, ExecutionControl.Never,
             ) { it.decline?.let(declines::add) }
 
             assertEquals(listOf(LpProbeDecline.ZERO_LOGICAL_GAIN), declines)
@@ -82,17 +77,7 @@ class LpDirectionalProbeFundingTest {
     @Test
     fun `funded parent values reduce complete query work without changing values`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
-            val n = 12
-            val diagonal = n / 2 + 2L
-            val rhs = diagonal + n - 1L
-            val builder = LpBuilder()
-            repeat(n) { builder.addVar(0, 1, cost = 2L * rhs) }
-            repeat(n) { row ->
-                builder.addRow(IntArray(n) { it }, LongArray(n) {
-                    2L * rowScale * if (it == row) diagonal else 1L
-                }, Relation.GE, rhs * rowScale)
-            }
-            val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+            val model = assertNotNull(diagonalCovers(rowScale).authorityState().ownerWorkingModel())
             val results = ArrayList<List<LpDirectionalValues>>()
             val work = ArrayList<Long>()
             val solveWork = ArrayList<Long>()
@@ -102,22 +87,16 @@ class LpDirectionalProbeFundingTest {
                     val point = assertNotNull(parent.solve())
                     val before = parent.lastMetrics
                     val objective = parent.probeObjective(ExecutionControl.Never)
-                    var charged = 0L
-                    var solving = 0L
-                    val numerical = ArrayList<LpProbeNumerical>()
-                    val preflights = ArrayList<LpProbePreflight>()
+                    val ledger = ProbeLedger()
+                    val numerical = ledger.numerical
+                    val preflights = ledger.preflights
 
                     val values = parent.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1),
-                        longArrayOf(0, 0), 1_000_000L, ExecutionControl.Never) {
-                        charged += it.work
-                        solving += it.solveWork
-                        it.numerical?.let(numerical::add)
-                        it.preflight?.let(preflights::add)
-                    }
+                        longArrayOf(0, 0), 1_000_000L, ExecutionControl.Never, ledger::record)
 
                     results.add(assertNotNull(values))
-                    work.add(charged)
-                    solveWork.add(solving)
+                    work.add(ledger.work)
+                    solveWork.add(ledger.solveWork)
                     assertEquals(4, numerical.size)
                     assertEquals(1, numerical.count { it.factorCopy })
                     assertEquals(if (reuse) 1 else 0, numerical.count { it.parentValues })
@@ -185,14 +164,12 @@ class LpDirectionalProbeFundingTest {
                 var observedSolve = false
                 var observedCompletion = false
                 for (grant in listOf(1L, 128L, 256L, 512L, 768L, 1_024L, 1_536L, 2_048L, 4_096L, 16_384L)) {
-                    var charged = 0L
-                    var completed = 0
+                    val ledger = ProbeLedger()
 
                     val values = parent.directionalValues(source, intArrayOf(0, 1), longArrayOf(0, 0),
                         grant, ExecutionControl.Never) {
-                        charged += it.work
-                        completed += it.completed
-                        assertTrue(charged <= grant, "grant=$grant charged=$charged")
+                        ledger.record(it)
+                        assertTrue(ledger.work <= grant, "grant=$grant charged=${ledger.work}")
                         it.numerical?.let { numerical ->
                             observedSolve = true
                             assertTrue(it.solveWork <= numerical.workAllowance)
@@ -201,13 +178,13 @@ class LpDirectionalProbeFundingTest {
 
                     if (values != null) {
                         observedCompletion = true
-                        assertEquals(4, completed)
+                        assertEquals(4, ledger.completed)
                         assertEquals(6.0, values[0].down, 1e-7)
                         assertEquals(5.0, values[0].up, 1e-7)
                         assertEquals(7.0, values[1].down, 1e-7)
                         assertEquals(5.0, values[1].up, 1e-7)
                     } else {
-                        assertTrue(completed < 4)
+                        assertTrue(ledger.completed < 4)
                     }
                     assertEquals(before, parent.lastMetrics)
                 }
@@ -230,22 +207,18 @@ class LpDirectionalProbeFundingTest {
                     factorEntries = if (entryLimit == 63L) 64L else 1_000_000L,
                     factorEntryLimit = entryLimit) { _, _, _, _ -> error("unfunded owner") }
                 var preflight: LpProbePreflight? = null
-                var spent = 0L
-                var solving = 0L
-                var completed = 0
+                val ledger = ProbeLedger()
 
                 assertNull(probes.run(intArrayOf(0, 1), longArrayOf(0, 0), 10_000L, ExecutionControl.Never) {
                     preflight = it.preflight ?: preflight
-                    spent += it.work
-                    solving += it.solveWork
-                    completed += it.completed
+                    ledger.record(it)
                 })
 
                 assertEquals(LpProbePreparationStop.FACTORS, assertNotNull(preflight).stop)
                 assertEquals(128L, assertNotNull(preflight).factorCopyWork)
-                assertTrue(spent in 1L until 10_000L)
-                assertEquals(0L, solving)
-                assertEquals(0, completed)
+                assertTrue(ledger.work in 1L until 10_000L)
+                assertEquals(0L, ledger.solveWork)
+                assertEquals(0, ledger.completed)
             }
         }
     }
@@ -269,26 +242,18 @@ class LpDirectionalProbeFundingTest {
                         }
                     })
             }
-            var spent = 0L
-            var completed = 0
-            val numerical = ArrayList<LpProbeNumerical>()
+            val ledger = ProbeLedger()
+            val numerical = ledger.numerical
 
             val gains = assertNotNull(probes.run(intArrayOf(0, 1), longArrayOf(0, 0),
-                6_000L, ExecutionControl.Never) {
-                spent += it.work
-                completed += it.completed
-                it.numerical?.let(numerical::add)
-            })
+                6_000L, ExecutionControl.Never, ledger::record))
 
-            assertEquals(1.5, gains[0].down, 1e-7)
-            assertEquals(0.5, gains[0].up, 1e-7)
-            assertEquals(2.5, gains[1].down, 1e-7)
-            assertEquals(0.5, gains[1].up, 1e-7)
-            assertEquals(4, completed)
+            assertPairCoverGains(gains)
+            assertEquals(4, ledger.completed)
             assertEquals(4, numerical.size)
             assertTrue(numerical.all { it.workAllowance > 0L && it.entryLimit > 0L })
             assertTrue(numerical.all { it.termination == LpFloatTermination.OPTIMAL_CANDIDATE })
-            assertTrue(spent in 1L..6_000L)
+            assertTrue(ledger.work in 1L..6_000L)
             assertEquals(4.5, assertNotNull(parent.resolveBounds()).objective, 1e-7)
         }
     }
@@ -324,28 +289,21 @@ class LpDirectionalProbeFundingTest {
                         else -> intArrayOf(0, 1)
                     }
                     val splits = if (decline == "shape") longArrayOf(0) else LongArray(columns.size)
-                    var work = 0L
-                    var reason: LpProbeDecline? = null
+                    val ledger = ProbeLedger()
 
-                    val observe: (LpProbeMetrics) -> Unit = {
-                        work += it.work
-                        reason = it.decline
-                    }
                     val allowance = when (decline) {
                         "unfunded" -> 1L
                         "zero" -> 0L
                         else -> 1_000_000L
                     }
                     val token = ExecutionControl { decline == "cancelled" }
-                    val gains = if (valueMode) {
-                        solver.directionalValues(LpProbeSource(point, pointResult.basis), columns, splits,
-                            allowance, token, observe)
-                    } else solver.directionalGains(point, columns, splits, allowance, token, observe)
+                    val gains = solver.probeDirections(valueMode, LpProbeSource(point, pointResult.basis), columns,
+                        splits, allowance, token, ledger::record)
 
                     assertNull(gains, decline)
-                    assertEquals(0L, work, decline)
+                    assertEquals(0L, ledger.work, decline)
                     val wanted = if (valueMode && decline == "closed") LpProbeDecline.NO_POINT else expected
-                    assertEquals(wanted, reason, decline)
+                    assertEquals(wanted, ledger.decline, decline)
                     pending?.close()
                 }
             }
