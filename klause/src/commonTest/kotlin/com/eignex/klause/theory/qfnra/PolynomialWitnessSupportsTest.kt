@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -34,22 +35,14 @@ class PolynomialWitnessSupportsTest {
                   (>= (+ (* (- c e) (- c e)) (* (- d f) (- d f))) 2)))
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val algebraic = AlgebraicArithmetic(arithmetic)
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
             var axes = 0
             var proposals = 0
 
-            val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(),
-                takeAxis = { ++axes <= 32 }, takeProposal = { ++proposals <= 63 },
-            ))
+            val point = assertNotNull(
+                source.supportPoint(takeAxis = { ++axes <= 32 }, takeProposal = { ++proposals <= 63 }),
+            )
 
-            val coordinates = point.mapValues { algebraic.rational(it.value) }
-            for (atom in atoms) {
-                assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-            }
+            source.assertSatisfiedBy(point)
         }
     }
 
@@ -62,19 +55,10 @@ class PolynomialWitnessSupportsTest {
               (> a 0) (< (* a c) 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
@@ -86,14 +70,8 @@ class PolynomialWitnessSupportsTest {
               (>= (+ (* (- a c) (- a c)) (* (- b d) (- b d))) 2)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(0 to BigFraction.ONE),
-            { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint(fixed = mapOf(0 to BigFraction.ONE)))
 
         assertEquals(BigFraction.ONE, point.getValue(0))
     }
@@ -106,13 +84,8 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* a a) 4) (= (* b b) 9)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
         assertEquals(BigFraction.ZERO, point.getValue(2))
     }
@@ -125,19 +98,10 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* a b) 0) (= (+ (* c c) (* d d)) 1) (> c 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
@@ -148,13 +112,8 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (+ (* a a) (* b b)) 1) (= (+ (* b b) (* c c)) 1)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
@@ -167,13 +126,8 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* a b) 1) (= (* c d) 1)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
         assertIs<QfNraResult.Satisfiable>(source.solve())
@@ -184,13 +138,8 @@ class PolynomialWitnessSupportsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 2) (= (* b b) 3)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
@@ -203,13 +152,8 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* a a) 4) (= (* b b) 9) (> outside 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
@@ -243,13 +187,8 @@ class PolynomialWitnessSupportsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
         for ((terms, degree, bits) in listOf(Triple(1, 8, 4096), Triple(2048, 1, 4096), Triple(2048, 8, 2))) {
-            val point = PolynomialWitnessSupports(arithmetic, terms, degree, bits, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-            )
+            val point = source.supportPoint(terms = terms, degree = degree, bits = bits)
 
             assertNull(point)
         }
@@ -260,16 +199,12 @@ class PolynomialWitnessSupportsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
         for ((axisLimit, proposalLimit) in listOf(0 to 64, 1 to 64, 32 to 0, 32 to 2)) {
             var axes = 0
             var proposals = 0
 
-            val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(),
-                { ++axes <= axisLimit }, { ++proposals <= proposalLimit },
+            val point = source.supportPoint(
+                takeAxis = { ++axes <= axisLimit }, takeProposal = { ++proposals <= proposalLimit },
             )
 
             assertNull(point)
@@ -284,14 +219,8 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* a a) (* fixed fixed)) (= (* b b) 1)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 3, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(2 to BigFraction.ofLong(3)),
-            { true }, { true },
-        )
+        val point = source.supportPoint(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 3)
 
         assertNull(point)
     }
@@ -304,20 +233,10 @@ class PolynomialWitnessSupportsTest {
             (assert (and (= (* zero fixed fixed) 0) (= (* b b) 1)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 3, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(2 to BigFraction.ofLong(3)),
-            { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 3))
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
@@ -325,15 +244,10 @@ class PolynomialWitnessSupportsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
         )
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-            .conjunctiveAtoms(PolynomialArithmetic(), 128))
+        val atoms = source.conjunctiveAtoms()
         val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 1))
 
-        assertFailsWith<PolynomialResourceLimit> {
-            PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-            )
-        }
+        assertFailsWith<PolynomialResourceLimit> { source.supportPoint(arithmetic, atoms) }
     }
 
     @Test
@@ -341,22 +255,37 @@ class PolynomialWitnessSupportsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
         )
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-            .conjunctiveAtoms(PolynomialArithmetic(), 128))
+        val atoms = source.conjunctiveAtoms()
         var completed = 0L
         val counter = ExecutionControl(accounting = WorkMeter { completed += it })
-        assertNotNull(PolynomialWitnessSupports(PolynomialArithmetic(counter), 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        assertNotNull(source.supportPoint(PolynomialArithmetic(counter), atoms))
         for (limit in listOf(1L, completed / 2, completed - 1)) {
             var spent = 0L
             val cancellation = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
 
             assertFailsWith<PolynomialInterrupted> {
-                PolynomialWitnessSupports(PolynomialArithmetic(cancellation), 2048, 8, 4096, 4).point(
-                    atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-                )
+                source.supportPoint(PolynomialArithmetic(cancellation), atoms)
             }
+        }
+    }
+
+    private fun SmtLibPolynomialProblem.supportPoint(
+        arithmetic: PolynomialArithmetic = PolynomialArithmetic(),
+        atoms: List<PolynomialAtom> = conjunctiveAtoms(arithmetic),
+        fixed: Map<Int, BigFraction> = emptyMap(),
+        terms: Int = 2048,
+        degree: Int = 8,
+        bits: Int = 4096,
+        takeAxis: () -> Boolean = { true },
+        takeProposal: () -> Boolean = { true },
+    ): Map<Int, BigFraction>? = PolynomialWitnessSupports(arithmetic, terms, degree, bits, 4)
+        .point(atoms, atoms.map { it.polynomial.terms }, realCount, fixed, takeAxis, takeProposal)
+
+    private fun SmtLibPolynomialProblem.assertSatisfiedBy(point: Map<Int, BigFraction>) {
+        val algebraic = AlgebraicArithmetic()
+        val coordinates = point.mapValues { algebraic.rational(it.value) }
+        for (atom in conjunctiveAtoms()) {
+            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
         }
     }
 }

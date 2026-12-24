@@ -373,12 +373,11 @@ class PolynomialBooleanRegionsTest {
                 "$declarations (declare-const b Bool) (assert (or (not ($operator x0 $rhs)) (and b (= x1 3))))",
             )
 
-            val result = source.solve(
+            val witness = source.satisfyingAssignment(
                 QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)),
                 PolynomialCondition(lower = fixed, upper = fixed),
             )
 
-            val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(truth, witness.boolValue(0), operator)
             assertEquals(BigFraction.ofLong(if (truth) 3L else 0L), witness.realValue(1).rational, operator)
         }
@@ -414,9 +413,8 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
         assertEquals(BigFraction.ofLong(3), witness.realValue(0).rational)
     }
@@ -581,9 +579,8 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
         assertTrue(witness.boolValue(1))
     }
@@ -625,9 +622,8 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ofLong(3), witness.realValue(0).rational)
         assertTrue(witness.boolValue(0))
     }

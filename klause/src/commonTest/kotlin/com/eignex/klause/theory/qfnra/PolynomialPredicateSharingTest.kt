@@ -134,13 +134,11 @@ class PolynomialPredicateSharingTest {
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         assertEquals(1, reduction.eliminatedCount)
         assertTrue(reduction.formula.atoms.all { it.polynomial.mainVariable == null })
-        val result = source.solve()
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        val witness = source.satisfyingAssignment()
         assertEquals(witness.realValue(1).rational!! + BigFraction.ONE, witness.realValue(0).rational)
     }
 

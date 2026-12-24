@@ -79,9 +79,8 @@ class PolynomialConjunctionTest {
                 "(and b (= (* x0 x0) 4) (> (* x0 x0) 2))))",
         )
 
-        val result = source.solve(QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
         val algebraic = AlgebraicArithmetic()
         assertTrue(witness.boolValue(0))
         assertEquals(0, algebraic.compare(algebraic.power(witness.realValue(0), 2),
@@ -204,9 +203,8 @@ class PolynomialConjunctionTest {
             "$declarations (assert (and (<= (* x0 x1) 0) (>= (* x0 x1) 0) (= x1 0) (> x0 0)))",
         )
 
-        val result = source.solve(QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, witness.realValue(1).rational)
         assertTrue(checkNotNull(witness.realValue(0).rational).signum() > 0)
     }

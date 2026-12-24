@@ -60,9 +60,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(0, algebraic.compare(witness.realValue(2), witness.realValue(1)))
@@ -80,9 +79,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(0, algebraic.sign(witness.realValue(2)))
@@ -100,9 +98,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
         assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
         assertEquals(BigFraction.ZERO, witness.realValue(2).rational)
@@ -146,9 +143,8 @@ class PolynomialBooleanEqualityRegionsTest {
             "$declarations (assert (and (= (* x0 x0) 1) (= (* (- x0 1) (- x0 2)) 0)))",
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         assertEquals(0, algebraic.compare(witness.realValue(0), algebraic.rational(BigFraction.ONE)))
     }
@@ -165,9 +161,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 25)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 25)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         val x = witness.realValue(0)
         val y = witness.realValue(1)
@@ -193,9 +188,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
         assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
         assertEquals(BigFraction.ofLong(3), witness.realValue(1).rational)
@@ -239,9 +233,8 @@ class PolynomialBooleanEqualityRegionsTest {
             "$declarations (assert (and (= (* (- x0 1) x1 x1) 0) (> x0 2) (< (* x1 x1) 1)))",
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(assertNotNull(witness.realValue(0).rational) > BigFraction.ofLong(2))
         assertEquals(BigFraction.ZERO, witness.realValue(1).rational)
     }
@@ -257,9 +250,8 @@ class PolynomialBooleanEqualityRegionsTest {
             """.trimIndent(),
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         val xx = algebraic.multiply(witness.realValue(0), witness.realValue(0))
         val yy = algebraic.multiply(witness.realValue(1), witness.realValue(1))
@@ -289,9 +281,8 @@ class PolynomialBooleanEqualityRegionsTest {
             "$declarations (assert (= (* (- (* x0 x0) 2) (- (* x0 x0) 2)) 0))",
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
         assertEquals(0, algebraic.compare(algebraic.multiply(witness.realValue(0), witness.realValue(0)),
             algebraic.rational(BigFraction.ofLong(2))))
@@ -317,9 +308,8 @@ class PolynomialBooleanEqualityRegionsTest {
             "$declarations (assert (and (> x0 (* x1 x1)) (> x1 0) (> x0 0)))",
         )
 
-        val result = source.solve()
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val x = assertNotNull(witness.realValue(0).rational)
         val y = assertNotNull(witness.realValue(1).rational)
         assertEquals(33, witness.realCount)

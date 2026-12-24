@@ -73,9 +73,8 @@ class PolynomialFormulaTest {
                 "(assert (and (= x 0) (= b (<= x 0)) (= c (< x 0)) b (not c)))",
         )
 
-        val result = source.solve()
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
         assertEquals(true, point.boolValue(0))
         assertEquals(false, point.boolValue(1))
@@ -88,9 +87,8 @@ class PolynomialFormulaTest {
                 "(assert (and (= x 0) (= y 1) (= b (= (* x y) 0)) (= c (= y 0)) b (not c)))",
         )
 
-        val result = source.solve()
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
         assertEquals(BigFraction.ONE, point.realValue(1).rational)
         assertEquals(true, point.boolValue(0))
@@ -105,8 +103,7 @@ class PolynomialFormulaTest {
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         val regions = reduction.formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
 
