@@ -496,6 +496,27 @@ class RootBakerTest {
     }
 
     @Test
+    fun `hole probing should continue after a refutation shrinks another survivor set`() {
+        // The narrower span is probed first, while the wider column still holds its unsupported values.
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(
+                intDomainFromSurvivors(longArrayOf(0, 100, 200, 300, 400)),
+                intDomainFromSurvivors(longArrayOf(0, 10, 20, 30)),
+            ),
+            factors = arrayOf<Factor>(
+                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 400, 20, 400, 30)),
+            ),
+        )
+
+        val deductions = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntHoles = true))).deductions
+
+        assertEquals(listOf(0L, 400L), (0L..400L step 100).filter { deductions.admitsInt(0, it) })
+        assertEquals(listOf(0L, 20L, 30L), (0L..30L step 10).filter { deductions.admitsInt(1, it) })
+    }
+
+    @Test
     fun `a per-var budget should cap the probe count`() {
         val p = Problem(
             numBoolVars = 0,
