@@ -4,9 +4,13 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
+
+private val EMPTY_INT_ARRAY = intArrayOf()
 
 internal data class LpMatrixProjectionStatus(val underflows: Int, val overflows: Int)
 
@@ -78,38 +82,72 @@ internal data class LpBoundConflict(val column: Int, val lower: LpBoundAssertion
 
 internal class LpProjectedScalarChanges(val bounds: IntArray, val costs: IntArray)
 
-internal class LpExactState internal constructor(
+internal class LpExactState private constructor(
     val baseModel: ExactLpModel,
-    assertions: List<LpBoundAssertion> = emptyList(),
-    scopes: List<Int> = emptyList(),
-    val matrixRevision: Long = 0L,
-    val boundRevision: Long = 0L,
-    val objectiveRevision: Long = 0L,
-    val popRevision: Long = 0L,
-    changedColumns: List<Int> = emptyList(),
-    val rows: LpScopedRows = LpScopedRows.initial(baseModel.m),
-    val rowRevision: Long = 0L,
+    private val activeAssertions: LpAssertionTrail,
+    private val scopeMarks: IntArray,
+    val matrixRevision: Long,
+    val boundRevision: Long,
+    val objectiveRevision: Long,
+    val popRevision: Long,
+    private val changed: IntArray,
+    val rows: LpScopedRows,
+    val rowRevision: Long,
     // The predecessor on the trail. When it shares the base model and rows, only columns whose assertions differ
-    // are rebuilt; rebuilding and rechecking every column per push costs more than the node on a large model.
-    previous: LpExactState? = null,
+    // are updated; rebuilding and rechecking every column per push costs more than the node on a large model.
+    previous: LpExactState?,
+    sharedPrefixHint: Int,
+    validateScopeMarks: Boolean,
+    validateChangedColumns: Boolean,
 ) {
-    private val activeAssertions: List<LpBoundAssertion> = if (
-        previous != null && assertions === previous.activeAssertions
-    ) {
-        assertions
-    } else assertions.toList()
-    private val scopeMarks = scopes.toList()
-    private val changed = changedColumns.toList()
-    private val lower: Array<LpBoundAssertion?>
-    private val upper: Array<LpBoundAssertion?>
-    private val inconsistent: BooleanArray
+    internal constructor(
+        baseModel: ExactLpModel,
+        assertions: List<LpBoundAssertion> = emptyList(),
+        scopes: List<Int> = emptyList(),
+        matrixRevision: Long = 0L,
+        boundRevision: Long = 0L,
+        objectiveRevision: Long = 0L,
+        popRevision: Long = 0L,
+        changedColumns: List<Int> = emptyList(),
+        rows: LpScopedRows = LpScopedRows.initial(baseModel.m),
+        rowRevision: Long = 0L,
+        previous: LpExactState? = null,
+    ) : this(
+        baseModel = baseModel,
+        activeAssertions = if (previous != null && assertions === previous.activeAssertions) {
+            previous.activeAssertions
+        } else {
+            LpAssertionTrail.of(assertions)
+        },
+        scopeMarks = if (scopes.isEmpty()) EMPTY_INT_ARRAY else IntArray(scopes.size) { scopes[it] },
+        matrixRevision = matrixRevision,
+        boundRevision = boundRevision,
+        objectiveRevision = objectiveRevision,
+        popRevision = popRevision,
+        changed = if (changedColumns.isEmpty()) {
+            EMPTY_INT_ARRAY
+        } else {
+            IntArray(changedColumns.size) { changedColumns[it] }
+        },
+        rows = rows,
+        rowRevision = rowRevision,
+        previous = previous,
+        sharedPrefixHint = -1,
+        validateScopeMarks = true,
+        validateChangedColumns = true,
+    )
+
+    private val lower: LpColumnArray<LpBoundNode?>
+    private val upper: LpColumnArray<LpBoundNode?>
+    private val inconsistentColumns: IntArray
+    private var cachedColumnTree: LpColumnArray<ExactLpColumn>? = null
     private var projection: LpMatrixProjection? = null
     private var projectionAttempted = false
     private var vectors: LpVectorProjection? = null
     private var ownerView: LpModel? = null
     private var inheritedVectors: LpVectorProjection? = null
-    private var projectionColumns = intArrayOf()
-    private var projectionCosts = intArrayOf()
+    private var projectionColumns = EMPTY_INT_ARRAY
+    private var projectionCosts = EMPTY_INT_ARRAY
     private var projectionObjective = false
 
     // Tokens identify adjacent scalar revisions without retaining a predecessor's state or cached vectors.
@@ -117,15 +155,16 @@ internal class LpExactState internal constructor(
     internal val boundSnapshotIdentity: Any get() = scalarIdentity
     private var scalarPredecessor: Any? = null
     private val boundPredecessor: Any?
-    private val changedBounds: Set<Int>
+    private val changedBounds: IntArray
 
     // Whether every right-hand side, cost, bound and origin projects to a finite double; null until checked.
     private var scalarsProjectable: Boolean? = null
 
     val assertions: List<LpBoundAssertion> get() = activeAssertions.toList()
     internal val assertionView: List<LpBoundAssertion> get() = activeAssertions
-    val scopes: List<Int> get() = scopeMarks.toList()
-    val changedColumns: List<Int> get() = changed.toList()
+    internal val assertionTrail: LpAssertionTrail get() = activeAssertions
+    val scopes: List<Int> get() = List(scopeMarks.size) { scopeMarks[it] }
+    val changedColumns: List<Int> get() = List(changed.size) { changed[it] }
     val depth: Int get() = scopeMarks.size
     val model: ExactLpModel
     val conflict: LpBoundConflict?
@@ -133,6 +172,42 @@ internal class LpExactState internal constructor(
 
     // Compatible descendants can retain an upper bound after popping, so only greater witnesses skip lookup.
     val assertionWitnessCeiling: Long
+
+    internal fun scopeMark(depth: Int): Int = scopeMarks[depth]
+
+    internal fun scopeMarksArray(): IntArray = scopeMarks
+
+    internal fun copyScopeMarks(newSize: Int): IntArray =
+        if (newSize == 0) EMPTY_INT_ARRAY else scopeMarks.copyOf(newSize)
+
+    internal fun derive(
+        baseModel: ExactLpModel = this.baseModel,
+        assertions: LpAssertionTrail = this.activeAssertions,
+        scopes: IntArray = this.scopeMarks,
+        boundRevision: Long = this.boundRevision,
+        objectiveRevision: Long = this.objectiveRevision,
+        popRevision: Long = this.popRevision,
+        changedColumns: IntArray = EMPTY_INT_ARRAY,
+        matrixRevision: Long = this.matrixRevision,
+        rows: LpScopedRows = this.rows,
+        rowRevision: Long = this.rowRevision,
+        sharedPrefixHint: Int = -1,
+    ): LpExactState = LpExactState(
+        baseModel = baseModel,
+        activeAssertions = assertions,
+        scopeMarks = scopes,
+        matrixRevision = matrixRevision,
+        boundRevision = boundRevision,
+        objectiveRevision = objectiveRevision,
+        popRevision = popRevision,
+        changed = changedColumns,
+        rows = rows,
+        rowRevision = rowRevision,
+        previous = this,
+        sharedPrefixHint = sharedPrefixHint,
+        validateScopeMarks = false,
+        validateChangedColumns = false,
+    ).also { if (matrixRevision == this.matrixRevision) it.inheritProjection(this) }
 
     internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
         if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
@@ -149,7 +224,6 @@ internal class LpExactState internal constructor(
         include(model.column(column).bounds.upper?.number)
         include(baseModel.column(column).bounds.lower?.number)
         include(baseModel.column(column).bounds.upper?.number)
-        for (assertion in activeAssertions) if (assertion.column == column) include(assertion.side.number)
         val words = (bits.toLong() + Long.SIZE_BITS - 1L) / Long.SIZE_BITS
         val entries = model.numVars.toLong() + activeAssertions.size + scopeMarks.size
         val comparisons = 8L * (activeAssertions.size.toLong() + 4L)
@@ -158,102 +232,224 @@ internal class LpExactState internal constructor(
         if (square > (Long.MAX_VALUE - construction) / comparisons) throw LpProjectionStop()
         meter.reserve(construction + comparisons * square,
             128L * entries + 1024L + 64L * words, matrix = false)
-        var witness = 0L
-        for (assertion in activeAssertions) {
-            if (assertion.witness >= witness) {
-                if (assertion.witness == Long.MAX_VALUE) return null
-                witness = assertion.witness + 1L
+        val witness = if (assertionWitnessCeiling < Long.MAX_VALUE) {
+            maxOf(0L, assertionWitnessCeiling + 1L)
+        } else {
+            var next = 0L
+            for (assertion in activeAssertions) {
+                if (assertion.witness >= next) {
+                    if (assertion.witness == Long.MAX_VALUE) return null
+                    next = assertion.witness + 1L
+                }
             }
+            next
         }
         val side = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
-        return LpExactState(baseModel,
-            activeAssertions + LpBoundAssertion(column, upper, side, witness, depth), scopeMarks,
-            matrixRevision, boundRevision + 1L, objectiveRevision, popRevision, listOf(column),
-            rows, rowRevision, previous = this).also { it.inheritProjection(this) }
-            .takeIf { it.conflict == null }
+        return derive(
+            assertions = activeAssertions.append(LpBoundAssertion(column, upper, side, witness, depth)),
+            boundRevision = boundRevision + 1L,
+            changedColumns = intArrayOf(column),
+            sharedPrefixHint = activeAssertions.size,
+        ).takeIf { it.conflict == null }
     }
 
     init {
-        require(listOf(matrixRevision, boundRevision, objectiveRevision, popRevision, rowRevision).all { it >= 0L })
+        require(
+            matrixRevision >= 0L && boundRevision >= 0L && objectiveRevision >= 0L &&
+                popRevision >= 0L && rowRevision >= 0L,
+        )
         require(rows.size == baseModel.m)
-        var previousMark = 0
-        for (mark in scopeMarks) {
-            require(mark in previousMark..activeAssertions.size)
-            previousMark = mark
+        if (validateScopeMarks) {
+            var previousMark = 0
+            for (mark in scopeMarks) {
+                require(mark in previousMark..activeAssertions.size)
+                previousMark = mark
+            }
         }
-        require(changed.all { it in 0 until baseModel.numVars } && changed.distinct().size == changed.size)
+        if (validateChangedColumns && changed.isNotEmpty()) {
+            if (changed.size == 1) {
+                require(changed[0] in 0 until baseModel.numVars)
+            } else {
+                val seen = IntHashSet(changed.size)
+                for (column in changed) {
+                    require(column in 0 until baseModel.numVars && seen.add(column))
+                }
+            }
+        }
         val source = previous?.takeIf { it.baseModel.sharesRegion(baseModel) && it.rows === rows }
         boundPredecessor = source?.scalarIdentity
-        val firstConflict: Int
         if (source == null) {
-            changedBounds = emptySet()
-            trailStorageUnits = activeAssertions.sumOf { it.storageUnits() } + scopeMarks.size
+            changedBounds = EMPTY_INT_ARRAY
+            var storage = scopeMarks.size.toLong()
+            for (i in 0 until activeAssertions.size) storage += activeAssertions[i].storageUnits()
+            trailStorageUnits = storage
             validateRows()
             assertionWitnessCeiling = validateAssertions(0, -1L)
-            lower = arrayOfNulls(baseModel.numVars)
-            upper = arrayOfNulls(baseModel.numVars)
-            for (j in 0 until baseModel.numVars) seedDeclared(j, previous)
-            for (assertion in activeAssertions) tighten(assertion)
-            model = fullModel()
-            inconsistent = BooleanArray(model.numVars) { !model.column(it).bounds.consistent }
-            firstConflict = inconsistent.indexOfFirst { it }
+            val numVars = baseModel.numVars
+            val lowerBuf = arrayOfNulls<LpBoundNode?>(numVars)
+            val upperBuf = arrayOfNulls<LpBoundNode?>(numVars)
+            for (j in 0 until numVars) seedDeclaredInto(j, previous, lowerBuf, upperBuf)
+            for (index in 0 until activeAssertions.size) {
+                val assertion = activeAssertions[index]
+                if (assertion.upper) {
+                    upperBuf[assertion.column] = upperBuf[assertion.column].tighten(assertion, index)
+                } else {
+                    lowerBuf[assertion.column] = lowerBuf[assertion.column].tighten(assertion, index)
+                }
+            }
+            lower = LpColumnArray.build(numVars) { lowerBuf[it] }
+            upper = LpColumnArray.build(numVars) { upperBuf[it] }
+            val built = buildFullModel(lowerBuf, upperBuf)
+            model = built.model
+            cachedColumnTree = built.columnTree
+            inconsistentColumns = built.inconsistent
         } else {
             if (source.baseModel.objective !== baseModel.objective) validateRowCosts()
-            val shared = sharedPrefix(source.activeAssertions)
+            val shared = if (sharedPrefixHint >= 0) {
+                sharedPrefixHint
+            } else {
+                activeAssertions.sharedPrefix(source.activeAssertions)
+            }
             var storage = source.trailStorageUnits - source.scopeMarks.size + scopeMarks.size
             for (index in shared until source.activeAssertions.size) {
                 storage -= source.activeAssertions[index].storageUnits()
             }
             for (index in shared until activeAssertions.size) storage += activeAssertions[index].storageUnits()
             trailStorageUnits = storage
-            assertionWitnessCeiling = validateAssertions(shared, source.assertionWitnessCeiling)
-            val touched = HashSet<Int>()
-            for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
-            for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
-            changedBounds = touched
-            val appended = if (source.baseModel === baseModel && shared == source.activeAssertions.size &&
-                activeAssertions.size == shared + 1
-            ) activeAssertions.last() else null
-            if (appended != null) {
-                lower = if (appended.upper) source.lower else source.lower.copyOf()
-                upper = if (appended.upper) source.upper.copyOf() else source.upper
-                tighten(appended)
+            assertionWitnessCeiling = if (activeAssertions.isEmpty()) {
+                -1L
             } else {
-                lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
-                upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()
-                for (j in touched) seedDeclared(j, source)
-                if (touched.isNotEmpty()) {
-                    for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
+                validateAssertions(shared, source.assertionWitnessCeiling)
+            }
+            val removedCount = source.activeAssertions.size - shared
+            val addedCount = activeAssertions.size - shared
+            if (removedCount == 0 && addedCount == 0) {
+                changedBounds = EMPTY_INT_ARRAY
+                lower = source.lower
+                upper = source.upper
+                cachedColumnTree = source.cachedColumnTree
+                model = if (source.model.objective === baseModel.objective) {
+                    source.model
+                } else {
+                    source.model.withObjective(baseModel.objective)
                 }
-            }
-            val region = if (touched.isEmpty()) {
-                source.model
+                inconsistentColumns = source.inconsistentColumns
+                deriveVectors(source, EMPTY_INT_ARRAY)
+            } else if (removedCount == 0 && addedCount == 1) {
+                val assertion = activeAssertions[shared]
+                val col = assertion.column
+                val touched = intArrayOf(col)
+                changedBounds = touched
+                val oldNode = if (assertion.upper) source.upper[col] else source.lower[col]
+                val newNode = oldNode.tighten(assertion, shared)
+                if (newNode === oldNode) {
+                    lower = source.lower
+                    upper = source.upper
+                    cachedColumnTree = source.cachedColumnTree
+                    model = if (source.model.objective === baseModel.objective) {
+                        source.model
+                    } else {
+                        source.model.withObjective(baseModel.objective)
+                    }
+                    inconsistentColumns = source.inconsistentColumns
+                    deriveVectors(source, EMPTY_INT_ARRAY)
+                } else {
+                    lower = if (assertion.upper) source.lower else source.lower.with(col, newNode)
+                    upper = if (assertion.upper) source.upper.with(col, newNode) else source.upper
+                    val lowerSide = if (assertion.upper) source.lower[col]?.assertion?.side else newNode.assertion.side
+                    val upperSide = if (assertion.upper) newNode.assertion.side else source.upper[col]?.assertion?.side
+                    val nextColumn = buildColumn(col, lowerSide, upperSide)
+                    val nextTree = source.ensureColumnTree().with(col, nextColumn)
+                    cachedColumnTree = nextTree
+                    val region = source.model.withBoundColumns(nextTree)
+                    model = if (region.objective === baseModel.objective) {
+                        region
+                    } else {
+                        region.withObjective(baseModel.objective)
+                    }
+                    inconsistentColumns = updateSingleInconsistent(
+                        source.inconsistentColumns, col, !nextColumn.bounds.consistent,
+                    )
+                    deriveVectors(source, touched)
+                }
             } else {
-                val columns = MutableList(baseModel.numVars) { source.model.column(it) }
-                for (j in touched) columns[j] = column(j)
-                source.model.withBoundColumns(columns)
+                val touched = collectTouchedColumns(source.activeAssertions, activeAssertions, shared)
+                changedBounds = touched
+                val count = touched.size
+                val nextLower = arrayOfNulls<LpBoundNode?>(count)
+                val nextUpper = arrayOfNulls<LpBoundNode?>(count)
+                for (pos in 0 until count) {
+                    val col = touched[pos]
+                    var lo = source.lower[col]
+                    var hi = source.upper[col]
+                    if (removedCount > 0) {
+                        lo = lo?.unwindTo(shared)
+                        hi = hi?.unwindTo(shared)
+                    }
+                    nextLower[pos] = lo
+                    nextUpper[pos] = hi
+                }
+                for (index in shared until activeAssertions.size) {
+                    val assertion = activeAssertions[index]
+                    val pos = touched.binarySearchInt(assertion.column)
+                    if (assertion.upper) {
+                        nextUpper[pos] = nextUpper[pos].tighten(assertion, index)
+                    } else {
+                        nextLower[pos] = nextLower[pos].tighten(assertion, index)
+                    }
+                }
+                var lowerChanged = false
+                var upperChanged = false
+                var columnChanged = false
+                val nextColumns = Array(count) { pos ->
+                    val col = touched[pos]
+                    val lo = nextLower[pos]
+                    val hi = nextUpper[pos]
+                    val sameLo = lo === source.lower[col]
+                    val sameHi = hi === source.upper[col]
+                    if (!sameLo) lowerChanged = true
+                    if (!sameHi) upperChanged = true
+                    if (sameLo && sameHi) {
+                        source.model.column(col)
+                    } else {
+                        val updated = buildColumn(col, lo?.assertion?.side, hi?.assertion?.side)
+                        if (updated !== source.model.column(col)) columnChanged = true
+                        updated
+                    }
+                }
+                lower = if (lowerChanged) source.lower.withSorted(touched, nextLower) else source.lower
+                upper = if (upperChanged) source.upper.withSorted(touched, nextUpper) else source.upper
+                val region = if (columnChanged) {
+                    val nextTree = source.ensureColumnTree().withSorted(touched, nextColumns)
+                    cachedColumnTree = nextTree
+                    source.model.withBoundColumns(nextTree)
+                } else {
+                    cachedColumnTree = source.cachedColumnTree
+                    source.model
+                }
+                model = if (region.objective === baseModel.objective) {
+                    region
+                } else {
+                    region.withObjective(baseModel.objective)
+                }
+                inconsistentColumns = if (columnChanged) {
+                    updateInconsistentColumns(source.inconsistentColumns, touched, nextColumns)
+                } else {
+                    source.inconsistentColumns
+                }
+                deriveVectors(source, if (columnChanged) touched else EMPTY_INT_ARRAY)
             }
-            model = if (region.objective === baseModel.objective) region else region.withObjective(baseModel.objective)
-            if (appended != null) {
-                val column = appended.column
-                val invalid = !model.column(column).bounds.consistent
-                inconsistent = if (source.inconsistent[column] == invalid) source.inconsistent
-                else source.inconsistent.copyOf().also { it[column] = invalid }
-                val previousConflict = source.conflict?.column ?: -1
-                // Tightening one side cannot repair an existing conflict elsewhere.
-                firstConflict = if (!invalid) previousConflict else if (previousConflict < 0) column
-                else minOf(column, previousConflict)
-            } else {
-                inconsistent = if (touched.isEmpty()) source.inconsistent else source.inconsistent.copyOf()
-                for (j in touched) inconsistent[j] = !model.column(j).bounds.consistent
-                firstConflict = inconsistent.indexOfFirst { it }
-            }
-            deriveVectors(source, touched.toIntArray())
         }
-        conflict = firstConflict.takeIf { it >= 0 }?.let {
-            LpBoundConflict(it, requireNotNull(lower[it]), requireNotNull(upper[it]))
+        conflict = if (inconsistentColumns.isEmpty()) {
+            null
+        } else {
+            val col = inconsistentColumns[0]
+            LpBoundConflict(col, requireNotNull(lower[col]?.assertion), requireNotNull(upper[col]?.assertion))
         }
     }
+
+    private fun ensureColumnTree(): LpColumnArray<ExactLpColumn> =
+        cachedColumnTree ?: LpColumnArray.build(model.numVars) { model.column(it) }.also { cachedColumnTree = it }
 
     private fun validateRows() {
         require(rows.fitsDepth(depth))
@@ -269,24 +465,22 @@ internal class LpExactState internal constructor(
 
     // Checks the assertions from `from` on; the ones before it were checked when the state that shares them was built.
     private fun validateAssertions(from: Int, prefixWitnessCeiling: Long): Long {
+        val total = activeAssertions.size
+        if (from >= total) return prefixWitnessCeiling
+        if (total == from + 1) {
+            val assertion = activeAssertions[from]
+            validateAssertionEntry(assertion, from)
+            if (assertion.witness <= prefixWitnessCeiling) {
+                for (index in 0 until from) require(activeAssertions[index].witness != assertion.witness)
+            }
+            return maxOf(prefixWitnessCeiling, assertion.witness)
+        }
         val witnesses = LongHashSet()
         var ceiling = prefixWitnessCeiling
         var overlapsPrefix = false
-        for (index in from until activeAssertions.size) {
+        for (index in from until total) {
             val assertion = activeAssertions[index]
-            require(assertion.column in 0 until baseModel.numVars && assertion.witness >= 0L)
-            require(assertion.column < baseModel.n || rows.row(assertion.column - baseModel.n).active)
-            require(
-                assertion.column < baseModel.n ||
-                    assertion.depth >= (rows.row(assertion.column - baseModel.n).depth ?: 0),
-            )
-            val assertionDepth = assertion.depth
-            // Equal markers represent empty nested scopes, all of which count at the assertion index.
-            require(
-                assertionDepth in 0..scopeMarks.size &&
-                    (assertionDepth == 0 || scopeMarks[assertionDepth - 1] <= index) &&
-                    (assertionDepth == scopeMarks.size || index < scopeMarks[assertionDepth]),
-            )
+            validateAssertionEntry(assertion, index)
             require(witnesses.add(assertion.witness))
             ceiling = maxOf(ceiling, assertion.witness)
             overlapsPrefix = overlapsPrefix || assertion.witness <= prefixWitnessCeiling
@@ -297,17 +491,28 @@ internal class LpExactState internal constructor(
         return ceiling
     }
 
-    private fun sharedPrefix(before: List<LpBoundAssertion>): Int {
-        if (activeAssertions === before) return activeAssertions.size
-        val limit = minOf(before.size, activeAssertions.size)
-        var k = 0
-        while (k < limit && before[k] === activeAssertions[k]) k++
-        return k
+    private fun validateAssertionEntry(assertion: LpBoundAssertion, index: Int) {
+        require(assertion.column in 0 until baseModel.numVars && assertion.witness >= 0L)
+        require(assertion.column < baseModel.n || rows.row(assertion.column - baseModel.n).active)
+        require(
+            assertion.column < baseModel.n ||
+                assertion.depth >= (rows.row(assertion.column - baseModel.n).depth ?: 0),
+        )
+        val assertionDepth = assertion.depth
+        // Equal markers represent empty nested scopes, all of which count at the assertion index.
+        require(
+            assertionDepth in 0..scopeMarks.size &&
+                (assertionDepth == 0 || scopeMarks[assertionDepth - 1] <= index) &&
+                (assertionDepth == scopeMarks.size || index < scopeMarks[assertionDepth]),
+        )
     }
 
-    private fun seedDeclared(j: Int, previous: LpExactState?) {
-        lower[j] = null
-        upper[j] = null
+    private fun seedDeclaredInto(
+        j: Int,
+        previous: LpExactState?,
+        lowerBuf: Array<LpBoundNode?>,
+        upperBuf: Array<LpBoundNode?>,
+    ) {
         if (j >= baseModel.n && !rows.row(j - baseModel.n).active) return
         val declared = baseModel.column(j).bounds
         val bounds = if (j >= baseModel.n && baseModel.row(j - baseModel.n).strict &&
@@ -317,28 +522,31 @@ internal class LpExactState internal constructor(
         } else {
             declared
         }
-        lower[j] = bounds.lower?.let { side ->
-            previous?.lower?.getOrNull(j)?.takeIf { it.witness == -2L * j - 1L && it.side == side }
-                ?: LpBoundAssertion(j, false, side, -2L * j - 1L, 0)
+        val prevValid = previous != null && j < previous.lower.size
+        lowerBuf[j] = bounds.lower?.let { side ->
+            val reused = if (prevValid) {
+                previous.lower[j]?.takeIf {
+                    it.index == -1 && it.assertion.witness == -2L * j - 1L && it.assertion.side == side
+                }
+            } else {
+                null
+            }
+            reused ?: LpBoundNode(LpBoundAssertion(j, false, side, -2L * j - 1L, 0), -1, null)
         }
-        upper[j] = bounds.upper?.let { side ->
-            previous?.upper?.getOrNull(j)?.takeIf { it.witness == -2L * j - 2L && it.side == side }
-                ?: LpBoundAssertion(j, true, side, -2L * j - 2L, 0)
+        upperBuf[j] = bounds.upper?.let { side ->
+            val reused = if (prevValid) {
+                previous.upper[j]?.takeIf {
+                    it.index == -1 && it.assertion.witness == -2L * j - 2L && it.assertion.side == side
+                }
+            } else {
+                null
+            }
+            reused ?: LpBoundNode(LpBoundAssertion(j, true, side, -2L * j - 2L, 0), -1, null)
         }
     }
 
-    private fun tighten(assertion: LpBoundAssertion) {
-        val sides = if (assertion.upper) upper else lower
-        val previous = sides[assertion.column]
-        if (previous == null || assertion.side.strongerThan(previous.side, assertion.upper)) {
-            sides[assertion.column] = assertion
-        }
-    }
-
-    private fun column(j: Int): ExactLpColumn {
+    private fun buildColumn(j: Int, lowerSide: ExactLpSide?, upperSide: ExactLpSide?): ExactLpColumn {
         val original = baseModel.column(j)
-        val lowerSide = lower[j]?.side
-        val upperSide = upper[j]?.side
         val integral = original.integral && (j < baseModel.n || rows.row(j - baseModel.n).active)
         return if (lowerSide == original.bounds.lower && upperSide == original.bounds.upper &&
             integral == original.integral
@@ -349,24 +557,49 @@ internal class LpExactState internal constructor(
         }
     }
 
-    private fun fullModel(): ExactLpModel {
-        var columns: MutableList<ExactLpColumn>? = null
-        for (j in 0 until baseModel.numVars) {
-            val next = column(j)
-            if (next === baseModel.column(j)) continue
-            if (columns == null) columns = MutableList(baseModel.numVars) { baseModel.column(it) }
-            columns[j] = next
+    private class BuiltFullModel(
+        val model: ExactLpModel,
+        val columnTree: LpColumnArray<ExactLpColumn>?,
+        val inconsistent: IntArray,
+    )
+
+    private fun buildFullModel(
+        lowerBuf: Array<LpBoundNode?>,
+        upperBuf: Array<LpBoundNode?>,
+    ): BuiltFullModel {
+        val numVars = baseModel.numVars
+        var columns: Array<ExactLpColumn>? = null
+        var inconsistent: IntArrayList? = null
+        for (j in 0 until numVars) {
+            val next = buildColumn(j, lowerBuf[j]?.assertion?.side, upperBuf[j]?.assertion?.side)
+            if (!next.bounds.consistent) {
+                val list = inconsistent ?: IntArrayList().also { inconsistent = it }
+                list.add(j)
+            }
+            if (next !== baseModel.column(j)) {
+                val target = columns ?: Array(numVars) { baseModel.column(it) }.also { columns = it }
+                target[j] = next
+            }
         }
-        val bounded = columns?.let { baseModel.withBoundColumns(it) } ?: baseModel
-        if (rows.activeCount == rows.size) return bounded
-        var metadata: MutableList<ExactLpRow>? = null
-        for (i in 0 until baseModel.m) {
-            val row = baseModel.row(i)
-            if (rows.row(i).active || !row.strict) continue
-            if (metadata == null) metadata = MutableList(baseModel.m) { baseModel.row(it) }
-            metadata[i] = row.copy(strict = false)
+        val columnTree = columns?.let { array -> LpColumnArray.build(numVars) { array[it] } }
+        val bounded = columnTree?.let { baseModel.withBoundColumns(it) } ?: baseModel
+        val finalModel = if (rows.activeCount == rows.size) {
+            bounded
+        } else {
+            var metadata: MutableList<ExactLpRow>? = null
+            for (i in 0 until baseModel.m) {
+                val row = baseModel.row(i)
+                if (rows.row(i).active || !row.strict) continue
+                if (metadata == null) metadata = MutableList(baseModel.m) { baseModel.row(it) }
+                metadata[i] = row.copy(strict = false)
+            }
+            metadata?.let { bounded.copy(rows = it) } ?: bounded
         }
-        return metadata?.let { bounded.copy(rows = it) } ?: bounded
+        return BuiltFullModel(
+            finalModel,
+            columnTree,
+            inconsistent?.toIntArray() ?: EMPTY_INT_ARRAY,
+        )
     }
 
     private fun boundsProject(j: Int): Boolean {
@@ -379,21 +612,23 @@ internal class LpExactState internal constructor(
         !model.objective.scale.project(nonzeroRequired = true).isNaN() &&
         !model.objective.externalConstant.project().isNaN()
 
-    fun activeSide(column: Int, upper: Boolean): LpBoundAssertion? = if (upper) this.upper[column] else lower[column]
+    fun activeSide(column: Int, upper: Boolean): LpBoundAssertion? =
+        (if (upper) this.upper[column] else lower[column])?.assertion
 
     fun sameMatrix(other: LpExactState): Boolean = matrixRevision == other.matrixRevision &&
         baseModel.sameMatrix(other.baseModel) && rows.sameIdentities(other.rows)
 
     fun fullAuthorityEquals(other: LpExactState): Boolean = baseModel.sameAuthority(other.baseModel) &&
         model.sameAuthority(other.model) && activeAssertions == other.activeAssertions &&
-        scopeMarks == other.scopeMarks &&
+        scopeMarks.contentEquals(other.scopeMarks) &&
         matrixRevision == other.matrixRevision && boundRevision == other.boundRevision &&
         objectiveRevision == other.objectiveRevision && popRevision == other.popRevision &&
         rowRevision == other.rowRevision && rows.sameAuthority(other.rows)
 
     internal fun checkChangedBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
         if (boundPredecessor !== previous.scalarIdentity) return null
-        return changedBounds.all(check)
+        for (column in changedBounds) if (!check(column)) return false
+        return true
     }
 
     internal fun inheritProjection(previous: LpExactState) {
@@ -615,6 +850,92 @@ internal class LpExactState internal constructor(
 }
 
 private fun LpBoundAssertion.storageUnits(): Long = 5L + (side.premises?.size ?: 0L)
+
+private fun collectTouchedColumns(
+    before: LpAssertionTrail,
+    after: LpAssertionTrail,
+    shared: Int,
+): IntArray {
+    val totalDelta = (before.size - shared) + (after.size - shared)
+    if (totalDelta == 1) {
+        val col = if (before.size > shared) before[shared].column else after[shared].column
+        return intArrayOf(col)
+    }
+    val seen = IntHashSet(totalDelta)
+    val columns = IntArrayList(totalDelta)
+    for (index in shared until before.size) {
+        val col = before[index].column
+        if (seen.add(col)) columns.add(col)
+    }
+    for (index in shared until after.size) {
+        val col = after[index].column
+        if (seen.add(col)) columns.add(col)
+    }
+    return columns.toIntArray().also { it.sort() }
+}
+
+private fun updateSingleInconsistent(previous: IntArray, column: Int, invalid: Boolean): IntArray {
+    if (previous.isEmpty()) return if (invalid) intArrayOf(column) else EMPTY_INT_ARRAY
+    val pos = previous.binarySearchInt(column)
+    if (invalid) {
+        if (pos >= 0) return previous
+        val insert = -pos - 1
+        val next = IntArray(previous.size + 1)
+        previous.copyInto(next, 0, 0, insert)
+        next[insert] = column
+        previous.copyInto(next, insert + 1, insert, previous.size)
+        return next
+    }
+    if (pos < 0) return previous
+    if (previous.size == 1) return EMPTY_INT_ARRAY
+    val next = IntArray(previous.size - 1)
+    previous.copyInto(next, 0, 0, pos)
+    previous.copyInto(next, pos, pos + 1, previous.size)
+    return next
+}
+
+private fun updateInconsistentColumns(
+    previous: IntArray,
+    touched: IntArray,
+    columns: Array<ExactLpColumn>,
+): IntArray {
+    if (previous.isEmpty()) {
+        var count = 0
+        var first = -1
+        for (pos in touched.indices) {
+            if (!columns[pos].bounds.consistent) {
+                if (count == 0) first = touched[pos]
+                count++
+            }
+        }
+        return when (count) {
+            0 -> EMPTY_INT_ARRAY
+            1 -> intArrayOf(first)
+            else -> IntArray(count).also { out ->
+                var write = 0
+                for (pos in touched.indices) {
+                    if (!columns[pos].bounds.consistent) out[write++] = touched[pos]
+                }
+            }
+        }
+    }
+    val merged = IntArrayList(previous.size + touched.size)
+    var i = 0
+    var p = 0
+    while (i < previous.size || p < touched.size) {
+        if (p == touched.size || (i < previous.size && previous[i] < touched[p])) {
+            merged.add(previous[i++])
+        } else if (i < previous.size && previous[i] == touched[p]) {
+            if (!columns[p].bounds.consistent) merged.add(touched[p])
+            i++
+            p++
+        } else {
+            if (!columns[p].bounds.consistent) merged.add(touched[p])
+            p++
+        }
+    }
+    return if (merged.isEmpty()) EMPTY_INT_ARRAY else merged.toIntArray()
+}
 
 internal fun ExactLpSide.strongerThan(other: ExactLpSide, upper: Boolean): Boolean =
     compareStrength(other, upper) > 0
