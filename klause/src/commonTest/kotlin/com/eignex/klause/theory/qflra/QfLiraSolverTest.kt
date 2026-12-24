@@ -760,6 +760,61 @@ class QfLiraSolverTest {
             assertIs<ComponentCheck.Feasible>(session.check())
         }
     }
+
+    @Test
+    fun `incremental affine deduction should work when another real column is root fixed`() {
+        val model = realProblem(
+            realRow(intArrayOf(2), doubleArrayOf(1.0), LinearOp.EQ, 3.0),
+            reifiedRealRow(
+                Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict = true,
+            ),
+            reifiedRealRow(
+                Lit.make(1, true), intArrayOf(0, 1), doubleArrayOf(-4.0, 6.0), LinearOp.GE, -2.0, strict = true,
+            ),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(3, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertEquals(true, session.boolValue(1))
+        }
+    }
+
+    @Test
+    fun `stamped point recheck should reject a retained point after backtracking to a conflicting sibling`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(3, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+
+            val witness = assertIs<ComponentCheck.Feasible>(session.check())
+            assertEquals(ComponentCheck.Feasible, witness)
+            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(assignment.reals[0] >= BigFraction.ofLong(2))
+            assertTrue(assignment.reals[0] <= BigFraction.ofLong(5))
+        }
+    }
 }
 
 internal fun partialModel(): Problem = intProblem(

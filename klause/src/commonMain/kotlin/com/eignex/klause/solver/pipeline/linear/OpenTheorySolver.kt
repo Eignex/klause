@@ -23,6 +23,7 @@ import com.eignex.klause.solver.search.ActivityRestartBooleanBranching
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
+import com.eignex.klause.solver.search.LubySearchRestart
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchSelection
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -254,12 +255,12 @@ class OpenTheoryEngine internal constructor(
                 )
             }
             val activityRestart = if (automaticRealLinear && model.numBoolVars > 0) {
-                ActivityRestartBooleanBranching(model.numBoolVars, REAL_LINEAR_RESTART_DECISIONS)
+                ActivityRestartBooleanBranching(
+                    model.numBoolVars,
+                    REAL_LINEAR_RESTART_DECISIONS,
+                    LubySearchRestart(OPEN_LUBY_RESTART_BASE),
+                )
             } else null
-            val solveParams = SearchSolveParams(
-                maxDecisions = state.remainingDecisions(),
-                restart = activityRestart ?: params.sharedRestart?.let(SearchRestart::Every) ?: SearchRestart.Never,
-            )
             val selectedBranching = when (params.openBranching) {
                 OpenBranching.Automatic -> if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
                     (planned.theory as? ExactLiraSearchComponent)?.defaultMixedPointOwner == true
@@ -270,6 +271,16 @@ class OpenTheoryEngine internal constructor(
                 OpenBranching.Activity -> HeuristicBooleanBranching(Vsids(), model.numBoolVars)
                 OpenBranching.SourceOrder, OpenBranching.Automatic -> BooleanBranching.SourceOrder(model.numBoolVars)
             }
+            val solveParams = SearchSolveParams(
+                maxDecisions = state.remainingDecisions(),
+                restart = activityRestart
+                    ?: params.sharedRestart?.let(SearchRestart::Every)
+                    ?: if (selectedBranching == OpenBranching.Activity && model.numBoolVars > 0) {
+                        LubySearchRestart(OPEN_LUBY_RESTART_BASE)
+                    } else {
+                        SearchRestart.Never
+                    },
+            )
             val run = planned.session.openRun(
                 model.numBoolVars,
                 solveParams,

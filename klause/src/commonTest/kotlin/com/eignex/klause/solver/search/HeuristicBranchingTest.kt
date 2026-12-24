@@ -35,6 +35,91 @@ class HeuristicBranchingTest {
     }
 
     @Test
+    fun `activity restart branching should restart on a Luby schedule and keep saved phases across the switch`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val branching = ActivityRestartBooleanBranching(
+            numBoolVars = 4,
+            initialDecisions = 2L,
+            subsequentRestart = LubySearchRestart(base = 1L),
+        )
+        val restarts = mutableListOf<Long>()
+        val committed = mutableListOf<Int>()
+        val observer = object : SearchRunObserver by branching {
+            override fun onRestart(decisions: Long) {
+                branching.onRestart(decisions)
+                restarts += decisions
+            }
+
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                committed += (decision as SearchDecision.Bool).literal
+            }
+        }
+        // Hint var 0 to true during the initial SourceOrder run; after the switch, hints are omitted on
+        // direct branching checks, verifying saved phase from the initial run carried across the switch.
+        val run = session.openRun(
+            numBoolVars = 4,
+            params = SearchSolveParams(maxDecisions = 7L, restart = branching),
+            booleanBranching = branching,
+            observer = observer,
+            candidateHints = SearchCandidateHints { variable ->
+                if (variable == 0 && restarts.isEmpty()) true else null
+            },
+        )
+
+        val result = run.next()
+
+        assertEquals(listOf(2L, 1L, 1L, 2L, 1L), restarts)
+        // First decision after the initial switch (index 2) picks var 0 with its saved true polarity (literal 0).
+        assertEquals(0, committed[2])
+        assertIs<SearchRunEvent.Indeterminate.Budget>(result)
+    }
+
+    @Test
+    fun `Luby search restart should follow the Luby sequence scaled by base`() {
+        val policy = LubySearchRestart(base = 3L)
+        val expected = listOf(3L, 3L, 6L, 3L, 3L, 6L, 12L)
+
+        for (budget in expected) {
+            policy.beginRun()
+            assertEquals(false, policy.shouldRestart(budget - 1L))
+            assertEquals(true, policy.shouldRestart(budget))
+            policy.onRestart()
+        }
+    }
+
+    @Test
+    fun `heuristic branching should prefer the last retracted polarity`() {
+        val session = SearchSession(emptyList())
+        val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 2)
+        session.openRun(numBoolVars = 2, booleanBranching = branching)
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        session.popTo(0)
+
+        assertEquals(listOf(SearchDecision.Bool(0), SearchDecision.Bool(1)), branching.alternatives(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertEquals(listOf(SearchDecision.Bool(3), SearchDecision.Bool(2)), branching.alternatives(session))
+    }
+
+    @Test
+    fun `hinted heuristic branching should fall back to saved phase when hints have no preference`() {
+        val session = SearchSession(emptyList())
+        val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 2)
+        session.openRun(numBoolVars = 2, booleanBranching = branching)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
+        session.popTo(0)
+
+        val hinted = HintedBooleanBranching(branching) { variable -> if (variable == 0) false else null }
+
+        assertEquals(listOf(SearchDecision.Bool(1), SearchDecision.Bool(0)), hinted.alternatives(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertEquals(listOf(SearchDecision.Bool(2), SearchDecision.Bool(3)), hinted.alternatives(session))
+    }
+
+    @Test
     fun `heuristic branching should offer the false polarity before the true one`() {
         val session = SearchSession(emptyList())
         val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 1)

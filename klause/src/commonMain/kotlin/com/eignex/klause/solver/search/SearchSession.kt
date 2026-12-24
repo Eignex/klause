@@ -68,10 +68,18 @@ class SearchSession(
     private var lastQueryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
     private var unassignListener: SearchUnassignListener? = null
-    private val learnedUnassignments = SearchUnassignListener { variable ->
-        learning.unassigned(variable)
-        unassignListener?.onUnassign(variable)
+    private val learnedUnassignments = object : SearchUnassignListener {
+        override fun onUnassign(variable: Int) {
+            learning.unassigned(variable)
+            unassignListener?.onUnassign(variable)
+        }
+
+        override fun onUnassign(variable: Int, value: Boolean) {
+            learning.unassigned(variable)
+            unassignListener?.onUnassign(variable, value)
+        }
     }
+    private val conflictAnalyzer = SearchConflictAnalyzer()
     private var checks = 0L
     private var checksExhausted = false
     private var decisionsExhausted = false
@@ -585,46 +593,20 @@ class SearchSession(
     // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
     // https://doi.org/10.1109/ICCAD.2001.968634).
     internal fun explainedConflict(explanation: SearchExplanation?): SearchConflictResolution? {
-        var clause = namedExplanation(explanation)?.literals?.copyOf() ?: return null
-        if (clause.isEmpty()) return SearchConflictResolution.Exhausted
-        if (!clause.all(::isFalseLiteral)) return null
-        var remainingResolutions = trail.booleanCount
-        while (true) {
-            clause = withoutBindingFacts(clause)
-            // At or below the binding top the conflict refutes the binding itself, as one at level zero does the root.
-            val conflictLevel = clause.maxOfOrNull { literal -> levelOf(literal) } ?: 0
-            if (conflictLevel <= bindingTop) {
-                recordQueryRootConflict(SearchExplanation(IntArray(0)))
-                return SearchConflictResolution.Exhausted
+        val raw = namedExplanation(explanation)?.literals ?: return null
+        return when (val outcome = conflictAnalyzer.analyze(raw, trail, bindingTop, ::reasonOf)) {
+            SearchConflictAnalyzer.Outcome.Invalid -> null
+            SearchConflictAnalyzer.Outcome.Exhausted -> {
+                if (raw.isNotEmpty()) recordQueryRootConflict(SearchExplanation(IntArray(0)))
+                SearchConflictResolution.Exhausted
             }
-            if (clause.count { literal -> levelOf(literal) == conflictLevel } == 1) {
-                val levels = clause.map { literal -> levelOf(literal) }
-                    .distinct()
-                    .sorted()
-                    .toIntArray()
-                val backjump = levels.lastOrNull { it < conflictLevel } ?: 0
+            is SearchConflictAnalyzer.Outcome.Unasserting -> retainUnasserting(outcome.clause)
+            is SearchConflictAnalyzer.Outcome.Asserting -> {
                 learning.onConflict(asserting = true)
-                return SearchConflictResolution.Backjump(
-                    ExplainedLearnedConflict(SearchExplanation(clause), backjump, levels),
+                SearchConflictResolution.Backjump(
+                    ExplainedLearnedConflict(SearchExplanation(outcome.clause), outcome.backjump, outcome.levels),
                 )
             }
-            if (remainingResolutions-- == 0) return retainUnasserting(clause)
-            val levelStart = trail.levelStart(conflictLevel)
-            val levelEnd = trail.levelEnd(conflictLevel)
-            // A short clause can locate the last possible pivot directly, avoiding
-            // a reverse walk over unrelated assignments at the conflict level.
-            val start = if (clause.size < levelEnd - levelStart) {
-                var latest = -1
-                for (literal in clause) {
-                    val position = trail.trailPosition(literal ushr 1)
-                    if (position in levelStart until levelEnd && position > latest) latest = position
-                }
-                latest
-            } else {
-                levelEnd - 1
-            }
-            val pivot = latestResolvableLiteral(clause, levelStart, start) ?: return retainUnasserting(clause)
-            clause = resolve(clause, pivot.first, pivot.second) ?: return retainUnasserting(clause)
         }
     }
 
@@ -636,27 +618,7 @@ class SearchSession(
         return SearchConflictResolution.Chronological
     }
 
-    internal fun isFalseLiteral(literal: Int): Boolean {
-        val value = boolValue(literal ushr 1) ?: return false
-        return value != (literal and 1 == 0)
-    }
-
-    private fun latestResolvableLiteral(
-        clause: IntArray,
-        levelStart: Int,
-        start: Int,
-    ): Pair<Int, SearchExplanation>? {
-        val boolTrail = trail.boolTrail
-        for (position in start downTo levelStart) {
-            val variable = boolTrail[position] ushr 1
-            val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
-            val falsified = (variable shl 1) or assigned
-            if (falsified !in clause) continue
-            val reason = reasonOf(variable, falsified xor 1) ?: continue
-            return falsified to reason
-        }
-        return null
-    }
+    internal fun isFalseLiteral(literal: Int): Boolean = trail.isFalseLiteral(literal)
 
     // A component-supplied reason is retained so a second resolution through the literal does not rebuild it.
     private fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
@@ -665,11 +627,6 @@ class SearchSession(
         if (implied !in published.literals) return null
         trail.retainReason(variable, published)
         return published
-    }
-
-    private fun resolve(clause: IntArray, pivot: Int, reason: SearchExplanation): IntArray? {
-        val resolvent = resolveSearchClauses(clause, reason.literals, pivot) ?: return null
-        return resolvent.takeIf { it.all(::isFalseLiteral) }
     }
 
     private var coordinateOwners: Map<SearchComponent, SearchCoordinateOwnership>? = null
@@ -1022,7 +979,15 @@ class SearchSession(
         val listener = booleanBranching as? SearchUnassignListener
         observeUnassignments(
             if (atoms != null && listener != null) {
-                SearchUnassignListener { variable -> if (variable < numBoolVars) listener.onUnassign(variable) }
+                object : SearchUnassignListener {
+                    override fun onUnassign(variable: Int) {
+                        if (variable < numBoolVars) listener.onUnassign(variable)
+                    }
+
+                    override fun onUnassign(variable: Int, value: Boolean) {
+                        if (variable < numBoolVars) listener.onUnassign(variable, value)
+                    }
+                }
             } else {
                 listener
             },
@@ -1100,6 +1065,7 @@ class SearchSession(
     internal fun releaseLearning() {
         learning.release()
         trail.releaseLearning()
+        conflictAnalyzer.release()
     }
 
     /** Retain a sound clause-form explanation for subsequent propagation. */
