@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -114,8 +115,7 @@ internal class RealDifferenceGuards private constructor(
             if (first == end) continue
             openEdges.clear()
             for (visit in first until end) {
-                stop.charge(1)
-                if (stop()) return ComponentResult.Indeterminate
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
                 if (context.boolValue(Lit.variable(bucketGuard[visit])) == null) {
                     openEdges.add(bucketEdge[visit])
                 }
@@ -135,8 +135,7 @@ internal class RealDifferenceGuards private constructor(
             }
             var impliedAny = false
             for (i in 0 until violatedEdges.size) {
-                stop.charge(1)
-                if (stop()) return ComponentResult.Indeterminate
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
                 val edge = violatedEdges[i]
                 val guard = base.edges[edge].guard
                 val src = engine.source[edge]
@@ -177,8 +176,7 @@ internal class RealDifferenceGuards private constructor(
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
         var impliedAny = false
         for (idx in guardedDisequalities) {
-            stop.charge(1)
-            if (stop()) return ComponentResult.Indeterminate
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
             val disequality = base.disequalities[idx]
             val guard = disequality.guard
             if (context.boolValue(Lit.variable(guard)) != null) continue
@@ -224,8 +222,7 @@ internal class RealDifferenceGuards private constructor(
         reasonSeen.add(impliedLit)
         reasonLits.add(impliedLit)
         for (step in path) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val guard = base.edges[step].guard
             if (guard != RealDifferenceEdge.ALWAYS) {
                 if (context.boolValue(Lit.variable(guard)) != Lit.isPositive(guard)) return null
@@ -291,8 +288,7 @@ internal class RealDifferenceGuards private constructor(
             val bucketStart = IntArray(base.numNodes + 1)
             var guardedEdges = 0
             for (edgeIndex in base.edges.indices) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
                 if (guard == RealDifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
@@ -301,16 +297,14 @@ internal class RealDifferenceGuards private constructor(
             }
             val guardedDiseqList = IntArrayList()
             for (index in base.disequalities.indices) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val guard = base.disequalities[index].guard
                 if (guard == RealDifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
                 guardedDiseqList.add(index)
             }
             if (guardedEdges == 0 && guardedDiseqList.isEmpty()) return null
-            stop.charge(guardedEdges * 4L + base.numNodes * 16L)
-            if (stop()) return null
+            if (stop.stoppedAfter(guardedEdges * 4L + base.numNodes * 16L)) return null
             for (node in 1..base.numNodes) {
                 bucketStart[node] += bucketStart[node - 1]
             }
@@ -318,8 +312,7 @@ internal class RealDifferenceGuards private constructor(
             val bucketGuard = IntArray(guardedEdges)
             val incoming = bucketStart.copyOf()
             for (edgeIndex in base.edges.indices) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
                 if (guard != RealDifferenceEdge.ALWAYS) {
                     val slot = incoming[engine.target[edgeIndex]]++

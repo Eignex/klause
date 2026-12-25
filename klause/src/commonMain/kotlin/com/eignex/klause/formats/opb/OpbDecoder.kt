@@ -19,6 +19,7 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -42,8 +43,7 @@ internal object OpbDecoder {
         var top: Long? = null
         var hasNegativeCost = false
         for (statement in document.statements) {
-            cancellation.charge(1L)
-            if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            if (cancellation.stoppedAfter()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             when (statement) {
                 is OpbStatement.SoftHeader -> top = statement.top
                 is OpbStatement.Constraint -> if ((statement.softCost ?: 0L) < 0L) hasNegativeCost = true
@@ -192,8 +192,7 @@ internal object OpbDecoder {
         private fun buildObjective(): ObjectiveResult {
             val weights = LongArray(builder.numBoolVars)
             for (index in 0 until softViolations.size) {
-                cancellation.charge(1L)
-                if (cancellation()) {
+                if (cancellation.stoppedAfter()) {
                     return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
                 }
                 val variable = Lit.variable(softViolations[index])
@@ -208,8 +207,7 @@ internal object OpbDecoder {
                 }
             }
             for ((variable, weight) in objectiveWeights) {
-                cancellation.charge(1L)
-                if (cancellation()) {
+                if (cancellation.stoppedAfter()) {
                     return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
                 }
                 if (!weight.fitsLong()) return overflow("objective coefficient", weight)
@@ -279,8 +277,7 @@ internal object OpbDecoder {
         }
 
         private fun literalFor(literals: IntArray): Int? {
-            cancellation.charge(literals.size.toLong().coerceAtLeast(1L))
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(literals.size.toLong().coerceAtLeast(1L))) return null
             if (literals.size == 1) return literals[0]
             val key = literals.sorted()
             return productCache.getOrPut(key) {

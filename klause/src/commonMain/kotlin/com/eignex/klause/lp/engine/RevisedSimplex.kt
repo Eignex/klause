@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisBuildWork
 import com.eignex.klause.simplex.basis.BasisFactorCopy
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisPhaseWork
@@ -619,9 +618,6 @@ internal class RevisedSimplex(
     internal var importedFactorEntries: Long = 0L
         private set
     private var factorCopyFailed = false
-
-    internal fun probeBasisBuild(): BasisBuildWork? =
-        basisLifecycle.current?.basisWork?.build
 
     override fun close() {
         initialFactorCopy = null

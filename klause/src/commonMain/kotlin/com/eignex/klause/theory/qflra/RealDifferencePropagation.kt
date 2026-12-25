@@ -10,6 +10,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
@@ -87,8 +88,7 @@ internal class RealDifferencePropagation private constructor(
         var diseqAdded = false
         if (!alwaysActivated) {
             for (edge in alwaysEdges) {
-                localStop.charge(1)
-                if (localStop()) return ComponentResult.Indeterminate
+                if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
                 when (val result = engine.activateEdge(edge, level = 0, stop = localStop)) {
                     RealActivationResult.Consistent -> Unit
                     RealActivationResult.Abandoned -> return ComponentResult.Indeterminate
@@ -108,8 +108,7 @@ internal class RealDifferencePropagation private constructor(
             changed = true
         }
         while (processedTrailPos < boolTrail.size) {
-            localStop.charge(1)
-            if (localStop()) return ComponentResult.Indeterminate
+            if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
             val variable = boolTrail[processedTrailPos]
             val truth = bools[variable] == LIRA_TRUE
             val level = boolLevels[variable]
@@ -161,8 +160,7 @@ internal class RealDifferencePropagation private constructor(
     ): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
         for (i in 0 until activeDiseq.size) {
-            stop.charge(1)
-            if (stop()) return ComponentResult.Indeterminate
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
             val dIdx = activeDiseq[i]
             val s = diseqSource[dIdx]
             val t = diseqTarget[dIdx]
@@ -181,8 +179,7 @@ internal class RealDifferencePropagation private constructor(
     }
 
     private fun cycleConflict(cycleEdges: IntArray, stop: ExecutionControl): SearchExplanation? {
-        stop.charge(cycleEdges.size.toLong() + 1L)
-        if (stop()) return null
+        if (stop.stoppedAfter(cycleEdges.size.toLong() + 1L)) return null
         conflictSeen.clear()
         conflictLits.clear()
         for (edge in cycleEdges) {
@@ -201,8 +198,7 @@ internal class RealDifferencePropagation private constructor(
         pathForward: IntArray,
         stop: ExecutionControl,
     ): SearchExplanation? {
-        stop.charge((pathBack.size + pathForward.size).toLong() + 2L)
-        if (stop()) return null
+        if (stop.stoppedAfter((pathBack.size + pathForward.size).toLong() + 2L)) return null
         conflictSeen.clear()
         conflictLits.clear()
         if (diseqGuard != RealDifferenceEdge.ALWAYS) {
@@ -232,8 +228,7 @@ internal class RealDifferencePropagation private constructor(
         val candidate = ArrayList<BigFraction>(model.numRealVars)
         var node = 0
         for (variable in 0 until model.numRealVars) {
-            stop.charge(2)
-            if (stop()) return null
+            if (stop.stoppedAfter(2)) return null
             val loDouble = model.realLower[variable]
             val hiDouble = model.realUpper[variable]
             val lower = if (loDouble.isFinite()) BigFraction.ofDouble(loDouble) ?: return null else null
@@ -260,8 +255,7 @@ internal class RealDifferencePropagation private constructor(
             val guardEdgeCounts = IntArray(litCount)
             var alwaysEdgeCount = 0
             for (edge in fragment.edges) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val guard = edge.guard
                 if (guard == RealDifferenceEdge.ALWAYS) {
                     alwaysEdgeCount++
@@ -275,8 +269,7 @@ internal class RealDifferencePropagation private constructor(
             val diseqSource = IntArray(fragment.disequalities.size)
             val diseqTarget = IntArray(fragment.disequalities.size)
             for (i in fragment.disequalities.indices) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val d = fragment.disequalities[i]
                 val s = fragment.nodeOf(d.source)
                 val t = fragment.nodeOf(d.target)
