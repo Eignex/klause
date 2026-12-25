@@ -55,11 +55,7 @@ internal fun literalDefinitions(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): List<SweepNode> {
     if (cancellation()) return emptyList()
-    val hinted = BooleanArray(problem.numIntVars)
-    for (v in hints) {
-        if (cancellation.definitionStopped()) return emptyList()
-        if (v in hinted.indices) hinted[v] = true
-    }
+    val hinted = hintedColumns(hints, problem.numIntVars, cancellation) ?: return emptyList()
     val elementResults = BooleanArray(problem.numIntVars)
     for (node in nodes) {
         if (cancellation.definitionStopped()) return emptyList()

@@ -15,15 +15,18 @@ internal fun affineIndexDefinitions(
     numIntVars: Int,
     definedHints: IntArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): List<AffineIndexDefinition> = AffineIndexInference(factors, numIntVars, definedHints, cancellation).infer()
+): List<AffineIndexDefinition> {
+    if (cancellation()) return emptyList()
+    val hinted = hintedColumns(definedHints, numIntVars, cancellation) ?: return emptyList()
+    return AffineIndexInference(factors, numIntVars, hinted, cancellation).infer()
+}
 
 private class AffineIndexInference(
     private val factors: Array<Factor>,
     numIntVars: Int,
-    private val definedHints: IntArray,
+    private val hinted: BooleanArray,
     private val cancellation: ExecutionControl,
 ) {
-    private val hinted = BooleanArray(numIntVars)
     private val occurrences = arrayOfNulls<IntArrayList>(numIntVars)
     private val indexUse = BooleanArray(numIntVars)
     private val elementUse = BooleanArray(numIntVars)
@@ -34,11 +37,6 @@ private class AffineIndexInference(
     private val definitions = ArrayList<AffineIndexDefinition>()
 
     fun infer(): List<AffineIndexDefinition> {
-        if (cancellation()) return emptyList()
-        for (v in definedHints) {
-            if (cancellation.definitionStopped()) return emptyList()
-            if (v in hinted.indices) hinted[v] = true
-        }
         for (fid in factors.indices) {
             if (cancellation.definitionStopped()) return emptyList()
             val factor = factors[fid]

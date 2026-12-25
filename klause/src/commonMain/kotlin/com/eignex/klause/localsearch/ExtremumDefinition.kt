@@ -16,11 +16,7 @@ internal fun extremumDefinitions(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): List<ExtremumDefinition> {
     if (cancellation()) return emptyList()
-    val hinted = BooleanArray(numIntVars)
-    for (v in hints) {
-        if (cancellation.definitionStopped()) return emptyList()
-        if (v in hinted.indices) hinted[v] = true
-    }
+    val hinted = hintedColumns(hints, numIntVars, cancellation) ?: return emptyList()
     val known = BooleanArray(numIntVars)
     val extremeOutputs = BooleanArray(numIntVars)
     val needed = BooleanArray(numIntVars)

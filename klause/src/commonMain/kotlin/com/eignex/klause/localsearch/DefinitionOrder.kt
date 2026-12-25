@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -109,8 +110,14 @@ internal inline fun <T> definitionOutputSlots(
     return range.slots()
 }
 
-internal fun ExecutionControl.definitionStopped(): Boolean {
-    if (this()) return true
-    charge(1)
-    return this()
+internal fun ExecutionControl.definitionStopped(): Boolean = this() || stoppedAfter()
+
+// The hinted columns as flags, or null when stopped. A hint past the last column names none.
+internal fun hintedColumns(hints: IntArray, numIntVars: Int, cancellation: ExecutionControl): BooleanArray? {
+    val hinted = BooleanArray(numIntVars)
+    for (v in hints) {
+        if (cancellation.definitionStopped()) return null
+        if (v in hinted.indices) hinted[v] = true
+    }
+    return hinted
 }

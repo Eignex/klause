@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
@@ -53,8 +54,7 @@ internal fun wideDivModDefinitions(
 ): List<SweepNode> {
     val definitions = ArrayList<SweepNode>()
     for (factor in problem.factors) {
-        cancellation.charge(1)
-        if (cancellation()) return emptyList()
+        if (cancellation.stoppedAfter()) return emptyList()
         val relation = (factor as? DivMod)?.takeIf { it.isWide } ?: continue
         val wideDividend = checkNotNull(relation.wideDividend)
         val wideQuotient = checkNotNull(relation.wideQuotient)
@@ -68,8 +68,7 @@ internal fun wideDivModDefinitions(
             }
             if (weights.firstOrNull()?.value != BIG_ONE) continue
             val canonical = (0 until weights.lastIndex).all { i ->
-                cancellation.charge(1)
-                if (cancellation()) return emptyList()
+                if (cancellation.stoppedAfter()) return emptyList()
                 val (variable, weight) = weights[i]
                 val next = weights[i + 1].value
                 val radix = next / weight
@@ -79,8 +78,7 @@ internal fun wideDivModDefinitions(
             }
             if (!canonical) continue
             for (i in weights.indices) {
-                cancellation.charge(1)
-                if (cancellation()) return emptyList()
+                if (cancellation.stoppedAfter()) return emptyList()
                 val (output, weight) = weights[i]
                 val next = weights.getOrNull(i + 1)?.value
                 val radix = next?.div(weight)
