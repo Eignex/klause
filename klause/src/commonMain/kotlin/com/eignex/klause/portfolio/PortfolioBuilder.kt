@@ -103,7 +103,6 @@ object PortfolioBuilder {
         definitionalSweep: DefinitionalSweep?,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         profile: ProblemProfile,
-        numericalCompletion: Boolean = false,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
         onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
@@ -189,16 +188,7 @@ object PortfolioBuilder {
                     }
                     else -> config
                 }
-                val completion = if (numericalCompletion) {
-                    when (admitted) {
-                        is LocalSearchWorkerConfig -> admitted.withNumericalCompletion()
-                        is AlnsWorkerConfig -> admitted.withNumericalCompletion()
-                        else -> admitted
-                    }
-                } else {
-                    admitted
-                }
-                val tuned = (budget?.let(completion::withNodeBudget) ?: completion)
+                val tuned = (budget?.let(admitted::withNodeBudget) ?: admitted)
                     .withCoreRefinement(scenario.coreRefinement)
                 val queried = if (onLpQuery != null && tuned is BacktrackWorkerConfig)
                     tuned.withLpQueryObserver(onLpQuery) else tuned
