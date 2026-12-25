@@ -119,7 +119,7 @@ class LpEngineTuningTest {
             Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.GE, 5),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
-        val options = ExecutionOptions(ExecutionOption.engine(FiniteEngine.BACKTRACK)).withTuning(
+        val options = ExecutionOptions(ExecutionOption.seed(0L)).withTuning(
             listOf(
                 "lp.default-refactor-update-limit=100",
                 "lp.max-simplex-restarts=4",
@@ -129,16 +129,17 @@ class LpEngineTuningTest {
         )
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
-                problem = problem,
-                operation = ExecutionOperation.OPTIMIZE,
-                attachment = SourceAttachment.Linear(objective, maximize = false),
-                executionOptions = options,
+                SourceAttachment(problem),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.BACKTRACK,
+                objective,
             ),
         )
 
-        val result = invocation.execute(SourceExecutionRequest.fromExecutionOptions(options))
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, options))
 
         val optimal = assertIs<SourceAnswer.Optimal>(result.answer)
-        assertEquals(SourceValue.Integral(3L), optimal.value)
+        val rational = assertIs<SourceValue.Rational>(optimal.value)
+        assertEquals(BigFraction.ofLong(3L), rational.value)
     }
 }
