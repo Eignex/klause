@@ -329,7 +329,6 @@ private fun verifyBasisCandidates(
         primal,
         dual,
         ray,
-        Basis(authority.headings, authority.statuses),
         meter.token,
         meter.verificationLimits(),
     )
