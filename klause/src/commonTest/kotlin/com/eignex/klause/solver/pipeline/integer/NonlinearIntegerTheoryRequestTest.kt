@@ -187,6 +187,20 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
+    fun `adaptive neighborhoods should reach a distant witness within a node budget`() {
+        val source = integerModel("(declare-const n Int) (assert (> n 0)) (assert (= (* n n) 1099511627776))")
+
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            NonlinearIntegerTheoryParams(nodeBudget = NodeBudget(2_000L)),
+            FiniteEngine.ALNS,
+        )
+
+        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        assertEquals("1048576", witness.intValue(0))
+    }
+
+    @Test
     fun `Boolean invocation assumptions should stay local to the source call`() {
         val source = integerModel("(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)")
         val rejected = assuming(Assumptions.None.withBool(0, false))
