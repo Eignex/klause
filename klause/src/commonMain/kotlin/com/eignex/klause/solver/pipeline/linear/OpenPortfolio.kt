@@ -165,7 +165,7 @@ internal class OpenPortfolio(
                 nodeBudget = theoryParams.nodeBudget,
             ),
             PortfolioEvidence(identity, openWitnessVerifier(sourceModel, null, null, stop,
-                preparedPlan, theoryParams.nodeBudget) { witnessProjection })
+                preparedPlan, theoryParams.nodeBudget, lpEngineTuning) { witnessProjection })
                 .bindInvocation(binding, lifetime.includingStop( cancellation),
                 ),
         ) { workers ->
@@ -290,7 +290,7 @@ internal class OpenPortfolio(
         }
         val boundFactories = factories.boundTo(binding)
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
-            preparedPlan, theoryParams.nodeBudget) { witnessProjection }
+            preparedPlan, theoryParams.nodeBudget, lpEngineTuning) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
         val profile = problemProfileOf(model, optimizing = true)
         val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
@@ -492,14 +492,14 @@ internal class OpenPortfolio(
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
         val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
             ExecutionControl.after(OPEN_SEED_BUDGET)
-        val start = model.lpSeed(searchModel.domains, seedStop)
+        val start = model.lpSeed(searchModel.domains, seedStop, lpEngineTuning)
         val profile = problemProfileOf(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
         return recipes.mapIndexed { i, recipe ->
             PortfolioArmFactory(preparedPlan, firstArm + i, ArmFamily.LocalSearch) { slot ->
                 val local = workerParams(slot)
                 val theory = if (model.numRealVars > 0) {
-                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan))
+                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, lpEngineTuning))
                 } else null
                 val completion = if (theory != null) {
                     if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {
@@ -664,9 +664,12 @@ internal fun openWitnessVerifier(
     cancellation: ExecutionControl = ExecutionControl.Never,
     preparedSource: PreparedSourcePlan? = null,
     pointNodeBudget: NodeBudget? = null,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CandidateVerifier<Sample, Double?> {
     val projection by lazy { PropagationProblem(model) }
-    return openWitnessVerifier(model, objective, context, cancellation, preparedSource, pointNodeBudget) { projection }
+    return openWitnessVerifier(
+        model, objective, context, cancellation, preparedSource, pointNodeBudget, lpEngineTuning,
+    ) { projection }
 }
 
 private fun openWitnessVerifier(
@@ -676,6 +679,7 @@ private fun openWitnessVerifier(
     cancellation: ExecutionControl,
     preparedSource: PreparedSourcePlan? = null,
     pointNodeBudget: NodeBudget? = null,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     projection: () -> PropagationProblem,
 ): CandidateVerifier<Sample, Double?> = CandidateVerifier { candidate ->
     val sample = candidate.assignment
@@ -702,7 +706,7 @@ private fun openWitnessVerifier(
     }
     val authoritative = if (checked is Verification.Indeterminate && preparedSource != null && !cancellation()) {
         OpenExactNeighborhood(model, TheoryParams(cancellation = cancellation, nodeBudget = pointNodeBudget),
-            objective, preparedSource).use {
+            objective, preparedSource, lpEngineTuning).use {
             it.checkPoint(sample, cancellation)
         }
     } else checked

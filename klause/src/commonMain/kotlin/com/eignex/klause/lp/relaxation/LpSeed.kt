@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -11,7 +12,11 @@ import kotlin.math.roundToLong
 // The LP optimum inside domains, integers rounded into their domains and Booleans read at one half. Only a
 // seed: nothing claims the point satisfies anything, so it suits a search that verifies what it reports.
 // Building over domains as a box is what lets it serve a model with open sides.
-internal fun Problem.lpSeed(domains: Array<IntDomain>, cancellation: ExecutionControl): Sample? {
+internal fun Problem.lpSeed(
+    domains: Array<IntDomain>,
+    cancellation: ExecutionControl,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+): Sample? {
     // Rows that read a column's declared range, a reified row's big-M among them, need one even on an open column;
     // the box stands in for it, which only bounds where the seed is looked for.
     val boxed = withIntDomains(domains)
@@ -23,7 +28,8 @@ internal fun Problem.lpSeed(domains: Array<IntDomain>, cancellation: ExecutionCo
         // A row the 64-bit LP cannot state over this box, which leaves the search its own starts.
         return null
     }
-    val primal = newLpSolver(relaxation.model, cancellation).use { it.solve()?.primal } ?: return null
+    val primal = newLpSolver(relaxation.model, cancellation, tuning = lpEngineTuning).use { it.solve()?.primal }
+        ?: return null
     val ints = LongArray(numIntVars) { v ->
         val column = relaxation.intColOf.getOrElse(v) { -1 }
         val value = if (column in primal.indices) primal[column] else 0.0

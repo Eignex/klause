@@ -403,23 +403,26 @@ internal fun newLpSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpSolver {
+    val tunedFactory = if (tuning == LpEngineTuning.DEFAULT) factory else factory.withTuning(tuning)
     if (componentSplit) {
         componentLpSolverOrNull(
             model,
             cancellation,
             null,
             { part, token, rowOnlyRows ->
-                factory.newGeneralSolver(
+                tunedFactory.newGeneralSolver(
                     part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
                 )
             },
             { parent, parts, solvers, isolated ->
-                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+                tunedFactory.newComponentSolver(
+                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+                )
             },
             maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
         )?.let { return it }
     }
-    return factory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
+    return tunedFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
 }
 
 // Never decomposes. `iterationLimit` and `workLimit` bound the dual solve, 0 leaving it to the engine; a truncated
