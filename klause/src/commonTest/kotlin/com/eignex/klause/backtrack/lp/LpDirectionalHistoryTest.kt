@@ -214,7 +214,7 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `reliable child preference seeks lower gains unless a child can reach the cutoff`() {
+    fun `reliable child preference seeks lower gains`() {
         for (cheaperUp in listOf(false, true)) {
             val history = LpDirectionalHistory({})
             history.branchAt(0, 10.0, VarRef.Bool(0), 0.75)
@@ -228,67 +228,6 @@ class LpDirectionalHistoryTest {
             history.record(10.0)
 
             assertEquals(cheaperUp, history.preferGainDirection(VarRef.Bool(0), 0.75))
-            assertEquals(cheaperUp, history.preferGainDirection(VarRef.Bool(0), 0.75, cutoff = 14.0))
-            assertEquals(!cheaperUp, history.preferGainDirection(VarRef.Bool(0), 0.75, cutoff = 12.0))
-            assertNull(history.preferGainDirection(VarRef.Bool(0), 0.75, cutoff = 10.0))
-        }
-    }
-
-    @Test
-    fun `collection prefers only a recent under observed direction`() {
-        for (firstUp in listOf(false, true)) {
-            val history = LpDirectionalHistory({}, maxAge = 4L)
-            val variable = VarRef.IntVar(0)
-            history.branchAt(0, 10.0, variable, 2.25)
-            assertNull(history.preferUnderObservedDirection(variable, 2.25))
-            repeat(2) {
-                history.observeChild(
-                    if (firstUp) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
-                    11.0,
-                )
-            }
-
-            assertFalse(history.hasCollectionHistory)
-            assertNull(history.preferUnderObservedDirection(variable, 2.25))
-            history.observeChild(if (firstUp) SearchDecision.IntAtMost(0, 2) else SearchDecision.IntAtLeast(0, 3), 11.0)
-
-            assertTrue(history.hasCollectionHistory)
-            assertEquals(!firstUp, history.preferUnderObservedDirection(variable, 2.25))
-            assertTrue(history.score(variable, 2.25).isNaN())
-            repeat(5) { history.beginNode(0) }
-            assertFalse(history.hasCollectionHistory)
-            assertNull(history.preferUnderObservedDirection(variable, 2.25))
-        }
-    }
-
-    @Test
-    fun `aging the opposite direction refreshes collection availability`() {
-        val history = LpDirectionalHistory({}, maxAge = 4L)
-        val variable = VarRef.Bool(0)
-        history.branchAt(0, 10.0, variable, 0.5)
-        history.observeChild(SearchDecision.Bool(1), 11.0)
-        repeat(2) { history.beginNode(1) }
-        for (decision in listOf(SearchDecision.Bool(1), SearchDecision.Bool(0), SearchDecision.Bool(0))) {
-            history.observeChild(decision, 11.0)
-        }
-
-        assertTrue(history.hasCollectionHistory)
-        assertFalse(history.hasReliableHistory)
-        assertEquals(false, history.preferUnderObservedDirection(variable, 0.5))
-    }
-
-    @Test
-    fun `zero observed gains keep ordinary child order`() {
-        for (up in listOf(false, true)) {
-            val history = LpDirectionalHistory({})
-            val variable = VarRef.Bool(0)
-            history.branchAt(0, 10.0, variable, 0.5)
-            repeat(2) {
-                history.observeChild(SearchDecision.Bool(if (up) 0 else 1), 10.0)
-            }
-            history.observeChild(SearchDecision.Bool(if (up) 1 else 0), 13.0)
-
-            assertNull(history.preferUnderObservedDirection(variable, 0.5))
         }
     }
 

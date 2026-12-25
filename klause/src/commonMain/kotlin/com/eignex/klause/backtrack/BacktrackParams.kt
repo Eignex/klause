@@ -263,8 +263,6 @@ data class BacktrackParams(
     val lpConfig: LpConfig? = null,
     /** Per-technique LP-relaxation plan; the default is all off. */
     val lpPlan: LpPlan = LpPlan(),
-    /** Use reliable, recent directional LP gains for finite branching; missing history keeps ordinary LP guidance. */
-    val lpDirectionalGains: Boolean = false,
     /** Entering-column policy for exactly zero-objective LP solves. */
     val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     /**
