@@ -111,3 +111,10 @@ internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
 // Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val TABLEAU_MIN_VIOLATION: Double = 1e-4
+
+// Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig.
+internal const val REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
+
+// Minimum pivot magnitude in projected float elimination when proposing open-direction dual pivots; smaller pivots
+// are skipped and fall back to rational vector reconstruction.
+internal const val OPEN_PIVOT_MIN_MAGNITUDE: Double = 1e-10

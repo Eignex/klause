@@ -188,7 +188,7 @@ internal class CliqueSeparationWork(
     private val cancellation: ExecutionControl,
     private val onWork: (Long) -> Unit,
 ) {
-    private var remaining = 1_000_000L
+    private var remaining = SEPARATOR_WORK_LIMIT
     private var pending = 0L
 
     fun visit(units: Int = 1) = visit(units.toLong())
@@ -197,7 +197,7 @@ internal class CliqueSeparationWork(
         if (units > remaining) throw CliqueSeparationStopped()
         remaining -= units
         pending += units
-        if (pending >= 256L) checkpoint()
+        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
     }
 
     fun checkpoint() {

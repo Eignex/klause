@@ -14,9 +14,9 @@ internal enum class EngineRefactorTrigger {
 }
 
 internal data class RefactorPolicyConfig(
-    val hardUpdateCap: Int = 64,
+    val hardUpdateCap: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
     val residualSampleInterval: Int = 8,
-    val relativeResidualTolerance: Double = 1e-8,
+    val relativeResidualTolerance: Double = REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
     val fillGrowthFactor: Double = 5.0,
     val solveWorkGrowthFactor: Double = 2.0,
     val minimumUpdatesForAdaptiveTrigger: Int = 8,

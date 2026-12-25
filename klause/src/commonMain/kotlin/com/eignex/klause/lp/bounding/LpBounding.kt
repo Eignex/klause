@@ -223,7 +223,7 @@ internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, PR
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
-internal class LpNogoodPool(private val cap: Int = 4096) {
+internal class LpNogoodPool(private val cap: Int = LP_NOGOOD_POOL_DEFAULT_CAP) {
     class Entry(val literals: IntArray, val registered: Boolean)
 
     private val seen = HashSet<String>()

@@ -32,7 +32,8 @@ internal class LpHints(
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : LpHintSink {
     private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
-    private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
+    private val collect = directionalGains &&
+        numIntVars.toLong() + numBoolVars <= DIRECTIONAL_HISTORY_MAX_CANDIDATES.toLong()
     private val history = LpDirectionalHistory(
         observe, charge = charge, integralityTolerance = integralityTolerance,
     )
@@ -94,7 +95,7 @@ internal class LpHints(
             passiveCollection?.clear()
             passiveState = null
         }
-        if (!collect || relaxation.colVarId.size > 8192) return
+        if (!collect || relaxation.colVarId.size > DIRECTIONAL_HISTORY_MAX_CANDIDATES) return
         val state = relaxation.model.exactState ?: return
         charge(5L)
         val difference = scopeDifference(relaxation, state)

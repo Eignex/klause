@@ -21,11 +21,11 @@ internal enum class LpEffort {
 internal class LpEffortLadder(
     private val top: LpEffort,
     private val warmup: Int = LADDER_WARMUP,
-    private val window: Int = 64,
+    private val window: Int = LADDER_WINDOW,
     private val minWindowPrunes: Int = 1,
     private val cutCostWeight: Int = LADDER_CUT_COST_WEIGHT,
     private val reprobeBase: Int = LADDER_REPROBE_BASE,
-    private val reprobeMax: Int = 8192,
+    private val reprobeMax: Int = LADDER_REPROBE_MAX,
 ) {
     private val rungs = LpEffort.entries
     private var ceiling = top

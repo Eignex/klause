@@ -308,7 +308,7 @@ private class BasisDualRun(
     private fun selectOpenPivots(group: List<Int>, selected: List<Int>): List<Int>? {
         if (selected.isEmpty()) return emptyList()
         val cells = selected.size.toLong() * group.size
-        if (cells > minOf(meter.limits.maxEntries, 16384)) return null
+        if (cells > minOf(meter.limits.maxEntries, OPEN_PIVOT_MAX_CELLS)) return null
         meter.step(cells + a.m)
         meter.storage(128L + cells * 8L + a.m * 4L + selected.size * 80L + group.size)
         val local = IntArray(a.m) { -1 }
@@ -339,7 +339,7 @@ private class BasisDualRun(
         for (index in selected.indices) {
             var pivotRow = -1
             var pivotColumn = -1
-            var largest = 1e-10
+            var largest = OPEN_PIVOT_MIN_MAGNITUDE
             for (row in index until selected.size) {
                 for (column in group.indices) {
                     meter.step()

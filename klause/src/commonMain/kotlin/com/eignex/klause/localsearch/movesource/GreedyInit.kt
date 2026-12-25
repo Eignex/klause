@@ -75,7 +75,7 @@ class GreedyInit {
             val d = state.rootDomains[intId]
             val cur = state.assignment.intValue(intId)
             if (d.isFixed) return
-            val maxTries = 16
+            val maxTries = GREEDY_INIT_MAX_TRIES
             var bestCost = state.cost
             var bestVal = cur
             val few = d.spanOrNull(maxTries.toLong())

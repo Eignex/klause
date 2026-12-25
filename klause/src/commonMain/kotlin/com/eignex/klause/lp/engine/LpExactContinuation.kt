@@ -389,7 +389,8 @@ private fun selectContinuation(
                 budget.step()
                 if (premises != null) size += premises.vars.size.toLong() * 3L + premises.boolLits.size
             }
-            budget.step(minOf(size, 4096L) * 4L, minOf(size, 4096L) * 64L)
+            val capped = minOf(size, MAX_EXACT_STATE_KEY_VALUES)
+            budget.step(capped * 4L, capped * 64L)
             exactLpStateKey(model)
         } else {
             null
