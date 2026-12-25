@@ -14,7 +14,7 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start optimizes an upper open column capped by rows`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
+        val x = builder.addFreeVar(0, null, cost = -1)
         val y = builder.addVar(0, 10)
         builder.addRow(intArrayOf(y), longArrayOf(1), Relation.GE, 1)
         builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 3)
@@ -31,8 +31,8 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start retains a recession direction for an improving upper open column`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
         builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 1)
         val model = builder.build(Sense.MINIMIZE)
 
@@ -51,7 +51,7 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start refutes contradictory rows over an improving upper open column`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
+        val x = builder.addFreeVar(0, null, cost = -1)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 14)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
         val model = builder.build(Sense.MINIMIZE)
@@ -68,7 +68,7 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start accounts for a costed logical in its reduced costs`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0)
+        val x = builder.addFreeVar(0, null)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
         val authority = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         val objective = authority.objective.withCosts(listOf(ExactLpNumber.of(0L), ExactLpNumber.of(1L)))
@@ -84,8 +84,8 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start repairs feasibility through an upper open column with a small phase one price`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 2)
         builder.addRow(intArrayOf(x, y), longArrayOf(20_000_000, -1), Relation.LE, 20_000_000)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 3)
@@ -104,7 +104,7 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start withholds the objective bound when feasibility repair exhausts the pivot budget`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
+        val x = builder.addFreeVar(0, null, cost = -1)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 1)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
         val model = builder.build(Sense.MINIMIZE)
@@ -120,7 +120,7 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start can await more iterations between feasibility repair and optimization`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
+        val x = builder.addFreeVar(0, null, cost = -1)
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
         val model = builder.build(Sense.MINIMIZE)
 
@@ -138,8 +138,8 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start declines a refutation with a small eligible feasibility pivot`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
         builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.GE, 2)
         builder.addRealRow(intArrayOf(x, y), doubleArrayOf(2.0, -2.00000005), Relation.LE, 2.0)
         val model = builder.build(Sense.MINIMIZE)
@@ -156,8 +156,8 @@ class RevisedSimplexTest {
     @Test
     fun `a cold start declines a recession direction that violates a nearly parallel row`() {
         val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
         builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 0)
         builder.addRealRow(intArrayOf(x, y), doubleArrayOf(-0.99999995, 1.0), Relation.LE, 1.0)
         val model = builder.build(Sense.MINIMIZE)

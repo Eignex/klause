@@ -572,7 +572,7 @@ class LpExplanationTest {
         session.implyIntAtMost(0, 3L)
         val model = LpBuilder().apply {
             val x = addVar(0L, 3L, cost = 1L)
-            val z = addOpenAboveVar(0L, cost = -1L)
+            val z = addFreeVar(0L, null, cost = -1L)
             addRow(intArrayOf(z, x), longArrayOf(1L, -1L), Relation.LE, 2L)
         }.build(Sense.MINIMIZE)
         model.rowGlobal[0] = global

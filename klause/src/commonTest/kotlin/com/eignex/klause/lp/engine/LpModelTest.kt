@@ -53,7 +53,7 @@ class LpModelTest {
         val builder = LpBuilder().apply {
             addVar(2L, 5L)
             addFreeVar(null, 7L)
-            addOpenAboveVar(-3L)
+            addFreeVar(-3L, null)
             addRealVar(0.1, 0.3)
             addRealVar(null, null)
         }

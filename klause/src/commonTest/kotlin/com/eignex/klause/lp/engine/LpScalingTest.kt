@@ -42,11 +42,10 @@ class LpScalingTest {
         val scaledDual = -0.75
         assertEquals(scaledDual * 2.0.pow(view.rowExponents[0]), view.sourceDual(0, scaledDual), 0.0)
         val scaledDirection = DoubleArray(model.numVars) { it + 0.5 }
-        val sourceDirection = view.sourceDirection(scaledDirection)
         for (column in scaledDirection.indices) {
             assertEquals(
                 scaledDirection[column] * 2.0.pow(view.columnExponents[column]),
-                sourceDirection[column],
+                view.sourceCoordinate(column, scaledDirection[column]),
                 0.0,
             )
         }

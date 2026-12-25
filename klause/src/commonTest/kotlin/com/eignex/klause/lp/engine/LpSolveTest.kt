@@ -553,7 +553,7 @@ class LpSolveTest {
 
     @Test
     fun `objective replacement should release a retained bound for unboundedness`() {
-        val model = LpBuilder().apply { addOpenAboveVar(0L) }.build(Sense.MINIMIZE)
+        val model = LpBuilder().apply { addFreeVar(0L, null) }.build(Sense.MINIMIZE)
         val cache = LpCounterResults()
         val first = solveAndCertify(model, counterResults = cache)
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, first.verdict)

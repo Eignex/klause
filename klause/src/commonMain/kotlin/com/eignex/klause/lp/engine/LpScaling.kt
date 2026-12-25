@@ -128,11 +128,6 @@ internal class LpScalingView private constructor(
         return true
     }
 
-    fun sourceDirection(scaled: DoubleArray): DoubleArray {
-        require(scaled.size == numVars)
-        return DoubleArray(numVars) { sourceCoordinate(it, scaled[it]) }
-    }
-
     fun refreshWorkBound(next: LpModel): Long {
         val changes = next.exactState?.projectedScalarChanges(source, next)
         if (changes != null) {

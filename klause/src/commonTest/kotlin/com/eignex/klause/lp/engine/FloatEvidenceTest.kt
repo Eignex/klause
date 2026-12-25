@@ -164,7 +164,7 @@ class FloatEvidenceTest {
     fun `a float ray should refute an open column that cancels exactly`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
-            val z = addOpenAboveVar(0L)
+            val z = addFreeVar(0L, null)
             addRow(intArrayOf(z, x), longArrayOf(3L, 1L), Relation.EQ, 9L)
             addRow(intArrayOf(z), longArrayOf(3L), Relation.EQ, 6L)
         }.build(Sense.MINIMIZE)
@@ -187,7 +187,7 @@ class FloatEvidenceTest {
     fun `a float farkas ray should not drop an open column it meets`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
-            val z = addOpenAboveVar(0L)
+            val z = addFreeVar(0L, null)
             addRow(intArrayOf(x, z), longArrayOf(1L, 1L), Relation.GE, 1_000_000_000L)
             addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
         }.build(Sense.MINIMIZE)
@@ -211,7 +211,7 @@ class FloatEvidenceTest {
     @Test
     fun `an integral farkas ray should be checked at the finite side its exact combination meets`() {
         val source = assertNotNull(singleRowLp(longArrayOf(1L), Relation.GE, -2_000_000L) {
-            addOpenAboveVar(-1_000_000L)
+            addFreeVar(-1_000_000L, null)
         }.authoritativeModel())
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
@@ -327,7 +327,7 @@ class FloatEvidenceTest {
     // z - x >= 1 and z <= 0 for a binary x and an open z of at least 0.
     private fun refutedOpenColumnModel() = LpBuilder().apply {
         val x = addVar(0L, 1L)
-        val z = addOpenAboveVar(0L)
+        val z = addFreeVar(0L, null)
         addRow(intArrayOf(z, x), longArrayOf(1L, -1L), Relation.GE, 1L)
         addRow(intArrayOf(z), longArrayOf(1L), Relation.LE, 0L)
     }.build(Sense.MINIMIZE)
@@ -335,7 +335,7 @@ class FloatEvidenceTest {
     // min x over z - u = 1e8 with z open above and u in [0, 1e8]: the row bounds z by 2e8 through u's upper side.
     private fun openColumnModel() = LpBuilder().apply {
         addVar(0L, 10L, cost = 1L)
-        val z = addOpenAboveVar(0L)
+        val z = addFreeVar(0L, null)
         val u = addVar(0L, 100_000_000L)
         addRow(intArrayOf(z, u), longArrayOf(1L, -1L), Relation.EQ, 100_000_000L)
     }.build(Sense.MINIMIZE)

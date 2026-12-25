@@ -77,6 +77,6 @@ class ExactLpModelTest {
             0L, listOf(variable to one, variable to one), one, exactColumn(),
         )
 
-        assertFailsWith<IllegalArgumentException> { base.appendScopedRow(appended) }
+        assertFailsWith<IllegalArgumentException> { base.appendScopedRows(emptyList(), listOf(appended)) }
     }
 }
