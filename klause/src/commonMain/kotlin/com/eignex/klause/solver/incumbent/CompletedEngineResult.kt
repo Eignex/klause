@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.incumbent
 
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.result.MinimizeResult
@@ -34,16 +33,14 @@ internal sealed interface CompletedEngineResult {
     class Minimize(
         override val scope: SourceScope?,
         result: MinimizeResult,
-        val cutoff: SourceClaim.Bound? = null,
         override val invocation: EngineInvocation? = null,
         val executionCutoff: Double? = null,
     ) : CompletedEngineResult {
         private val capturedResult = snapshot(result)
         val result: MinimizeResult get() = snapshot(capturedResult)
         constructor(
-            invocation: EngineInvocation, result: MinimizeResult,
-            executionCutoff: Double? = null, cutoff: SourceClaim.Bound? = null,
-        ) : this(invocation.scope, result, cutoff, invocation, executionCutoff)
+            invocation: EngineInvocation, result: MinimizeResult, executionCutoff: Double? = null,
+        ) : this(invocation.scope, result, invocation, executionCutoff)
 
         init {
             require(scope != null || invocation != null) { "completion requires an actual invocation binding" }
@@ -61,9 +58,9 @@ internal sealed interface CompletedEngineResult {
             EvidenceKind.Unbounded -> result is MinimizeResult.Unbounded
             EvidenceKind.Bound -> when (val actual = capturedResult) {
                 is MinimizeResult.Optimal -> true
-                is MinimizeResult.BestFound -> (cutoff != null || executionCutoff != null) &&
+                is MinimizeResult.BestFound -> executionCutoff != null &&
                     actual.reason == TerminationReason.SearchExhausted
-                is MinimizeResult.Unknown -> (cutoff != null || executionCutoff != null) &&
+                is MinimizeResult.Unknown -> executionCutoff != null &&
                     actual.reason == TerminationReason.SearchExhausted
                 else -> false
             }
