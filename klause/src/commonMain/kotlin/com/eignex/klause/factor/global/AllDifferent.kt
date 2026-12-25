@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.OptPresence
 import com.eignex.klause.factor.OptionalFactor
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
@@ -346,6 +346,6 @@ class AllDifferent private constructor(
             )
         }
         is AllDifferentStorage.Variables ->
-            MixedVars(spanInts = storage.vars, boolVars = OptPresence.presenceVarIds(storage.presents))
+            MixedVars(spanInts = storage.vars, boolVars = storage.presents.litVars())
     }
 }
