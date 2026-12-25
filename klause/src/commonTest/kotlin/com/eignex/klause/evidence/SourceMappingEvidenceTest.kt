@@ -154,13 +154,9 @@ class SourceMappingEvidenceTest {
     fun `mapped alternatives should not renew an exhausted work budget`() {
         val mapping = mappedRefutations(unavailable, proof)
 
-        val projected = mapping.project(
-            SourceClaim.Refutation,
-            context,
-            workBudget(3L),
-        )
+        val checked = mapping.verify(SourceClaim.Refutation, context, workBudget(3L))
 
-        assertIs<SourceDerivation.Unavailable>(projected.derivation)
+        assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
 
     @Test
