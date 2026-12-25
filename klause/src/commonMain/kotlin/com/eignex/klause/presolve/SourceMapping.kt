@@ -40,8 +40,6 @@ internal class SourceMapping(
     private val capturedChain = chain.toList()
     val stages: List<SourceMapping> get() = capturedChain.ifEmpty { listOf(this) }.toList()
 
-    val capturedJustifications: List<SourceTransformation> get() = stages.mapNotNull { it.justification }
-
     fun reconstructFrom(model: Problem, sample: Sample): Sample {
         require(model === target) { "reconstruction belongs to a different reduced model" }
         require(sample.numBoolVars == target.numBoolVars && sample.numIntVars == target.numIntVars) {

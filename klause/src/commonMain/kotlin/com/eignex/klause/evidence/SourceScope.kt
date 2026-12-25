@@ -69,7 +69,6 @@ class SourceCondition(
     /** Inclusive numeric upper bounds, including exact pins. */
     val upper: Map<SourceCoordinate, BigFraction> get() = capturedUpper.toMap()
 
-    internal val hasNumericBounds: Boolean get() = capturedLower.isNotEmpty() || capturedUpper.isNotEmpty()
     internal val coordinateRestrictionCount: Long get() =
         capturedBools.size.toLong() + capturedLower.size + capturedUpper.size
 

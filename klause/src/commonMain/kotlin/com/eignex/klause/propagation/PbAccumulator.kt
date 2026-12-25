@@ -305,46 +305,6 @@ internal class PbAccumulator(initialVars: Int = 0) {
         rhs = rhsValue
     }
 
-    // Loads `Σ weights(k)·vars(k) ≤ bound` directly as `Σ (−weights(k))·vars(k) ≥ −bound` without allocation.
-    fun loadCutoffLe(vars: IntArray, weights: LongArray, bound: Long): Boolean {
-        budget?.spend(work = vars.size.toLong())
-        if (bound == Long.MIN_VALUE) {
-            return loadCutoffLeWide(vars, weights, bigIntOf(bound))
-        }
-        clear()
-        compactRhs = -bound
-        for (i in vars.indices) {
-            val w = weights[i]
-            if (w == Long.MIN_VALUE) {
-                return loadCutoffLeWide(vars, weights, bigIntOf(bound))
-            }
-            val signed = -w
-            val v = vars[i]
-            ensureCompactCapacity(v)
-            val prev = compactCoef[v]
-            val next = addExactOrNull(prev, signed)
-            if (next == null || !putCompact(v, next)) {
-                return loadCutoffLeWide(vars, weights, bigIntOf(bound))
-            }
-        }
-        if (addExactOrNull(compactRhs, compactNegativeSum) == null) promoteToWide()
-        return true
-    }
-
-    fun loadCutoffLeWide(vars: IntArray, weights: LongArray, bound: BigInt): Boolean {
-        budget?.spend(work = vars.size.toLong(), bytes = vars.size.toLong() * 40L)
-        clear()
-        wideMode = true
-        rhs = -bound
-        for (i in vars.indices) {
-            val v = vars[i]
-            val signed = -bigIntOf(weights[i])
-            budget?.scalar(coefOf(v), signed)
-            putWide(v, coefOf(v) + signed)
-        }
-        return true
-    }
-
     private inline fun loadLongPb(size: Int, literals: IntArray, geBound: Long, weight: (Int) -> Long): Boolean {
         budget?.spend(work = size.toLong())
         if (geBound == Long.MIN_VALUE) {

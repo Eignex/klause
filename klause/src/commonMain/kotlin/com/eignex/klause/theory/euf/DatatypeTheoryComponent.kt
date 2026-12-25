@@ -330,8 +330,6 @@ class DatatypeTheoryComponent(
         return DatatypeModelSnapshot(repCtor, selectorApps.toList())
     }
 
-    internal fun constructorSpecs(sortId: Int): List<DatatypeConstructorSpec>? = sorts[sortId]?.constructors
-
     override fun check(context: SearchContext): ComponentCheck {
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)

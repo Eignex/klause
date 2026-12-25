@@ -3,7 +3,6 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -184,8 +183,6 @@ data class SmtArraySelectEntry(
 class SmtTermModel internal constructor(
     private val boolValues: BooleanArray,
     private val termBoolLiteral: IntArray,
-    private val intValues: Array<BigInt?>,
-    private val realValues: Array<BigFraction?>,
     private val termCcNode: IntArray,
     private val termAffineEvaluator: (Int) -> BigFraction?,
     private val congruence: CongruenceModel,
@@ -261,14 +258,9 @@ class SmtTermModel internal constructor(
         is SmtTermSort.Datatype -> datatypeValue(term)
     }
 
-    internal fun datatypeValueForRep(representative: Int): SmtTermValue.Datatype? = datatypeRepValues[representative]
-
     /** Recorded ground applications `(arguments -> result)` of uninterpreted [symbol]. */
     fun functionApplications(symbol: SmtFunctionSymbol): List<Pair<List<SmtTerm>, SmtTerm>> =
         functionApps[symbol.id].orEmpty()
-
-    internal fun rawIntVarValue(varId: Int): BigInt = intValues.getOrNull(varId) ?: BIG_ZERO
-    internal fun rawRealVarValue(varId: Int): BigFraction = realValues.getOrNull(varId) ?: BigFraction.ZERO
 }
 
 /** Verdict returned by [SmtTermSession.checkSat]. */

@@ -75,9 +75,6 @@ internal class CongruenceClosure {
         return id
     }
 
-    fun isApp(node: Int): Boolean = left[node] >= 0
-    fun leftOf(node: Int): Int = left[node]
-    fun rightOf(node: Int): Int = right[node]
     fun find(node: Int): Int = rep[node]
     fun areEqual(a: Int, b: Int): Boolean = rep[a] == rep[b]
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]

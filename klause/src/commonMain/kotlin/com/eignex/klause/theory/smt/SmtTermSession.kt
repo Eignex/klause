@@ -1240,8 +1240,6 @@ class SmtTermSession(
         return SmtTermModel(
             boolValues = boolVals,
             termBoolLiteral = termBoolLit.toIntArray(),
-            intValues = intVals,
-            realValues = realVals,
             termCcNode = termCcNode.toIntArray(),
             termAffineEvaluator = evalAffine,
             congruence = ccSnap,
