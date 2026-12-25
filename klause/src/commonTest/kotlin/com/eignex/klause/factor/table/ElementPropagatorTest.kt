@@ -399,19 +399,7 @@ class ElementPropagatorTest {
         val minReason = state.reasonOf(minLazy)!!
         val maxReason = state.reasonOf(maxLazy)!!
         for (reason in listOf(minReason, maxReason)) {
-            for (lit in reason) {
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                val v = state.atoms.intVar[atom]
-                val threshold = state.atoms.threshold[atom]
-                val positive = Lit.isPositive(lit)
-                val d = atDeduction[v]
-                val falsified = when (state.atoms.kind[atom]) {
-                    AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
-                    AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
-                    AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
-                }
-                assertTrue(falsified, "literal $lit was not falsified at the deduction boundary")
-            }
+            assertFalsifiedAt(atDeduction, problem, state, reason)
         }
         val belowWitness = Sample(BooleanArray(0), longArrayOf(0L, 39L, 39L, 50L))
         assertTrue(minReason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, belowWitness) })
@@ -444,6 +432,18 @@ class ElementPropagatorTest {
         check(state.excludeIntValue(2, 2L))
 
         val reason = state.reasonOf(idxLazy)!!
+        assertFalsifiedAt(atDeduction, problem, state, reason)
+        val overlapAt2 = Sample(BooleanArray(0), longArrayOf(0L, 2L, 2L, 1L))
+        assertTrue(reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, overlapAt2) })
+    }
+
+    // Every cited literal must already be falsified by the domains that held at the deduction boundary.
+    private fun assertFalsifiedAt(
+        atDeduction: Array<IntDomain>,
+        problem: Problem,
+        state: PropagationState,
+        reason: IntArray,
+    ) {
         for (lit in reason) {
             val atom = Lit.variable(lit) - problem.numBoolVars
             val v = state.atoms.intVar[atom]
@@ -457,8 +457,6 @@ class ElementPropagatorTest {
             }
             assertTrue(falsified, "literal $lit was not falsified at the deduction boundary")
         }
-        val overlapAt2 = Sample(BooleanArray(0), longArrayOf(0L, 2L, 2L, 1L))
-        assertTrue(reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, overlapAt2) })
     }
 
     private fun assertHistoricalReasonSound(
@@ -469,20 +467,7 @@ class ElementPropagatorTest {
         reason: IntArray,
         excludedResults: LongArray,
     ) {
-        // Every cited literal must already be falsified by the domains that held at the deduction boundary.
-        for (lit in reason) {
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            val v = state.atoms.intVar[atom]
-            val threshold = state.atoms.threshold[atom]
-            val positive = Lit.isPositive(lit)
-            val d = atDeduction[v]
-            val falsifiedAtBoundary = when (state.atoms.kind[atom]) {
-                AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
-                AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
-                AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
-            }
-            assertTrue(falsifiedAtBoundary, "literal $lit was not falsified at the deduction boundary")
-        }
+        assertFalsifiedAt(atDeduction, problem, state, reason)
         // One representative assignment per root index position and excluded value: all other variables sit inside
         // atDeduction so only literals ruling out idx = iv or arr[pos] = excludedResult can satisfy the clause.
         val idxRoot = state.rootDomains[element.idx]

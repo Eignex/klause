@@ -37,6 +37,22 @@ class NumericalPolynomialExecutionTest {
     private fun rationalDouble(value: SourceValue): Double =
         assertIs<SourceValue.Rational>(value).value.toDouble()
 
+    private fun optimization(mps: String) = prepareSource(
+        SourceAttachment(Mps.parse(mps), ProblemSettings()),
+        ExecutionOperation.OPTIMIZE,
+        FiniteEngine.FIXED,
+    )
+
+    private fun assertOptimumFour(mps: String) {
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(optimization(mps), presolveConfig = PresolveConfig.DEFAULT),
+        )
+
+        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
+        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
+        assertNotNull(result.linearSource?.incumbent)
+    }
+
     @Test
     fun `numerical qp presolve removes redundant linear rows before spatial bnb and preserves checked optimum`() {
         val mps = """
@@ -75,11 +91,7 @@ class NumericalPolynomialExecutionTest {
              X3 X3 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
+        val invocation = optimization(mps)
         val route = assertIs<SourceProblemRoute.Polynomial>(invocation.route)
         val quad = requireNotNull(invocation.linearSource)
         val model = route.request.resolvedModel().source
@@ -164,11 +176,7 @@ class NumericalPolynomialExecutionTest {
              X1 X1 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
+        val invocation = optimization(mps)
         val route = assertIs<SourceProblemRoute.Polynomial>(invocation.route)
         val prepared = route.request.prepareSource(
             PresolveConfig.DEFAULT,
@@ -213,19 +221,8 @@ class NumericalPolynomialExecutionTest {
              X X 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
 
-        val result = SourceSetup.execute(
-            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
-        )
-
-        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
-        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
-        assertNotNull(result.linearSource?.incumbent)
+        assertOptimumFour(mps)
     }
 
     @Test
@@ -258,19 +255,8 @@ class NumericalPolynomialExecutionTest {
              Z Z 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
 
-        val result = SourceSetup.execute(
-            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
-        )
-
-        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
-        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
-        assertNotNull(result.linearSource?.incumbent)
+        assertOptimumFour(mps)
     }
 
     @Test
@@ -303,19 +289,8 @@ class NumericalPolynomialExecutionTest {
              Z Z 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
 
-        val result = SourceSetup.execute(
-            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
-        )
-
-        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
-        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
-        assertNotNull(result.linearSource?.incumbent)
+        assertOptimumFour(mps)
     }
 
     @Test
@@ -344,11 +319,7 @@ class NumericalPolynomialExecutionTest {
              X X 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
+        val invocation = optimization(mps)
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 2L))),
@@ -390,11 +361,7 @@ class NumericalPolynomialExecutionTest {
              X X 2.0
             ENDATA
         """.trimIndent()
-        val invocation = prepareSource(
-            SourceAttachment(Mps.parse(mps), ProblemSettings()),
-            ExecutionOperation.OPTIMIZE,
-            FiniteEngine.FIXED,
-        )
+        val invocation = optimization(mps)
         val model = assertIs<SourceProblemRoute.Polynomial>(invocation.route).request.resolvedModel().source
 
         assertTrue(model.numRealVars >= 1)
