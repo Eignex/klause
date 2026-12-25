@@ -6,6 +6,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.util.numbers.BigFraction
@@ -119,11 +120,8 @@ internal fun minimizingSampleExchange(
             }
         },
         verifier = CandidateVerifier { candidate ->
-            when (val result = admission.verify(Candidate(candidate.assignment, candidate.objective.display))) {
-                is Verification.Accepted -> Verification.Accepted(candidate)
-                is Verification.Rejected -> result
-                is Verification.Indeterminate -> result
-            }
+            admission.verify(Candidate(candidate.assignment, candidate.objective.display)).refusal()
+                ?: Verification.Accepted(candidate)
         },
     )
 }

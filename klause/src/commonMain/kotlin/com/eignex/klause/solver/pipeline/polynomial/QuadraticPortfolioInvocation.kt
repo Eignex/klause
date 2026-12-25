@@ -30,6 +30,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.evaluateExact
@@ -119,14 +120,10 @@ internal class QuadraticPortfolioInvocation(
                 val publication = sample.witnessCertificate?.quadraticPublication
                 if (publication == null) {
                     Verification.Indeterminate("quadratic witness has no actual source publication")
-                } else when (val checked = witness(
+                } else witness(
                     QuadraticIncumbent(sample, publication.incumbent.value),
                     AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
-                )) {
-                    SourceEvidenceCheck.Checked -> Verification.Accepted(candidate)
-                    is SourceEvidenceCheck.Rejected -> Verification.Rejected(checked.reason)
-                    is SourceEvidenceCheck.Unavailable -> Verification.Indeterminate(checked.reason)
-                }
+                ).refusal() ?: Verification.Accepted(candidate)
             })) { PortfolioInvocationPolicy(shares = completeShares(it, 0.5)) }
         val scalar = invocation.use {
             it.minimize(native.polynomial, null, incumbents,
@@ -263,13 +260,7 @@ internal class QuadraticPortfolioInvocation(
         ) {
             return Verification.Rejected("quadratic terminal has no authority for this source objective")
         }
-        if (point == null) return null
-        when (val checked = witness(point, terminalArithmetic)) {
-            SourceEvidenceCheck.Checked -> Unit
-            is SourceEvidenceCheck.Rejected -> return Verification.Rejected(checked.reason)
-            is SourceEvidenceCheck.Unavailable -> return Verification.Indeterminate(checked.reason)
-        }
-        return null
+        return if (point == null) null else witness(point, terminalArithmetic).refusal()
     }
 
     private fun witness(point: QuadraticIncumbent, arithmetic: AlgebraicArithmetic): SourceEvidenceCheck {
