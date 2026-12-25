@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.exactSourceObjective
 import com.eignex.klause.lp.bounding.LpEngine
@@ -50,6 +51,7 @@ internal fun LpEngine.lbTreeSearch(
     toleranceCheck: ((Sample) -> Boolean)? = null,
     complete: ((Sample, ExecutionControl, Long) -> LeafRealResult)? = null,
     nodeBudget: NodeBudget? = null,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): LpTreeSeed? {
     if (lpRelaxer == null || cancellation() || params.cancellation()) return null
     for (variable in 0 until problem.numIntVars) {
@@ -155,10 +157,10 @@ internal fun LpEngine.lbTreeSearch(
                     override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
                         split = null
                         targets = emptyMap()
-                        if (expansions++ >= LB_TREE_BUDGET) return SearchNodeDisposition.Indeterminate
+                        if (expansions++ >= tuning.lbTreeBudget) return SearchNodeDisposition.Indeterminate
                         val relaxation = dive.nodeRelaxation(relaxer, session)
                             ?: return SearchNodeDisposition.Indeterminate
-                        val node = dive.solveRootNode(dive, relaxation.model, token, expansions == 1)
+                        val node = dive.solveRootNode(dive, relaxation.model, token, expansions == 1, tuning)
                         val model = node.model
                         val result = node.float
                         val lower = result?.let { candidate ->
@@ -209,7 +211,7 @@ internal fun LpEngine.lbTreeSearch(
                         return SearchNodeDisposition.Expand
                     }
                 }
-                val decisions = minOf(LB_TREE_BUDGET, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+                val decisions = minOf(tuning.lbTreeBudget, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
                 val run = shared.openRun(
                     problem.numBoolVars,
                     SearchSolveParams(maxDecisions = decisions),
@@ -253,6 +255,7 @@ internal fun LpEngine.solveRootNode(
     original: LpModel,
     token: ExecutionControl,
     root: Boolean,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): LpRootNodeResult {
     val parentWork = dive.nodeQueryWorkBudget() ?: dive.nodeWorkBudget()
     val model = original
@@ -265,7 +268,7 @@ internal fun LpEngine.solveRootNode(
             if (token()) return@solveRootNodeWithCrash null
             if (root) {
                 if (parentWork <= 1L) return@solveRootNodeWithCrash null
-                val crash = rootCrashBasis(model, token, parentWork)
+                val crash = rootCrashBasis(model, token, parentWork, tuning.rootCrashWorkLimit)
                 dive.noteNodeOverhead(crash.metrics.workOps)
                 basis = crash.basis
             }
@@ -294,8 +297,12 @@ internal fun LpEngine.solveRootNode(
     return LpRootNodeResult(model, attempt?.second)
 }
 
-internal fun rootCrashBasis(model: LpModel, token: ExecutionControl, nodeWorkLimit: Long): CrashBasisAttempt =
-    triangularCrashBasis(model, token, rootCrashWorkLimit(nodeWorkLimit))
+internal fun rootCrashBasis(
+    model: LpModel,
+    token: ExecutionControl,
+    nodeWorkLimit: Long,
+    crashWorkCap: Long = BacktrackTuning.DEFAULT.rootCrashWorkLimit,
+): CrashBasisAttempt = triangularCrashBasis(model, token, rootCrashWorkLimit(nodeWorkLimit, crashWorkCap))
 
 internal fun solveRootNodeWithCrash(
     crash: CrashBasisAttempt?,
@@ -336,10 +343,13 @@ internal fun LpEngine.solveRootNodeWithCrash(
     additionalMetrics,
 )
 
-internal fun rootCrashWorkLimit(nodeWorkLimit: Long): Long = if (nodeWorkLimit == 0L) {
-    ROOT_CRASH_WORK_LIMIT
+internal fun rootCrashWorkLimit(
+    nodeWorkLimit: Long,
+    crashWorkCap: Long = BacktrackTuning.DEFAULT.rootCrashWorkLimit,
+): Long = if (nodeWorkLimit == 0L) {
+    crashWorkCap
 } else {
-    maxOf(1L, minOf(nodeWorkLimit / 8L, ROOT_CRASH_WORK_LIMIT))
+    maxOf(1L, minOf(nodeWorkLimit / 8L, crashWorkCap))
 }
 
 private val CRASH_WORK_ONLY_SOLVER = object : LpSolver {

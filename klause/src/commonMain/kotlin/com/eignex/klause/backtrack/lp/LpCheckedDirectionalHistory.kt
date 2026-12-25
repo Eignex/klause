@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -10,6 +11,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -18,11 +20,12 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
     private val committed: () -> Unit,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
     private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
 
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val history = LpDirectionalHistory(::report, charge = charge, tuning = tuning)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
@@ -164,7 +167,7 @@ internal class LpCheckedDirectionalHistory(
             return null
         }
         val scan = 8L * current.colVarId.size
-        if (probeAllowance(engine) - scan < CHECKED_HISTORY_MIN_WORK + CHECKED_HISTORY_TARGET_WORK) {
+        if (probeAllowance(engine) - scan < saturatedAdd(tuning.checkedHistoryMinWork, CHECKED_HISTORY_TARGET_WORK)) {
             report("VARIABLE_INIT_BUDGET")
             return null
         }
@@ -276,7 +279,7 @@ internal class LpCheckedDirectionalHistory(
         val anchor = state.boundSnapshotIdentity
         if (initializedParent === anchor || engine.params.cancellation()) return
         val allowance = probeAllowance(engine) - CHECKED_HISTORY_TARGET_WORK
-        if (allowance < CHECKED_HISTORY_MIN_WORK) {
+        if (allowance < tuning.checkedHistoryMinWork) {
             report("PROBE_BUDGET")
             return
         }
@@ -383,8 +386,9 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
-        val earned = ((engine.totalSolveWork() - probeWork) / CHECKED_HISTORY_WORK_SHARE - probeWork).coerceAtLeast(0L)
-        return minOf(earned, engine.numericalBranchProbeAllowance(), CHECKED_HISTORY_MAX_WORK)
+        val earned = ((engine.totalSolveWork() - probeWork) / tuning.checkedHistoryWorkShare - probeWork)
+            .coerceAtLeast(0L)
+        return minOf(earned, engine.numericalBranchProbeAllowance(), tuning.checkedHistoryMaxWork)
     }
 
     fun finishNode() = history.finishNode()

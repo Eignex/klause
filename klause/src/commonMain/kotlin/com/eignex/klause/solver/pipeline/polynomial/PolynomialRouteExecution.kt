@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
@@ -56,6 +57,7 @@ internal fun executePolynomialRoute(
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -97,13 +99,16 @@ internal fun executePolynomialRoute(
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
-            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning,
+            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning, backtrackTuning,
         )
         affine != null -> OpenTheoryPipeline.optimize(
-            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning,
+            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning, backtrackTuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(prepared, params, engine, cores, bnbTuning, localSearchTuning), source?.stats,
+            executePolynomialWithBlocks(
+                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning,
+            ),
+            source?.stats,
         )
     }
     return PolynomialRouteExecution.Optimization(optimization, source?.stats)

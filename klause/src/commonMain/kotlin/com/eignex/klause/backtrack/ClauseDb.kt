@@ -79,7 +79,10 @@ internal fun forgetWindow(
 }
 
 // Retaining the batch prevents repeated attachments when retirement must wait for another slice.
-internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
+internal class VivificationPass(
+    startCursor: Int = 0,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
     override val spending = InprocessingSpending(InprocessingKind.Vivification)
     var cursor = startCursor
@@ -118,13 +121,14 @@ internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
         if (preparing) {
             var examined = 0
             var literalsVisited = 0
+            val literalLimit = tuning.rootLiteralLimit
             while (examined++ < minOf(params.vivifyBatch.coerceAtLeast(1), count)) {
-                if (literalsVisited >= ROOT_LITERAL_LIMIT || !budget.visit()) break
+                if (literalsVisited >= literalLimit || !budget.visit()) break
                 val index = cursor
                 cursor = (cursor + 1) % count
                 budget.note("Candidates")
                 val literals = session.rootClauseLiterals(session.problem.numFactors + index,
-                    ROOT_LITERAL_LIMIT - literalsVisited) ?: continue
+                    literalLimit - literalsVisited) ?: continue
                 budget.charge(literals.size)
                 literalsVisited += literals.size
                 if (literals.size < 3) continue
@@ -147,7 +151,8 @@ internal fun vivify(
     params: BacktrackParams,
     startCursor: Int,
     stats: SearchStatsSink? = null,
-): Int = VivificationPass(startCursor).also { it.run(session, params, stats) }.cursor
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+): Int = VivificationPass(startCursor, tuning).also { it.run(session, params, stats) }.cursor
 
 private fun vivifyClause(
     session: PropagationSession,

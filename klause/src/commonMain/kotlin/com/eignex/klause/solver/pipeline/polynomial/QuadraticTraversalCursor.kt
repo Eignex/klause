@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.SliceBudget
@@ -20,6 +21,7 @@ internal class QuadraticTraversalCursor(
     private val sink: SolveStatsSink,
     private val nativeWork: () -> Long,
     private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : AutoCloseable {
     private val lifetime = params.cancellation
     private var global = lifetime
@@ -46,6 +48,7 @@ internal class QuadraticTraversalCursor(
             slice.charge()
             slice.workExpired()
         }),
+        tuning = backtrackTuning,
     )
     val work: Long get() = slice.spent()
     val isDone: Boolean get() = terminal != null

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
@@ -27,7 +28,11 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
 
-internal fun solveIndependentFinite(projections: PreparedFactorProjections, params: TheoryParams): OpenTheoryExecution {
+internal fun solveIndependentFinite(
+    projections: PreparedFactorProjections,
+    params: TheoryParams,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+): OpenTheoryExecution {
     val stop = params.cancellation.includingStop(params.timeout)
     val result = try {
         if (stop()) return OpenTheoryExecution.Satisfy(
@@ -36,7 +41,9 @@ internal fun solveIndependentFinite(projections: PreparedFactorProjections, para
             projections.problem,
             projections.problem.semantics.relaxesFeasibility,
         )
-        BacktrackSolver(projections.problem.bake(projections, stop), solveContext).solve(BacktrackParams(
+        BacktrackSolver(
+            projections.problem.bake(projections, stop), solveContext, tuning = backtrackTuning,
+        ).solve(BacktrackParams(
             maxDecisions = params.maxDecisions,
             maxInstructions = params.maxInstructions,
             nodeBudget = params.nodeBudget,

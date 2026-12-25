@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
@@ -56,12 +57,13 @@ internal class FiniteTranscendentalWorker(
     private val cancellation: ExecutionControl,
     private val capture: (TranscendentalWitness) -> Sample,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
 
     // The transcendental route decides exact semantics, so its LP deductions are certified exactly.
-    private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production)
+    private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production, tuning = backtrackTuning)
     private val pointCheck = FinitePointCheck(finite)
     private val finiteIntegers = model.finiteIntegerIds.withIndex().associate { (local, source) ->
         local to model.problem.integerCoordinates[source]

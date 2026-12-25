@@ -7,7 +7,9 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 
 // Retained preparation avoids buying the same occurrence index on each short slice.
-internal class Subsumption : InprocessingPass {
+internal class Subsumption(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
     override val spending = InprocessingSpending(InprocessingKind.Subsumption)
     private var cursor = 0
@@ -28,7 +30,7 @@ internal class Subsumption : InprocessingPass {
         if (!session.canSimplifyRoot || session.learnedClauseCount < 2) return
         spending.run(session, params, stats, containingWork = containingWork) { budget ->
             val slice = pending?.takeIf { it.revision == session.learnedClauseRevision }
-                ?: SubsumptionSlice(session, cursor, params.subsumeBatch).also { pending = it }
+                ?: SubsumptionSlice(session, cursor, params.subsumeBatch, tuning).also { pending = it }
             if (slice.advance(session, budget)) {
                 cursor = if (slice.revision == session.learnedClauseRevision) slice.nextCursor else 0
                 pending = null
@@ -42,21 +44,27 @@ internal fun subsume(
     params: BacktrackParams,
     startCursor: Int,
     stats: SearchStatsSink? = null,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): Int {
     if (!session.canSimplifyRoot || session.learnedClauseCount < 2) return startCursor
     var next = startCursor
-    InprocessingSpending(InprocessingKind.Subsumption).run(session, params, stats) {
-        val slice = SubsumptionSlice(session, startCursor, params.subsumeBatch)
+    InprocessingSpending(InprocessingKind.Subsumption, tuning).run(session, params, stats) {
+        val slice = SubsumptionSlice(session, startCursor, params.subsumeBatch, tuning)
         slice.advance(session, it)
         next = if (slice.revision == session.learnedClauseRevision) slice.nextCursor else 0
     }
     return next
 }
 
-private class SubsumptionSlice(session: PropagationSession, start: Int, batch: Int) {
+private class SubsumptionSlice(
+    session: PropagationSession,
+    start: Int,
+    batch: Int,
+    private val tuning: BacktrackTuning,
+) {
     val revision = session.learnedClauseRevision
     private val count = session.learnedClauseCount
-    private val size = minOf(count, batch.coerceAtLeast(1), SUBSUMPTION_INDEX_CLAUSES)
+    private val size = minOf(count, batch.coerceAtLeast(1), tuning.subsumptionIndexClauses)
     var nextCursor = start.takeIf { it in 0 until count } ?: 0
         private set
     private val ids = IntArray(size)
@@ -85,9 +93,10 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
             ids[built] = id
             budget.note("Candidates")
             val length = session.learnedClauseLiteralCount(id)
-            if (length > ROOT_LITERAL_LIMIT - literalCount) budget.note("Oversized")
+            val literalLimit = tuning.rootLiteralLimit
+            if (length > literalLimit - literalCount) budget.note("Oversized")
             val row = session.rootClauseLiterals(session.problem.numFactors + id,
-                ROOT_LITERAL_LIMIT - literalCount)?.takeIf { it.size >= 2 }
+                literalLimit - literalCount)?.takeIf { it.size >= 2 }
             if (row != null) {
                 // Copying and sorting are bounded by the retained literal ceiling.
                 budget.charge(row.size * (2 + ceilLog2(row.size)))

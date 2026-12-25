@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
@@ -84,6 +85,7 @@ internal fun FinitePipeline.portfolioExecutor(
     scorer: ObjectiveScorer? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -118,6 +120,7 @@ internal fun FinitePipeline.portfolioExecutor(
         scorer = scorer,
         bnbTuning = bnbTuning,
         localSearchTuning = localSearchTuning,
+        backtrackTuning = backtrackTuning,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

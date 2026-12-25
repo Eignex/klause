@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -59,8 +60,9 @@ internal fun OpenTheoryPipeline.minimize(
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): QuadraticOptimizationExecution = optimizeQuadratic(
-    request, objective, params, engine, sense, cores, onAccepted, bnbTuning,
+    request, objective, params, engine, sense, cores, onAccepted, bnbTuning, backtrackTuning,
 )
 
 internal fun optimizeQuadratic(
@@ -72,6 +74,7 @@ internal fun optimizeQuadratic(
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
@@ -100,7 +103,7 @@ internal fun optimizeQuadratic(
             }
             result = try {
                 QuadraticStrategyAdapters(request, model, objective, sense, params, native, engine, cores,
-                    publication, bnbTuning).execute()
+                    publication, bnbTuning, backtrackTuning).execute()
             } catch (_: CancellationException) {
                 QuadraticOptimizationResult.Unknown(null, native.reason(), sense, SolveStats.EMPTY)
             }

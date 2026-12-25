@@ -214,7 +214,9 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
                 toleranceCheck = request.toleranceCheck,
                 optimalityGap = request.optimalityGap,
             )
-            val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumable(request.objective, params)
+            val handle = BacktrackSolver(
+                request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            ).resumable(request.objective, params)
             ResumableBlockSearch(
                 handle = handle,
                 workerLabel = "fixed",
@@ -248,7 +250,9 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
             val plan = planFixedBacktrack(request.fixedPlan())
             if (plan.dryRun) return null
             val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
-            val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumableSolve(params)
+            val handle = BacktrackSolver(
+                request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            ).resumableSolve(params)
             ResumableBlockSolve(
                 handle = handle,
                 completeSearchAdmitted = true,
@@ -303,12 +307,17 @@ private fun executeSourceFinite(
     if (request.allSolutions || (request.solutionCap ?: 1L) > 1L) {
         val controls = request.sourceControls as? SourceFiniteControls.Backtrack
             ?: pipelineConfigError("source enumeration requires backtrack controls")
-        return executeFixedSatisfy(BacktrackSolver(request.problem, request.lpSolveContext),
+        return executeFixedSatisfy(
+            BacktrackSolver(
+                request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            ),
             controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation),
                 toleranceCheck = request.toleranceCheck), request, callbacks, start)
     }
     val solved = when (val controls = requireNotNull(request.sourceControls)) {
-        is SourceFiniteControls.Backtrack -> BacktrackSolver(request.problem, request.lpSolveContext).solve(
+        is SourceFiniteControls.Backtrack -> BacktrackSolver(
+            request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+        ).solve(
             controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
                 toleranceCheck = request.toleranceCheck,
             )
@@ -374,7 +383,9 @@ private fun executeSourceLinearMinimum(
 ): MinimizeResult {
     val objective = requireNotNull(request.objective)
     return when (controls) {
-        is SourceFiniteControls.Backtrack -> BacktrackSolver(request.problem, request.lpSolveContext).minimize(
+        is SourceFiniteControls.Backtrack -> BacktrackSolver(
+            request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+        ).minimize(
             objective, controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
                 toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
             )
@@ -405,7 +416,9 @@ private fun executeSourceWeightedMinimum(
                 },
                 optimalityGap = request.optimalityGap,
             )
-            val solver = BacktrackSolver(relaxation.problem, request.lpSolveContext)
+            val solver = BacktrackSolver(
+                relaxation.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            )
             solver.openImprovements(relaxation.objective, params).use { relaxation.sourceMinimum(it, stop) }
         }
 
@@ -436,7 +449,11 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
         ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
     } else request.executionOptions
     val plan = FinitePipeline.planFixedBacktrack(request.fixedPlan(options))
-    val solver = BacktrackSolver(relaxation?.problem ?: request.problem, request.lpSolveContext)
+    val solver = BacktrackSolver(
+        relaxation?.problem ?: request.problem,
+        request.lpSolveContext,
+        tuning = request.executionOptions.tuning.backtrack,
+    )
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
     val tolerance = request.toleranceCheck
@@ -736,6 +753,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         scorer = request.scorer,
         bnbTuning = request.executionOptions.tuning.bnb,
         localSearchTuning = request.executionOptions.tuning.localSearch,
+        backtrackTuning = request.executionOptions.tuning.backtrack,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }
@@ -755,8 +773,13 @@ private fun executePortfolio(
             solveBudgetMillis = request.solveBudgetMillis, toleranceCheck = request.toleranceCheck,
             zeroObjectivePricing = request.zeroObjectivePricing,
         )
-        executeFixedSatisfy(BacktrackSolver(request.problem, request.lpSolveContext), params,
-            request, callbacks, TimeSource.Monotonic.markNow()).withCompleteSearch(true)
+        executeFixedSatisfy(
+            BacktrackSolver(
+                request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            ),
+            params,
+            request, callbacks, TimeSource.Monotonic.markNow(),
+        ).withCompleteSearch(true)
     }
 
     is PreparedPortfolioExecution.Ready -> {

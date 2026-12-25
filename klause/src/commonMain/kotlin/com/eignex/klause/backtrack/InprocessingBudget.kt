@@ -10,7 +10,10 @@ import kotlin.time.TimeSource
 
 internal enum class InprocessingKind { Root, Probe, Subsumption, Vivification, Parity }
 
-internal class InprocessingSpending(private val kind: InprocessingKind) {
+internal class InprocessingSpending(
+    private val kind: InprocessingKind,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) {
     private var debt = 0L
 
     fun run(
@@ -26,7 +29,7 @@ internal class InprocessingSpending(private val kind: InprocessingKind) {
             InprocessingKind.Probe -> params.inprocessingProbeWork
             InprocessingKind.Subsumption -> params.inprocessingSubsumeWork
             InprocessingKind.Vivification -> params.inprocessingVivifyWork
-            InprocessingKind.Parity -> minOf(params.inprocessingRootWork, PARITY_WORK_CAP)
+            InprocessingKind.Parity -> minOf(params.inprocessingRootWork, tuning.parityWorkCap)
         }
         val repaid = minOf(debt, limit)
         debt -= repaid

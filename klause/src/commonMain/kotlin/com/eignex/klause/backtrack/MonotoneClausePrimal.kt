@@ -83,7 +83,10 @@ internal class MonotoneClausePrimal private constructor(
     val isDone: Boolean
         get() = closed || (polishing == null && (index == variables.size || phaseToken()))
 
-    fun advance(sliceMillis: Long = CLAUSE_PRIMAL_DEFAULT_CALL_MILLIS, sliceNodes: Long = -1L): Sample? {
+    fun advance(
+        sliceMillis: Long = solver.tuning.clausePrimalDefaultCallMillis,
+        sliceNodes: Long = -1L,
+    ): Sample? {
         val start = TimeSource.Monotonic.markNow()
         activeStart = start
         try {
@@ -161,7 +164,10 @@ internal class MonotoneClausePrimal private constructor(
                 }
                 projection = reduced
                 pure = emptyList()
-                openRepair(BacktrackSolver(reduced.problem, solver.lpSolveContext), Assumptions.None) ?: return null
+                openRepair(
+                    BacktrackSolver(reduced.problem, solver.lpSolveContext, tuning = solver.tuning),
+                    Assumptions.None,
+                ) ?: return null
                 trial = next
             }
             val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
@@ -362,7 +368,7 @@ internal class MonotoneClausePrimal private constructor(
         val clauseIndices = checkNotNull(occurrenceClauses)
         val values = candidate.bools
         val budget = if (lifetime.workScheduled()) lifetime
-        else lifetime or ExecutionControl.after(CLAUSE_PRIMAL_POLISHING_BUDGET)
+        else lifetime or ExecutionControl.after(solver.tuning.clausePrimalPolishingBudgetMillis.milliseconds)
         while (polishingIndex < polishingVariables.size) {
             if (budget()) return null
             val pureVariable = polishingIndex < polishingPureCount
@@ -422,7 +428,7 @@ internal class MonotoneClausePrimal private constructor(
             objective: LinearObjective,
             params: BacktrackParams,
             lifetime: ExecutionControl,
-            activeBudgetMillis: Long = CLAUSE_PRIMAL_ACTIVE_MILLIS,
+            activeBudgetMillis: Long = solver.tuning.clausePrimalActiveMillis,
         ): MonotoneClausePrimal? {
             val start = TimeSource.Monotonic.markNow()
             val problem = solver.problem
@@ -430,8 +436,9 @@ internal class MonotoneClausePrimal private constructor(
                 objective.intCoefficientValues.any { it != 0L }
             ) return null
             val costVariables = ArrayList<Int>()
+            val maxCostVariables = solver.tuning.clausePrimalMaxCostVariables
             for ((variable, weight) in objective.boolWeightValues.withIndex()) {
-                if (weight < 0L || (weight > 0L && costVariables.size == CLAUSE_PRIMAL_MAX_COST_VARIABLES)) return null
+                if (weight < 0L || (weight > 0L && costVariables.size == maxCostVariables)) return null
                 if (weight > 0L) costVariables.add(variable)
             }
             if (costVariables.isEmpty()) return null

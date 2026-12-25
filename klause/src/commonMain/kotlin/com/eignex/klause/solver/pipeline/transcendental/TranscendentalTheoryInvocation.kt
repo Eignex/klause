@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.result.TerminationReason
@@ -40,6 +41,7 @@ internal fun OpenTheoryPipeline.execute(
     cores: Int,
     bnbTuning: BnbTuning,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): TranscendentalTheoryExecution {
     require(cores > 0)
     val completion = (request.preparedPlan.execution as? PreparedExecution.Transcendental)?.completion
@@ -53,9 +55,12 @@ internal fun OpenTheoryPipeline.execute(
             } else TerminationReason.Unsupported, SolveStats.EMPTY), 0, false,
         )
     } else if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
-        TranscendentalPortfolioInvocation(request, params, engine, cores, bnbTuning, localSearchTuning).execute()
+        TranscendentalPortfolioInvocation(
+            request, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning,
+        ).execute()
     } else TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, engine,
-        composition = completion, bnbTuning = bnbTuning, localSearchTuning = localSearchTuning).use { it.execute() })
+        composition = completion, bnbTuning = bnbTuning, localSearchTuning = localSearchTuning,
+        backtrackTuning = backtrackTuning).use { it.execute() })
         .withSourceSemantics(request.problem.semantics)
 }
 

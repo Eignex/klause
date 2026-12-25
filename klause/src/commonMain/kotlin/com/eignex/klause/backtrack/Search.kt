@@ -168,6 +168,7 @@ internal class CpSatisfactionTraversal(
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     scored: ScoredModelRules? = null,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : AutoCloseable {
     private val resources = SearchInvocationResources()
     private val lpResources = ArrayList<LpSearchResource>()
@@ -209,6 +210,7 @@ internal class CpSatisfactionTraversal(
         lp = { rootLp },
         scored = scored,
         sampleOf = { completion.sample(it, cp).withSourceSemantics(problem.semantics) },
+        tuning = tuning,
     )
     private val completion: BacktrackCompletion
     private var run: SearchRun? = null
@@ -795,6 +797,7 @@ private class CpSatisfactionTraversalPolicy(
     private val lp: () -> LpFeasibilityComponent?,
     private val scored: ScoredModelRules?,
     private val sampleOf: (AssembledSearchModel) -> Sample,
+    tuning: BacktrackTuning,
 ) : SearchTraversalPolicy,
     SearchRunLifecycle {
     private val restart = ConflictCountingRestart(RestartSchedule.from(params))
@@ -812,6 +815,7 @@ private class CpSatisfactionTraversalPolicy(
         session, params, sink,
         nativeConflict = { cp.lastConflict },
         leafColumns = leafColumns,
+        tuning = tuning,
     ).also {
         cp.propagationObserver = it::onPropagation
         cp.cascadeConflictObserver = it::onCascadeConflict
@@ -889,8 +893,8 @@ private class CpSatisfactionTraversalPolicy(
     }
     override val lifecycle: SearchRunLifecycle get() = this
 
-    private val inprocessing = Inprocessing.from(params, sink?.search)
-    private val learnedStoreSchedule = LearnedStoreSchedule()
+    private val inprocessing = Inprocessing.from(params, sink?.search, tuning)
+    private val learnedStoreSchedule = LearnedStoreSchedule(tuning)
     private val restartImports = RestartClauseImports(cp)
 
     fun releaseRetainedState() {

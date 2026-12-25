@@ -39,6 +39,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val result = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
             executeSourceHeuristic(
                 invocation, native.preparedPlan, params, request.cores, callbacks, request.tuning.localSearch,
+                request.tuning.backtrack,
             )
         } else {
             val effectivePresolve = (request.presolveConfig ?: route.request.presolveConfig)
@@ -59,7 +60,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
             )
             OpenTheoryPipeline.execute(
                 prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
-                bnbTuning, request.tuning.localSearch,
+                bnbTuning, request.tuning.localSearch, request.tuning.backtrack,
             )
         }
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))

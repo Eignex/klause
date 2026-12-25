@@ -84,6 +84,7 @@ internal class ResumableSatisfaction(
             slice.charge()
             slice.workExpired()
         }, remainingLpWork = slice::remainingLpWork),
+        tuning = solver.tuning,
     )
 
     private var done: SolveResult? = null

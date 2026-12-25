@@ -2,6 +2,7 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.ResumableSatisfaction
@@ -82,6 +83,7 @@ internal class CoreGuidedSearch(
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
     private val nativeWatchProjection: PropagationProblem? = null,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : ResumableSearch,
     ReseedGuard {
     private val opened = timeSource.markNow()
@@ -654,7 +656,7 @@ internal class CoreGuidedSearch(
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
                 sharedIncumbents = if (continuation == null) params.sharedIncumbents else null,
             )
-            val solver = BacktrackSolver(baked, lpSolveContext)
+            val solver = BacktrackSolver(baked, lpSolveContext, tuning = backtrackTuning)
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->

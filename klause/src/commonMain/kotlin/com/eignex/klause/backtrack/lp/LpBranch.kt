@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.propagation.PropagationSession
@@ -8,13 +9,17 @@ import com.eignex.klause.solver.search.VarRef
 // The unassigned variable with the most fractional LP value. Advisory only: on null the descent uses the configured
 // selector, and any chosen variable is a sound branch. It lives in the search layer because it reads VarRef and the
 // search-owned LpHints; the engine only records LP solutions.
-internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
+internal fun LpEngine.lpBranchPick(
+    session: PropagationSession,
+    hints: LpHints?,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+): VarRef? {
     hints ?: return null
-    if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
+    if (problem.numBoolVars + problem.numIntVars > tuning.lpBranchScanCap) return null
     if (hints.hasComponentValues) return null
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
-    var bestScore = LP_BRANCH_MIN_SCORE
+    var bestScore = tuning.lpBranchMinScore
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
         val s = hints.branchScore(b, isBool = true)

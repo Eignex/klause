@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -42,6 +43,7 @@ internal class TranscendentalPortfolioInvocation(
     private val cores: Int,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     private val params = params.copy(
         realLower = params.realLower.toMap(),
@@ -83,7 +85,7 @@ internal class TranscendentalPortfolioInvocation(
                     ),
                 )
                 val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
-                    controls, strategy.engine, binding, completion, bnbTuning, localSearchTuning))
+                    controls, strategy.engine, binding, completion, bnbTuning, localSearchTuning, backtrackTuning))
                 workers += adapter
                 adapter.worker(strategy, slot)
             }

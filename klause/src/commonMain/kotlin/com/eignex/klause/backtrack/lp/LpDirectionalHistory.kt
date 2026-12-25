@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
@@ -11,6 +12,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     private val integralityTolerance = lpIntegralityTolerance()
 
@@ -190,11 +192,12 @@ internal class LpDirectionalHistory(
     }
 
     private fun index(history: Gains) {
-        if (history.indexed || candidateCount >= DIRECTIONAL_HISTORY_MAX_CANDIDATES) return
+        val maxCandidates = tuning.directionalHistoryMaxCandidates
+        if (history.indexed || candidateCount >= maxCandidates) return
         val version = generation
         var entries = candidates
         if (entries == null || candidateCount == entries.size) {
-            val capacity = minOf(DIRECTIONAL_HISTORY_MAX_CANDIDATES, maxOf(16, candidateCount * 2))
+            val capacity = minOf(maxCandidates.toLong(), maxOf(16L, candidateCount.toLong() * 2L)).toInt()
             charge(capacity.toLong() + candidateCount)
             if (generation != version) return
             val replacement = arrayOfNulls<VarRef>(capacity)
@@ -222,12 +225,13 @@ internal class LpDirectionalHistory(
     fun branch(variable: VarRef, value: Double) {
         charge(8L)
         trimParents(depth)
-        if (depth !in 0 until DIRECTIONAL_HISTORY_MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
+        val maxDepth = tuning.directionalHistoryMaxDepth
+        if (depth !in 0 until maxDepth || !objective.isFinite() || !value.isFinite()) return
         val fraction = value - floor(value)
         if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return
         val records = parents ?: run {
-            charge(DIRECTIONAL_HISTORY_MAX_DEPTH.toLong())
-            arrayOfNulls<Parent>(DIRECTIONAL_HISTORY_MAX_DEPTH).also { parents = it }
+            charge(maxDepth.toLong())
+            arrayOfNulls<Parent>(maxDepth).also { parents = it }
         }
         records[depth] = Parent(objective, variable, value, pointScope)
         parentCount++

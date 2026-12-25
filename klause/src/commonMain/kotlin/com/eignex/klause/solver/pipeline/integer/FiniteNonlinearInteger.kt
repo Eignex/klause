@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -50,6 +51,7 @@ internal fun executeFiniteNonlinearInteger(
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val plan = request.preparedPlan
     fun unknown(reason: TerminationReason, stats: PolynomialTheoryStats = PolynomialTheoryStats()) =
@@ -100,7 +102,7 @@ internal fun executeFiniteNonlinearInteger(
             ))
         },
     )
-    val solver = BacktrackSolver(cp.problem, LpSolveContext.Production)
+    val solver = BacktrackSolver(cp.problem, LpSolveContext.Production, tuning = backtrackTuning)
     val solved = solveDeepening(minOf(backtrack.maxDecisions, backtrack.maxInstructions ?: Long.MAX_VALUE),
         stopped = { traversalStop() }, deepen = work::deepen) { decisions ->
         solver.solve(controls.copy(maxDecisions = decisions))

@@ -10,7 +10,9 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 
-internal class RootSimplificationPass : InprocessingPass {
+internal class RootSimplificationPass(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
     private var cursor = 0
     private var scanEnd = 0
@@ -125,16 +127,17 @@ internal class RootSimplificationPass : InprocessingPass {
         }
         var examined = 0
         var literalsVisited = 0
-        neighborhoodLeft = ROOT_LITERAL_LIMIT
+        val literalLimit = tuning.rootLiteralLimit
+        neighborhoodLeft = literalLimit
         while (examined++ < params.rootSimplifyBatch) {
             if (!admitNewWork && pending == null) break
-            if (!session.canSimplifyRoot || literalsVisited >= ROOT_LITERAL_LIMIT || budget.stopped()) break
+            if (!session.canSimplifyRoot || literalsVisited >= literalLimit || budget.stopped()) break
             var candidate = pending
             if (candidate == null) {
                 val factor = nextFactor(session, budget) ?: break
                 if (factor < session.problem.numFactors && session.rootSourceClauseSize(factor) == 0) continue
                 budget.note("Candidates")
-                val literals = session.rootClauseLiterals(factor, ROOT_LITERAL_LIMIT - literalsVisited)
+                val literals = session.rootClauseLiterals(factor, literalLimit - literalsVisited)
                 if (literals == null) {
                     if (literalsVisited > 0) {
                         deferredFactor = factor
@@ -280,7 +283,9 @@ private class RootCandidate(val factor: Int, val literals: IntArray) {
     var satisfied = false
 }
 
-internal class RootProbingPass : InprocessingPass {
+internal class RootProbingPass(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
     private var literalCursor = 0L
     private var endpointCursor = 0L
@@ -297,7 +302,7 @@ internal class RootProbingPass : InprocessingPass {
     private var learnedBinarySeen = false
     private var generalExplored = false
     private var mirroredLiteral = -1
-    private val implications = RootProbeImplications()
+    private val implications = RootProbeImplications(tuning)
     override val spending = InprocessingSpending(InprocessingKind.Probe)
 
     override fun reset() {
@@ -367,9 +372,10 @@ internal class RootProbingPass : InprocessingPass {
             val index = learnedCursor++
             budget.note("NeighborhoodCandidates")
             val size = session.learnedClauseLiteralCount(index)
-            if (size !in 2..PROBE_NEIGHBORHOOD_LITERALS || (binariesOnly && size != 2)) continue
+            val maxLiterals = tuning.probeNeighborhoodLiterals
+            if (size !in 2..maxLiterals || (binariesOnly && size != 2)) continue
             val literals = session.rootClauseLiterals(session.problem.numFactors + index,
-                PROBE_NEIGHBORHOOD_LITERALS, includePermanent = true, includeAtoms = true) ?: continue
+                maxLiterals, includePermanent = true, includeAtoms = true) ?: continue
             if (literals.size == 2 && literals[0] == Lit.negate(literals[1])) continue
             if (literals.any { budget.truth(it) == true }) continue
             if (literals.size == 2) learnedBinarySeen = true
@@ -408,7 +414,7 @@ internal class RootProbingPass : InprocessingPass {
         val endpointCandidates = 2L * session.problem.numIntVars
         val candidates = literalCandidates + endpointCandidates
         if (candidates == 0L) return
-        preparationLeft = PROBE_NEIGHBORHOOD_CLAUSES
+        preparationLeft = tuning.probeNeighborhoodClauses
         var attempted = 0
         var examined = 0
         var literalsExamined = 0L
@@ -416,7 +422,8 @@ internal class RootProbingPass : InprocessingPass {
         val priorCancelled = session.probeCancelled
         val generalGate = params.rootProbeGeneralGate && !session.usesNativeSat && session.problem.numIntVars == 0
         val exploreGeneral = generalGate && !generalExplored
-        while (attempted < params.rootProbeBatch && examined < minOf(candidates, ROOT_LITERAL_LIMIT.toLong())) {
+        val literalLimit = tuning.rootLiteralLimit.toLong()
+        while (attempted < params.rootProbeBatch && examined < minOf(candidates, literalLimit)) {
             val rootPins = session.explanationState.boolPinOrder.size
             val withoutRootSignal = rootPins == 0 &&
                 !session.explanationState.hasBinaryClauses && !learnedBinarySeen

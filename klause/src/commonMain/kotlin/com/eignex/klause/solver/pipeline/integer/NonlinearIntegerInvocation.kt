@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -92,6 +93,7 @@ internal fun OpenTheoryPipeline.execute(
     cores: Int,
     arithmetic: SourceArithmetic,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -106,7 +108,7 @@ internal fun OpenTheoryPipeline.execute(
         return result.withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     if (projection?.finiteOwnership != null) {
-        return executeFiniteNonlinearInteger(request, projection, params, engine, bnbTuning)
+        return executeFiniteNonlinearInteger(request, projection, params, engine, bnbTuning, backtrackTuning)
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     return (
