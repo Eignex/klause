@@ -644,7 +644,7 @@ internal class SmtFixedModel(
             if (low == high) return low
             val endpoint = arithmetic.rational(BigFraction.of(high, BIG_ONE))
             if (arithmetic.compare(value, endpoint, maximumTerms = terms) == 0) return high
-            if (terms > 16_384) unavailable("floor certification resource limit")
+            if (terms > FIXED_MODEL_FLOOR_MAX_TERMS) unavailable("floor certification resource limit")
             terms *= 2
         }
     }
@@ -663,7 +663,8 @@ internal class SmtFixedModel(
         if (args[0] is SmtValue.Integer) {
             var base = integer(args[0])
             if (base != BIG_ZERO && base != BIG_ONE && base != -BIG_ONE &&
-                exponent > parseBigInt("100000")) unavailable("integer power representation limit")
+                exponent > parseBigInt(FIXED_MODEL_MAX_POWER_EXPONENT)
+            ) unavailable("integer power representation limit")
             var result = BIG_ONE
             val two = BIG_ONE + BIG_ONE
             while (exponent > BIG_ZERO) {
@@ -716,7 +717,7 @@ internal class SmtFixedModel(
     private fun unavailable(message: String): Nothing = throw UnsupportedSmtException(message)
     private fun checkpoint(units: Long = 1) {
         queryWork += units
-        if (queryWork > 100_000) unavailable("model evaluation resource limit")
+        if (queryWork > FIXED_MODEL_MAX_QUERY_WORK) unavailable("model evaluation resource limit")
         retained.checkpoint(units)
     }
 }

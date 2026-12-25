@@ -568,7 +568,7 @@ internal class QfNraQuery(
                 while (!initial && !witnessPending && next == null && progress.snapshots == snapshot &&
                     probeCompleted == probeFinished &&
                     acceptingWitness == witnessPending &&
-                    pauses < 8192 && work.spentWork - started < 32768
+                    pauses < QFNRA_STEP_MAX_PAUSES && work.spentWork - started < QFNRA_STEP_MAX_WORK
                 ) {
                     next = cursor.next()
                     pauses++

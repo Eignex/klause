@@ -159,8 +159,8 @@ class SourceProofContext private constructor(
 /** Checks retained derivations against a consumer's original source, with bounded traversal and cancellation. */
 class SourceEvidenceVerifier(
     private val context: SourceProofContext,
-    private val maximumSteps: Int = 100_000,
-    private val maximumDepth: Int = 128,
+    private val maximumSteps: Int = DEFAULT_PROOF_MAX_STEPS,
+    private val maximumDepth: Int = DEFAULT_PROOF_MAX_DEPTH,
 ) {
     init {
         require(maximumSteps > 0 && maximumDepth > 0)
@@ -268,14 +268,15 @@ class SourceEvidenceVerifier(
 
         private fun validCondition(condition: SourceCondition): Boolean =
             condition.usesDeclaredCoordinates(context::containsCoordinate) &&
-                condition.integerRows.size <= 128 && condition.integerRows.all { validIntegerRow(it) }
+                condition.integerRows.size <= PROOF_MAX_INTEGER_ROWS &&
+                condition.integerRows.all { validIntegerRow(it) }
 
         private fun validIntegerRow(row: SourceInequality): Boolean =
-            !row.strict && row.supportSize in 1..32 && row.rhs.isInteger &&
-                row.rhs.numeratorBitLength() <= 4096 && row.coefficients.all { (id, value) ->
+            !row.strict && row.supportSize in 1..PROOF_MAX_INTEGER_ROW_SUPPORT && row.rhs.isInteger &&
+                row.rhs.numeratorBitLength() <= PROOF_MAX_INTEGER_ROW_BITS && row.coefficients.all { (id, value) ->
                     step(0)
                     id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) &&
-                        value.isInteger && value.numeratorBitLength() <= 4096
+                        value.isInteger && value.numeratorBitLength() <= PROOF_MAX_INTEGER_ROW_BITS
                 }
 
         private fun claim(

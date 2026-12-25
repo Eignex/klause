@@ -2,23 +2,24 @@ package com.eignex.klause.formats.smtlib
 
 // Every tuning constant of the SMT-LIB front end, in one place so that each can be read against the others.
 
-// Ground arrays: the widest bit vector whose index offsets are tracked, and the recursion depth of the
-// distinctness check.
+// Ground arrays: wider bit vectors or deeper distinctness chains skip offset/distinctness shortcuts and fall back
+// to full array axioms.
 internal const val ARRAY_MAX_OFFSET_WIDTH: Int = 4096
 internal const val ARRAY_MAX_DISTINCT_DEPTH: Int = 4
 
-// Constant values tracked for the image of one conditional definition.
+// Conditional equality lowering: images past the limit disable constant-image pruning; exceeding the work limit
+// declines conditional reification and falls back to standard linear reification.
 internal const val CONDITIONAL_IMAGE_LIMIT: Int = 1_024
+internal const val CONDITIONAL_EQUALITY_WORK_LIMIT: Int = 65_536
 
-// Collapse of an ite chain to one element constraint.
+// Collapse of an ite chain to one element constraint: chains failing any threshold fall back to linear/reified
+// exclusive selection. The propagator's per-value support walk stops above ITE_CHAIN_MAX_SPAN.
 internal const val ITE_CHAIN_MIN_DEPTH: Int = 16
-
-// The propagator's per-value support walk stops above this span.
 internal const val ITE_CHAIN_MAX_SPAN: Long = 4096L
-
 internal const val ITE_CHAIN_SPAN_PER_ARM: Long = 8L
 
-// Node share of one recursive interpretation: its first size and its growth factor.
+// Node share of one recursive interpretation: its first size and growth factor. Truncated candidates retry on the
+// next pass with the share multiplied by RECURSION_NODE_GROWTH.
 internal const val RECURSION_INITIAL_NODES: Long = 256L
 internal const val RECURSION_NODE_GROWTH: Long = 4L
 
@@ -26,3 +27,9 @@ internal const val RECURSION_NODE_GROWTH: Long = 4L
 // explicit work stack, and the visited-node batch size for checkpointing cancellation.
 internal const val QUOTED_SYMBOL_SHALLOW_SCAN_DEPTH: Int = 8
 internal const val QUOTED_SYMBOL_SCAN_POLL_CADENCE: Long = 64L
+
+// Fixed-model evaluation ceilings: exceeding floor terms, integer power exponent, or query work throws
+// UnsupportedSmtException.
+internal const val FIXED_MODEL_FLOOR_MAX_TERMS: Int = 16_384
+internal const val FIXED_MODEL_MAX_POWER_EXPONENT: String = "100000"
+internal const val FIXED_MODEL_MAX_QUERY_WORK: Long = 100_000L

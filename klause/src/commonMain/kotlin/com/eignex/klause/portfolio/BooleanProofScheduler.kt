@@ -70,7 +70,7 @@ internal class BooleanProofScheduler(
     init {
         require(parameters.size in 1..64)
         require(solvers == null || (solvers.size == parameters.size && solvers.all { it.problem === problem }))
-        require(problem.numBoolVars in 1..4096 && problem.numIntVars == 0 && problem.numRealVars == 0)
+        require(problem.numBoolVars in 1..BOOLEAN_PROOF_MAX_VARS && problem.numIntVars == 0 && problem.numRealVars == 0)
         require(problem.factors.all { it is Clause } && !problem.hasSymmetryBreaking)
         require(splitVariables.all { it in 0 until problem.numBoolVars })
         validate(context)

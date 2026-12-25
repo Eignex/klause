@@ -21,13 +21,15 @@ class SourceMappingEvidence(
         claim: SourceClaim,
         context: SourceProofContext,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceEvidenceCheck = select(claim, context, cancellation, SourceProofAllowance(100_000, 128)).second
+    ): SourceEvidenceCheck = select(
+        claim, context, cancellation, SourceProofAllowance(DEFAULT_PROOF_MAX_STEPS, DEFAULT_PROOF_MAX_DEPTH),
+    ).second
 
     internal fun project(
         claim: SourceClaim,
         context: SourceProofContext,
         cancellation: ExecutionControl,
-        allowance: SourceProofAllowance = SourceProofAllowance(100_000, 128),
+        allowance: SourceProofAllowance = SourceProofAllowance(DEFAULT_PROOF_MAX_STEPS, DEFAULT_PROOF_MAX_DEPTH),
     ): SourceEvidence = select(claim, context, cancellation, allowance).first
 
     private fun select(

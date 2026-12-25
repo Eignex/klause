@@ -1017,7 +1017,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             val checked = ArrayList<AlgebraicReal>()
             for ((index, candidate) in candidates.withIndex()) {
                 if (signAt(polynomial, candidate) == 0) checked.add(candidate)
-                if ((index + 1) % 32 == 0) yield(null)
+                if ((index + 1) % ROOT_PREPARATION_BATCH == 0) yield(null)
             }
             yield(checked)
         }.iterator())

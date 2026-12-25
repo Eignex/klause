@@ -50,7 +50,7 @@ internal fun tryConvexPolynomialOptimum(
     val selections = buildList {
         proposed?.let(::add)
         add(emptyList())
-        for (row in model.rows.indices.take(64)) add(listOf(row))
+        for (row in model.rows.indices.take(QUADRATIC_ACTIVE_ROW_GUESSES)) add(listOf(row))
     }.distinct()
     for (active in selections) {
         val stationary = candidates.stationary(model, active) ?: continue

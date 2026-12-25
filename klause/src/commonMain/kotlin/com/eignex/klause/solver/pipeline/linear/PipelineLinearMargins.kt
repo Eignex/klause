@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 // tolerances of the LP engine underneath.
 
 // Relative slack between a local-search arm's claimed objective and the exact one when continuous terms weigh in:
-// 10x the LP feasibility tolerance (matches `objectiveClaimTolerance` in witness validation).
+// 10x the LP feasibility tolerance (matches `objectiveClaimTolerance` in witness validation). Exceeding rejects the
+// arm's candidate.
 internal fun openObjectiveTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
     10.0 * feasibilityTolerance

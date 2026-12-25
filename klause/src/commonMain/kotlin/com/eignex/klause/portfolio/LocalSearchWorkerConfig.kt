@@ -116,7 +116,7 @@ internal data class LocalSearchWorkerConfig(
         }
         // WCNF indicators are private penalties; general defined outputs can also need hard-constraint repairs.
         val sweep = definitionalSweep ?: (lsObjective as? FunctionalObjective)?.booleanCostSweep?.takeIf {
-            problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
+            problem.numBoolVars <= WCNF_SWEEP_MAX_BOOLS && problem.numIntVars == 0 && problem.numRealVars == 0 &&
                 problem.semantics.effective.format == SourceFormat.WCNF &&
                 objective != null && recipe.perMoveInvariants &&
                 recipe.objectiveGuidance == ObjectiveGuidance.Functional &&

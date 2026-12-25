@@ -89,9 +89,9 @@ data class PortfolioScenario(
      *  since only global cuts cross arms. */
     val shareCuts: Boolean = true,
     /** LBD bound of the cross-arm glue-clause exchange filter. */
-    val clauseShareMaxLbd: Int = 6,
+    val clauseShareMaxLbd: Int = CLAUSE_SHARE_MAX_LBD,
     /** Length bound of the cross-arm glue-clause exchange filter. */
-    val clauseShareMaxLen: Int = 12,
+    val clauseShareMaxLen: Int = CLAUSE_SHARE_MAX_LEN,
     /**
      * Work a sequential-portfolio arm's first segment may spend, in charged node-equivalents.
      *

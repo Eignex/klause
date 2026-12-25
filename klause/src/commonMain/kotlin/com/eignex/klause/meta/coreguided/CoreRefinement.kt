@@ -37,12 +37,13 @@ internal object CoreRefinement {
         caller: Assumptions,
         cancellation: ExecutionControl,
         candidates: IntArray = literals,
-        workLimit: Long = 32_768L,
+        workLimit: Long = CORE_REFINEMENT_WORK_LIMIT,
         onProbe: () -> Unit = {},
         charge: (Long) -> Unit,
     ): IntArray {
-        if (literals.size !in 2..32 || problem.numBoolVars.toLong() + problem.numIntVars > 4_096L ||
-            problem.numFactors > 4_096 || cancellation()
+        if (literals.size !in CORE_REFINEMENT_MIN_LITERALS..CORE_REFINEMENT_MAX_LITERALS ||
+            problem.numBoolVars.toLong() + problem.numIntVars > CORE_REFINEMENT_MAX_VARS ||
+            problem.numFactors > CORE_REFINEMENT_MAX_FACTORS || cancellation()
         ) return literals
         val providers = problem.projectionProviders
         if (providers != null && providers != FactorProjectionProviders.Default) return literals

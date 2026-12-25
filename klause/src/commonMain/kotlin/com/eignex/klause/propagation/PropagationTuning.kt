@@ -23,8 +23,8 @@ internal const val CLEANUP_CANCEL_POLL_INTERVAL: Int = 64
 // Visits between two yields while the propagation indexes are prepared.
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
 
-// Propagation schedule: the queue prefix a selection inspects, the head cost up to which it inspects none, and the
-// selections that may pass over the oldest factor in a row.
+// Propagation schedule: scans at most this prefix (stopping early when head work is at or below the threshold),
+// and forces head selection after this many bypasses.
 internal const val PROPAGATION_SCHEDULE_LOOKAHEAD: Int = 8
 internal const val PROPAGATION_SCHEDULE_MAX_SELECTION_WORK: Int = 2 * PROPAGATION_SCHEDULE_LOOKAHEAD - 1
 internal const val PROPAGATION_SCHEDULE_MAX_BYPASSES: Int = 8
@@ -35,15 +35,16 @@ internal const val SCANNED_ATOM_POSTING: Int = 16
 // Atom keys staged before a merge into the main run. Below this the array shift is cheaper than the bookkeeping.
 internal const val ATOM_MIN_PENDING: Int = 8
 
-// Native watch lists. Admission charges extra retained capacity. Shrink can withdraw credit without funding a new copy.
+// Native watch lists: postings below the tail floor or byte budgets above the cap stay paged instead of promoting
+// or shrinking. Admission charges extra retained capacity; shrink can withdraw credit without funding a new copy.
 internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
 internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
 internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
 
-// Native base watch positions.
+// Native base watch positions: wider allocations stay paged instead of copying into a contiguous array.
 internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
 
-// Learned row storage.
+// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 
@@ -56,20 +57,31 @@ internal const val PB_POSTING_REDUCE_DIVISOR: Long = 2L
 // MaxSAT rows), partition heavy terms ahead of the uniform tail instead of sorting the full array.
 internal const val PB_HEAVY_SORT_RATIO: Int = 4
 
-// Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted.
+// Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted; remaining
+// work defers to the next cleanup pass.
 internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
 internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK
 internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
 
-// Reasons and explanations. A wider block of crossed holes takes the decision-cut reason.
+// Reasons and explanations: wider hole blocks fall back to the decision-cut reason; wider sparse historical domains
+// decline raw endpoint support; replay visits past the limit return SearchAtomPremise.Unavailable.
 internal const val MAX_HOLE_CITATIONS: Int = 4096
 internal const val INTEGER_ENDPOINT_WALK: Int = 64
 internal const val SHARED_PREMISE_VISIT_LIMIT: Int = 4096
 
-// Bound each retained explanation workspace by its number of source terms.
+// Assumption core projection: exceeding visits, literal width, or resolution steps returns null and keeps the
+// unprojected assumption core.
+internal const val CORE_PROJECTION_WORK_LIMIT: Int = 8_192
+internal const val CORE_PROJECTION_MAX_LITERALS: Int = 128
+internal const val CORE_PROJECTION_MAX_STEPS: Int = 128
+
+// Bound each retained explanation workspace by its number of source terms; larger workspaces are transient.
 internal const val RETAINED_REASON_TERMS: Int = 4096
 
-// Arithmetic learning trace.
+// Largest active-index scratch retained on a propagation state (at most 64 KiB); larger scans allocate transiently.
+internal const val RETAINED_ACTIVE_INDEX_SCRATCH: Int = 16_384
+
+// Arithmetic learning trace: attachments exceeding these caps are omitted from the diagnostic trace.
 internal const val TRACE_ATTACHMENT_COORDINATE_LIMIT: Int = 1024
 internal const val TRACE_ATTACHMENT_JOURNAL_LIMIT: Int = 4096
 

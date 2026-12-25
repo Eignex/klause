@@ -130,7 +130,7 @@ private fun <V> checkBooleanRoot(
         when (root) {
             is PropagationResult.Unsat -> refuted
             is PropagationResult.Implied -> {
-                val stride = PollStride(calls = 2048)
+                val stride = PollStride(calls = FINITE_POINT_POLL_STRIDE)
                 root.forEachBool { id, value ->
                     if (stride.due() && cancellation()) return cancelled
                     work++
@@ -191,7 +191,7 @@ internal fun checkPointRestrictions(
 
 private fun pointPins(sample: Sample, cancellation: ExecutionControl): Assumptions? {
     if (cancellation()) return null
-    val stride = PollStride(calls = 2048)
+    val stride = PollStride(calls = FINITE_POINT_POLL_STRIDE)
     val boolKeys = IntArray(sample.numBoolVars)
     val boolValues = BooleanArray(sample.numBoolVars)
     for (id in boolKeys.indices) {

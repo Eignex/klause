@@ -80,7 +80,7 @@ private class PowerEndpointComparison(
         val argument = if (exponent.signum() < 0) base.reciprocal() else base
         exactWitnessPower(argument, magnitude.num, stop)
     }
-    private val arithmetic = TranscendentalArithmetic(stop, maximumWork = 100_000L)
+    private val arithmetic = TranscendentalArithmetic(stop, maximumWork = RATIONAL_POWER_MAX_WORK)
     private val logarithms = HashMap<Int, RationalEnclosure>()
 
     // Raising both sides to the positive denominator preserves order on nonnegative endpoints.
@@ -122,7 +122,7 @@ private class PowerEndpointComparison(
     // Compare the scaled logs when the exact powers would require oversized integers.
     private fun compareLogarithms(endpoint: BigFraction): Int? {
         return try {
-            var terms = 8
+            var terms = RATIONAL_POWER_INITIAL_TERMS
             while (true) {
                 stop.charge(terms.toLong())
                 if (stop()) break

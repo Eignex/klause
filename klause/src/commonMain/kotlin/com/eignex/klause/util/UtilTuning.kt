@@ -8,15 +8,15 @@ package com.eignex.klause.util
 internal const val CONSTRUCTION_BATCH_SIZE: Int = 256
 
 // Contiguous column promotion. Bound both the overlapping allocation and the extra capacity retained if the
-// column later empties.
+// column later empties; larger columns stay paged.
 internal const val COLUMN_PROMOTION_MAX_BYTES: Int = 4_096
 
-// The equilibration passes the LP engine runs by default.
+// The equilibration passes the LP engine runs by default before stopping the scaling loop.
 internal const val DEFAULT_EQUILIBRATION_PASSES: Int = 4
 
 // Every nonzero magnitude inside [0.2, 5] leaves a matrix unscaled.
 internal const val NO_SCALING_MIN_MAGNITUDE: Double = 0.2
 internal const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
 
-// Dense storage: the coefficient slots of a dense univariate polynomial.
+// Dense storage: univariate polynomials with more coefficient slots use sparse storage instead.
 internal const val DENSE_COEFFICIENT_SLOTS: Int = 65_536

@@ -54,7 +54,7 @@ private class AssumptionCoreProjection(
     private val state = session.explanationState
     private val roots = (session.problem as? BakedProblem)?.rootDeductions as? PropagationResult.Implied
     private val variables = session.problem.numBoolVars
-    private var remaining = 8_192
+    private var remaining = CORE_PROJECTION_WORK_LIMIT
 
     private fun spend(visits: Int): Boolean {
         if (visits > remaining) return false
@@ -72,15 +72,19 @@ private class AssumptionCoreProjection(
             } else null
         }
         // Lazy and integer reasons retain the certified prefix rather than materialize an unbounded proof.
-        if (isLazyReason(antecedents) || antecedents.size >= 128 || !spend(antecedents.size + 1)) return null
+        if (isLazyReason(antecedents) || antecedents.size >= CORE_PROJECTION_MAX_LITERALS ||
+            !spend(antecedents.size + 1)
+        ) return null
         return intArrayOf(Lit.make(variable, assigned)) + antecedents
     }
     fun project(clause: IntArray, failed: Int = -1): IntArray? {
         var resolvent = clause
         val resolved = IntHashSet()
         val needed = IntHashSet()
-        repeat(128) {
-            if (resolvent.isEmpty() || resolvent.size > 128 || !spend(resolvent.size)) return null
+        repeat(CORE_PROJECTION_MAX_STEPS) {
+            if (resolvent.isEmpty() || resolvent.size > CORE_PROJECTION_MAX_LITERALS || !spend(resolvent.size)) {
+                return null
+            }
             needed.clear()
             var pivot: Int? = null
             for (literal in resolvent) {

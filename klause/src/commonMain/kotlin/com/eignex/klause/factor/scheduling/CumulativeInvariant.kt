@@ -400,7 +400,7 @@ internal class CumulativeInvariant(
         }
         if (cur < dom.max) sink.addChannelingIntSet(state, v, dom.higher(cur))
         if (cur > dom.min) sink.addChannelingIntSet(state, v, dom.lower(cur))
-        val maxTargets = 4
+        val maxTargets = CUMULATIVE_START_REPAIR_TARGETS
         val few = dom.spanOrNull(maxTargets.toLong())
         if (few != null) {
             few.forEach { target -> if (target != cur) sink.addChannelingIntSet(state, v, target) }

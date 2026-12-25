@@ -52,7 +52,8 @@ internal class PolynomialArithmetic(
         val leftBits = left.maxBitLength().toLong()
         val rightBits = right.maxBitLength().toLong()
         val bits = leftBits + rightBits
-        if (bits > 4096) execution.boundary() else execution.pollingCost((bits / Long.SIZE_BITS).toInt())
+        if (bits > POLYNOMIAL_CHECKPOINT_BITS) execution.boundary()
+        else execution.pollingCost((bits / Long.SIZE_BITS).toInt())
     }
 
     fun checkpoint() = execution.checkpoint()
@@ -163,7 +164,9 @@ internal class PolynomialArithmetic(
         val minimumBits = coefficient.maxBitLength() - 1L
         val resultBits = minimumBits * exponent + 1
         if (resultBits > Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
-        if (resultBits > 4096) execution.advance((resultBits / Long.SIZE_BITS).toInt()) {}
+        if (resultBits > POLYNOMIAL_CHECKPOINT_BITS) {
+            execution.advance((resultBits / Long.SIZE_BITS).toInt()) {}
+        }
     }
 
     fun derivative(value: Polynomial, variable: Int): Polynomial = execution.operation {

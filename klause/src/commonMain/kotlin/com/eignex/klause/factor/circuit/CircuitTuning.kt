@@ -2,10 +2,10 @@ package com.eignex.klause.factor.circuit
 
 // Every tuning constant of the circuit factors, in one place so that each can be read against the others.
 
-// Widest successor domain that a repair enumerates, and the draws it takes from a wider one.
+// Widest successor domain that a repair enumerates; wider domains draw this many random targets instead.
 internal const val CIRCUIT_REPAIR_TARGETS: Int = 4
 
-// Moves offered per proposal, and the attempts allowed for each of them.
+// Moves offered per proposal, and the attempts allowed for each of them; proposal generation stops once reached.
 internal const val CIRCUIT_MAX_SWAP_CANDIDATES: Int = 4
 internal const val CIRCUIT_MOVE_ATTEMPT_STRIDE: Int = 6
 internal const val SUBCIRCUIT_STRUCTURED_MOVE_CAP: Int = 4

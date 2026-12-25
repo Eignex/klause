@@ -469,7 +469,9 @@ internal class TablePropagator(
 
     // Every tuple starts live: a row reaching here has filtered nothing yet.
     private fun newLiveSet(state: PropagationState, factorId: Int): TableStr2State {
-        val index = if (hi == null && numTuples >= 128) supportCache.supports { state.checkFiniteWork() } else null
+        val index = if (hi == null && numTuples >= TABLE_SUPPORT_INDEX_MIN_TUPLES) {
+            supportCache.supports { state.checkFiniteWork() }
+        } else null
         val fresh = TableStr2State(
             IntArray(numTuples) {
                 state.checkFiniteWork()

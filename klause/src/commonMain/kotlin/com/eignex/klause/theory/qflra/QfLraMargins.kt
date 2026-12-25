@@ -17,3 +17,7 @@ internal const val SEATED_ROW_RELATIVE: Double = 1e-9
 // Maximum distance from an integer value or declared integer bound for a partial float LP primal to be retained as a
 // hint point; matches the `1e-9` tight residual tolerance of `ExactFactorComparison.floatAccepts`.
 internal const val FLOAT_HINT_INTEGER_TOLERANCE: Double = 1e-9
+
+// Minimum strict-margin column value required to retain a partial float LP point for phase hints; below this the
+// float point is not retained as a hint.
+internal const val FLOAT_HINT_MIN_STRICT_MARGIN: Double = 1e-6

@@ -314,7 +314,7 @@ internal class ArithmeticLearningTrace(
         val attachmentRow = capturedIntegerAttachment && captureFirstInteger &&
             focusedArithmeticId == null && kind == "integer"
         if (!accepting || (!attachmentRow && omitFocusedDetails())) return
-        if (storedIds.size == 64) {
+        if (storedIds.size == TRACE_STORED_IDENTITY_LIMIT) {
             truncationCause = "stored-identities"
             truncated = true
             return

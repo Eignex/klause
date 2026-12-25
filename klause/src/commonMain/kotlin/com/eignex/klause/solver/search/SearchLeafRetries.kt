@@ -9,8 +9,8 @@ internal class SearchLeafRetries(
     private val cancelled: () -> SearchRunEvent,
     private val observer: SearchRunObserver,
     private val openRun: () -> SearchRun,
-    private val maximumLeaves: Int = 4096,
-    private val maximumDecisions: Int = 65_536,
+    private val maximumLeaves: Int = MAX_RETAINED_LEAF_RETRIES,
+    private val maximumDecisions: Int = MAX_RETAINED_LEAF_DECISIONS,
 ) {
     private val prefixes = LinkedHashSet<List<SearchDecision>>()
     private var retainedDecisions = 0

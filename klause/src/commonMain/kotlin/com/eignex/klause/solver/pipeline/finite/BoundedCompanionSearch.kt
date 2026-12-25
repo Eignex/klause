@@ -8,7 +8,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 internal fun companionWorkAllowance(millis: Long): Long {
@@ -19,8 +18,8 @@ internal fun companionWorkAllowance(millis: Long): Long {
 internal class BoundedCompanionSearch(
     private val search: ResumableSearch,
     private val prefix: String,
-    private val activeLimit: Duration = 4_000.milliseconds,
-    private val sliceLimit: Duration = 250.milliseconds,
+    private val activeLimit: Duration = COMPANION_DEFAULT_ACTIVE_LIMIT,
+    private val sliceLimit: Duration = COMPANION_DEFAULT_SLICE_LIMIT,
     private val clock: TimeSource = TimeSource.Monotonic,
     private val activeWorkLimit: Long? = null,
 ) : InstructionSlicedSearch, ReseedGuard, ResumableSearch by search {
