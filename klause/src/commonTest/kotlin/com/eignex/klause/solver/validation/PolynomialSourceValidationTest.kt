@@ -9,13 +9,17 @@ import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import kotlin.math.nextUp
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PolynomialSourceValidationTest {
@@ -88,5 +92,38 @@ class PolynomialSourceValidationTest {
         val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(3)))
 
         assertTrue(function.permitsRecession(origin, direction, tolerance, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `exact witness power should compute powers wider than 65536 bits under caller control`() {
+        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+
+        val computed = exactWitnessPower(BigFraction.ofLong(2L), bigIntOf(70_000L), ExecutionControl.Never)
+
+        assertEquals(expected, computed)
+
+        var spent = 0L
+        val bounded = exactWitnessPower(
+            BigFraction.ofLong(2L),
+            bigIntOf(70_000L),
+            ExecutionControl({ spent >= 100L }, WorkMeter { spent += it }),
+        )
+        assertNull(bounded)
+        assertTrue(spent >= 100L)
+    }
+
+    @Test
+    fun `polynomial recession check should admit exact powers wider than 65536 bits`() {
+        val function = SourcePolynomialFunction(0, 1, 2, mapOf(bigIntOf(70_000L) to BigFraction.ONE))
+        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+
+        assertTrue(
+            function.permitsRecession(
+                listOf(BigFraction.ofLong(2L), expected),
+                listOf(BigFraction.ZERO, BigFraction.ZERO),
+                tolerance = null,
+                ExecutionControl.Never,
+            ),
+        )
     }
 }

@@ -35,7 +35,3 @@ internal const val PREMISE_REPLAY_VISITS: Int = 4096
 // Default maximum nodes visited while expanding an atom premise DAG; exceeding returns AtomPremiseVisit.Limit and
 // declines the explanation.
 internal const val DEFAULT_ATOM_EXPLANATION_NODES: Int = 4096
-
-// Deferred leaf-retry queue caps: exceeding either refuses retention and marks the search run indeterminate.
-internal const val MAX_RETAINED_LEAF_RETRIES: Int = 4096
-internal const val MAX_RETAINED_LEAF_DECISIONS: Int = 65_536

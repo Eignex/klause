@@ -1,11 +1,14 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -177,6 +180,45 @@ class SourceBoundAtomTest {
         assertSame(split.negative, reused.negative)
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(reused.negative)))
         assertEquals(false, session.boolValue(1))
+    }
+
+    @Test
+    fun `default limits should admit more than 256 terms and coefficients wider than 4096 bits`() {
+        val integerSession = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
+        val rationalSession = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
+        val wide = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val terms = List(300) { index ->
+            SourceBoundTerm(SearchIntValue(index), if (index == 0) wide else BigFraction.ONE)
+        }
+
+        val integerAtom = assertNotNull(SourceBoundAtom.integerSplit(integerSession, terms, wide))
+        val rationalAtom = assertNotNull(SourceBoundAtom.rationalSplit(rationalSession, terms, wide))
+
+        val bound = integerAtom.positive.payload as SourceBoundAtom
+        assertEquals(300, bound.terms.size)
+        assertEquals(wide, bound.threshold)
+        assertEquals(300, (rationalAtom.positive.payload as SourceBoundAtom).terms.size)
+    }
+
+    @Test
+    fun `caller work budget should decline normalization without allocating atoms`() {
+        var spent = 0L
+        var budget = 10L
+        val control = ExecutionControl({ spent >= budget }, WorkMeter { spent += it })
+        val session = SearchSession(
+            emptyList(),
+            atoms = SearchAtomRegistry(2),
+            executionControls = SearchExecutionControlAdapter(control),
+        )
+        val terms = List(50) { index -> SourceBoundTerm(SearchIntValue(index), BigFraction.ONE) }
+
+        val declined = SourceBoundAtom.rationalSplit(session, terms, BigFraction.ZERO)
+
+        assertNull(declined)
+        assertTrue(spent >= 10L)
+        budget = Long.MAX_VALUE
+        val accepted = assertNotNull(SourceBoundAtom.integerSplit(session, emptyList(), BigFraction.ZERO))
+        assertEquals(4, accepted.positive.literal)
     }
 
     private fun holds(bound: SourceBoundAtom, point: Map<SearchValueKey, BigFraction>): Boolean {

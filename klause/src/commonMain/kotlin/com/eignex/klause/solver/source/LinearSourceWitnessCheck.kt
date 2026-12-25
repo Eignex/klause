@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
-import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
@@ -169,7 +168,7 @@ private fun witnessProduct(left: BigFraction, right: BigFraction, stop: Executio
     if (left.isZero || right.isZero) return BigFraction.ZERO
     val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
         right.numeratorBitLength() + right.denominatorBitLength()
-    if (stop.stoppedAfter(width) || width > EXACT_WITNESS_POWER_BITS) return null
+    if (stop.stoppedAfter(width) || width > Int.MAX_VALUE) return null
     return left * right
 }
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
@@ -8,7 +9,13 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.times
 
 internal sealed interface RationalPowerCheck {
     class Accepted(val violation: BigFraction) : RationalPowerCheck
@@ -75,12 +82,14 @@ private class PowerEndpointComparison(
     private val exponent: BigFraction,
     private val stop: ExecutionControl,
 ) {
-    private val basePower by lazy {
-        val magnitude = if (exponent.signum() < 0) exponent.negated() else exponent
-        val argument = if (exponent.signum() < 0) base.reciprocal() else base
-        exactWitnessPower(argument, magnitude.num, stop)
+    private val argument: BigFraction by lazy {
+        if (exponent.signum() < 0) base.reciprocal() else base
     }
-    private val arithmetic = TranscendentalArithmetic(stop, maximumWork = RATIONAL_POWER_MAX_WORK)
+    private val numeratorDegree: BigInt by lazy {
+        if (exponent.signum() < 0) exponent.negated().num else exponent.num
+    }
+    private val basePower by lazy { exactWitnessPower(argument, numeratorDegree, stop) }
+    private val arithmetic = TranscendentalArithmetic(stop)
     private val logarithms = HashMap<Int, RationalEnclosure>()
 
     // Raising both sides to the positive denominator preserves order on nonnegative endpoints.
@@ -90,10 +99,15 @@ private class PowerEndpointComparison(
         if (endpoint.signum() <= 0) return 1
         if (base == BigFraction.ONE) return BigFraction.ONE.compareTo(endpoint).compareTo(0)
         if (endpoint == BigFraction.ONE) return base.compareTo(endpoint).compareTo(0) * exponent.signum()
-        val poweredBase = basePower
-        if (poweredBase != null) {
-            val poweredEndpoint = exactWitnessPower(endpoint, exponent.den, stop)
-            if (poweredEndpoint != null) return poweredBase.compareTo(poweredEndpoint).compareTo(0)
+        val quick = compareBitBounds(argument, numeratorDegree, endpoint, exponent.den)
+        if (quick != 0) return quick
+        if (canEqualPower(argument, numeratorDegree, endpoint, exponent.den)) {
+            val poweredBase = basePower
+            if (poweredBase != null) {
+                val poweredEndpoint = exactWitnessPower(endpoint, exponent.den, stop)
+                if (poweredEndpoint != null) return poweredBase.compareTo(poweredEndpoint).compareTo(0)
+            }
+            if (stop()) return null
         }
         return compareLogarithms(endpoint)
     }
@@ -107,19 +121,18 @@ private class PowerEndpointComparison(
     }
 
     fun magnitudeUpper(reportedMagnitude: BigFraction): BigFraction? {
-        basePower?.let { return larger(BigFraction.ONE, it) }
         var bound = larger(BigFraction.ofLong(2L), reportedMagnitude)
-        while (bound.maxBitLength() <= EXACT_WITNESS_POWER_BITS / 2L) {
+        while (true) {
             if (stop()) return null
             val order = compare(bound)
             if (order != null && order <= 0) return bound
-            stop.charge(bound.numeratorBitLength().toLong() + bound.denominatorBitLength())
+            val width = bound.numeratorBitLength().toLong() + bound.denominatorBitLength()
+            if (stop.stoppedAfter(width) || width > Int.MAX_VALUE / 2) return null
             bound *= bound
         }
-        return null
     }
 
-    // Compare the scaled logs when the exact powers would require oversized integers.
+    // Compare the scaled logs when the exact powers cannot be equal or would overflow Int bit-lengths.
     private fun compareLogarithms(endpoint: BigFraction): Int? {
         return try {
             var terms = RATIONAL_POWER_INITIAL_TERMS
@@ -133,6 +146,7 @@ private class PowerEndpointComparison(
                 val logEndpoint = arithmetic.log(RationalEnclosure.point(endpoint), terms)
                 if (logPower.upper < logEndpoint.lower) return -1
                 if (logPower.lower > logEndpoint.upper) return 1
+                if (terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) break
                 terms *= 2
             }
             null
@@ -142,6 +156,61 @@ private class PowerEndpointComparison(
             null
         }
     }
+}
+
+internal fun exactPowerEquals(
+    base: BigFraction,
+    exponent: BigFraction,
+    target: BigFraction,
+    stop: ExecutionControl,
+): Boolean? {
+    if (stop()) return null
+    if (exponent.isZero) return target == BigFraction.ONE
+    if (target == BigFraction.ONE) return false
+    val argument = if (exponent.signum() < 0) base.reciprocal() else base
+    val p = if (exponent.signum() < 0) exponent.negated().num else exponent.num
+    val q = exponent.den
+    if (compareBitBounds(argument, p, target, q) != 0 || !canEqualPower(argument, p, target, q)) return false
+    val left = exactWitnessPower(argument, p, stop) ?: return null
+    val right = exactWitnessPower(target, q, stop) ?: return null
+    return left == right
+}
+
+// 2^lo <= x <= 2^hi for every positive reduced fraction x, so non-overlapping scaled bounds decide order in O(1).
+private fun compareBitBounds(argument: BigFraction, p: BigInt, endpoint: BigFraction, q: BigInt): Int {
+    val argLo = log2Lower(argument)
+    val argHi = log2Upper(argument)
+    val endLo = log2Lower(endpoint)
+    val endHi = log2Upper(endpoint)
+    if (p * argLo > q * endHi) return 1
+    if (p * argHi < q * endLo) return -1
+    return 0
+}
+
+private fun log2Lower(value: BigFraction): BigInt = bigIntOf(
+    if (value.den == BIG_ONE) value.numeratorBitLength().toLong() - 1L
+    else value.numeratorBitLength().toLong() - value.denominatorBitLength() - 1L,
+)
+
+private fun log2Upper(value: BigFraction): BigInt = bigIntOf(
+    if (value.num == BIG_ONE) 1L - value.denominatorBitLength().toLong()
+    else value.numeratorBitLength().toLong() - value.denominatorBitLength() + 1L,
+)
+
+// For reduced positive fractions with gcd(p, q) = 1, argument^p = endpoint^q implies argument is a q-th power and
+// endpoint is a p-th power, bounding both exponents by the opposite side's bit length.
+private fun canEqualPower(argument: BigFraction, p: BigInt, endpoint: BigFraction, q: BigInt): Boolean {
+    if ((argument.num == BIG_ONE) != (endpoint.num == BIG_ONE)) return false
+    if ((argument.den == BIG_ONE) != (endpoint.den == BIG_ONE)) return false
+    if (argument.num > BIG_ONE &&
+        (bigIntOf(argument.numeratorBitLength().toLong() - 1L) < q ||
+            bigIntOf(endpoint.numeratorBitLength().toLong() - 1L) < p)
+    ) return false
+    if (argument.den > BIG_ONE &&
+        (bigIntOf(argument.denominatorBitLength().toLong() - 1L) < q ||
+            bigIntOf(endpoint.denominatorBitLength().toLong() - 1L) < p)
+    ) return false
+    return true
 }
 
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left > right) left else right

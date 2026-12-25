@@ -1364,7 +1364,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun agreementDeclined(context: SearchContext): ComponentResult {
-        context.executionControls.reportStop(SearchStopCause.RepresentationDecline)
+        if (!operationStop()) context.executionControls.reportStop(SearchStopCause.RepresentationDecline)
         return ComponentResult.Indeterminate
     }
 
@@ -1769,6 +1769,7 @@ class ExactLiraSearchComponent internal constructor(
                             listOf(SourceBoundTerm(SearchIntValue(integer.variable), BigFraction.ONE)),
                             integer.exactThreshold().asFraction(),
                             integer.upper,
+                            operationStop,
                         ) ?: return ComponentResult.Indeterminate
                     } else {
                         (payload.payload as? SourceBoundPredicate)?.sourceBound ?: return ComponentResult.Consistent

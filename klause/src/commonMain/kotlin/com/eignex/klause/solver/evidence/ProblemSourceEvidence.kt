@@ -17,9 +17,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.lp.exactComparison
+import com.eignex.klause.lp.exactForm
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Assumptions
@@ -28,6 +27,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
@@ -88,33 +88,44 @@ fun Problem.sourceProofContext(
             checkNotNull(factor.guardedForm).rows
         } else factor.impliedLinearRows
         for ((rowId, row) in rows.withIndex()) {
-            if (cancellation()) return null
-            val booleans = linkedSetOf<Int>()
-            if (row.activator != LinearRow.ALWAYS && row.activator != fixedBoolVar) booleans += row.activator
-            for (term in 0 until row.size) {
-                if (Term.isBool(row.ref(term))) {
-                    val v = Lit.variable(Term.lit(row.ref(term)))
-                    if (v != fixedBoolVar) booleans += v
-                }
+            if (cancellation.stoppedAfter(row.size.toLong() + 1L)) return null
+            val exactRow = row.exactForm(numRealVars)
+            val activator = row.activator
+            val cases = when {
+                activator == LinearRow.ALWAYS -> listOf(
+                    true to if (fixedBoolVar >= 0) mapOf(fixedBoolVar to fixedBoolVal) else emptyMap(),
+                )
+                activator == fixedBoolVar -> listOf(
+                    fixedBoolVal to mapOf(fixedBoolVar to fixedBoolVal),
+                )
+                else -> listOf(
+                    false to buildMap {
+                        if (fixedBoolVar >= 0) put(fixedBoolVar, fixedBoolVal)
+                        put(activator, false)
+                    },
+                    true to buildMap {
+                        if (fixedBoolVar >= 0) put(fixedBoolVar, fixedBoolVal)
+                        put(activator, true)
+                    },
+                )
             }
-            if (booleans.size > 8) continue
-            val ids = booleans.sorted()
-            for (bits in 0 until (1 shl ids.size)) {
+            for ((bits, entry) in cases.withIndex()) {
                 if (cancellation()) return null
-                val guards = buildMap {
-                    if (fixedBoolVar >= 0) put(fixedBoolVar, fixedBoolVal)
-                    for ((bit, id) in ids.withIndex()) put(id, bits and (1 shl bit) != 0)
-                }
-                val form = row.exactComparison(numRealVars,
-                    row.activator == LinearRow.ALWAYS || guards.getValue(row.activator), guards::getValue)
+                val (truth, guards) = entry
+                val form = exactRow.columnComparison(truth) { boolVar -> numRealVars + numIntVars + boolVar }
                 if (form.op == LinearOp.NE) continue
                 val exact = mutableListOf<ExactRationalInequality>()
                 form.rowsInto(exact)
                 for ((side, inequality) in exact.withIndex()) {
+                    if (cancellation.stoppedAfter(inequality.columns.size.toLong() + 1L)) return null
                     val coefficients = inequality.columns.indices.associate { position ->
                         val column = inequality.columns[position]
-                        val coordinate = if (column < numRealVars) SourceCoordinate(SourceCoordinate.Kind.Real, column)
-                        else SourceCoordinate(SourceCoordinate.Kind.Integer, column - numRealVars)
+                        val coordinate = when {
+                            column < numRealVars -> SourceCoordinate(SourceCoordinate.Kind.Real, column)
+                            column < numRealVars + numIntVars ->
+                                SourceCoordinate(SourceCoordinate.Kind.Integer, column - numRealVars)
+                            else -> SourceCoordinate(SourceCoordinate.Kind.Boolean, column - numRealVars - numIntVars)
+                        }
                         coordinate to inequality.coefficients[position]
                     }
                     premises["factor/$factorId/row/$rowId/booleans/$bits/side/$side"] = SourcePremise(

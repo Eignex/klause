@@ -393,8 +393,13 @@ class RetainedLinearQueriesTest {
         val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
 
         queries.use {
+            assertIs<ExactNeighborhoodResult.Witness>(
+                it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)), ExecutionControl.Never),
+            )
+            var spent = 0L
+            val tightWork = ExecutionControl({ spent >= 10L }, WorkMeter { spent += it })
             for ((condition, stop) in listOf(
-                ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)) to ExecutionControl.Never,
+                ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), mapOf(0 to huge)) to tightWork,
                 ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()) to
                     ExecutionControl { true },
             )) {
