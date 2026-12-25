@@ -8,8 +8,6 @@ import com.eignex.util.numbers.mulExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-// The exact model types deliberately do not implement ExactSimplexModel: the Long-valued simplex sees their
-// values only through a checked projection.
 internal class ExactLpNumber private constructor(
     val value: BigFraction,
     val ieeeBits: Long?,
