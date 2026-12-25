@@ -53,8 +53,8 @@ internal object CorpusFetcher {
     private fun xdgCacheHome(): File = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }?.let { File(it) }
         ?: File(System.getProperty("user.home"), ".cache")
 
-    // Set when the lab publishes inputs by content hash and verifies every fetched byte; only then may a plan select
-    // from a CorpusIndex without materializing the collection.
+    // Set when the lab publishes inputs by content hash and verifies every fetched byte; when false, locally present
+    // corpus files are still materialized and verified instead of skipped.
     val declaredInputs: Boolean get() = System.getProperty("klause.bench.declaredInputs") == "true"
 
     private val indexes: CorpusIndexes get() = CorpusIndexes(storageRoot)
@@ -63,26 +63,29 @@ internal object CorpusFetcher {
         CommittedCorpusIndexes.load(collection.id) ?: indexes.local(collection.id)
 
     fun declaredPaths(collection: ExternalCollection): List<String>? =
-        if (declaredInputs) knownIndex(collection)?.files?.map { it.path } else null
+        knownIndex(collection)?.files?.map { it.path }
 
-    // Only for declared inputs with indexed members absent locally; fetches a missing index from the mirror but never
-    // the pack itself.
+    // Listing view for a collection whose index is known (or fetched from the mirror when declared inputs are enabled)
+    // and whose indexed members are absent locally; never fetches the pack itself.
     fun indexed(collection: ExternalCollection): IndexedCollection? {
-        if (!declaredInputs) return null
         // A committed index keeps planning offline; the mirror is only a fallback for collections without one.
-        val index = knownIndex(collection) ?: mirror?.let { remote ->
-            storageRoot.mkdirs()
-            runCatching { remote.index(collection.id, storageRoot) }.onFailure {
-                System.err.println("corpus index of '${collection.id}' unavailable: ${it.javaClass.simpleName}")
-            }.getOrNull()?.also(indexes::save)
-        } ?: return null
+        val index = knownIndex(collection) ?: mirrorIndex(collection) ?: return null
         val local = File(cacheRoot, collection.id)
         if (local.isDirectory && !File(local, CorpusStore.SELECTIVE).exists() &&
-            index.files.all { File(local, it.path).isFile }
+            index.files.all { stored(File(local, it.path)).isFile }
         ) {
             return null
         }
         return indexes.view(index)
+    }
+
+    private fun mirrorIndex(collection: ExternalCollection): CorpusIndex? {
+        if (!declaredInputs) return null
+        val remote = mirror ?: return null
+        storageRoot.mkdirs()
+        return runCatching { remote.index(collection.id, storageRoot) }.onFailure {
+            System.err.println("corpus index of '${collection.id}' unavailable: ${it.javaClass.simpleName}")
+        }.getOrNull()?.also(indexes::save)
     }
 
     fun listing(collection: ExternalCollection): File = indexed(collection)?.root ?: ensure(collection)

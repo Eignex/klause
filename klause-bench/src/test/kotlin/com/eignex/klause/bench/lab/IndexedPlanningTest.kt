@@ -23,6 +23,7 @@ import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -393,14 +394,115 @@ class IndexedPlanningTest {
         assertFalse(File(fresh, collection.id).exists(), "planning must not fetch the collection")
     }
 
-    @Test
-    fun `an index is used only for a lab that accepts declared inputs and only while the bytes are absent`() =
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["false", "true"])
+    fun `committed index selection and planning stay offline regardless of declared inputs`(declared: String?) =
+        withCache { cache ->
+            val materialized = File(cache, "materialized").also { File(it, collection.id).let(::write) }
+            val workspace = File(cache, "workspace")
+            CommittedCorpusIndexes.write(CorpusIndex.of(collection.id, File(materialized, collection.id)), workspace)
+            val fresh = File(cache, "fresh")
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to fresh.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to declared,
+            ) {
+                val selected = select()
+                val named = CorpusSelection.named(
+                    collection,
+                    CorpusSelection.Layout.Flat("set", "cnf"),
+                    listOf("family-a/one", "family-b/three"),
+                    Category.SAT,
+                    Format.DIMACS,
+                )
+                val inputs = selected.flatMap { LabInputs.resolve(it, inputOnly = true) }
+
+                assertEquals(setOf("family-a/one", "family-a/two", "family-b/three"), selected.map { it.name }.toSet())
+                assertEquals(listOf("family-a/one", "family-b/three"), named.map { it.name })
+                assertEquals(3, inputs.size)
+                assertTrue(inputs.all { it.root == BenchInputRoot.CORPUS && it.sha256 != null })
+                assertFalse(File(fresh, collection.id).exists(), "planning must not fetch the collection")
+            }
+        }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["false"])
+    fun `non-flat committed index selection uses the listing view without fetching`(declared: String?) =
+        withCache { cache ->
+            val materialized = File(cache, "materialized")
+            val tree = File(materialized, collection.id)
+            File(tree, "minizinc/demo/model.mzn").apply { parentFile.mkdirs() }.writeText("solve satisfy;\n")
+            val workspace = File(cache, "workspace")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
+            val fresh = File(cache, "fresh")
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to fresh.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to declared,
+            ) {
+                val selected = CorpusSelection.select(
+                    collection,
+                    CorpusSelection.Layout.FlatMzn("minizinc"),
+                    CorpusSelection.Selection(),
+                    Category.CSP,
+                    Format.MINIZINC,
+                )
+
+                assertEquals(listOf("demo/model"), selected.map { it.name })
+                assertFalse(File(fresh, collection.id).exists(), "selection must not fetch the collection")
+            }
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["maxsat-weighted", "pb-comp"])
+    fun `lab planning selects committed collections without fetching when declared inputs are unset`(suite: String) =
+        withCache { cache ->
+            withSystemProperties(
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to null,
+                "http.proxyHost" to "127.0.0.1",
+                "http.proxyPort" to "1",
+                "https.proxyHost" to "127.0.0.1",
+                "https.proxyPort" to "1",
+            ) {
+                val cases = KlauseLabSuite.plan(BenchRequest(parameters = mapOf("suite" to suite, "max" to "2")))
+
+                assertEquals(2, cases.size)
+                for (case in cases) {
+                    val model = case.inputs.single()
+                    assertEquals(BenchInputRoot.CORPUS, model.root, case.id)
+                    assertNotNull(model.sha256, case.id)
+                }
+                assertFalse(File(cache, "mse24-exact-weighted").exists())
+                assertFalse(File(cache, "pb-comp-2024").exists())
+            }
+        }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["false", "true"])
+    fun `an index view is used while the bytes are absent and bypassed once materialized`(declared: String?) =
         withCache { cache ->
             CorpusIndexes(cache).save(CorpusIndex(collection.id, emptyList()))
-            assertEquals(null, withProperties(cache, declared = false) { CorpusFetcher.indexed(collection) })
-            assertTrue(withProperties(cache, declared = true) { CorpusFetcher.indexed(collection) } != null)
+            assertTrue(
+                withSystemProperties(
+                    "klause.bench.corpusCache" to cache.path,
+                    "klause.bench.declaredInputs" to declared,
+                ) { CorpusFetcher.indexed(collection) } != null,
+            )
             write(File(cache, collection.id))
-            assertEquals(null, withProperties(cache, declared = true) { CorpusFetcher.indexed(collection) })
+            assertEquals(
+                null,
+                withSystemProperties(
+                    "klause.bench.corpusCache" to cache.path,
+                    "klause.bench.declaredInputs" to declared,
+                ) { CorpusFetcher.indexed(collection) },
+            )
         }
 
     private fun opb(path: String) = ProblemRef(

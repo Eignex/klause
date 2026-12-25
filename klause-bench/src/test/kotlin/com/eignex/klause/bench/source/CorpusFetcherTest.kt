@@ -9,6 +9,7 @@ import com.eignex.klause.bench.catalog.RemoteFile
 import com.eignex.klause.bench.withSystemProperties
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.LZMAOutputStream
@@ -20,12 +21,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class CorpusFetcherTest {
-    @Test
-    fun `declared input discovery includes indexed members absent from a local subset`(@TempDir root: File) {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["false", "true"])
+    fun `indexed discovery includes members absent from a local subset`(declared: String?, @TempDir root: File) {
         withSystemProperties(
             "klause.bench.corpusCache" to root.path,
             "klause.bench.corpus.shared" to "false",
-            "klause.bench.declaredInputs" to "true",
+            "klause.bench.declaredInputs" to declared,
         ) {
             val pack = File(root, "pack").apply { mkdirs() }
             File(pack, "present.mps").writeText("present source")
