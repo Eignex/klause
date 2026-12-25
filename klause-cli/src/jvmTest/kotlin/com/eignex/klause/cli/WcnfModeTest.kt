@@ -44,8 +44,7 @@ class WcnfModeTest {
     @Test
     fun `a new-format weighted instance should prove the minimum-cost solution`() {
         val out = captureStdout { main(arrayOf("-e", "bt", wcnf("h 1 2 0\n3 -1 0\n1 -2 0\n"))) }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 1" in out.lines().map { it.trim() }, "expected optimum cost 1: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 1")
         val model = out.lines().last { it.startsWith("v ") }.removePrefix("v ").trim()
         assertEquals("01", model, out)
     }
@@ -55,8 +54,7 @@ class WcnfModeTest {
         val out = captureStdout {
             main(arrayOf("-e", "bt", wcnf("p wcnf 3 4 10\n10 1 2 3 0\n1 -1 0\n2 -2 0\n3 -3 0\n")))
         }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 1" in out.lines().map { it.trim() }, "expected optimum cost 1: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 1")
     }
 
     @Test
@@ -64,8 +62,7 @@ class WcnfModeTest {
         val out = captureStdout {
             main(arrayOf(wcnf("9007199254740993 1 2 0\n9007199254740994 -1 0\n9007199254740994 -2 0\n")))
         }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 9007199254740993" in out.lineSequence().toList(), out)
+        assertPrints(out, "s OPTIMUM FOUND", "o 9007199254740993")
         assertEquals("v 00", out.lineSequence().last { it.startsWith("v ") }, out)
     }
 

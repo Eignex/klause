@@ -336,8 +336,7 @@ class LpModeTest {
             engine = "fixed",
         )
 
-        assertTrue("o 7" in output.lines(), output)
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertPrints(output, "o 7", "s OPTIMUM FOUND")
     }
 
     @Test

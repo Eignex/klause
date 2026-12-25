@@ -45,12 +45,11 @@ class DimacsModeTest {
     @Test
     fun `the statistics block should print the solutions count and search counters as c comments`() {
         val out = captureStdout { main(arrayOf("-s", cnf("p cnf 2 2\n1 2 0\n-1 0\n"))) }
-        assertTrue("s SATISFIABLE" in out, out)
         assertTrue(out.lines().any { it.startsWith("v ") }, out)
-        assertTrue("c solutions=1" in out, out)
-        for (key in listOf("c nodes=", "c failures=", "c restarts=", "c propagations=", "c learned=")) {
-            assertTrue(key in out, "missing $key in: $out")
-        }
+        assertMentions(
+            out, "s SATISFIABLE", "c solutions=1",
+            "c nodes=", "c failures=", "c restarts=", "c propagations=", "c learned=",
+        )
         assertTrue(
             out.lines().any { it.startsWith("c ") && "=" in it && "solveTime" !in it },
             "expected c stat lines: $out",

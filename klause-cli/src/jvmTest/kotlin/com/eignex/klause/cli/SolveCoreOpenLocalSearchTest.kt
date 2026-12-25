@@ -8,9 +8,6 @@ import com.eignex.klause.cli.mode.renderOpenTheoryModel
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -32,24 +29,7 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
 
     @Test
     fun `open local search should publish its exact cost before incomplete terminal reporting`() {
-        val model = Problem.of(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = oneThirdModel(numBoolVars = 0)
         val original = LinearObjective(realCoefficients = doubleArrayOf(1.0), constant = 7)
         val context = RunContext(
             CliOptions(
