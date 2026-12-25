@@ -35,6 +35,7 @@ internal class IntegerDifferenceGuards private constructor(
     private val needed = IntArrayList()
     private val scratch = DifferencePathScratch(base.numNodes)
     private val graph = DifferencePathEdges(source, target, weights, adjacencyStart, adjacencyEdge)
+    private val premises = GuardPremises()
     private var cursor = 0
     private var reset = true
 
@@ -179,26 +180,22 @@ internal class IntegerDifferenceGuards private constructor(
     ): SearchExplanation? {
         stop.charge(path.size * 2L + 1L)
         if (stop.forcePoll()) return null
-        val literals = LinkedHashSet<Int>()
-        literals.add(Lit.negate(base.edges[edge].guard))
+        premises.clear()
+        premises.add(base.edges[edge].guard)
         var current = source[edge]
         var sum = 0L
         for (step in path) {
             stop.charge(1)
             if (stop() || step !in base.edges.indices || !active[step] || target[step] != current) return null
-            val guard = base.edges[step].guard
-            if (guard != DifferenceEdge.ALWAYS) {
-                if (context.boolValue(Lit.variable(guard)) != Lit.isPositive(guard)) return null
-                literals.add(Lit.negate(guard))
-            }
+            if (!premises.addHeld(base.edges[step].guard, context)) return null
             sum = addExactOrNull(sum, weights[step]) ?: return null
             current = source[step]
         }
         if (current != target[edge]) return null
         val cycle = addExactOrNull(sum, weights[edge]) ?: return null
         if (cycle >= 0L) return null
-        stop.charge(literals.size.toLong())
-        return if (stop.forcePoll()) null else SearchExplanation(literals.toIntArray())
+        stop.charge(premises.size.toLong())
+        return if (stop.forcePoll()) null else premises.explanation()
     }
 
     internal companion object {
