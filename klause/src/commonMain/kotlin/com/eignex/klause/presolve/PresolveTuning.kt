@@ -60,7 +60,8 @@ internal data class PresolveTuning(
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops the fixpoint and commits
     // partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
-    // A probed real bound is kept only when it moves by more than the larger of these to prevent Zeno cycling.
+    // A probed real bound is kept only when it moves by more than the larger of these to prevent Zeno cycling
+    // (fixed-node MINLP/QFNRA A/B scaling both by 0.1x and 10x over 2 seeds tied verdicts and objectives).
     val probeRealMinAbs: Double = 1e-9,
     val probeRealMinRel: Double = 1e-6,
     // Work units per implication edge or graph node visited, relative to one simplex operation.
@@ -85,7 +86,8 @@ internal data class PresolveTuning(
     // XOR elimination, in `rows × pivots × words`. Past it GF(2) elimination is skipped (leaving implied root units and
     // GF(2) refutations to search); parity rows still propagate normally.
     val xorEliminationWorkCap: Long = 100_000_000L,
-    // At-most-one clique merging, in simplex-operation units.
+    // At-most-one clique merging, in simplex-operation units. The match weight is per factor visited and per
+    // literal compared against a candidate clique.
     val amoMatchWorkWeight: Long = 5L,
     val amoIndexWorkPerLiteral: Long = 48L,
     val amoFootprintWorkPerLiteral: Long = 32L,
@@ -96,13 +98,24 @@ internal data class PresolveTuning(
     val coverDominanceMaxIndexWork: Long = 1_000_000L,
     val coverDominanceMaxCompareWork: Long = 1_000_000L,
     val coverDominanceCompareWorkPerEntry: Long = 16L,
-    // Symmetry detection and value-orbit budgets. All are sound: every returned permutation is verified.
+    // Hashing or rebuilding one structural-key word, in simplex-operation units; refinement rounds measure 7k to
+    // 15k words per millisecond.
     val symmetryKeyWorkWeight: Long = 24L,
+    // Symmetry verification is quadratic in the group size; skipping only forgoes symmetries.
     val symmetryMaxVerifiedGroup: Int = 40,
+    // Guards on the symmetry generator search: a size skip, a deterministic work budget, and bailing with what
+    // was found. All are sound: every returned permutation is verified by `isAutomorphism`.
+    // A factor of degree `d` and key weight `w` costs `Θ(d·w)` per refinement round, and a data-heavy
+    // factor such as a wide table has `w ≫ d`.
     val symmetryGeneratorRoundCostBudget: Long = 500_000L,
+    // Charged per refinement arc; a work count rather than wall-clock, so it is reproducible.
     val symmetryGeneratorWorkBudget: Int = 200_000,
+    // The value-incidence scan is `O((maxValue − minValue) · numIntVars)`; exceeding skips value-symmetry breaking.
     val valueOrbitScanBudget: Long = 50_000_000L,
+    // Segment starts gathered before sorting; a hole-dense model past it keeps the per-value scan.
     val valueSegmentBoundaryCap: Long = 1_000_000L,
+    // Bound on summed `Factor.structuralKeyWeight` for value-symmetry verification; exceeding skips value-symmetry
+    // breaking.
     val valueOrbitKeyBudget: Long = 1_000_000L,
     // Affine elimination: exceeding span, fill-in, absorb, or factor caps skips those folds or the pass; exceeding
     // fill-in budget or scan abort exits the fold loop and syncs the cursor.
@@ -112,8 +125,10 @@ internal data class PresolveTuning(
     val affineFillInBudget: Long = 300_000L,
     val affineScanAbort: Int = 200_000,
     val affineDefaultMaxFactors: Int = 1_000_000,
+    // Work units per scanned factor, tested term or folded fill-in entry, relative to one simplex operation.
     val affineWorkWeight: Long = 10L,
-    // Dependent equalities: rows or totals above entry/bit caps are skipped or abort elimination.
+    // Dependent equalities: rows or totals above entry/bit caps are skipped or abort elimination; reading a row or
+    // converting one coefficient to exact form uses equalityRowReadWorkWeight in simplex-operation units.
     val dependentEqualitiesMaxRowEntries: Int = 4096,
     val dependentEqualitiesMaxTotalEntries: Int = 262144,
     val dependentEqualitiesMaxBits: Int = 4096,
@@ -126,17 +141,23 @@ internal data class PresolveTuning(
     val subSumMaxRatios: Int = 8,
     val subSumMaxScale: Long = 4L,
     val subSumSparseWorkPerTerm: Long = 128L,
-    // Singleton inequality projection work weight.
+    // Singleton inequality projection.
     val projectionWorkWeight: Long = 10L,
-    // Structural presolve work weights and expansion/subset-domination caps.
+    // Structural reduction: every factor is charged; hook candidates also pay for their columns.
     val structuralWorkWeight: Long = 10L,
+    // Comparison clause folding.
     val comparisonFoldWorkWeight: Long = 10L,
+    // Work units per factor, column, term, signature entry or rewrite visit of duplicate columns.
     val duplicateColumnsWorkWeight: Long = 10L,
+    // Compact factor expansion: factors exceeding these caps stay unexpanded with their native propagators.
     val compactExpansionWorkWeight: Long = 4L,
     val maxExpandedBins: Int = 64,
     val complementExpandCap: Long = 65_536L,
     val denseRegularCap: Long = 65_536L,
+    // Reified global expansion.
     val reifiedExpansionWorkWeight: Long = 10L,
+    // Subset domination: rows wider than subsetWidthCap are ignored; exceeding subsetVisitCap pauses and resumes
+    // on the next call; reaching subsetPairCap stops further pair comparisons while remembered pairs remain active.
     val subsetWidthCap: Int = 128,
     val subsetVisitCap: Int = 65_536,
     val subsetPairCap: Int = 65_536,
