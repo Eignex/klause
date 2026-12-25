@@ -11,7 +11,6 @@ import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.ineffectiveNumerics
 import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -306,16 +305,6 @@ class CliModeOptionsTest {
             main(arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000", fzn.absolutePath))
         }
         assertMentions(out, "x = ", "----------")
-    }
-
-    @Test
-    fun `ls numeric knobs no axis consumes should be reported as ineffective`() {
-        assertEquals(listOf("noise"), ineffectiveNumerics("auto", emptySet(), listOf("noise")))
-        assertTrue(ineffectiveNumerics("cbls", emptySet(), listOf("noise", "smooth-prob", "tabu-tenure")).isEmpty())
-        assertTrue(ineffectiveNumerics("auto", setOf("walksat"), listOf("noise")).isEmpty())
-        assertTrue(ineffectiveNumerics("probsat", emptySet(), listOf("cb")).isEmpty())
-        assertTrue(ineffectiveNumerics("sa", emptySet(), listOf("initial-temp", "cooling-rate", "min-temp")).isEmpty())
-        assertEquals(listOf("tabu-tenure"), ineffectiveNumerics("fjump", emptySet(), listOf("tabu-tenure")))
     }
 
     @Test

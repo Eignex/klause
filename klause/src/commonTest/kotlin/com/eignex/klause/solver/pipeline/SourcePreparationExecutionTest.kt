@@ -13,7 +13,6 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
-import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertFinite
@@ -106,22 +105,6 @@ class SourcePreparationExecutionTest {
         assertSame(budget, request.presolveBudget)
         assertEquals(7L, budget.allowance)
         assertTrue(budget.spent() >= 7)
-    }
-
-    @Test
-    fun `an application finite factory should retain the diagnostic stop`() {
-        val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
-        val request = SourceExecutionRequest(invocation,
-            ExecutionOptions(ExecutionOption.dryRunPresolve(true)), finiteRequest = { shape ->
-                SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.BACKTRACK)
-            })
-        var points = 0
-
-        val result = SourceSetup.execute(request,
-            SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ points++ }, {})))
-
-        assertIs<FiniteSolveOutcome.PreparedOnly>(assertFinite(result).outcome)
-        assertEquals(0, points)
     }
 
     @Test

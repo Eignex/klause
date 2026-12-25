@@ -31,7 +31,6 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
@@ -296,11 +295,9 @@ class BinaryColumnObjectiveTest {
             val invocation = prepareSource(
                 SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
             )
-            val policy = SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true)
 
             val result = assertFinite(SourceSetup.execute(SourceExecutionRequest(
-                invocation, presolveConfig = config,
-                finiteRequest = { shape -> policy.finiteRequest(shape, FiniteEngine.BACKTRACK, config) },
+                invocation, SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true), presolveConfig = config,
             )))
             val optimum = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             val sample = checkNotNull(optimum.bestSample)

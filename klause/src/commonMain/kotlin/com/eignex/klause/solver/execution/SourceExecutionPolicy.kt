@@ -1,26 +1,16 @@
 package com.eignex.klause.solver.execution
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.pipelineConfigError
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.portfolio.ArmFault
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
-import com.eignex.klause.presolve.PresolveTuning
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
-import com.eignex.klause.solver.source.ExecutionOptionScope
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.autoArms
-import com.eignex.klause.solver.source.presolve
-import com.eignex.klause.util.ExecutionControl
 
 /** Caller policy captured independently of source declarations and resolved before worker construction. */
 class SourceExecutionPolicy(
@@ -47,51 +37,6 @@ class SourceExecutionPolicy(
         if (portfolioArms != null && portfolioArms <= 0) {
             pipelineConfigError("portfolio arm count must be positive")
         }
-    }
-
-    /** Bind finite defaults and explicit overrides while retaining the caller's hooks and containing allowances. */
-    fun finiteRequest(
-        shape: FiniteSolveShape,
-        engine: FiniteEngine,
-        presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
-        solutionSetSensitive: Boolean = false,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        presolveCancellation: ExecutionControl = cancellation,
-        presolveBudget: PresolveBudget? = null,
-        cores: Int = 1,
-        executionOptions: ExecutionOptions = ExecutionOptions(),
-        randomSeed: Long? = null,
-        nodeBudget: NodeBudget? = null,
-        solveBudgetMillis: Long? = null,
-        allSolutions: Boolean = false,
-        solutionCap: Long? = null,
-        deadlineExceeded: () -> Boolean = { false },
-        onEvent: ((SearchEvent) -> Unit)? = null,
-        onPortfolioEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-        onPortfolioFault: ((ArmFault) -> Unit)? = null,
-        prepareOnly: Boolean = false,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
-    ): FiniteSolveRequest {
-        validateCores(engine, cores)
-        val bound = executionOptions.bound
-        val basePresolve = if (executionOptions.tuning.presolve != PresolveTuning.DEFAULT) {
-            presolveConfig.withTuning(executionOptions.tuning.presolve)
-        } else {
-            presolveConfig
-        }
-        val preparation = bound.presolve(basePresolve)
-        val seed = bound[ExecutionOption.seed] ?: randomSeed ?: 0L
-        val preparationOnly = bound[ExecutionOption.dryRunPresolve] == true || prepareOnly
-        val search = executionOptions.without(ExecutionOptionScope.PRESOLVE).without(ExecutionOption.dryRunPresolve)
-        return FiniteSolveRequest(
-            shape, engine, preparation.config, explicitPresolve, solutionSetSensitive,
-            cancellation, presolveCancellation, presolveBudget, cores,
-            options(engine, search),
-            seed, arms(engine, cores), lpConfig(engine),
-            zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget,
-            solveBudgetMillis.takeIf { engine == FiniteEngine.FIXED }, allSolutions, solutionCap,
-            deadlineExceeded, onEvent, onPortfolioEvent, onPortfolioFault, preparationOnly, toleranceCheck,
-        )
     }
 
     internal fun validateCores(engine: FiniteEngine, cores: Int) {
@@ -146,10 +91,10 @@ class SourceExecutionPolicy(
             options
         }
 
-    internal fun arms(engine: FiniteEngine, cores: Int, fallback: Int = autoArms(cores)): Int =
-        if (engine == FiniteEngine.FIXED) 1 else portfolioArms ?: fallback
+    internal fun arms(engine: FiniteEngine, cores: Int): Int =
+        if (engine == FiniteEngine.FIXED) 1 else portfolioArms ?: autoArms(cores)
 
-    internal fun lpConfig(engine: FiniteEngine, fallback: LpConfig? = null): LpConfig {
+    internal fun lpConfig(engine: FiniteEngine): LpConfig {
         if (engine == FiniteEngine.FIXED) {
             if (lpCeiling != null &&
                 (lpCeiling.emphasis != LpEmphasis.OFF || lpCeiling.overrides.values.any { it })
@@ -158,11 +103,6 @@ class SourceExecutionPolicy(
             }
             return lpCeiling?.takeIf { it.sourcePreparation != null } ?: LpConfig.OFF
         }
-        val ceiling = lpCeiling ?: portfolioLpCeiling
-        return if (fallback != null && ceiling != null) {
-            fallback.cappedUnder(ceiling)
-        } else {
-            fallback ?: ceiling ?: LpConfig.AGGRESSIVE
-        }
+        return lpCeiling ?: portfolioLpCeiling ?: LpConfig.AGGRESSIVE
     }
 }

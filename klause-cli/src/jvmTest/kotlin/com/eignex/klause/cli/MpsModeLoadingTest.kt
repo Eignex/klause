@@ -274,7 +274,7 @@ class MpsModeLoadingTest {
 
             val original = pipeline.originalSource
             assertNull(original.variables[1].upper)
-            assertEquals(2L, pipeline.invocation.finiteShape().problem.intBounds.upper(1))
+            assertEquals(2L, pipeline.invocation.finiteProblem.intBounds.upper(1))
         }
     }
 
@@ -291,7 +291,7 @@ class MpsModeLoadingTest {
             val original = assertNotNull(pipeline.originalSource.objective)
             assertEquals(ObjectiveSense.MAXIMIZE, original.sense)
             assertEquals(SemanticRational.ONE, original.terms.single().coefficient)
-            assertEquals(-1L, assertNotNull(pipeline.invocation.finiteShape().linearObjective).intCoefficients[0])
+            assertEquals(-1L, assertNotNull(pipeline.invocation.finiteObjective).intCoefficients[0])
         }
     }
 
@@ -309,7 +309,7 @@ class MpsModeLoadingTest {
 
             val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
             val original = pipeline.originalSource
-            val backing = pipeline.invocation.finiteShape().problem
+            val backing = pipeline.invocation.finiteProblem
             val point = assertNotNull(original.checkMpsWitness(
                 original.variables.map { if (it.integer) BigFraction.ONE else BigFraction.ofLong(5) },
             ))
@@ -341,7 +341,7 @@ class MpsModeLoadingTest {
 
             val invocation = pipeline.invocation
             assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
-            assertEquals(1, invocation.finiteShape().problem.numIntVars)
+            assertEquals(1, invocation.finiteProblem.numIntVars)
             assertEquals(exact, checkNotNull(invocation.source.semantics.effective.feasibilityTolerance).isExact)
         }
     }

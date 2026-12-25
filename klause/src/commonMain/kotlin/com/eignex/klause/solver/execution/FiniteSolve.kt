@@ -26,65 +26,45 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 
-/** A complete finite solve request, from model preparation through engine execution. */
-class FiniteSolveRequest(
-    /** Source-independent model data supplied by the frontend. */
+// A complete finite solve request, from model preparation through engine execution.
+internal class FiniteSolveRequest(
     val shape: FiniteSolveShape,
-    /** Finite engine route selected by the frontend. */
     val engine: FiniteEngine,
-    /** Presolve configuration requested by the caller. */
     val presolveConfig: PresolveConfig,
-    /** Whether [presolveConfig] was selected explicitly. */
+    // Whether presolveConfig was selected explicitly.
     val explicitPresolveConfig: Boolean,
-    /** Whether the caller needs the exact solution set. */
     val solutionSetSensitive: Boolean,
-    /** ExecutionControl shared by every engine worker. */
     val cancellation: ExecutionControl,
-    /** ExecutionControl applying only while the model is prepared. */
+    // ExecutionControl applying only while the model is prepared.
     val presolveCancellation: ExecutionControl = cancellation,
-    /** Optional budget allocated to preparation. */
     val presolveBudget: PresolveBudget?,
-    /** Portfolio worker count. */
     val cores: Int,
-    /** Immutable engine tuning settings. */
     val executionOptions: ExecutionOptions,
-    /** Optional random seed. */
     val randomSeed: Long?,
-    /** Default portfolio arm count. */
     val defaultArms: Int,
-    /** Maximum LP emphasis for the selected route. */
     val lpConfig: LpConfig,
-    /** Entering-column policy for exactly zero-objective LP solves. */
     val zeroObjectivePricing: LpZeroObjectivePricing,
-    /** Invocation-wide node allowance. */
     val nodeBudget: NodeBudget?,
-    /** Advisory wall-clock allowance supplied to fixed-backtrack LP components. */
+    // Advisory wall-clock allowance supplied to fixed-backtrack LP components.
     val solveBudgetMillis: Long?,
-    /** Whether satisfaction should enumerate models. */
     val allSolutions: Boolean,
-    /** Optional cap applied to satisfaction enumeration. */
     val solutionCap: Long?,
-    /** True after the frontend's shared wall-clock deadline has elapsed. */
+    // True after the frontend's shared wall-clock deadline has elapsed.
     val deadlineExceeded: () -> Boolean,
-    /** Optional fixed-backtrack engine event sink. */
     val onEvent: ((SearchEvent) -> Unit)?,
-    /** Optional per-worker portfolio engine event sink. */
     val onPortfolioEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-    /** Told about each portfolio arm quarantined for a result the model refutes. */
+    // Told about each portfolio arm quarantined for a result the model refutes.
     val onPortfolioFault: ((ArmFault) -> Unit)? = null,
-    /** Whether to stop after preparation. */
+    // Tolerance semantics for continuous leaves: a check of a source-space sample (the model as the caller built
+    // it, before presolve). When set, a float LP optimum may decide a leaf, and a float incumbent may stand, if the
+    // check accepts it; null keeps exact semantics.
     val prepareOnly: Boolean = false,
-    /**
-     * Tolerance semantics for continuous leaves: a check of a source-space sample (the model as the caller built
-     * it, before presolve). When set, a float LP optimum may decide a leaf, and a float incumbent may stand, if the
-     * check accepts it; `null` keeps exact semantics.
-     */
     val toleranceCheck: ((Sample) -> Boolean)? = null,
 ) {
     private var capturedSourceControls: SourceFiniteControls? = null
-    internal val sourceControls: SourceFiniteControls? get() = capturedSourceControls
+    val sourceControls: SourceFiniteControls? get() = capturedSourceControls
 
-    internal constructor(
+    constructor(
         shape: FiniteSolveShape,
         controls: SourceFiniteControls,
         deadlineExceeded: () -> Boolean = { controls.cancellation.deadline()?.hasPassedNow() == true },
@@ -117,7 +97,7 @@ class FiniteSolveRequest(
         capturedSourceControls = controls
     }
 
-    /** Source operation; a solution cap bounds enumeration without changing its identity. */
+    // Source operation; a solution cap bounds enumeration without changing its identity.
     val operation: ExecutionOperation = shape.sourceInvocation?.operation ?: when {
         shape.optimize -> ExecutionOperation.OPTIMIZE
         allSolutions || (solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
@@ -135,7 +115,7 @@ class FiniteSolveRequest(
     // The arithmetic every engine of this request decides its LPs in: the one stored with the source's route, or, for a
     // model handed over without one, the one its own tolerance selects. Under a positive feasibility tolerance LP
     // deductions hold within tolerances; every other source, and `--exact`, which zeroes it, certifies them exactly.
-    internal val lpSolveContext: LpSolveContext get() {
+    val lpSolveContext: LpSolveContext get() {
         val invocation = shape.sourceInvocation ?: return LpSolveContext.forProblem(shape.problem)
         return LpSolveContext.finite(
             numerical = invocation.arithmetic == SourceArithmetic.NUMERICAL,
@@ -143,62 +123,6 @@ class FiniteSolveRequest(
                 .simplexFeasibilityTolerance(),
         )
     }
-
-    /** Captured frontend `key=value` parameters; empty for directly typed options. */
-    val engineParams: List<String> get() = executionOptions.originalPairs.toList()
-
-    /** Build the request from repeatable frontend `key=value` parameters. */
-    constructor(
-        shape: FiniteSolveShape,
-        engine: FiniteEngine,
-        presolveConfig: PresolveConfig,
-        explicitPresolveConfig: Boolean,
-        solutionSetSensitive: Boolean,
-        cancellation: ExecutionControl,
-        presolveCancellation: ExecutionControl = cancellation,
-        presolveBudget: PresolveBudget?,
-        cores: Int,
-        engineParams: List<String>,
-        randomSeed: Long?,
-        defaultArms: Int,
-        lpConfig: LpConfig,
-        zeroObjectivePricing: LpZeroObjectivePricing,
-        nodeBudget: NodeBudget?,
-        solveBudgetMillis: Long?,
-        allSolutions: Boolean,
-        solutionCap: Long?,
-        deadlineExceeded: () -> Boolean,
-        onEvent: ((SearchEvent) -> Unit)?,
-        onPortfolioEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        onPortfolioFault: ((ArmFault) -> Unit)? = null,
-        prepareOnly: Boolean = false,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
-    ) : this(
-        shape = shape,
-        engine = engine,
-        presolveConfig = presolveConfig,
-        explicitPresolveConfig = explicitPresolveConfig,
-        solutionSetSensitive = solutionSetSensitive,
-        cancellation = cancellation,
-        presolveCancellation = presolveCancellation,
-        presolveBudget = presolveBudget,
-        cores = cores,
-        executionOptions = ExecutionOptions.parse(engineParams),
-        randomSeed = randomSeed,
-        defaultArms = defaultArms,
-        lpConfig = lpConfig,
-        zeroObjectivePricing = zeroObjectivePricing,
-        nodeBudget = nodeBudget,
-        solveBudgetMillis = solveBudgetMillis,
-        allSolutions = allSolutions,
-        solutionCap = solutionCap,
-        deadlineExceeded = deadlineExceeded,
-        onEvent = onEvent,
-        onPortfolioEvent = onPortfolioEvent,
-        onPortfolioFault = onPortfolioFault,
-        prepareOnly = prepareOnly,
-        toleranceCheck = toleranceCheck,
-    )
 }
 
 /** The prepared model and terminal engine result of one finite solve. */

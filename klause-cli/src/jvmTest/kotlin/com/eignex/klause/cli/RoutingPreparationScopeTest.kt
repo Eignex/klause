@@ -7,6 +7,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.Cancellation
 import kotlin.test.Test
@@ -77,7 +78,7 @@ class RoutingPreparationScopeTest {
         val preparationWork = budget.spent()
         assertTrue(preparationWork > 0L)
 
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
 
         assertNull(execution.work)
         val open = assertIs<NativeEvidence.Open>(execution.evidence)
@@ -98,7 +99,7 @@ class RoutingPreparationScopeTest {
         val invocation = assertNotNull(loaded.sourceInvocation)
         expired = true
 
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
 
         assertNull(execution.work)
         val open = assertIs<NativeEvidence.Open>(execution.evidence)

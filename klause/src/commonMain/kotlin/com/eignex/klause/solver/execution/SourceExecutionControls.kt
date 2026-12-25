@@ -14,6 +14,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOption
@@ -46,7 +47,7 @@ internal class SourceExecutionControls(
 internal fun bindSourceExecutionControls(
     invocation: PreparedSourceInvocation,
     options: ExecutionOptions,
-    finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)?,
+    finiteOptions: SourceFiniteOptions,
     randomSeed: Long?,
     nodeBudget: NodeBudget?,
     cores: Int,
@@ -88,33 +89,33 @@ internal fun bindSourceExecutionControls(
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
-    val effectivePresolveStop = if (reproducible) presolveCancellation.includingStop(stop).asWorkScheduled()
-    else presolveCancellation.includingStop(stop)
+    val accountedPresolve = presolveCancellation.withAccounting(
+        if (presolveCancellation.accounting != null) presolveCancellation else stop,
+    ).includingStop(stop)
+    val effectivePresolveStop = if (reproducible) accountedPresolve.asWorkScheduled() else accountedPresolve
     val selection = FiniteOptionSelection(invocation)
-    val finiteOptions by lazy {
+    val engineOptions by lazy {
         selection.select(options).overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
     }
     val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
-        val supplied = finiteRequest?.invoke(shape)
-        if (supplied == null) {
-            val engine = invocation.request.engine
-            policy.validateCores(engine, cores)
-            val enumerate = invocation.operation == ExecutionOperation.ENUMERATE
-            FiniteSolveRequest(
-                shape, engine, resolvedPresolve ?: PresolveConfig.DEFAULT, policy.explicitPresolve, enumerate,
-                cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
-                cores = cores, executionOptions = policy.options(engine, finiteOptions), randomSeed = seed,
-                defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
-                zeroObjectivePricing = policy.zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = budget, solveBudgetMillis = null, allSolutions = enumerate, solutionCap = null,
-                deadlineExceeded = { timeout.isCancelled() }, onEvent = null, onPortfolioEvent = null,
-                prepareOnly = prepareOnly,
-            )
-        } else {
-            require(supplied.cores == cores) { "finite factory supplied a different lane count" }
-            supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, explicitPresolve, prepareOnly,
-                selection, reproducible)
-        }
+        val engine = invocation.request.engine
+        policy.validateCores(engine, cores)
+        // Symmetry breaking collapses symmetric solutions, so an enumeration needs the exact solution set.
+        val enumerate = invocation.operation == ExecutionOperation.ENUMERATE
+        FiniteSolveRequest(
+            shape, engine, resolvedPresolve ?: PresolveConfig.DEFAULT, policy.explicitPresolve, enumerate,
+            cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
+            cores = cores, executionOptions = policy.options(engine, engineOptions), randomSeed = seed,
+            defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
+            zeroObjectivePricing = policy.zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+            nodeBudget = budget,
+            solveBudgetMillis = finiteOptions.solveBudgetMillis
+                .takeIf { engine == FiniteEngine.FIXED && !reproducible },
+            allSolutions = enumerate, solutionCap = finiteOptions.solutionCap,
+            deadlineExceeded = finiteOptions.deadlineExceeded ?: { timeout.isCancelled() },
+            onEvent = finiteOptions.onEvent, onPortfolioEvent = finiteOptions.onPortfolioEvent,
+            onPortfolioFault = finiteOptions.onPortfolioFault, prepareOnly = prepareOnly,
+        )
     }
     if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
         options.bound.validateKnown()
@@ -254,49 +255,6 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     withSourceLpLimits(reader).copy(
         sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
     )
-
-private fun FiniteSolveRequest.withSourceControls(
-    options: ExecutionOptions,
-    budget: NodeBudget?,
-    seed: Long,
-    stop: ExecutionControl,
-    policy: SourceExecutionPolicy,
-    resolvedPresolve: PresolveConfig?,
-    preparationOnly: Boolean,
-    selection: FiniteOptionSelection,
-    reproducible: Boolean,
-): FiniteSolveRequest {
-    require(sourceControls == null) { "native finite controls must use the typed source execution constructor" }
-    require(nodeBudget == null || nodeBudget === budget) { "finite factory supplied a different node allowance" }
-    require(executionOptions.bound.defaulted(ExecutionOption.nodeLimit, budget?.limit) == budget?.limit) {
-        "finite factory supplied a conflicting node-limit"
-    }
-    val effectiveCancel = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else stop,
-    ).includingStop(stop).let { if (reproducible) it.asWorkScheduled() else it }
-    val effectivePresolve = presolveCancellation.withAccounting(
-        if (presolveCancellation.accounting != null) presolveCancellation else stop,
-    ).includingStop(stop).let { if (reproducible) it.asWorkScheduled() else it }
-    val effectivePresolveConfig = (resolvedPresolve ?: presolveConfig).let { cfg ->
-        if (options.tuning.presolve != PresolveTuning.DEFAULT) cfg.withTuning(options.tuning.presolve) else cfg
-    }
-    return FiniteSolveRequest(
-        shape, engine, effectivePresolveConfig,
-        explicitPresolveConfig || policy.explicitPresolve, solutionSetSensitive,
-        cancellation = effectiveCancel, presolveCancellation = effectivePresolve,
-        presolveBudget = presolveBudget, cores = cores,
-        executionOptions = policy.options(engine, selection.select(executionOptions).overriddenBy(options)),
-        randomSeed = seed, defaultArms = policy.arms(engine, cores, defaultArms),
-        lpConfig = policy.lpConfig(engine, lpConfig),
-        zeroObjectivePricing = policy.zeroObjectivePricing ?: zeroObjectivePricing,
-        nodeBudget = budget, solveBudgetMillis = if (reproducible) null else solveBudgetMillis,
-        allSolutions = allSolutions,
-        solutionCap = solutionCap,
-        deadlineExceeded = deadlineExceeded, onEvent = onEvent, onPortfolioEvent = onPortfolioEvent,
-        onPortfolioFault = onPortfolioFault, prepareOnly = prepareOnly || preparationOnly,
-        toleranceCheck = toleranceCheck,
-    )
-}
 
 private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
     val acceptsCuts = invocation.requestsFiniteNumericalCompanions

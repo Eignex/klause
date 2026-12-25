@@ -82,8 +82,7 @@ internal object WcnfFormat : ProblemFormat {
         if (invocation.executionKind == SourceExecutionKind.REFUTED) {
             return Ingested(refutedBenchProblem(doc.semantics, settings), LinearObjective(constant = doc.fixedCost))
         }
-        val shape = invocation.finiteShape()
-        shape.linearObjective?.let { return Ingested(shape.problem, it) }
+        invocation.finiteObjective?.let { return Ingested(invocation.finiteProblem, it) }
         return relaxWcnfForBench(doc, settings)
     }
 }
@@ -206,7 +205,7 @@ internal object SmtLibFormat : ProblemFormat {
                 check(invocation.executionKind == SourceExecutionKind.FINITE) {
                     "${file.name}: in-process benchmarks require finite source bounds; use the CLI for open models"
                 }
-                invocation.finiteShape().problem.bake()
+                invocation.finiteProblem.bake()
             },
             if (maximize) objective?.negated() else objective,
             maximize,
