@@ -41,6 +41,30 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AffinePivotOrderTest {
+    // Whether elimination by rewrite cost changes the source around `table` when the first scoring of `table` stops it.
+    private fun changesUntilScored(
+        table: Table,
+        objective: LinearObjective? = null,
+        source: (Factor) -> Problem,
+    ): Boolean {
+        var stopped = false
+        val consumer = object : Factor by table {
+            override val structuralKeyWeight: Int get() {
+                stopped = true
+                return table.structuralKeyWeight
+            }
+        }
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(source(consumer), objective = objective, foldSingleVar = false),
+        )
+        return AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(objective = objective, isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
+            ExecutionControl { stopped },
+        ).changed
+    }
+
     @Test
     fun `rewrite cost should reconstruct an xcsp flow input used by a comparison objective`() {
         val parsed = Xcsp3.parse("""
@@ -115,56 +139,30 @@ class AffinePivotOrderTest {
 
     @Test
     fun `an inadmissible equality should leave rewrite scoring allowance for a later fold`() {
-        var stopped = false
         val table = Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 4, 1, 1, 2, 2, 2, 0))
-        val consumer = object : Factor by table {
-            override val structuralKeyWeight: Int get() {
-                stopped = true
-                return table.structuralKeyWeight
-            }
+        val changed = changesUntilScored(table) { consumer ->
+            Problem(0, 7, Array(7) { IntDomain(0, 4) }, listOf(
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4), consumer,
+                Linear(intArrayOf(1, 1, 1), intArrayOf(3, 4, 5), LinearOp.EQ, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(3, 6), LinearOp.LE, 7),
+                Linear(intArrayOf(1, -1), intArrayOf(3, 6), LinearOp.GE, -2),
+            ))
         }
-        val source = Problem(0, 7, Array(7) { IntDomain(0, 4) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4), consumer,
-            Linear(intArrayOf(1, 1, 1), intArrayOf(3, 4, 5), LinearOp.EQ, 5),
-            Linear(intArrayOf(1, 1), intArrayOf(3, 6), LinearOp.LE, 7),
-            Linear(intArrayOf(1, -1), intArrayOf(3, 6), LinearOp.GE, -2),
-        ))
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
-        val result = AffineSingletons.eliminateOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            AffineMatrixOptions(isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
-            ExecutionControl { stopped },
-        )
-
-        assertTrue(result.changed)
+        assertTrue(changed)
     }
 
     @Test
     fun `an admitted pivot should remain available without scoring a protected objective payload`() {
-        var stopped = false
         val table = Table(intArrayOf(0, 3), longArrayOf(0, 0, 1, 1, 2, 2))
-        val consumer = object : Factor by table {
-            override val structuralKeyWeight: Int get() {
-                stopped = true
-                return table.structuralKeyWeight
-            }
-        }
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 4) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4), consumer,
-        ))
-
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, objective = objective, foldSingleVar = false))
-        val result = AffineSingletons.eliminateOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            AffineMatrixOptions(objective = objective, isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
-            ExecutionControl { stopped },
-        )
+        val changed = changesUntilScored(table, objective) { consumer ->
+            Problem(0, 4, Array(4) { IntDomain(0, 4) }, listOf(
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4), consumer,
+            ))
+        }
 
-        assertTrue(result.changed)
+        assertTrue(changed)
     }
 
     @Test
@@ -209,27 +207,14 @@ class AffinePivotOrderTest {
 
     @Test
     fun `interrupted rewrite scoring should leave the source unchanged`() {
-        var stopped = false
         val table = Table(intArrayOf(0, 2), longArrayOf(1, 0, 2, 1, 3, 2))
-        val consumer = object : Factor by table {
-            override val structuralKeyWeight: Int get() {
-                stopped = true
-                return table.structuralKeyWeight
-            }
+        val changed = changesUntilScored(table) { consumer ->
+            Problem(0, 3, arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(0, 2)), listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1), consumer,
+            ))
         }
-        val source = Problem(0, 3, arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(0, 2)), listOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1), consumer,
-        ))
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
-        val result = AffineSingletons.eliminateOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            AffineMatrixOptions(isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
-            ExecutionControl { stopped },
-        )
-
-        assertFalse(result.changed)
+        assertFalse(changed)
     }
 
     @Test

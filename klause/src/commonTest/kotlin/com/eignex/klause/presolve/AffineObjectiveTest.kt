@@ -17,6 +17,7 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
@@ -39,6 +40,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AffineObjectiveTest {
+    // The solutions of the reduced problem in source coordinates, each checked to cost the same under `transformed`.
+    private fun originals(
+        outcome: PresolveOutcome,
+        cost: LinearObjective,
+        transformed: LinearObjective,
+    ): List<Sample> =
+        BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map { reduced ->
+            outcome.mapping.requireObjectivePreserved(cost, transformed, reduced)
+            outcome.reconstruct(reduced)
+        }.toList()
+
     @Test
     fun `objective symmetry should consume translated costs and exclude the reconstructed alias`() {
         val model = intProblem(
@@ -98,11 +110,8 @@ class AffineObjectiveTest {
             val outcome = PresolvePipeline.run(
                 model, cost, PresolveConfig.parse("affine").withAffinePivotOrder(order), false,
             )
-            val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-                .map { reduced ->
-                    outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-                    outcome.reconstruct(reduced).ints.toList()
-                }.toSet()
+            val assignments = originals(outcome, cost, assertNotNull(outcome.objective))
+                .map { it.ints.toList() }.toSet()
 
             assertEquals(2, assertNotNull(outcome.objective).intCoefficients.count { it != 0L })
             assertEquals(
@@ -147,11 +156,7 @@ class AffineObjectiveTest {
         val transformed = assertNotNull(outcome.objective)
 
         assertEquals(2, outcome.mapping.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>().size)
-        val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(objective, transformed, reduced)
-                outcome.reconstruct(reduced).ints.toList()
-            }.toSet()
+        val assignments = originals(outcome, objective, transformed).map { it.ints.toList() }.toSet()
         assertEquals(setOf(listOf(2L, 1L, 0L), listOf(3L, 2L, 1L), listOf(4L, 3L, 2L)), assignments)
         assertEquals(listOf(2L, -2L, 3L), objective.intCoefficients.toList())
         assertEquals(5L, objective.constant)
@@ -220,11 +225,7 @@ class AffineObjectiveTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(2, 3))
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
 
-        val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-                outcome.reconstruct(reduced).ints.toList()
-            }.toSet()
+        val assignments = originals(outcome, cost, assertNotNull(outcome.objective)).map { it.ints.toList() }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(setOf(listOf(1L, 0L), listOf(4L, 3L)), assignments)
@@ -267,11 +268,7 @@ class AffineObjectiveTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(1), constant = Long.MAX_VALUE)
 
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
-        val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(cost, outcome.objective ?: cost, reduced)
-                outcome.reconstruct(reduced).ints.toList()
-            }.toSet()
+        val assignments = originals(outcome, cost, outcome.objective ?: cost).map { it.ints.toList() }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(setOf(listOf(1L, 0L), listOf(2L, 1L)), assignments)
@@ -286,11 +283,7 @@ class AffineObjectiveTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(1))
 
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
-        val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-                cost.evaluateLong(outcome.reconstruct(reduced))
-            }.toSet()
+        val values = originals(outcome, cost, assertNotNull(outcome.objective)).map { cost.evaluateLong(it) }.toSet()
 
         assertEquals(setOf(1L, 2L), values)
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
@@ -317,11 +310,8 @@ class AffineObjectiveTest {
         val model = source.withSourceSemantics(semantics)
 
         val outcome = PresolvePipeline.run(model, objective, PresolveConfig.parse("affine"), false)
-        val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(objective, assertNotNull(outcome.objective), reduced)
-                objective.evaluateLong(outcome.reconstruct(reduced))
-            }.toSet()
+        val values = originals(outcome, objective, assertNotNull(outcome.objective))
+            .map { objective.evaluateLong(it) }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(setOf(7L, 10L, 13L), values)
@@ -339,11 +329,8 @@ class AffineObjectiveTest {
                 ExecutionControl { polls++ >= limit },
             )
 
-            val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-                .map { reduced ->
-                    outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
-                    objective.evaluateLong(outcome.reconstruct(reduced))
-                }.toSet()
+            val values = originals(outcome, objective, outcome.objective ?: objective)
+                .map { objective.evaluateLong(it) }.toSet()
             assertEquals(setOf(7L, 10L, 13L), values)
         }
     }

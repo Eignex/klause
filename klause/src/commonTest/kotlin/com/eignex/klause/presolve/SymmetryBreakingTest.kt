@@ -81,17 +81,18 @@ class SymmetryBreakingTest {
         assertEquals(countFeasible(problem), countFeasible(result.problem))
     }
 
-    @Test
-    fun `live scalar symmetries should exclude unread integer and Boolean columns`() {
-        val problem = intProblem(
+    // Its first and third columns of either kind occur in no factor.
+    private val halfRead = intProblem(
             Array(4) { IntDomain(0, 2) },
             Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
             Clause(intArrayOf(pos(1), pos(3))),
             numBoolVars = 4,
-        ).bake()
+    ).bake()
 
-        val presolved = Presolver.run(problem, symConfig)
-        val added = presolved.problem.factors.drop(problem.factors.size)
+    @Test
+    fun `live scalar symmetries should exclude unread integer and Boolean columns`() {
+        val presolved = Presolver.run(halfRead, symConfig)
+        val added = presolved.problem.factors.drop(halfRead.factors.size)
 
         assertTrue(added.any { it is SymmetryHandling })
         assertTrue(added.any { it is Linear })
@@ -103,15 +104,8 @@ class SymmetryBreakingTest {
 
     @Test
     fun `active objective columns should remain fixed in finite symmetry discovery`() {
-        val problem = intProblem(
-            Array(4) { IntDomain(0, 2) },
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-            Clause(intArrayOf(pos(1), pos(3))),
-            numBoolVars = 4,
-        ).bake()
-
         val presolved = Presolver.run(
-            problem,
+            halfRead,
             symConfig,
             PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L), objectiveBoolCoeffs = mapOf(1 to 1L)),
         )
@@ -479,6 +473,14 @@ class SymmetryBreakingTest {
         openIntHi = booleanArrayOf(openX, openY),
     )
 
+    private fun boundedSum(lower: LongArray, upper: LongArray) = Problem(
+        numBoolVars = 0,
+        numIntVars = 3,
+        intDomains = Array(3) { IntDomain(0, 5) },
+        factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5)),
+        modelBounds = IntBounds.fromModelBounds(lower, upper, null, Bits(3).also { it.set(2) }),
+    )
+
     private fun openColoring(zLow: Long) = Problem(
         numBoolVars = 0,
         numIntVars = 3,
@@ -512,30 +514,14 @@ class SymmetryBreakingTest {
 
     @Test
     fun `source symmetry breaking should distinguish model bounds on equal value sets`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 5) },
-            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5)),
-            modelBounds = IntBounds.fromModelBounds(
-                longArrayOf(4, 0, 0), longArrayOf(5, 1, 5), null, Bits(3).also { it.set(2) },
-            ),
-        )
+        val problem = boundedSum(longArrayOf(4, 0, 0), longArrayOf(5, 1, 5))
 
         assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
     }
 
     @Test
     fun `source symmetry breaking should retain clipped orbit declarations through the finite bake`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 5) },
-            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5)),
-            modelBounds = IntBounds.fromModelBounds(
-                longArrayOf(1, 1, 0), longArrayOf(4, 4, 5), null, Bits(3).also { it.set(2) },
-            ),
-        )
+        val problem = boundedSum(longArrayOf(1, 1, 0), longArrayOf(4, 4, 5))
 
         val baked = sourceBroken(problem).bake()
 
