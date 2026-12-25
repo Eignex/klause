@@ -39,7 +39,10 @@ internal fun Problem.withAffineRealLinks(control: ExecutionControl): Problem? {
     return withFactors(factors + links, mask)
 }
 
-internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int = 65_536) {
+internal class AffineRealTables(
+    cancellation: ExecutionControl,
+    entryLimit: Int = REAL_TABLE_DEFAULT_ENTRY_LIMIT,
+) {
     private class Scalar(val variable: Int, val value: Long)
     private class Case(val cube: List<Int>, val value: Long)
     private class Table(val variable: Int, val inputs: IntArray, val values: LongArray)

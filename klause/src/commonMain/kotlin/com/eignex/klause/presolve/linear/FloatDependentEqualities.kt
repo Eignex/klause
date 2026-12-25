@@ -39,8 +39,8 @@ internal class FloatDependentResult(
 // whose residual stays within their own slack are dropped, rows violating the combined slack refute the model, and
 // ambiguous or ill-conditioned rows stay in the matrix for the LP solver.
 internal object FloatDependentEqualities {
-    private const val MAX_ROW_ENTRIES = 4096
-    private const val MAX_TOTAL_ENTRIES = 262144
+    private const val MAX_ROW_ENTRIES = DEPENDENT_EQUALITIES_MAX_ROW_ENTRIES
+    private const val MAX_TOTAL_ENTRIES = DEPENDENT_EQUALITIES_MAX_TOTAL_ENTRIES
     private const val PIVOT_THRESHOLD = 0.1
     private const val MARKOWITZ_SEARCH_LIMIT = 8
     private const val MACHINE_EPS = 1.1102230246251565e-16

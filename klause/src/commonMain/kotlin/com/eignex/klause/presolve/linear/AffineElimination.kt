@@ -29,8 +29,6 @@ internal class AffineMatrixOptions(
     val maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
 )
 
-private const val AFFINE_DEFAULT_MAX_FACTORS = 1_000_000
-
 internal object AffineSingletons {
 
     // Unified affine singleton elimination directly on PresolveMatrix, reading the shared occurrence index

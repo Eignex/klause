@@ -234,7 +234,7 @@ internal object ModelCutSeparator {
             if (!charge(1L)) break
             if (rowInvalid[r]) continue
             val cols = rowCols[r]
-            if (cols.size < 2 || cols.size > 128) continue
+            if (cols.size < 2 || cols.size > MODEL_CUT_MAX_ROW_WIDTH) continue
             val rhsExact = model.rhs(r).value
             val rhsVal = model.rhs(r).approximation
             if (!rhsVal.isFinite()) continue
@@ -434,14 +434,14 @@ internal object ModelCutSeparator {
             // Try divisors from the magnitudes of coefficients on fractional integer variables (up to 4 per row).
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= 4 || out.size >= MODEL_CUT_MAX_CANDIDATES) break
+                if (divisorsTried >= MODEL_CUT_MAX_DIVISORS_PER_ROW || out.size >= MODEL_CUT_MAX_CANDIDATES) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
                 if (pf <= integralityTol || pf >= 1.0 - integralityTol) continue
                 val d = abs(shiftedCoeff[pivot])
-                if (!d.isFinite() || d <= 1e-9) continue
+                if (!d.isFinite() || d <= MODEL_CUT_MIN_DIVISOR) continue
                 divisorsTried++
                 if (!charge(k.toLong())) break
 
@@ -449,10 +449,10 @@ internal object ModelCutSeparator {
                 val floorB = floor(bScaled)
                 if (!floorB.isFinite() || abs(floorB) > MODEL_CUT_MAX_INT_RHS.toDouble()) continue
                 val f0 = bScaled - floorB
-                if (f0 <= 1e-4 || f0 >= 1.0 - 1e-4) continue
+                if (f0 <= MODEL_CUT_MIN_FRACTIONAL_PART || f0 >= 1.0 - MODEL_CUT_MIN_FRACTIONAL_PART) continue
                 val oneMinusF0Up = (1.0 - f0).nextUp()
                 val oneMinusF0Down = (1.0 - f0).nextDown()
-                if (oneMinusF0Down <= 1e-4) continue
+                if (oneMinusF0Down <= MODEL_CUT_MIN_FRACTIONAL_PART) continue
 
                 // Construct MIR cut in z-space: sum alpha_j z_j <= floor(b/d)
                 // For integer z_j: alpha_j = floor(a_j/d) + max(0, frac(a_j/d) - f0) / (1 - f0)
@@ -629,7 +629,7 @@ internal object ModelCutSeparator {
 
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= 4 || out.size >= MODEL_CUT_MAX_CANDIDATES) break
+                if (divisorsTried >= MODEL_CUT_MAX_DIVISORS_PER_ROW || out.size >= MODEL_CUT_MAX_CANDIDATES) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0

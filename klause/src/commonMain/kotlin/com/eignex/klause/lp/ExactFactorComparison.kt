@@ -269,8 +269,8 @@ internal class ExactRowForm(
             absSum += abs(product)
         }
         if (!activity.isFinite() || !absSum.isFinite()) return null
-        val tight = 1e-9 * (1.0 + absSum)
-        val margin = 1e-6 * (1.0 + absSum)
+        val tight = EXACT_FACTOR_FLOAT_TIGHT_MARGIN * (1.0 + absSum)
+        val margin = EXACT_FACTOR_FLOAT_SEPARATION_MARGIN * (1.0 + absSum)
         return when (relation) {
             LinearOp.LE -> if (strict) {
                 when {
@@ -340,8 +340,8 @@ internal class ExactRowForm(
             absSum += abs(product)
         }
         if (!activity.isFinite() || !absSum.isFinite()) return false
-        val tight = 1e-9 * (1.0 + absSum)
-        val margin = 1e-6 * (1.0 + absSum)
+        val tight = EXACT_FACTOR_FLOAT_TIGHT_MARGIN * (1.0 + absSum)
+        val margin = EXACT_FACTOR_FLOAT_SEPARATION_MARGIN * (1.0 + absSum)
         val op = if (truth) relation else relation.complemented()
         val isStrict = if (truth) strict else !strict
         return when (op) {

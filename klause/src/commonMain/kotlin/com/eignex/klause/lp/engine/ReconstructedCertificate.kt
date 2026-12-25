@@ -653,7 +653,7 @@ private fun reconstructRationalEntries(
         meter.step()
         val floating = value.toDouble()
         val part = reconstructRational(floating, maxDenominator = limit,
-            tolerance = 1e-9 * maxOf(1.0, kotlin.math.abs(floating)), onStep = { meter.step() })
+            tolerance = RECONSTRUCTION_TOLERANCE * maxOf(1.0, kotlin.math.abs(floating)), onStep = { meter.step() })
         if (part == null) {
             meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null

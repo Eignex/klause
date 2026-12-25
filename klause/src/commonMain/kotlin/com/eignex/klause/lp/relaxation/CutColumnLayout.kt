@@ -49,7 +49,7 @@ internal class CutColumnLayout private constructor(private val kinds: IntArray, 
             try {
                 val size = map.columnCount
                 val units = size.toLong() * 2L + 8L
-                if (units > minOf(maximumUnits, 262_144L) || cancellation()) return null
+                if (units > minOf(maximumUnits, CUT_COLUMN_LAYOUT_MAX_UNITS) || cancellation()) return null
                 for (index in 0 until size) {
                     if (cancellation()) return null
                     work++

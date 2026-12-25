@@ -9,7 +9,10 @@ import com.eignex.util.collections.IntHashSet
 internal object OriginalClauseSubsumption {
     private const val NO_FLIP = -1
 
-    internal class Limits(val candidates: Long = 100_000L, val literals: Long = 1_000_000L)
+    internal class Limits(
+        val candidates: Long = CLAUSE_SUBSUMPTION_DEFAULT_CANDIDATES,
+        val literals: Long = CLAUSE_SUBSUMPTION_DEFAULT_LITERALS,
+    )
 
     // Subsumption and self-subsuming resolution directly over PresolveMatrix's Clause slots and
     // shared MatrixOccurrenceIndex, tombstoning subsumed clauses and shortening self-subsumed clauses

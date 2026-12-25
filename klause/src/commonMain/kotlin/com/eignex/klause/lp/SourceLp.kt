@@ -54,7 +54,7 @@ internal class SourceLpSparseAdmission internal constructor(
 }
 
 internal class SourceLpBudget(
-    private val maxOperations: Int = 256,
+    private val maxOperations: Int = SOURCE_LP_DEFAULT_MAX_OPERATIONS,
     // Unset by default: operation count and each operation's work and pivot limits bound the work, and only a caller
     // that asks for one gets a clock cap.
     private val maxActiveNanos: Long? = null,

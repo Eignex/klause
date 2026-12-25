@@ -37,3 +37,11 @@ internal const val CUT_TAILING_OFF_RELATIVE: Double = 1e-5
 internal const val MODEL_CUT_MIN_COEFF: Double = 1e-9
 internal const val MODEL_CUT_MAX_COEFF: Double = 1e9
 internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8
+
+// Numerical c-MIR pivot divisor floor and RHS fractionality margin: pivots or fractional parts inside these margins
+// are skipped to avoid ill-conditioned division.
+internal const val MODEL_CUT_MIN_DIVISOR: Double = 1e-9
+internal const val MODEL_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
+
+// Minimum normalized gap required to emit a scheduling completion cut; smaller gaps are not separated.
+internal const val SCHEDULING_COMPLETION_MIN_GAP: Double = 1e-6

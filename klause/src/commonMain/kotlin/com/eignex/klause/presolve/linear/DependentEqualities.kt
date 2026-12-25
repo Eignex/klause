@@ -35,7 +35,11 @@ import com.eignex.util.numbers.times
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
 // non-linear factors remain premises. Binary partition equations retain finite search structure.
 internal object DependentEqualities {
-    private val limits = EchelonLimits(maxRowEntries = 4096, maxTotalEntries = 262144, maxBits = 4096)
+    private val limits = EchelonLimits(
+        maxRowEntries = DEPENDENT_EQUALITIES_MAX_ROW_ENTRIES,
+        maxTotalEntries = DEPENDENT_EQUALITIES_MAX_TOTAL_ENTRIES,
+        maxBits = DEPENDENT_EQUALITIES_MAX_BITS,
+    )
 
     fun dropImpliedOnMatrix(
         matrix: PresolveMatrix,

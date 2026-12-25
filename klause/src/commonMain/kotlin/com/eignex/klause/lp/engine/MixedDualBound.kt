@@ -180,7 +180,7 @@ private fun integralObjectiveRows(model: LpModel, meter: MixedCertificateMeter):
             lower.number.value == upper.number.value && slack < state.baseModel.numVars &&
             bounds == state.baseModel.column(slack).bounds
         ) {
-            if (candidates.size == 8) throw LpProjectionStop()
+            if (candidates.size == MAX_INTEGRAL_OBJECTIVE_ROWS) throw LpProjectionStop()
             meter.reserve(64L)
             candidates.add(row to meter.read(coefficient))
         }
@@ -395,7 +395,7 @@ private fun finiteEndpointCancellation(
                     val support = state.activeSide(slack, proposed > cost) ?: continue
                     if (support.witness >= 0L || support.side.premises != null) continue
                 }
-                if (attempts++ == 8) return null
+                if (attempts++ == MIXED_ENDPOINT_MAX_REPAIRS) return null
                 val previous = y[entry.row]
                 y[entry.row] = proposed
                 mixedCertificate(model, state, y, meter)?.let { return it }
@@ -620,7 +620,9 @@ internal class MixedCertificateMeter(private val cancellation: ExecutionControl)
         if (polling?.due(work.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             ) ?: stride.due(work)
         ) poll ()
-        if (work < 0L || bytes < 0L || work > 250_000L - this.work || bytes > 16L * 1024L * 1024L - allocation) {
+        if (work < 0L || bytes < 0L || work > MIXED_CERTIFICATE_MAX_WORK - this.work ||
+            bytes > MIXED_CERTIFICATE_MAX_ALLOCATION - allocation
+        ) {
             reason = "RESOURCE_LIMIT"
             throw LpProjectionStop()
         }
@@ -630,7 +632,7 @@ internal class MixedCertificateMeter(private val cancellation: ExecutionControl)
 
     fun read(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
-        if (bits > 128) {
+        if (bits > MIXED_CERTIFICATE_MAX_SCALAR_BITS) {
             reason = "SCALAR_WIDTH"
             throw LpProjectionStop()
         }

@@ -7,8 +7,8 @@ import kotlin.math.floor
 internal class LpPassiveCollection(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
-    maxChecks: Int = 128,
-    maxSelections: Int = 32,
+    maxChecks: Int = PASSIVE_COLLECTION_MAX_CHECKS,
+    maxSelections: Int = PASSIVE_COLLECTION_MAX_SELECTIONS,
 ) {
     private var remainingChecks = maxChecks
     private var remainingSelections = maxSelections
@@ -17,7 +17,7 @@ internal class LpPassiveCollection(
     private var changed = false
 
     init {
-        require(maxChecks in 0..128 && maxSelections in 0..32)
+        require(maxChecks in 0..PASSIVE_COLLECTION_MAX_CHECKS && maxSelections in 0..PASSIVE_COLLECTION_MAX_SELECTIONS)
     }
 
     val available: Boolean get() = remainingChecks > 0 && remainingSelections > 0

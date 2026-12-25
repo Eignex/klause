@@ -61,7 +61,7 @@ private class CompletionCutSearch(
 ) {
     private val declaredOnly = ctx.session.decisionLevel == 0
     private var pending = 0L
-    private var remaining = 1_000_000L
+    private var remaining = SEPARATOR_WORK_LIMIT
 
     fun separate(id: Int, factor: Cumulative): Cut? {
         val maxProofTasks = maxProofTasks(factor)
@@ -135,7 +135,7 @@ private class CompletionCutSearch(
         visit(tasks.size.toLong() * (Int.SIZE_BITS - tasks.size.countLeadingZeroBits()))
         releases.sort()
         var best: CompletionPrefix? = null
-        var bestGap = 1e-6
+        var bestGap = SCHEDULING_COMPLETION_MIN_GAP
         for (r in releases.indices) {
             val release = releases[r]
             if (r > 0 && release == releases[r - 1]) continue
@@ -236,7 +236,7 @@ private class CompletionCutSearch(
         if (units > remaining) throw CompletionSeparationStopped()
         remaining -= units
         pending += units
-        if (pending >= 256L) checkpoint()
+        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
     }
 
     fun checkpoint() {
