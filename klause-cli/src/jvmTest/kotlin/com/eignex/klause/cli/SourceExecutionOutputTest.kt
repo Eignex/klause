@@ -139,12 +139,12 @@ class SourceExecutionOutputTest {
     }
 
     @Test
-    fun `an unbounded objective without a printed point should be claimed only by a linear optimum`() {
-        fun verdict(kind: ResultKind) =
-            reported(ResultStatement(kind, unbounded, SolveStats.EMPTY, optimizes = true)).verdict
+    fun `an unbounded objective without a printed point should not be claimed`() {
+        val statement = ResultStatement(
+            ResultKind.LINEAR_OPTIMIZATION, unbounded, SolveStats.EMPTY, optimizes = true,
+        )
 
-        assertEquals(Verdict.UNBOUNDED, verdict(ResultKind.LINEAR_OPTIMIZATION))
-        assertEquals(Verdict.UNKNOWN, verdict(ResultKind.LINEAR_SOURCE))
+        assertEquals(Verdict.UNKNOWN, reported(statement).verdict)
     }
 
     @Test

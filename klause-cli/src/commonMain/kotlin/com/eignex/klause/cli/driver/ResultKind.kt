@@ -5,19 +5,13 @@ package com.eignex.klause.cli.driver
 internal enum class ResultKind(
     // Which termination reason stands beside the verdict.
     val cause: StatedCause = StatedCause.INCOMPLETE,
-
-    // Whether an unbounded or unattained objective is reported when no point was printed for it.
-    val claimsWithoutPoint: Boolean = false,
-
-    // Whether the native optimum's proved bound and unattained limit are printed.
-    val statesNativeOptimum: Boolean = true,
 ) {
     OPEN_SATISFACTION,
 
     OPEN_OPTIMIZATION,
 
     // An open optimization that ended with a linear result.
-    LINEAR_OPTIMIZATION(cause = StatedCause.PROOF, claimsWithoutPoint = true),
+    LINEAR_OPTIMIZATION(cause = StatedCause.PROOF),
 
     TRANSCENDENTAL_OPTIMIZATION,
 
@@ -32,7 +26,7 @@ internal enum class ResultKind(
     // Declined while the source was prepared, before an engine ran.
     DECLINED,
 
-    LINEAR_SOURCE(statesNativeOptimum = false),
+    LINEAR_SOURCE,
 
     // A linear source solved over its finite lowering.
     FINITE_LINEAR_SOURCE,
