@@ -103,15 +103,10 @@ private fun sendVerdictContext(
     output: OutputProtocol,
     budgetSpent: (timedOut: Boolean) -> Boolean,
 ) {
-    val timedOut = statement.stats.run.timedOut
     output.onVerdictContext(
         VerdictContext(
-            budgetExhausted = budgetSpent(timedOut),
-            terminationReason = when (statement.kind.cause) {
-                StatedCause.INCOMPLETE -> statement.reason
-                StatedCause.PROOF -> statement.linearOptimum?.reason
-                StatedCause.RECORDED -> statement.finite?.recordedReason
-            },
+            budgetExhausted = budgetSpent(statement.stats.run.timedOut),
+            terminationReason = statement.reason,
             completePool = statement.completePool,
         ),
     )

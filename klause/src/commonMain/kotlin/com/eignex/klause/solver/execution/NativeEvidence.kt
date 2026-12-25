@@ -43,8 +43,7 @@ sealed class NativeEvidence {
     ) : NativeEvidence() {
         private val completed: FiniteSolveOutcome.Completed? get() = result.outcome as? FiniteSolveOutcome.Completed
         override val stats: SolveStats get() = completed?.stats ?: SolveStats.EMPTY
-        override val reason: TerminationReason?
-            get() = completed?.terminationReason ?: TerminationReason.Timeout.takeIf { stats.run.timedOut }
+        override val reason: TerminationReason? get() = completed?.terminationReason
     }
 
     /** Verdict or optimum of an open theory over linear, polynomial or function constraints. */
