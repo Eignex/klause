@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
@@ -34,6 +35,16 @@ internal fun BacktrackParams.leafColumns(
     else unread.withoutTerms(objective.boolWeightValues, objective.intCoefficientValues)
 }
 
+internal interface TunableVariableSelector : VariableSelector {
+    fun withTuning(tuning: BacktrackTuning): VariableSelector
+}
+
+internal fun VariableSelector.freshWithTuning(tuning: BacktrackTuning): VariableSelector = when (this) {
+    is RegressionVariableSelector -> withTuning(tuning)
+    is TunableVariableSelector -> withTuning(tuning)
+    else -> fresh()
+}
+
 internal class BacktrackBrancher(
     private val session: PropagationSession,
     params: BacktrackParams,
@@ -48,10 +59,7 @@ internal class BacktrackBrancher(
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
     // at most once per that many nodes: one visit per node, amortized.
     private var nextRootCount = 0L
-    private val variables = when (val selector = params.variableSelector) {
-        is RegressionVariableSelector -> selector.withTuning(tuning)
-        else -> selector.fresh()
-    }
+    private val variables = params.variableSelector.freshWithTuning(tuning)
     private val values = if (!preferCompactDiffnEnds && params.valueSelector === IndomainCompactDiffnEnds) {
         IndomainRandom
     } else params.valueSelector.fresh()

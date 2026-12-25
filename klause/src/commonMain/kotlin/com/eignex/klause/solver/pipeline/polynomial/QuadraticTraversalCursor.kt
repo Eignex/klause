@@ -20,8 +20,8 @@ internal class QuadraticTraversalCursor(
     params: BacktrackParams,
     private val sink: SolveStatsSink,
     private val nativeWork: () -> Long,
-    private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
 ) : AutoCloseable {
     private val lifetime = params.cancellation
     private var global = lifetime

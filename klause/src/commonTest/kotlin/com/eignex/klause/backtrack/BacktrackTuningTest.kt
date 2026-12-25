@@ -2,7 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
-import com.eignex.klause.backtrack.lp.rootCrashWorkLimit
+import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -16,6 +16,7 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.objective.LinearObjective
@@ -38,10 +39,26 @@ import kotlin.test.assertNull
 
 class BacktrackTuningTest {
     @Test
-    fun `root crash work limit should honor overridden crash work cap`() {
-        assertEquals(25_000L, rootCrashWorkLimit(0L, crashWorkCap = 25_000L))
-        assertEquals(25_000L, rootCrashWorkLimit(Long.MAX_VALUE, crashWorkCap = 25_000L))
-        assertEquals(10L, rootCrashWorkLimit(80L, crashWorkCap = 25_000L))
+    fun `backtrack solver should solve cleanly with overridden regression selector tuning`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 4) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 6),
+        ).bake()
+        val tuned = BacktrackSolver(problem).withTuning(
+            BacktrackTuning.DEFAULT.copy(
+                regressionPropSquash = 4.0,
+                regressionActivityDecay = 0.85,
+                rootCrashWorkLimit = 25_000L,
+            ),
+        )
+        val result = tuned.solve(
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = RegressionVariableSelector.linUcb(seed = 0L),
+            ),
+        )
+        val sat = assertIs<SolveResult.Sat>(result)
+        assertEquals(6L, sat.assignment.intValue(0) + sat.assignment.intValue(1) + sat.assignment.intValue(2))
     }
 
     @Test
