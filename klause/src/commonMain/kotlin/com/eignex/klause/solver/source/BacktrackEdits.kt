@@ -19,7 +19,6 @@ internal val BACKTRACK_EDITS = ExecutionOptionEdits<BacktrackParams>(ExecutionOp
     ExecutionOption.learnedMemoryScratchBytes.sets { copy(learnedMemoryScratchBytes = it) }
     ExecutionOption.lbdGlue.sets { copy(lbdGlueThreshold = it) }
     ExecutionOption.tieredDb.sets { copy(tieredLearnedDb = it) }
-    ExecutionOption.midLbd.sets { copy(midLbdThreshold = it) }
     ExecutionOption.vivification.sets { copy(vivification = it) }
     ExecutionOption.vivifyBatch.sets { copy(vivifyBatch = it) }
     ExecutionOption.subsumption.sets { copy(subsumption = it) }
