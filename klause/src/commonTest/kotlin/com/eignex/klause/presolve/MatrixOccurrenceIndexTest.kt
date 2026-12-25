@@ -168,13 +168,13 @@ class MatrixOccurrenceIndexTest {
         val cursor = matrix.newCursor()
 
         // First visit drains all live entries.
-        assertEquals(listOf(r0, r1), matrix.drainChangedRows(cursor).toList())
+        assertEquals(listOf(r0, r1, f2), matrix.drainChangedSlots(cursor).toList())
         assertEquals(listOf(0, 1), matrix.drainChangedBoolCols(cursor).toList())
         assertEquals(listOf(0, 1), matrix.drainChangedIntCols(cursor).toList())
         assertEquals(listOf(0, 1), matrix.drainChangedRealCols(cursor).toList())
 
         // No intervening edits -> empty drains.
-        assertEquals(emptyList(), matrix.drainChangedRows(cursor).toList())
+        assertEquals(emptyList(), matrix.drainChangedSlots(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedBoolCols(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedRealCols(cursor).toList())
@@ -196,7 +196,7 @@ class MatrixOccurrenceIndexTest {
         matrix.tightenRealLower(1, 2.0)
 
         // Second visit drains deduplicated live entries only (tombstoned r1 excluded; non-linear f2 untouched).
-        assertEquals(listOf(r0), matrix.drainChangedRows(cursor).toList())
+        assertEquals(listOf(r0), matrix.drainChangedSlots(cursor).toList())
         assertEquals(listOf(1), matrix.drainChangedBoolCols(cursor).toList())
         assertEquals(listOf(0), matrix.drainChangedIntCols(cursor).toList())
         assertEquals(listOf(1), matrix.drainChangedRealCols(cursor).toList())

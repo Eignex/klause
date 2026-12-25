@@ -268,7 +268,7 @@ class PresolveMatrixCodecTest {
             budget.observe("matrix-test", PresolveLane.SOURCE, { PresolveSizeStats(10, 0, 2) }, null) {
                 val loaded = assertNotNull(PresolveMatrixCodec.load(problem, control = control))
                 val cursor = loaded.newCursor()
-                for (slot in loaded.drainChangedRows(cursor, control)) {
+                for (slot in loaded.drainChangedSlots(cursor, control)) {
                     assertNotNull(loaded.readRow(slot, control))
                 }
                 loaded
@@ -335,7 +335,7 @@ class PresolveMatrixCodecTest {
         assertFalse(matrix.infeasible)
         assertFalse(matrix.columns.isBoolPinned(0))
         assertEquals(10L, matrix.columns.intUpper(0))
-        assertFalse(matrix.columns.hasRealLower(0))
+        assertEquals(Double.NEGATIVE_INFINITY, matrix.columns.realLower(0))
         assertEquals(2, matrix.slotCount)
         assertEquals(2, matrix.liveSlotCount)
         assertEquals(1, matrix.liveRowCount)
@@ -346,7 +346,7 @@ class PresolveMatrixCodecTest {
         assertEquals(1, matrix.occurrences.intDegree(1))
         val restoredRow = assertIs<MatrixRow.LongRow>(matrix.rowOrNull(0))
         assertEquals(10L, restoredRow.upper)
-        assertEquals(emptyList(), matrix.drainChangedRows(cursor).toList())
+        assertEquals(emptyList(), matrix.drainChangedSlots(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
     }
 

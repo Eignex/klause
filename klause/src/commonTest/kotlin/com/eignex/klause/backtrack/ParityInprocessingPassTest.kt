@@ -126,7 +126,7 @@ class ParityInprocessingPassTest {
 
         ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L), null)
 
-        assertEquals(1, session.attachedParityCount)
+        assertEquals(1, session.explanationState.attachedParities?.size)
         assertWitness(problem, BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L)))
     }
 
@@ -162,7 +162,7 @@ class ParityInprocessingPassTest {
         val pass = ParityInprocessingPass()
 
         pass.run(session, BacktrackParams(randomSeed = 0L), null)
-        assertEquals(1, session.attachedParityCount)
+        assertEquals(1, session.explanationState.attachedParities?.size)
         assertEquals(false, session.isUnsatAtRoot)
 
         // Add learned equivalence x_0 == x_3 contradicting x_0 ^ x_3 == 1.

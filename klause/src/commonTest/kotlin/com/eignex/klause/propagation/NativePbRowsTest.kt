@@ -168,11 +168,7 @@ class NativePbRowsTest {
             assertEquals(true, session.boolValue(1))
             assertEquals(1, session.decisionLevel)
 
-            val retired = if (native) {
-                session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
-            } else {
-                session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
-            }
+            val retired = session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
             assertTrue(retired > 0)
 
             // Backtrack to level 0; row 0 survived reduction and its batched undo restores slack cleanly.
@@ -307,7 +303,7 @@ class NativePbRowsTest {
         // Row 21: 2·x1 + 2·x2 + x3 >= 3 (limit = 2) survives compaction if kept as core.
         session.admit(longArrayOf(2L, 2L, 1L), positive(1, 2, 3), degree = 3L, lbd = 1)
 
-        val retired = session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6,
+        val retired = session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6,
             retiredPerMille = 750)
         assertTrue(retired > 0)
         assertEquals(true, session.boolValue(0))

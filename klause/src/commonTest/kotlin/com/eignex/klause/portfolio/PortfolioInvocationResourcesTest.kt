@@ -47,9 +47,7 @@ class PortfolioInvocationResourcesTest {
 
     @Test
     fun `complete native reservation should divide its remainder over explicit worker slots`() {
-        val resources = PortfolioInvocationResources(4, 2, 1, ExecutionControl.Never, null)
-
-        val allowances = resources.nativeAllowances(11, setOf(0, 2))
+        val allowances = nativeWorkerAllowances(4, 11, setOf(0, 2))
 
         assertContentEquals(longArrayOf(4, 2, 4, 1), allowances)
         assertEquals(11L, allowances.sum())
@@ -57,9 +55,7 @@ class PortfolioInvocationResourcesTest {
 
     @Test
     fun `heuristic only native allocation should have no implicit complete worker`() {
-        val resources = PortfolioInvocationResources(3, 2, 1, ExecutionControl.Never, null)
-
-        val allowances = resources.nativeAllowances(5, emptySet())
+        val allowances = nativeWorkerAllowances(3, 5, emptySet())
 
         assertContentEquals(longArrayOf(2, 2, 1), allowances)
     }
