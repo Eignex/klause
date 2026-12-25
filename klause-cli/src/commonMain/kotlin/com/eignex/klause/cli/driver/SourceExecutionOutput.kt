@@ -81,12 +81,11 @@ internal fun reportResult(
     routingLpStats: LpStats = LpStats(),
     budgetSpent: (timedOut: Boolean) -> Boolean = { it },
 ) {
-    val kind = statement.kind
     sendVerdictContext(statement, output, budgetSpent)
     val published = statement.publishLastPoint?.invoke(publication)
     val arithmetic = output.asArithmetic()
     statement.linearSourceResult?.let(arithmetic::onLinearSourceResult)
-    if (kind.statesNativeOptimum && published != false) {
+    if (published != false) {
         statement.linearOptimum?.let(arithmetic::onLinearResult)
         statement.quadraticOptimum?.let { arithmetic.onQuadraticResult(null, it) }
     }
@@ -124,7 +123,7 @@ private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdi
     finite?.let { return it.verdict }
     val feasible = if (optimizes) Verdict.BEST_FOUND else Verdict.SATISFIABLE
     val streamed = if (solutions > 0L) feasible else Verdict.UNKNOWN
-    val claims = published ?: kind.claimsWithoutPoint
+    val claims = published == true
     return when (answer) {
         SourceAnswer.Infeasible -> Verdict.UNSATISFIABLE
 

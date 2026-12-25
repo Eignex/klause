@@ -181,6 +181,7 @@ private fun quadraticStatement(
             publisher(SourceValue.Algebraic(it.value), polynomialAssignment(it.sample), render, receipt?.version)
         },
         counters = execution.counters(),
+        quadraticOptimum = execution.result,
     )
 }
 
@@ -191,10 +192,11 @@ private fun SourceExecutionResult.stated(
     linearSourceResult: SourceExecutionResult? = null,
     counters: List<Pair<String, String>> = emptyList(),
     incumbentObjective: Double? = null,
+    quadraticOptimum: QuadraticOptimizationResult? = null,
 ): ResultStatement = ResultStatement(
     kind, answer, stats, reason, completeSearchAdmitted, preparationStats, optimizes, publishLastPoint,
-    linearOptimum, (evidence as? NativeEvidence.Quadratic)?.execution?.result, linearSourceResult, counters,
-    incumbentObjective,
+    quadraticOptimum = quadraticOptimum, linearSourceResult = linearSourceResult, counters = counters,
+    incumbentObjective = incumbentObjective,
 )
 
 private val SourceExecutionResult.linearOptimum: LinearOptimizationResult?
