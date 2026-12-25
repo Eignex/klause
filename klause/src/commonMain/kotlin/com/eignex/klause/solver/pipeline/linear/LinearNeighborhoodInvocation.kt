@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
@@ -36,6 +37,7 @@ internal fun linearNeighborhoodInvocation(
     preparedSource: PreparedSourcePlan? = null,
     sourceObjective: OpenSourceObjective? = null,
     publication: SourcePublicationObserver? = null,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val count = cores.coerceAtLeast(1)
     val stop = params.cancellation or params.timeout
@@ -57,7 +59,7 @@ internal fun linearNeighborhoodInvocation(
                 maxInstructions = params.maxInstructions?.let(slot::heuristicAllowance),
                 nodeBudget = slot.nodeBudget)
             lateinit var worker: PortfolioWorker
-            val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared,
+            val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared, lpEngineTuning,
                 invocation = { worker.evidenceInvocation }))
             worker = exactNeighborhoodWorker(if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
                 index, if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
@@ -75,7 +77,7 @@ internal fun linearNeighborhoodInvocation(
         PortfolioInvocationControls(parallelism = count, workerSeed = params.randomSeed, cancellation = stop,
             nodeBudget = params.nodeBudget),
         PortfolioEvidence(identity, openWitnessVerifier(source, objective, sourceObjective?.context, stop,
-            prepared, params.nodeBudget))
+            prepared, params.nodeBudget, lpEngineTuning))
             .bindInvocation(binding, stop))
     return portfolio.use {
         if (objective == null) {

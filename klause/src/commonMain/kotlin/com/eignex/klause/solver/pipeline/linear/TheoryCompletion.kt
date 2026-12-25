@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
@@ -20,8 +21,11 @@ internal class TheoryCompletion(
     private val model: Problem,
     params: TheoryParams,
     preparedSource: PreparedSourcePlan? = null,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : CandidateCompletion, AutoCloseable {
-    private val adapter = OpenExactNeighborhood(model, params, preparedSource = preparedSource)
+    private val adapter = OpenExactNeighborhood(
+        model, params, preparedSource = preparedSource, lpEngineTuning = lpEngineTuning,
+    )
     val stats: SolveStats get() = adapter.stats
     val declined: Boolean get() = adapter.declined
 

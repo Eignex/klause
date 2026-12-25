@@ -158,6 +158,7 @@ internal object OpenTheoryPipeline {
         publication: SourcePublicationObserver,
         preparedSource: PreparedSourcePlan? = null,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop( params.timeout)
         val prepared = preparedSource ?: model.prepareExecutionPlan(values?.original, values?.maximize ?: false,
@@ -166,7 +167,7 @@ internal object OpenTheoryPipeline {
             if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
         val portfolio = OpenPortfolio(model, request = null, params, lanes = cores,
             searchesContinuousOnly = searchesContinuousOnly, sourceObjective = values, publication = publication,
-            preparedSource = prepared, localSearchTuning = localSearchTuning)
+            preparedSource = prepared, localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning)
         if (objective == null) return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, minimizer = null, stop))
     }
@@ -260,7 +261,7 @@ internal object OpenTheoryPipeline {
             FiniteEngine.FIXED -> executeDirect(request, params, values, publication, bnbTuning, lpEngineTuning)
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
                 request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
-                request.preparedPlan, values, publication,
+                request.preparedPlan, values, publication, lpEngineTuning,
             )
         }
         return whole.mapComponentStats { stats ->
@@ -376,7 +377,7 @@ internal object OpenTheoryPipeline {
                     if (residual == null) {
                         heuristicSelected(
                             model, remaining, objective, engine, cores, values, publication, prepared,
-                            localSearchTuning,
+                            localSearchTuning, lpEngineTuning,
                         )
                     } else {
                         val selectedResidual = residual.problem.componentPlan(residual, cancellation = stop)
@@ -393,14 +394,14 @@ internal object OpenTheoryPipeline {
                             solveIndependentFinite(residual, remaining, backtrackTuning, lpEngineTuning)
                         } else {
                             heuristicSelected(residual.problem, remaining, null, engine, cores, null, publication,
-                                residualPlan, localSearchTuning)
+                                residualPlan, localSearchTuning, lpEngineTuning)
                         }
                     }
                 }
             }
         }
         return heuristicSelected(
-            model, params, objective, engine, cores, values, publication, prepared, localSearchTuning,
+            model, params, objective, engine, cores, values, publication, prepared, localSearchTuning, lpEngineTuning,
         )
     }
 
@@ -414,6 +415,7 @@ internal object OpenTheoryPipeline {
         publication: SourcePublicationObserver,
         prepared: PreparedSourcePlan,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop(params.timeout)
         if (stop()) return incompleteOpenExecution(objective, params.preparationStopReason(stop))
@@ -421,12 +423,13 @@ internal object OpenTheoryPipeline {
         if (!prepared.capabilities.admission(engine, operation).runnable) return unsupportedExecution(objective)
         return when (engine) {
             FiniteEngine.MIXED -> heuristicExecution(model, params, objective, cores, false,
-                values, publication, prepared, localSearchTuning)
+                values, publication, prepared, localSearchTuning, lpEngineTuning)
             FiniteEngine.LOCAL_SEARCH -> heuristicExecution(model, params, objective, cores, true,
-                values, publication, prepared, localSearchTuning)
+                values, publication, prepared, localSearchTuning, lpEngineTuning)
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> unsupportedExecution(objective)
             FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, adaptive = true, cores,
-                preparedSource = prepared, sourceObjective = values, publication = publication)
+                preparedSource = prepared, sourceObjective = values, publication = publication,
+                lpEngineTuning = lpEngineTuning)
         }
     }
 

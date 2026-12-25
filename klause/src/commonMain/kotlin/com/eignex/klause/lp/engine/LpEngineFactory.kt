@@ -60,25 +60,25 @@ internal interface LpEngineFactory {
         pricing: LpPricingOptions,
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): PersistentLpSolver
+}
 
-    fun withTuning(tuning: LpEngineTuning): LpEngineFactory = this
+internal fun LpEngineFactory.withTuning(tuning: LpEngineTuning): LpEngineFactory = when {
+    tuning == LpEngineTuning.DEFAULT -> this
+    this === ProductionLpEngineFactory -> ScalingLpEngineFactory(LpScalingOptions(), tuning)
+    this is ScalingLpEngineFactory ->
+        if (tuning == this.tuning) this else ScalingLpEngineFactory(scalingOptions, tuning)
+    else -> this
 }
 
 internal object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions()),
-    LpScalarForkFactory, LpScalarAdoptionFactory {
-    override fun withTuning(tuning: LpEngineTuning): LpEngineFactory =
-        if (tuning == LpEngineTuning.DEFAULT) this else ScalingLpEngineFactory(LpScalingOptions(), tuning)
-}
+    LpScalarForkFactory, LpScalarAdoptionFactory
 
 private class ScalingLpEngineFactory(
-    private val scalingOptions: LpScalingOptions,
-    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    val scalingOptions: LpScalingOptions,
+    val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : LpEngineFactory,
     LpScalarForkFactory,
     LpScalarAdoptionFactory {
-    override fun withTuning(tuning: LpEngineTuning): LpEngineFactory =
-        if (tuning == this.tuning) this else ScalingLpEngineFactory(scalingOptions, tuning)
-
     override fun newGeneralSolver(
         model: LpModel,
         cancellation: ExecutionControl,
@@ -152,7 +152,8 @@ internal data class LpSolveContext(
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
-    val tunedEngineFactory: LpEngineFactory get() = engineFactory.withTuning(tuning)
+    val tunedEngineFactory: LpEngineFactory
+        get() = if (tuning == LpEngineTuning.DEFAULT) engineFactory else engineFactory.withTuning(tuning)
 
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
 
@@ -170,15 +171,16 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
-        fun finite(
-            numerical: Boolean,
-            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-        ): LpSolveContext = finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE, tuning)
+        fun finite(numerical: Boolean): LpSolveContext =
+            finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE, LpEngineTuning.DEFAULT)
+
+        fun finite(numerical: Boolean, feasibilityTolerance: Double): LpSolveContext =
+            finite(numerical, feasibilityTolerance, LpEngineTuning.DEFAULT)
 
         fun finite(
             numerical: Boolean,
-            feasibilityTolerance: Double,
-            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            tuning: LpEngineTuning,
         ): LpSolveContext = if (numerical) {
             LpSolveContext(
                 numericalDeductions = true,
