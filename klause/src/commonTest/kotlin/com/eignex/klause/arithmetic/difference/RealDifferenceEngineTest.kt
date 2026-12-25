@@ -13,7 +13,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class RealDifferenceGraphTest {
+class RealDifferenceEngineTest {
     private fun engineOf(edges: List<RealDifferenceEdge>): Pair<RealDifferenceFragment, RealDifferenceEngine> {
         val fragment = RealDifferenceFragment(edges)
         val scale = fragment.longScale()
