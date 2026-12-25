@@ -55,12 +55,12 @@ class SelectorPortfolioTest {
                 SelectorPortfolio.Arm("c", RandomVariable, IndomainRandom),
             ),
         )
-        val visited = HashSet<Int>()
-        visited.add(portfolio.currentArmIndex)
+        val visited = HashSet<SelectorPortfolio.Arm>()
+        visited.add(portfolio.current)
         repeat(20) {
             portfolio.variableSelector.onRestart()
             portfolio.valueSelector.onRestart()
-            visited.add(portfolio.currentArmIndex)
+            visited.add(portfolio.current)
         }
         assertTrue(
             visited.size >= 2,
