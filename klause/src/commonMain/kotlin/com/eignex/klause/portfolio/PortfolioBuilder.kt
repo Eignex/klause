@@ -185,8 +185,6 @@ object PortfolioBuilder {
                         )
                         else -> config.withActiveTimeLimit()
                     }
-                    config is AlnsWorkerConfig && (scenario.diagnosticWorkLimit != null || scenario.reproducible) ->
-                        config.withWorkScheduling()
                     else -> config
                 }
                 val completion = if (numericalCompletion) {
