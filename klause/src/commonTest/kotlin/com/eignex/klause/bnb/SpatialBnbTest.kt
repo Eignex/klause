@@ -8,7 +8,6 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
@@ -414,25 +413,6 @@ class SpatialBnbTest {
             assertIs<BnbTerminal.Infeasible>(engine.run(ExecutionControl.Never))
             assertTrue(it.fbbtConflicts > 0L)
         }
-    }
-
-    @Test
-    fun `premise log explains deep mutual linear row cycle in linear time`() {
-        val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 0.0, 100.0), real("y", 0.0, 100.0)),
-            linearRows = listOf(
-                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
-                SpatialLinearRow(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), lower = 0.0),
-            ),
-            ops = emptyList(),
-            objective = null,
-        )
-        val boxes = Array(2) { graph.columns[it].numericalBox() }
-        val log = SpatialPremiseLog(2)
-        log.recordDecision(0, upper = false, ExactLpNumber.of(0L))
-        val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
-        val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
-        assertEquals(1, conflict.explanation.decisions.size)
     }
 
     @Test

@@ -181,7 +181,7 @@ internal class SpatialBnbAdapter(
     }
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
 
-    var lastConflictExplanation: SpatialConflictExplanation? = null
+    var lastConflictColumn: Int? = null
         private set
     var spatialSplits: Long = 0L
         private set
@@ -266,16 +266,14 @@ internal class SpatialBnbAdapter(
         // 2. Sync LP driver via LCA (restores parent bounds and pops sibling local rows).
         driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
 
-        // 3. Populate current node boxes and build premise log from path decisions.
-        val premiseLog = SpatialPremiseLog(graph.numColumns)
-        loadCurrentBoxes(cp, node, premiseLog)
+        // 3. Populate current node boxes.
+        loadCurrentBoxes(cp)
 
         // 4. Run FBBT over linear rows, live-activated guarded rows, and unified NonlinearFunctionTable operators.
         val propResult = if (numericalMode) {
             SpatialPropagator.propagateNumerical(
                 graph = graph,
                 boxes = nodeBoxes,
-                premiseLog = premiseLog,
                 integralityTol = config.integralityTolerance,
                 operatorAbsTol = config.operatorResidualAbsTol,
                 operatorRelTol = config.operatorResidualRelTol,
@@ -288,7 +286,6 @@ internal class SpatialBnbAdapter(
                 graph = graph,
                 boxes = nodeExactBoxes,
                 arithmetic = arith,
-                premiseLog = premiseLog,
                 terms = config.exactTerms,
                 pointOnlyTranscendentalOps = config.pointOnlyTranscendentalFbbt,
                 stop = stop,
@@ -300,8 +297,8 @@ internal class SpatialBnbAdapter(
         when (propResult) {
             is SpatialPropagationResult.Conflict -> {
                 fbbtConflicts++
-                lastConflictExplanation = propResult.explanation
-                return BnbPropagationOutcome.Infeasible(propResult.explanation)
+                lastConflictColumn = propResult.column
+                return BnbPropagationOutcome.Infeasible()
             }
             is SpatialPropagationResult.Tightened -> Unit
         }
@@ -1763,7 +1760,7 @@ internal class SpatialBnbAdapter(
         return null
     }
 
-    private fun loadCurrentBoxes(cp: PropagationSession?, node: BnbNode, premiseLog: SpatialPremiseLog) {
+    private fun loadCurrentBoxes(cp: PropagationSession?) {
         val stateModel = driver.solver.state.model
         for (c in 0 until graph.numColumns) {
             val spec = graph.columns[c]
@@ -1798,12 +1795,6 @@ internal class SpatialBnbAdapter(
             }
             nodeExactBoxes[c] = ExactBox(loExact, hiExact)
             nodeBoxes[c] = exactBoxToRealBox(nodeExactBoxes[c])
-        }
-        // Record branch decisions along the path from root in the premise log.
-        for (step in node.pathFromRoot()) {
-            for (change in step.boundChanges) {
-                premiseLog.recordDecision(change.column, change.upper, change.bound)
-            }
         }
     }
 
