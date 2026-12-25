@@ -546,7 +546,7 @@ internal class LpScopedSolver(
         val bound = certifyLpBoundAtTarget(
             working, floatRes, direct, BigFraction.ZERO,
             context.reconstructionLimits(working, certWork), token, observer,
-            context.certificationPolicy,
+            context.certificationPolicy, context.tuning,
         )
         if (token()) {
             clearPartialCache()

@@ -12,8 +12,9 @@ internal fun farkasSupportMultipliers(
     model: LpModel,
     ray: DoubleArray,
     meter: ReconstructionMeter,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): List<BigFraction>? = try {
-    SupportSolve(model, ray, meter, objective = false).solve()
+    SupportSolve(model, ray, meter, objective = false, tuning = tuning).solve()
 } catch (_: ReconstructionStop) {
     null
 }
@@ -22,9 +23,10 @@ internal fun dualSupportMultipliers(
     model: LpModel,
     duals: DoubleArray,
     meter: ReconstructionMeter,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): List<BigFraction>? = try {
     // Reduced costs are homogeneous once the objective is a row with multiplier minus one.
-    SupportSolve(model, duals + -1.0, meter, objective = true).solve()?.let { solved ->
+    SupportSolve(model, duals + -1.0, meter, objective = true, tuning = tuning).solve()?.let { solved ->
         val scale = solved.last().negated()
         if (scale.signum() <= 0) return@let null
         val inverse = meter.fraction(scale.reciprocal())
@@ -39,6 +41,7 @@ private class SupportSolve(
     private val ray: DoubleArray,
     private val meter: ReconstructionMeter,
     private val objective: Boolean,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private class Terms(val rows: IntArray, val values: List<BigFraction>)
     private class Cancellation(val terms: Terms, val required: Boolean)
@@ -190,8 +193,12 @@ private class SupportSolve(
         val result = MutableList(ray.size) { BigFraction.ZERO }
         for (position in 0 until free.size) {
             val value = ray[free[position]] / scale
-            result[free[position]] = reconstructRational(value, onStep = { meter.step() })
-                ?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ofDouble(value) ?: return null
+            result[free[position]] = reconstructRational(
+                value,
+                maxDenominator = tuning.reconstructionMaxDenominator,
+                maxTerms = tuning.reconstructionMaxTerms,
+                onStep = { meter.step() },
+            )?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ofDouble(value) ?: return null
         }
         for (pivot in pivots.asReversed()) {
             var value = BigFraction.ZERO

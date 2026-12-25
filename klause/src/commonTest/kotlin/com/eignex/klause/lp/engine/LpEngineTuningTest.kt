@@ -76,12 +76,15 @@ class LpEngineTuningTest {
     }
 
     @Test
-    fun `rational reconstruction should honor overridden max terms and max denominator`() {
+    fun `scalar rational reconstruction should honor overridden max terms`() {
         assertNull(reconstructRational(13.0 / 21.0, maxTerms = 1))
         val reconstructed = assertNotNull(reconstructRational(13.0 / 21.0, maxTerms = 20))
-        assertEquals(13L, reconstructed.num)
-        assertEquals(21L, reconstructed.den)
+        assertEquals(13L, reconstructed.numerator)
+        assertEquals(21L, reconstructed.denominator)
+    }
 
+    @Test
+    fun `integer vector reconstruction should honor overridden max denominator`() {
         assertNull(reconstructIntegerVector(doubleArrayOf(1.0 / 7.0, 2.0 / 7.0), maxDenominator = 5L))
         val vector = assertNotNull(
             reconstructIntegerVector(doubleArrayOf(1.0 / 7.0, 2.0 / 7.0), maxDenominator = 10L),
