@@ -301,7 +301,6 @@ internal data class BacktrackWorkerConfig(
                     tuning = bnbTuning,
                 ),
                 backtrackTuning = backtrackTuning,
-                lpEngineTuning = lpEngineTuning,
             )
             worker = PortfolioWorker.ofMinimize(
                 label = workerLabel,
