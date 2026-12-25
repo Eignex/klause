@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
@@ -111,20 +112,23 @@ class BasePbRowsTest {
 
     @Test
     fun `base PB lazy deduction should omit harmless literals and lift excess lower level weight`() {
-        // 3*(~x0) + 4*(~x1) + 2*(~x2) + 5*(~x3) >= 8 (limit 6).
-        val factor = PseudoBoolean(longArrayOf(3, 4, 2, 5), IntArray(4) { Lit.make(it, false) }, PbOp.GE, 8)
+        // 3*(~x0) + 2*(~x1) + 5*(~x2) + 4*(~x3) >= 6 (limit 8).
+        val factor = PseudoBoolean(longArrayOf(3, 2, 5, 4), IntArray(4) { Lit.make(it, false) }, PbOp.GE, 6)
         val session = PropagationSession(boolProblem(4, factor), nativeSat = false)
         val state = session.explanationState
 
+        // Level 1: x0 = false (harmless). Level 2: x1 = true (slack 8 -> 6 >= 5, no deduction yet).
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
-        assertIs<PropagationResult.Implied>(session.pinBool(2, true))
+        assertNull(session.boolValue(3))
 
+        // Level 3: x2 = true drops slack 6 -> 1 < 4, forcing x3 = false with excess 4 - 1 - 1 = 2.
+        assertIs<PropagationResult.Implied>(session.pinBool(2, true))
         assertEquals(false, session.boolValue(3))
         val raw = state.booleanReasons.antecedentsAt(3)
         assertTrue(isLazyReason(raw))
         val clause = checkNotNull(state.reasonOf(raw)).toSet()
-        // x0=false is harmless; x1=true (level 2, weight 4 <= excess 4) lifts out, leaving ~x2 alone.
+        // x0=false is harmless; x1=true (level 2, weight 2 <= excess 2) lifts out, leaving ~x2 alone.
         assertEquals(setOf(Lit.make(2, false)), clause)
     }
 
@@ -137,13 +141,16 @@ class BasePbRowsTest {
             PseudoBoolean(longArrayOf(1, 4, 4), pos(1, 2, 3), PbOp.LE, 6),
             PseudoBoolean(longArrayOf(3, 3, 2), pos(2, 3, 4), PbOp.GE, 5),
         )
-        val session = PropagationSession(problem, nativeSat = false)
-        val state = session.explanationState
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        assertNull(state.runToFixpoint(allFactors = true))
 
         // Level 1: x1 = true drops f0 slack 6 -> 5 (no deduction).
-        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        assertTrue(state.pinBoolAsDecision(1, true))
+        assertNull(state.runToFixpoint(allFactors = false))
         // Level 2: x4 = false drops f1 slack 3 -> 1, forcing x2 and x3 true; f0 conflicts (slack -3, excess 2).
-        assertIs<PropagationResult.Unsat>(session.pinBool(4, false))
+        assertTrue(state.pinBoolAsDecision(4, false))
+        assertNotNull(state.runToFixpoint(allFactors = false))
 
         // f0's conflict lifts out x1=true (level 1, weight 1 <= excess 2), keeping only ~x2 and ~x3.
         val conflict = checkNotNull(state.factorAt(0).conflictReason(state, 0)).toSet()
@@ -228,13 +235,18 @@ class BasePbRowsTest {
             )
         }
         val problem = Problem(n, 0, emptyArray(), factors)
-        var polls = 0
+        var pauses = 0
+        var slicePolls = 0
         var allowPause = false
         val pauseControl = object : ExecutionControl() {
             override val stopPolling = StopPolling(1)
             override fun isCancelled(): Boolean {
                 if (!allowPause) return false
-                return (++polls % 3) == 0
+                if (++slicePolls >= 2) {
+                    pauses++
+                    return true
+                }
+                return false
             }
         }
         val prep = PropagationPreparation(problem, pauseControl, propagationCancelFloor = 0, pbLearning = false)
@@ -242,11 +254,12 @@ class BasePbRowsTest {
         var steps = 0
         while (session == null) {
             allowPause = prep.rootStarted
+            slicePolls = 0
             session = prep.advance()
             steps++
             assertTrue(steps < 5000, "staged preparation failed to complete")
         }
-        assertTrue(polls > 0, "expected pause polling during staged root propagation")
+        assertTrue(pauses > 0, "expected pause polling during staged root propagation")
         for (v in 0 until n) assertEquals(true, session.boolValue(v), "x$v should be forced true")
     }
 }

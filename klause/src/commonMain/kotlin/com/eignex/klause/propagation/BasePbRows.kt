@@ -395,10 +395,11 @@ internal class BasePbRows(
         var visited = 0
         while (initialCheckCursor < initialRows.size) {
             if (budgetExhausted()) return null
-            if (stopRequested(cancellation, visited++, floor)) {
+            if (visited > 0 && stopRequested(cancellation, visited, floor)) {
                 if (!cancelIsPause) state.runCancelled = true
                 return null
             }
+            visited++
             consumeStep()
             val rowId = initialRows[initialCheckCursor]
             val rowSlack = slack[rowId]
@@ -444,12 +445,13 @@ internal class BasePbRows(
                     state.work += work
                     return null
                 }
-                if (stopRequested(cancellation, visited++, floor)) {
+                if (visited > 0 && stopRequested(cancellation, visited, floor)) {
                     postingCursor = i
                     state.work += work
                     if (!cancelIsPause) state.runCancelled = true
                     return null
                 }
+                visited++
                 consumeStep()
                 val posting = postings[i]
                 val rowId = posting.toInt()
@@ -506,11 +508,12 @@ internal class BasePbRows(
                 completed = false
                 break
             }
-            if (stopRequested(cancellation, visited++, floor)) {
+            if (visited > 0 && stopRequested(cancellation, visited, floor)) {
                 if (!cancelIsPause) state.runCancelled = true
                 completed = false
                 break
             }
+            visited++
             consumeStep()
             state.work++
             val lit = lits[next]
