@@ -780,10 +780,15 @@ internal class QfNraQuery(
                 if (projection.inconsistentEquations) {
                     if (!reduction.changed) {
                         val core = IntArrayList()
-                        for (i in 0 until equationAtomIds.size) {
-                            val id = equationAtomIds[i]
-                            if (activeFormula.atoms[id].polynomial in family) core.add(id)
+                        val seen = BooleanArray(activeFormula.atoms.size)
+                        fun addIfInFamily(id: Int) {
+                            if (!seen[id] && activeFormula.atoms[id].polynomial in family) {
+                                seen[id] = true
+                                core.add(id)
+                            }
                         }
+                        for (i in 0 until equationAtomIds.size) addIfInFamily(equationAtomIds[i])
+                        for (i in 0 until nonzeroAtomIds.size) addIfInFamily(nonzeroAtomIds[i])
                         if (core.size > 0) finalCore = core.toIntArray()
                     }
                     break

@@ -788,6 +788,21 @@ class PolynomialBooleanRegionsTest {
         assertEquals(atomPairs, first.atoms.size)
     }
 
+    @Test
+    fun `projection conflict core retains nonzero premises to reach the alternate branch`() {
+        val source = unprobedSource(
+            "(declare-const y Real) (declare-const z Real) (declare-const g Bool) " +
+                "(assert (and (= (+ (* x0 y) 1) 0) (= (+ (* x0 y) (* y z) 1) 0) " +
+                "(or (and (not g) (not (= z 0))) (and g (= z 0)))))",
+        )
+
+        val result = source.solve(QfNraParams(maximumWork = 200_000L))
+
+        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        assertTrue(witness.boolValue(0))
+        assertEquals(BigFraction.ZERO, witness.realValue(2).rational)
+    }
+
     // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.
     private fun disjointPairs(length: Int): SmtLibPolynomialProblem {
         val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
