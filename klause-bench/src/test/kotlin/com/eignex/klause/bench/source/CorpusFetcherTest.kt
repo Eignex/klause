@@ -131,4 +131,35 @@ class CorpusFetcherTest {
             assertEquals(unpacked.canonicalFile, resolved.canonicalFile)
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["qplib/html/lp/QPLIB_0001.lp", "qplib/html/lp/QPLIB_0001.lp.zst"])
+    fun `selective ZIP member resolves plain and compressed paths from local cache without network`(
+        relPath: String,
+        @TempDir root: File,
+    ) {
+        withSystemProperties(
+            "klause.bench.corpusCache" to root.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to "false",
+        ) {
+            val dir = File(root, "zip-reuse").apply { mkdirs() }
+            File(dir, CorpusStore.SELECTIVE).writeText("")
+            val cached = File(dir, "qplib/html/lp/QPLIB_0001.lp.zst").apply {
+                parentFile.mkdirs()
+                writeBytes(byteArrayOf(1, 2, 3))
+            }
+            val collection = ExternalCollection(
+                "zip-reuse",
+                "https://example.invalid/qplib.zip",
+                "test",
+                "test",
+                FetchMethod.SelectiveZip("lp", subDir = "qplib/html/lp"),
+            )
+
+            val resolved = CorpusFetcher.resolve(ProblemSource.External(collection, relPath))
+
+            assertEquals(cached.canonicalFile, resolved.canonicalFile)
+        }
+    }
 }

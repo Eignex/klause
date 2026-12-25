@@ -46,8 +46,9 @@ internal class CorpusZipCollection(
     val paths: List<String> get() = members.keys.toList()
 
     fun fetch(path: String, directory: File): File {
-        val member = requireNotNull(members[path]) { "instance '$path' absent from ZIP collection" }
-        val plain = directory.resolve(path.removeSuffix(CorpusFiles.SUFFIX))
+        val storedPath = CorpusFiles.plainPath(path) + CorpusFiles.SUFFIX
+        val member = requireNotNull(members[storedPath]) { "instance '$path' absent from ZIP collection" }
+        val plain = directory.resolve(CorpusFiles.plainPath(storedPath))
         Files.createDirectories(plain.toPath().parent)
         val limit = maxOf(DEFAULT_RANGE_LIMIT, member.compressedBytes + RANGE_OVERHEAD)
         try {

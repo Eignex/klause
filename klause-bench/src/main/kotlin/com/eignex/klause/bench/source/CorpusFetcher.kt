@@ -250,7 +250,8 @@ internal object CorpusFetcher {
 
     private fun member(collection: ExternalCollection, relative: String): File {
         val zip = requireNotNull(selectiveZip(collection))
-        return storedMember(collection, relative) { directory -> zip.fetch(relative, directory) }
+        val storedRelative = CorpusFiles.plainPath(relative) + CorpusFiles.SUFFIX
+        return storedMember(collection, storedRelative) { directory -> zip.fetch(storedRelative, directory) }
     }
 
     private fun storedMember(collection: ExternalCollection, relative: String, fetch: (File) -> File): File {
