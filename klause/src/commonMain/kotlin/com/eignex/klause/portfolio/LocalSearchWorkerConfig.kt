@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -34,11 +35,14 @@ internal data class LocalSearchWorkerConfig(
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val numericalLp: Boolean = false,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig = copy(toleranceCheck = check)
 
     fun withLocalSearchTuning(tuning: LocalSearchTuning): LocalSearchWorkerConfig = copy(localSearchTuning = tuning)
+
+    fun withLpEngineTuning(tuning: LpEngineTuning): LocalSearchWorkerConfig = copy(lpEngineTuning = tuning)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
@@ -126,7 +130,9 @@ internal data class LocalSearchWorkerConfig(
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
         val completion = if (problem.numRealVars > 0) {
-            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = numericalLp)
+            LeafRealCompletion(
+                problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpEngineTuning,
+            )
         } else null
         val session = LocalSearchSolver(
             effectiveProblem,

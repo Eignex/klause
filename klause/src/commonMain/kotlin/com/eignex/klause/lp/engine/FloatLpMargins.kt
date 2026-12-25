@@ -43,18 +43,18 @@ internal const val ROUNDING_MARGIN: Double = 1.0e-14
 
 // Minimum relative pivot ratio in triangular crash basis construction: fixed-node MIP/LP A/B over 1e-9..1e-4
 // tied verdicts and objectives with 1e-7 giving the lowest total LP work.
-internal const val MIN_CRASH_PIVOT_RATIO: Double = 1e-7
+internal const val DEFAULT_MIN_CRASH_PIVOT_RATIO: Double = 1e-7
 
 // Smallest dual steepest-edge weight; an update below it, or not finite, takes this value: fixed-node MIP/LP A/B
 // over 1e-6..1e-2 tied verdicts and objectives with 1e-4 giving the lowest total LP work.
-internal const val DSE_MIN_WEIGHT: Double = 1e-4
+internal const val DEFAULT_DSE_MIN_WEIGHT: Double = 1e-4
 
 // Cost perturbation: base relative scale and max heal ratio (fixed-node continuous-MIP/LP A/B sweeping 0.1x..10x
 // scale and 1e-4..1e-2 heal ratio tied verdicts and objectives with 1e-5 / 1e-3 giving the lowest LP work); the
 // absolute floor follows the simplex tolerance (20x) so perturbation always exceeds pricing tolerance.
-internal const val PERTURBATION_BASE_SCALE: Double = 1e-5
+internal const val DEFAULT_PERTURBATION_BASE_SCALE: Double = 1e-5
 internal fun perturbationMinFloor(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = 20.0 * simplexTolerance
-internal const val PERTURBATION_MAX_HEAL_RATIO: Double = 1e-3
+internal const val DEFAULT_PERTURBATION_MAX_HEAL_RATIO: Double = 1e-3
 
 // One LP integrality tolerance shared across engines (simplex tableau cuts, branch and bound, cut separation,
 // backtracking guidance, numerical repair, nonlinear branching, RINS): 10x simplex feasibility tolerance so
@@ -110,10 +110,10 @@ internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
 
 // Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
-internal const val TABLEAU_MIN_VIOLATION: Double = 1e-4
+internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4
 
 // Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig.
-internal const val REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
+internal const val DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
 
 // Minimum pivot magnitude in projected float elimination when proposing open-direction dual pivots; smaller pivots
 // are skipped and fall back to rational vector reconstruction.

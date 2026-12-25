@@ -401,6 +401,7 @@ internal fun newLpSolver(
     workLimit: Long = 0L,
     numericalDeductions: Boolean = false,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpSolver {
     if (componentSplit) {
         componentLpSolverOrNull(
@@ -415,6 +416,7 @@ internal fun newLpSolver(
             { parent, parts, solvers, isolated ->
                 factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
             },
+            maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
         )?.let { return it }
     }
     return factory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
@@ -445,6 +447,7 @@ internal fun newComponentTableauCutSolver(
     pricing: LpPricingOptions = LpPricingOptions(),
     numericalDeductions: Boolean = false,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): TableauCutSolver = componentLpSolverOrNull(
     model, cancellation, null,
     { part, token, rowOnlyRows ->
@@ -454,10 +457,11 @@ internal fun newComponentTableauCutSolver(
         )
     },
     { parent, parts, children, isolated ->
-        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance).apply {
+        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance, tuning).apply {
             queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
         }
     },
+    maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
 ) ?: newTableauCutSolver(
     model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, pricing, feasibilityTolerance,
 )
@@ -480,7 +484,7 @@ internal fun LpPricingOptions.componentShare(columns: Int, totalColumns: Int, ro
 internal fun newPersistentLpSolver(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    refactorUpdateLimit: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
     iterationLimit: Int = 0,
     workLimit: Long = 0L,
     trackDegeneracy: Boolean = false,
@@ -507,6 +511,7 @@ internal fun newRetainedLpSolver(
     workLimit: Long = 0L,
     numericalDeductions: Boolean = false,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): RetainedLpSolver {
     require(model.exactState != null)
     if (componentSplit) {
@@ -518,6 +523,7 @@ internal fun newRetainedLpSolver(
                 newPersistentLpSolver(
                     part,
                     token,
+                    refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
                     factory = factory,
                     pricing = pricing.componentShare(part.n, model.n, rowOnlyRows),
                     workLimit = workLimit,
@@ -527,10 +533,12 @@ internal fun newRetainedLpSolver(
             { parent, parts, solvers, isolated ->
                 factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
             },
+            maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
         )?.let { return it }
     }
     return newPersistentLpSolver(
-        model, cancellation, factory = factory, pricing = pricing, workLimit = workLimit,
+        model, cancellation, refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
+        factory = factory, pricing = pricing, workLimit = workLimit,
         feasibilityTolerance = feasibilityTolerance,
     )
 }

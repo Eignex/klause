@@ -2,7 +2,6 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.DEFAULT_REFACTOR_UPDATE_LIMIT
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpPremises
@@ -60,7 +59,7 @@ internal data class LpEffortProfile(
     val work: Long = 0L,
     val trackDegeneracy: Boolean = false,
     val maxRows: Int = Int.MAX_VALUE,
-    val refactorUpdates: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    val refactorUpdates: Int? = null,
     val pricing: LpPricingOptions = LpPricingOptions(),
     val continuation: ExactContinuationLimits = ExactContinuationLimits(),
     val fullContinuation: Boolean = true,
@@ -232,7 +231,7 @@ internal class LpPropagator(
             initial,
             cancellation,
             solveContext,
-            refactorUpdateLimit = profile.refactorUpdates,
+            refactorUpdateLimit = profile.refactorUpdates ?: solveContext.tuning.defaultRefactorUpdateLimit,
             iterationLimit = profile.iterations,
             workLimit = profile.work,
             trackDegeneracy = profile.trackDegeneracy,

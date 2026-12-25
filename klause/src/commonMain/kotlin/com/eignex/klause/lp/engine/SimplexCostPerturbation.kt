@@ -13,6 +13,7 @@ internal class SimplexCostPerturbation(
     private val observations: SimplexObservations,
     private val tieSeed: Long,
     private val tolerance: Double = SIMPLEX_TOLERANCE,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private var perturbed: DoubleArray? = null
     var rounds: Int = 0
@@ -29,7 +30,7 @@ internal class SimplexCostPerturbation(
         pricing: SimplexPhasePricing,
         work: LpWork,
     ): Boolean {
-        if (rounds >= PERTURBATION_MAX_ROUNDS) return false
+        if (rounds >= tuning.perturbationMaxRounds) return false
         val numVars = model.numVars
         val products = pricing.columnProducts(pricing.objectiveDuals())
         work.add(numVars.toLong())
@@ -37,7 +38,7 @@ internal class SimplexCostPerturbation(
         val next = DoubleArray(numVars) { current?.get(it) ?: numerical.costD(it) }
         val round = rounds + 1
         val multiplier = roundMultiplier(round)
-        val scale = PERTURBATION_BASE_SCALE * multiplier
+        val scale = tuning.perturbationBaseScale * multiplier
         val floor = perturbationMinFloor(tolerance) * multiplier
         var shifted = 0
         for (j in 0 until numVars) {
@@ -76,7 +77,7 @@ internal class SimplexCostPerturbation(
         magnitude: Double,
     ): Double {
         if (!reduced.isFinite()) return Double.NaN
-        val healLimit = PERTURBATION_MAX_HEAL_RATIO * maxOf(1.0, costMag)
+        val healLimit = tuning.perturbationMaxHealRatio * maxOf(1.0, costMag)
         return when (side) {
             VarStatus.AT_LOWER -> {
                 val heal = if (reduced < 0.0) -reduced else 0.0

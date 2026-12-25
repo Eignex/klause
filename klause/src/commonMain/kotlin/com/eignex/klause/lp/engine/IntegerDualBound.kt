@@ -27,7 +27,7 @@ import kotlin.math.roundToLong
 internal fun integerDualLowerBoundCeil(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     observer: LpCertificationObserver? = null,
 ): Long? = if (model.hasIntegralObjective()) {
     integerCertify(model, y, scaleBits, observer)?.objectiveBoundCeil(0L)
@@ -42,7 +42,7 @@ internal fun integerDualLowerBoundCeil(
 internal fun rationalizedDualLowerBoundCeil(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     observer: LpCertificationObserver? = null,
 ): Long? {
     val r = rationalizeToIntegerModel(
@@ -59,7 +59,10 @@ internal class RoundedDuals(val scaleBits: Int, val scale: Long, val mult: LongA
 
 // Null when a dual is non-finite or its scaled value escapes the range where `roundToLong` is exact.
 internal fun roundDuals(
-    model: LpModel, y: DoubleArray, scaleBits: Int = DEFAULT_DUAL_SCALE_BITS, inspect: (() -> Unit)? = null,
+    model: LpModel,
+    y: DoubleArray,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
+    inspect: (() -> Unit)? = null,
 ): RoundedDuals? {
     val m = model.m
     if (y.size != m) return null
@@ -78,7 +81,7 @@ internal fun roundDuals(
 
 internal fun dualRoundingScaleBits(
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     inspect: (() -> Unit)? = null,
 ): Int? {
     var maxY = 0.0
@@ -211,7 +214,7 @@ internal class IntegerCertificate(
 internal fun integerCertify(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     observer: LpCertificationObserver? = null,
 ): IntegerCertificate? = integerCertifyUnchecked(model, y, scaleBits).also { certificate ->
     observer?.let {
@@ -370,13 +373,14 @@ internal enum class FarkasRoute { RECONSTRUCTED, EXACT_BASIS, ROUNDED, NONE }
 internal fun integerFarkasRay(
     model: LpModel,
     ray: DoubleArray,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     basis: Basis? = null,
     basisRow: Int = -1,
     onRoute: ((FarkasRoute) -> Unit)? = null,
     observer: LpCertificationObserver? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     scans: LpScanCount? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LongArray? {
     fun certifies(rho: LongArray): Boolean {
         scans?.scan()
@@ -409,6 +413,7 @@ internal fun integerFarkasRay(
                 observer = observer,
                 cancellation = cancellation,
                 scans = scans,
+                tuning = tuning,
             )
                 ?.takeIf {
                     scans?.scan()
@@ -423,7 +428,11 @@ internal fun integerFarkasRay(
     // Reconstruction first: the ray's entries are ratios of minors of B, so they are small rationals, and
     // recovering them exactly annihilates the open columns the same way a basis solve does, without the basis
     // and with no bound on the dimension.
-    reconstructIntegerVector(ray)?.let { exact ->
+    reconstructIntegerVector(
+        ray,
+        maxDenominator = tuning.reconstructionMaxDenominator,
+        maxTerms = tuning.reconstructionMaxTerms,
+    )?.let { exact ->
         if (certifies(exact)) {
             onRoute?.invoke(FarkasRoute.RECONSTRUCTED)
             return exact

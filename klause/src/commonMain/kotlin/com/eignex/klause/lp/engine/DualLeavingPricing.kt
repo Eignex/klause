@@ -10,6 +10,7 @@ internal class DualLeavingPricing(
     private val artificialBounds: SimplexArtificialBounds,
     private val observations: SimplexObservations,
     private val tolerance: Double,
+    private val minIndexedRows: Int = LpEngineTuning.DEFAULT.minIndexedLeavingRows,
 ) {
     private val sparseLimit = indexCapacity(basicVar.size)
     private var collect = false
@@ -21,7 +22,7 @@ internal class DualLeavingPricing(
     val belowLower: Boolean get() = selectedViolation < 0.0
 
     fun begin(carryValues: Boolean = true) {
-        collect = carryValues && admitsIndex(basicVar.size)
+        collect = carryValues && admitsIndex(basicVar.size, minIndexedRows = minIndexedRows)
         active = null
         candidates?.clear()
     }
@@ -191,8 +192,11 @@ internal class DualLeavingPricing(
 
     companion object {
         // A sparse violation set benefits from incremental scores; dense sets keep the full scan.
-        fun admitsIndex(rows: Int, violations: Int = 0): Boolean =
-            rows >= MIN_INDEXED_LEAVING_ROWS && violations <= indexCapacity(rows)
+        fun admitsIndex(
+            rows: Int,
+            violations: Int = 0,
+            minIndexedRows: Int = LpEngineTuning.DEFAULT.minIndexedLeavingRows,
+        ): Boolean = rows >= minIndexedRows && violations <= indexCapacity(rows)
 
         private fun indexCapacity(rows: Int): Int = rows / 8
     }

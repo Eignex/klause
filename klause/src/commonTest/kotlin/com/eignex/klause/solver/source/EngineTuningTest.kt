@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.presolve.PresolveTuning
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -181,7 +182,66 @@ class EngineTuningTest {
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
+        assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
         assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `parsing lp engine tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "lp.max-simplex-restarts=4",
+                "lp.default-refactor-update-limit=100",
+                "lp.refactor-relative-residual-tolerance=1e-7",
+                "lp.min-crash-pivot-ratio=0.05",
+                "lp.primal-value-refresh-interval=64",
+                "lp.dse-min-weight=1e-5",
+                "lp.artificial-bound-floor=1e5",
+                "lp.artificial-bound-ceiling=1e8",
+                "lp.perturbation-max-rounds=2",
+                "lp.tableau-min-violation=1e-4",
+                "lp.max-tableau-cut-divisors=32",
+                "lp.cleanup-pivots=200",
+                "lp.exact-dual-budget-fraction=0.1",
+                "lp.reconstruction-floor-bits=16",
+                "lp.max-point-denominator=1024",
+                "lp.default-dual-scale-bits=24",
+                "lp.max-unadmitted-component-owners=64",
+            ),
+        )
+
+        val expected = LpEngineTuning.DEFAULT.copy(
+            maxSimplexRestarts = 4,
+            defaultRefactorUpdateLimit = 100,
+            refactorRelativeResidualTolerance = 1e-7,
+            minCrashPivotRatio = 0.05,
+            primalValueRefreshInterval = 64,
+            dseMinWeight = 1e-5,
+            artificialBoundFloor = 1e5,
+            artificialBoundCeiling = 1e8,
+            perturbationMaxRounds = 2,
+            tableauMinViolation = 1e-4,
+            maxTableauCutDivisors = 32,
+            cleanupPivots = 200,
+            exactDualBudgetFraction = 0.1,
+            reconstructionFloorBits = 16,
+            maxPointDenominator = 1024L,
+            defaultDualScaleBits = 24,
+            maxUnadmittedComponentOwners = 64,
+        )
+        assertEquals(expected, parsed.lpEngine)
+        assertEquals(BnbTuning.DEFAULT, parsed.bnb)
+        assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
+        assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
+        assertEquals(BacktrackTuning.DEFAULT, parsed.backtrack)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `artificial bound ceiling below floor should be rejected`() {
+        assertFailsWith<PipelineConfigException> {
+            EngineTuning.parse(listOf("lp.artificial-bound-floor=1e8", "lp.artificial-bound-ceiling=1e5"))
+        }
     }
 
     @Test
@@ -290,6 +350,21 @@ class EngineTuningTest {
             "backtrack.regression-prop-squash=0.0",
             "backtrack.regression-activity-decay=0.0",
             "backtrack.regression-activity-decay=1.01",
+            "lp.max-simplex-restarts=-1",
+            "lp.default-refactor-update-limit=0",
+            "lp.refactor-relative-residual-tolerance=0.0",
+            "lp.min-crash-pivot-ratio=0.0",
+            "lp.min-crash-pivot-ratio=1.01",
+            "lp.dse-max-density=1.01",
+            "lp.artificial-bound-widening=1.0",
+            "lp.perturbation-max-heal-ratio=0.0",
+            "lp.exact-dual-budget-fraction=0.0",
+            "lp.exact-dual-budget-fraction=1.01",
+            "lp.reconstruction-floor-bits=0",
+            "lp.reconstruction-floor-bits=61",
+            "lp.default-dual-scale-bits=-1",
+            "lp.default-dual-scale-bits=41",
+            "lp.max-unadmitted-component-owners=0",
         )
         for (entry in invalid) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {
@@ -329,6 +404,7 @@ class EngineTuningTest {
                     it.id.startsWith("presolve.") ||
                     it.id.startsWith("localsearch.") ||
                     it.id.startsWith("backtrack.") ||
+                    it.id.startsWith("lp.") ||
                     it.id == "tune"
             },
         )

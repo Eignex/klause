@@ -60,12 +60,25 @@ internal interface LpEngineFactory {
         pricing: LpPricingOptions,
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): PersistentLpSolver
+
+    fun withTuning(tuning: LpEngineTuning): LpEngineFactory = this
 }
 
 internal object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions()),
-    LpScalarForkFactory, LpScalarAdoptionFactory
+    LpScalarForkFactory, LpScalarAdoptionFactory {
+    override fun withTuning(tuning: LpEngineTuning): LpEngineFactory =
+        if (tuning == LpEngineTuning.DEFAULT) this else ScalingLpEngineFactory(LpScalingOptions(), tuning)
+}
 
-private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOptions) : LpEngineFactory {
+private class ScalingLpEngineFactory(
+    private val scalingOptions: LpScalingOptions,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+) : LpEngineFactory,
+    LpScalarForkFactory,
+    LpScalarAdoptionFactory {
+    override fun withTuning(tuning: LpEngineTuning): LpEngineFactory =
+        if (tuning == this.tuning) this else ScalingLpEngineFactory(scalingOptions, tuning)
+
     override fun newGeneralSolver(
         model: LpModel,
         cancellation: ExecutionControl,
@@ -84,7 +97,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         numericalDeductions: Boolean,
         feasibilityTolerance: Double,
     ): RetainedComponentLpSolverCapability =
-        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, tuning)
 
     override fun newTableauSolver(
         model: LpModel,
@@ -95,7 +108,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         pricing: LpPricingOptions,
         feasibilityTolerance: Double,
     ): TableauCutSolver = newPersistentSolver(
-        model, cancellation, DEFAULT_REFACTOR_UPDATE_LIMIT, iterationLimit, workLimit, trackDegeneracy, pricing,
+        model, cancellation, tuning.defaultRefactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
         feasibilityTolerance,
     )
 
@@ -118,6 +131,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         pricing = pricing,
         scalingOptions = scalingOptions,
         feasibilityTolerance = feasibilityTolerance,
+        tuning = tuning,
     )
 }
 
@@ -136,7 +150,10 @@ internal data class LpSolveContext(
     val exactContinuationLimits: ExactContinuationLimits? = null,
     val reconstructionLimits: ReconstructionLimits? = null,
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
+    val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
+    val tunedEngineFactory: LpEngineFactory get() = engineFactory.withTuning(tuning)
+
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
 
     fun refinementLimits(
@@ -153,18 +170,25 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
-        fun finite(numerical: Boolean): LpSolveContext = finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE)
+        fun finite(
+            numerical: Boolean,
+            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        ): LpSolveContext = finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE, tuning)
 
         fun finite(
             numerical: Boolean,
             feasibilityTolerance: Double,
+            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
         ): LpSolveContext = if (numerical) {
             LpSolveContext(
                 numericalDeductions = true,
                 feasibilityTolerance = simplexToleranceFor(feasibilityTolerance),
+                tuning = tuning,
             )
-        } else {
+        } else if (tuning == LpEngineTuning.DEFAULT) {
             Production
+        } else {
+            Production.copy(tuning = tuning)
         }
     }
 }

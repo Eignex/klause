@@ -29,8 +29,9 @@ import kotlin.math.floor
 @Suppress("ReturnCount")
 internal fun reconstructRational(
     value: Double,
-    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
+    maxDenominator: Long = LpEngineTuning.DEFAULT.reconstructionMaxDenominator,
     tolerance: Double = RECONSTRUCTION_TOLERANCE,
+    maxTerms: Int = LpEngineTuning.DEFAULT.reconstructionMaxTerms,
     onStep: (() -> Unit)? = null,
 ): Rational? {
     if (!value.isFinite() || maxDenominator < 1L || !tolerance.isFinite() || tolerance < 0.0) return null
@@ -47,7 +48,7 @@ internal fun reconstructRational(
     var den = 1L
     var rest = magnitude - floor(magnitude)
 
-    repeat(RECONSTRUCTION_MAX_TERMS) {
+    repeat(maxTerms) {
         onStep?.invoke()
         if (abs(num.toDouble() / den.toDouble() - magnitude) <= tolerance) {
             return Rational(if (negative) -num else num, den)
@@ -84,13 +85,14 @@ private fun mulAdd(a: Long, b: Long, c: Long): Long? {
 @Suppress("ReturnCount")
 internal fun reconstructIntegerVector(
     values: DoubleArray,
-    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
+    maxDenominator: Long = LpEngineTuning.DEFAULT.reconstructionMaxDenominator,
     tolerance: Double = RECONSTRUCTION_TOLERANCE,
+    maxTerms: Int = LpEngineTuning.DEFAULT.reconstructionMaxTerms,
 ): LongArray? {
     val parts = arrayOfNulls<Rational>(values.size)
     var common = 1L
     for (i in values.indices) {
-        val r = reconstructRational(values[i], maxDenominator, tolerance) ?: return null
+        val r = reconstructRational(values[i], maxDenominator, tolerance, maxTerms) ?: return null
         parts[i] = r
         common = lcm(common, r.denominator) ?: return null
         if (common > maxDenominator) return null
@@ -121,15 +123,16 @@ internal fun reconstructionDenominator(
     violation: BigFraction,
     correction: BigFraction,
     meter: ReconstructionMeter,
+    floor: BigInt = LpEngineTuning.DEFAULT.reconstructionFloor,
 ): BigInt {
     require(violation.signum() > 0 && correction.signum() > 0)
     val product = meter.fraction(violation * correction)
     val square = meter.integer(product.den / product.num)
-    if (square <= BIG_ONE) return RECONSTRUCTION_FLOOR
+    if (square <= BIG_ONE) return floor
     var root = meter.integer(BIG_ONE shl ((square.magnitudeBitLength() + 1) / 2))
     while (true) {
         val next = meter.integer((root + square / root) shr 1)
-        if (next >= root) return maxOf(RECONSTRUCTION_FLOOR, root)
+        if (next >= root) return maxOf(floor, root)
         root = next
     }
 }

@@ -27,9 +27,13 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
+<<<<<<< HEAD
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
+=======
+import com.eignex.klause.lp.engine.LpEngineTuning
+>>>>>>> 89edc1b538 (refactor: carry lp.engine tuning constants in LpEngineTuning on LpSolveContext)
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -87,6 +91,7 @@ internal fun executeNumericalPolynomial(
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
@@ -101,8 +106,10 @@ internal fun executeNumericalPolynomial(
     val stop = native.numerical or backtrack.cancellation
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
     val publication = SourcePublicationObserver(onAccepted)
-    val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
-        model, prepared, sink, params, native, publication, bnbTuning)
+    val numerical = NumericalPolynomialExecution(
+        invocation, objective, polynomial.gapTolerance, budget, stop,
+        model, prepared, sink, params, native, publication, bnbTuning, lpEngineTuning,
+    )
     return publication.execute {
         val spent = try {
             numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
@@ -131,6 +138,7 @@ private class NumericalPolynomialExecution(
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val reducedSource = prepared.problem
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
@@ -239,6 +247,7 @@ private class NumericalPolynomialExecution(
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
                     tuning = bnbTuning,
+                    lpEngineTuning = lpEngineTuning,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
                     val rawSample = build.toSample(point)

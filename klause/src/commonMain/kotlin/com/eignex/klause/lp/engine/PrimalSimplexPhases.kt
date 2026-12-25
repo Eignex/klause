@@ -14,6 +14,7 @@ internal class PrimalSimplexPhases(
     private val monitor: SimplexPhaseMonitor,
     private val tolerance: Double = SIMPLEX_TOLERANCE,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -189,7 +190,7 @@ internal class PrimalSimplexPhases(
             if (leaving == -1) {
                 if (phaseOneIncrementalValues) advancePhaseOneValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-                if (!phaseOneIncrementalValues || ++valueUpdates >= PRIMAL_VALUE_REFRESH_INTERVAL) {
+                if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalValueRefreshInterval) {
                     operations.basicValues(beta)
                     valueUpdates = 0
                 }
@@ -210,7 +211,7 @@ internal class PrimalSimplexPhases(
             observations.pivots++
             when (operations.foldPivot(leaving, q, evicted)) {
                 PivotFold.UPDATED -> {
-                    if (!phaseOneIncrementalValues || ++valueUpdates >= PRIMAL_VALUE_REFRESH_INTERVAL) {
+                    if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalValueRefreshInterval) {
                         operations.basicValues(beta)
                         valueUpdates = 0
                     }
@@ -294,7 +295,7 @@ internal class PrimalSimplexPhases(
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
-        val blandStall = 2 * (m + numVars) + BLAND_STALL_BASE
+        val blandStall = (2L * (m + numVars) + tuning.blandStallBase).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val reducedCosts = workspace.enteringRatios
         val carryDuals = m > 1
         workspace.beginDualPass()
@@ -464,7 +465,7 @@ internal class PrimalSimplexPhases(
             if (leaving == -1) {
                 // The entering variable reaches its opposite bound first: flip it, no basis change.
                 progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance, flip = true)
-                val carried = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
+                val carried = valueUpdates < tuning.primalValueRefreshInterval - 1 &&
                     carryPhaseTwoFlipValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
                 if (carried) {
@@ -496,7 +497,7 @@ internal class PrimalSimplexPhases(
             val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
             val currentDuals = duals
-            if (carryDuals && dualUpdates < PRIMAL_DUAL_REFRESH_INTERVAL - 1) {
+            if (carryDuals && dualUpdates < tuning.primalDualRefreshInterval - 1) {
                 val pivotRow = operations.pivotalRow(leaving)
                 computedPivotRow = true
                 if (epoch == Int.MAX_VALUE) {
@@ -521,7 +522,7 @@ internal class PrimalSimplexPhases(
                 duals = null
                 dualUpdates = 0
             }
-            val carriedValues = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
+            val carriedValues = valueUpdates < tuning.primalValueRefreshInterval - 1 &&
                 carryPhaseTwoPivotValues(
                     spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )

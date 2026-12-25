@@ -4,6 +4,8 @@ import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.engine.MAX_DUAL_SCALE_BITS
 import com.eignex.klause.presolve.PresolveTuning
 
 // Reflection-free KMP parser and registry for internal `--tune <engine>.<key>=<value>` overrides.
@@ -424,12 +426,105 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
     ),
 )
 
+internal val LP_ENGINE_TUNING_SCHEMA: TuningSchema<LpEngineTuning> = TuningSchema(
+    engine = "lp",
+    default = LpEngineTuning.DEFAULT,
+    fields = listOf(
+        intTuningField("max-simplex-restarts", min = 0) { t, v -> t.copy(maxSimplexRestarts = v) },
+        intTuningField("default-refactor-update-limit", min = 1) { t, v -> t.copy(defaultRefactorUpdateLimit = v) },
+        doubleTuningField("refactor-relative-residual-tolerance", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(refactorRelativeResidualTolerance = v)
+        },
+        intTuningField("bland-stall-base", min = 0) { t, v -> t.copy(blandStallBase = v) },
+        intTuningField("primal-value-refresh-interval", min = 1) { t, v -> t.copy(primalValueRefreshInterval = v) },
+        intTuningField("primal-dual-refresh-interval", min = 1) { t, v -> t.copy(primalDualRefreshInterval = v) },
+        intTuningField("dual-stall-threshold", min = 1) { t, v -> t.copy(dualStallThreshold = v) },
+        intTuningField("dual-stall-relief", min = 0) { t, v -> t.copy(dualStallRelief = v) },
+        intTuningField("theory-sample-limit", min = 1) { t, v -> t.copy(theorySampleLimit = v) },
+        doubleTuningField("devex-weight-threshold", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(devexWeightThreshold = v)
+        },
+        doubleTuningField("dse-min-weight", min = 0.0, minInclusive = false) { t, v -> t.copy(dseMinWeight = v) },
+        intTuningField("dse-min-adaptive-rows", min = 1) { t, v -> t.copy(dseMinAdaptiveRows = v) },
+        doubleTuningField("dse-max-density", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(dseMaxDensity = v)
+        },
+        intTuningField("dse-dense-switch-count", min = 1) { t, v -> t.copy(dseDenseSwitchCount = v) },
+        intTuningField("min-indexed-leaving-rows", min = 1) { t, v -> t.copy(minIndexedLeavingRows = v) },
+        doubleTuningField("min-crash-pivot-ratio", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(minCrashPivotRatio = v)
+        },
+        doubleTuningField("artificial-bound-factor", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(artificialBoundFactor = v)
+        },
+        doubleTuningField("artificial-bound-floor", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(artificialBoundFloor = v)
+        },
+        doubleTuningField("artificial-bound-ceiling", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(artificialBoundCeiling = v)
+        },
+        doubleTuningField("artificial-bound-widening", min = 1.0, minInclusive = false) { t, v ->
+            t.copy(artificialBoundWidening = v)
+        },
+        intTuningField("max-artificial-widenings", min = 0) { t, v -> t.copy(maxArtificialWidenings = v) },
+        intTuningField("perturbation-max-rounds", min = 0) { t, v -> t.copy(perturbationMaxRounds = v) },
+        doubleTuningField("perturbation-base-scale", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(perturbationBaseScale = v)
+        },
+        doubleTuningField("perturbation-max-heal-ratio", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(perturbationMaxHealRatio = v)
+        },
+        doubleTuningField("exact-dual-budget-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(exactDualBudgetFraction = v)
+        },
+        intTuningField("cleanup-pivots", min = 0) { t, v -> t.copy(cleanupPivots = v) },
+        intTuningField("exact-dual-first-attempt-bits", min = 1) { t, v -> t.copy(exactDualFirstAttemptBits = v) },
+        intTuningField("exact-dual-precision-margin", min = 0) { t, v -> t.copy(exactDualPrecisionMargin = v) },
+        intTuningField("exact-dual-min-gain-bits", min = 1) { t, v -> t.copy(exactDualMinGainBits = v) },
+        intTuningField("exact-dual-stall-steps", min = 1) { t, v -> t.copy(exactDualStallSteps = v) },
+        longTuningField("reconstruction-max-denominator", min = 1L) { t, v ->
+            t.copy(reconstructionMaxDenominator = v)
+        },
+        intTuningField("reconstruction-max-terms", min = 1) { t, v -> t.copy(reconstructionMaxTerms = v) },
+        intTuningField("reconstruction-floor-bits", min = 1, max = 60) { t, v -> t.copy(reconstructionFloorBits = v) },
+        intTuningField("open-pivot-max-cells", min = 0) { t, v -> t.copy(openPivotMaxCells = v) },
+        longTuningField("max-point-denominator", min = 1L) { t, v -> t.copy(maxPointDenominator = v) },
+        intTuningField("max-point-repairs", min = 0) { t, v -> t.copy(maxPointRepairs = v) },
+        intTuningField("max-point-repair-candidates", min = 0) { t, v -> t.copy(maxPointRepairCandidates = v) },
+        intTuningField("sparse-point-recovery-min-rows", min = 0) { t, v -> t.copy(sparsePointRecoveryMinRows = v) },
+        intTuningField("default-dual-scale-bits", min = 0, max = MAX_DUAL_SCALE_BITS) { t, v ->
+            t.copy(defaultDualScaleBits = v)
+        },
+        intTuningField("max-exact-farkas-folds", min = 0) { t, v -> t.copy(maxExactFarkasFolds = v) },
+        intTuningField("max-integral-objective-rows", min = 0) { t, v -> t.copy(maxIntegralObjectiveRows = v) },
+        longTuningField("mixed-certificate-max-work", min = 0L) { t, v -> t.copy(mixedCertificateMaxWork = v) },
+        longTuningField("mixed-certificate-max-allocation", min = 0L) { t, v ->
+            t.copy(mixedCertificateMaxAllocation = v)
+        },
+        intTuningField("mixed-certificate-max-scalar-bits", min = 1) { t, v ->
+            t.copy(mixedCertificateMaxScalarBits = v)
+        },
+        intTuningField("mixed-endpoint-max-repairs", min = 0) { t, v -> t.copy(mixedEndpointMaxRepairs = v) },
+        doubleTuningField("tableau-min-violation", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(tableauMinViolation = v)
+        },
+        intTuningField("max-tableau-cut-divisors", min = 0) { t, v -> t.copy(maxTableauCutDivisors = v) },
+        longTuningField("max-component-deduction-cache-bytes", min = 0L) { t, v ->
+            t.copy(maxComponentDeductionCacheBytes = v)
+        },
+        intTuningField("max-unadmitted-component-owners", min = 1) { t, v ->
+            t.copy(maxUnadmittedComponentOwners = v)
+        },
+    ),
+)
+
 // Immutable bundle of per-engine tuning structs parsed once from internal `--tune` overrides.
 internal data class EngineTuning(
     val bnb: BnbTuning = BnbTuning.DEFAULT,
     val presolve: PresolveTuning = PresolveTuning.DEFAULT,
     val localSearch: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     val backtrack: BacktrackTuning = BacktrackTuning.DEFAULT,
+    val lpEngine: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     val isDefault: Boolean get() = this == DEFAULT
 
@@ -441,6 +536,7 @@ internal data class EngineTuning(
             PRESOLVE_TUNING_SCHEMA.engine,
             LOCALSEARCH_TUNING_SCHEMA.engine,
             BACKTRACK_TUNING_SCHEMA.engine,
+            LP_ENGINE_TUNING_SCHEMA.engine,
         )
 
         fun parse(overrides: List<String>): EngineTuning {
@@ -450,6 +546,7 @@ internal data class EngineTuning(
             var presolve = PresolveTuning.DEFAULT
             var localSearch = LocalSearchTuning.DEFAULT
             var backtrack = BacktrackTuning.DEFAULT
+            var lpEngine = LpEngineTuning.DEFAULT
             for (raw in overrides) {
                 val eq = raw.indexOf('=')
                 if (eq <= 0 || eq == raw.lastIndex) {
@@ -476,12 +573,26 @@ internal data class EngineTuning(
                         localSearch = LOCALSEARCH_TUNING_SCHEMA.apply(localSearch, key, value)
                     BACKTRACK_TUNING_SCHEMA.engine ->
                         backtrack = BACKTRACK_TUNING_SCHEMA.apply(backtrack, key, value)
+                    LP_ENGINE_TUNING_SCHEMA.engine ->
+                        lpEngine = LP_ENGINE_TUNING_SCHEMA.apply(lpEngine, key, value)
                     else -> pipelineConfigError(
                         "unknown tuning engine `$engine`; valid engines: ${engines.sorted().joinToString()}",
                     )
                 }
             }
-            return EngineTuning(bnb = bnb, presolve = presolve, localSearch = localSearch, backtrack = backtrack)
+            if (lpEngine.artificialBoundCeiling < lpEngine.artificialBoundFloor) {
+                pipelineConfigError(
+                    "tuning `lp.artificial-bound-ceiling` (${lpEngine.artificialBoundCeiling}) must be >= " +
+                        "`lp.artificial-bound-floor` (${lpEngine.artificialBoundFloor})",
+                )
+            }
+            return EngineTuning(
+                bnb = bnb,
+                presolve = presolve,
+                localSearch = localSearch,
+                backtrack = backtrack,
+                lpEngine = lpEngine,
+            )
         }
     }
 }

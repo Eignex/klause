@@ -18,11 +18,15 @@ internal fun certifyLpBound(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
 ): CertifiedLpBound? {
     if (cancellation() || duals.size != model.m || !model.finiteExactInput(cancellation)) return null
     if (!model.hasContinuous) {
-        val certificate = policy.acceptNullable(LpCertifier.INTEGER, integerCertify(model, duals, observer = observer))
+        val certificate = policy.acceptNullable(
+            LpCertifier.INTEGER,
+            integerCertify(model, duals, tuning.defaultDualScaleBits, observer = observer),
+        )
             ?: return null
         val numerator = certificate.objectiveNumerator()
         return CertifiedLpBound(
@@ -34,7 +38,7 @@ internal fun certifyLpBound(
         )
     }
     // The same integer-multiplier Lagrangian, evaluated against exact IEEE input without decimal guessing.
-    val bound = rationalLpBound(model, duals, cancellation, onMissingBound)
+    val bound = rationalLpBound(model, duals, cancellation, tuning.defaultDualScaleBits, onMissingBound)
     observer?.observe(LpCertifier.INTEGER, bound != null, LpScanCount(model).apply { scan() }.cost())
     return policy.acceptNullable(LpCertifier.INTEGER, bound)
 }
@@ -43,10 +47,11 @@ private fun rationalLpBound(
     model: LpModel,
     duals: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
     onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
 ): CertifiedLpBound? {
     if (duals.size != model.m || cancellation()) return null
-    val rounded = roundDuals(model, duals) ?: return null
+    val rounded = roundDuals(model, duals, scaleBits) ?: return null
     val y = List(model.m) { row ->
         val weight = rounded.mult[row]
         if (weight == 0L) BigFraction.ZERO else BigFraction.of(weight, rounded.scale)
@@ -190,6 +195,7 @@ internal fun certifyLpFarkas(
     basisRow: Int = -1,
     onRoute: ((FarkasRoute) -> Unit)? = null,
     observer: LpCertificationObserver? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LongArray? {
     return observeLpClaim(LpClaim.CONTRADICTION, observer) { observation ->
         var route = FarkasRoute.NONE
@@ -204,11 +210,13 @@ internal fun certifyLpFarkas(
         val ray = integerFarkasRay(
             model,
             candidate,
+            scaleBits = tuning.defaultDualScaleBits,
             basis = basis,
             basisRow = basisRow,
             onRoute = { route = it },
             observer = mechanismObserver,
             scans = scans,
+            tuning = tuning,
         )?.takeIf {
             scans.scan()
             sourceFarkasValid(model, it)
@@ -241,10 +249,19 @@ internal fun exactStateConflict(
     candidate: DoubleArray,
     scans: LpScanCount,
     meter: ReconstructionMeter = ReconstructionMeter(),
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CheckedStateFarkas? {
     val state = model.exactState ?: return null
     if (!model.finiteExactInput() || candidate.size != model.m || candidate.any { !it.isFinite() }) return null
-    for (integers in listOfNotNull(reconstructIntegerVector(candidate), roundDuals(model, candidate)?.mult)) {
+    val candidates = listOfNotNull(
+        reconstructIntegerVector(
+            candidate,
+            maxDenominator = tuning.reconstructionMaxDenominator,
+            maxTerms = tuning.reconstructionMaxTerms,
+        ),
+        roundDuals(model, candidate, tuning.defaultDualScaleBits)?.mult,
+    )
+    for (integers in candidates) {
         checkedStateFarkas(model, state, integers.map(BigFraction::ofLong), scans)?.let { return it }
     }
     val multipliers = farkasSupportMultipliers(model, candidate, meter) ?: return null

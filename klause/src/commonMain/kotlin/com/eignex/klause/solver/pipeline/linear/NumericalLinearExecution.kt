@@ -7,6 +7,7 @@ import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
@@ -46,6 +47,7 @@ internal fun executeNumericalOpenLinear(
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
@@ -68,12 +70,16 @@ internal fun executeNumericalOpenLinear(
             }
             return publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
-                    numericalLinearSearch(invocation, request, controls, null, blocks[index], bnbTuning)
+                    numericalLinearSearch(
+                        invocation, request, controls, null, blocks[index], bnbTuning, lpEngineTuning,
+                    )
                 }.withSourceSemantics(invocation.source.semantics)
             }
         }
     }
-    return numericalLinearSearch(invocation, request, retained, onAccepted, null, bnbTuning).mapComponentStats {
+    return numericalLinearSearch(
+        invocation, request, retained, onAccepted, null, bnbTuning, lpEngineTuning,
+    ).mapComponentStats {
         it.copy(presolve = (it.presolve ?: PresolveStats()).copy(components = layout.stats))
     }
 }
@@ -85,6 +91,7 @@ private fun numericalLinearSearch(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     block: IndependentSourceProjection?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
@@ -144,6 +151,7 @@ private fun numericalLinearSearch(
     val numericalContext = LpSolveContext.finite(
         numerical = true,
         feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+        tuning = lpEngineTuning,
     )
     return publication.execute {
         LinearAuthorityInvocation(source.context, params, funding = funding,

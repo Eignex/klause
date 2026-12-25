@@ -251,11 +251,12 @@ private class CertifiedSolve(
         model,
         cancellation,
         componentSplit,
-        context.engineFactory,
+        context.tunedEngineFactory,
         pricing,
         workLimit,
         numericalDeductions = context.numericalDeductions,
         feasibilityTolerance = context.feasibilityTolerance,
+        tuning = context.tuning,
     ).use { solver ->
         solver.deferUnscaledSourceDiagnostics()
         val result = try {
@@ -285,8 +286,9 @@ private fun CertifiedSolve.certifyProjected(
 ): CertifiedLpResult = solved(model, warm) { solver, result ->
     if (cancellation()) return@solved CertifiedLpResult(null, null, null, null, null, false, { null })
     if (context.numericalDeductions && acceptFloatInfeasibility) {
-        numericalLpRefutation(model, solver, result, cancellation, observer, context.feasibilityTolerance)
-            ?.let { return@solved it }
+        numericalLpRefutation(
+            model, solver, result, cancellation, observer, context.feasibilityTolerance, context.tuning,
+        )?.let { return@solved it }
     }
     var sourceRefused = false
     if (result != null && result.optimal) {
@@ -381,6 +383,7 @@ internal fun certifyLpResult(
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
     boundTarget: BigFraction? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -395,7 +398,7 @@ internal fun certifyLpResult(
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            effectiveLimits, basisLimits, certificationGrant, boundTarget,
+            effectiveLimits, basisLimits, certificationGrant, boundTarget, tuning,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -422,6 +425,7 @@ private fun certifyLpResultWithin(
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)?,
     boundTarget: BigFraction?,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
@@ -482,14 +486,16 @@ private fun certifyLpResultWithin(
         }
         if (result != null && claim == LpClaim.BOUND) {
             val direct = remembered?.bound
-                ?: certifyLpBound(model, result.duals, observer, policy, cancellation)
+                ?: certifyLpBound(model, result.duals, observer, policy, cancellation, tuning)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val targeted = certifyLpBoundAtTarget(
                 model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy,
             )
             val checked = if (targeted == null && !stopped()) {
-                certifyLpBoundOnly(model, result.duals, reconstructionGrant(), cancellation,
-                    observer, policy, result.basis)
+                certifyLpBoundOnly(
+                    model, result.duals, reconstructionGrant(), cancellation,
+                    observer, policy, result.basis, tuning,
+                )
             } else
                 null
             val certified = CertifiedLpResult(result, targeted ?: checked?.bound, remembered?.witness, null, null,
@@ -531,7 +537,9 @@ private fun certifyLpResultWithin(
                 val constantBound = if (!meteredProofs && continued.conflict == null && !stopped() &&
                     (0 until model.numVars).all { model.exactCost(it).isZero }
                 ) {
-                    certifyLpBound(model, DoubleArray(model.m), observer, policy, cancellation).takeUnless { stopped() }
+                    certifyLpBound(
+                        model, DoubleArray(model.m), observer, policy, cancellation, tuning,
+                    ).takeUnless { stopped() }
                 } else {
                     null
                 }
@@ -550,7 +558,7 @@ private fun certifyLpResultWithin(
         meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
     }
     var bound = direct
-        ?.let { certifyLpBound(model, it.duals, observer, policy, cancellation) }
+        ?.let { certifyLpBound(model, it.duals, observer, policy, cancellation, tuning) }
         ?: direct?.let { component?.exactBound(observer, policy) }
         ?: remembered?.bound
     var witness = remembered?.witness ?: earlyWitness
@@ -604,6 +612,7 @@ private fun certifyLpResultWithin(
             diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
             claim = claim,
             grant = remainingGrant(),
+            tuning = tuning,
         )
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
@@ -664,6 +673,7 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             claim = claim,
             limits = reconstructionGrant(),
+            tuning = tuning,
         )
         observer?.observe(
             LpCertifier.RATIONAL,
@@ -683,7 +693,7 @@ private fun certifyLpResultWithin(
     }
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
         (model.m > refinement.limits.maxBasisDimension ||
-            (sparsePointRecovery && model.m > SPARSE_POINT_RECOVERY_MIN_ROWS)) &&
+            (sparsePointRecovery && model.m > tuning.sparsePointRecoveryMinRows)) &&
         policy === ProductionLpCertificationPolicy && !stopped()
     ) {
         pointAttempted = true
@@ -693,6 +703,7 @@ private fun certifyLpResultWithin(
             result.primal,
             observer.takeUnless { sparsePointRecovery },
             ordinaryScans,
+            tuning,
         )
         val point = if (ordinary != null || !sparsePointRecovery) {
             if (sparsePointRecovery) observer?.observe(LpCertifier.EXACT_POINT, true, ordinaryScans.cost())
@@ -704,6 +715,7 @@ private fun certifyLpResultWithin(
                 refinement,
                 cancellation,
                 observer,
+                tuning,
             )
             observer?.observePhase(LpPhaseMetrics(
                 LpSolvePhase.EXACT_POINT_RECOVERY, recovered.decline?.name ?: "WITNESS",
@@ -748,7 +760,7 @@ private fun certifyLpResultWithin(
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
     if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness && !stopped()) {
-        val point = exactPointWitness(model, result.primal, observer)
+        val point = exactPointWitness(model, result.primal, observer, tuning = tuning)
         numericalWitness = point ?: numericalWitness
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
     }
@@ -757,7 +769,7 @@ private fun certifyLpResultWithin(
         if (state != null) {
             val scans = LpScanCount(model)
             val meter = ReconstructionMeter(reconstructionGrant(), cancellation)
-            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans, meter) }
+            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans, meter, tuning) }
             numericalConflict = checkedStateFarkas?.conflict
             val scanned = scans.cost()
             observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null,
@@ -771,6 +783,7 @@ private fun certifyLpResultWithin(
                         model,
                         it,
                         observer = observer,
+                        tuning = tuning,
                     ),
                 )
             }
@@ -780,8 +793,10 @@ private fun certifyLpResultWithin(
         !stopped()
     ) {
         solver.infeasibleRay?.let { candidate ->
-            reconstruction = reconstructCertificate(model, ray = candidate, cancellation = cancellation,
-                limits = reconstructionGrant())
+            reconstruction = reconstructCertificate(
+                model, ray = candidate, cancellation = cancellation,
+                limits = reconstructionGrant(), tuning = tuning,
+            )
             observer?.observe(
                 LpCertifier.RATIONAL,
                 reconstruction.conflict != null,
@@ -857,7 +872,8 @@ private fun certifyLpResultWithin(
         witness != null && bound == null && ray == null && conflict == null &&
         (0 until model.numVars).all { model.exactCost(it).isZero } && !stopped()
     ) {
-        bound = certifyLpBound(model, DoubleArray(model.m), observer, policy).takeUnless { stopped() }
+        bound = certifyLpBound(model, DoubleArray(model.m), observer, policy, tuning = tuning)
+            .takeUnless { stopped() }
     }
     if ((numericalWitness != null && witness == null) || (numericalBound != null && bound == null) ||
         (numericalConflict != null && conflict == null)

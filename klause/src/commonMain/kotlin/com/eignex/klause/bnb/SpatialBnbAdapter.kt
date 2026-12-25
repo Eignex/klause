@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -111,6 +112,7 @@ internal data class SpatialBnbConfig(
     val pointOnlyTranscendentalFbbt: Boolean = false,
     val lazyTranscendentalEstimators: Boolean = false,
     val tuning: BnbTuning = BnbTuning.DEFAULT,
+    val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
         val scale = maxOf(1.0, abs(lo), abs(hi))
@@ -485,6 +487,7 @@ internal class SpatialBnbAdapter(
                             stop,
                             observer = observer,
                             policy = solveContext.certificationPolicy,
+                            tuning = solveContext.tuning,
                         ).bound?.value
                     if (exactBound != null) {
                         return BnbNodeLpResult.Optimal(
@@ -2055,9 +2058,11 @@ internal class SpatialBnbAdapter(
             config: SpatialBnbConfig,
             witnessChecker: SpatialWitnessChecker,
             solveContext: LpSolveContext = if (config.numericalMode) {
-                LpSolveContext.finite(true, simplexToleranceFor(config.feasibilityTolerance))
+                LpSolveContext.finite(
+                    true, simplexToleranceFor(config.feasibilityTolerance), tuning = config.lpEngineTuning,
+                )
             } else {
-                LpSolveContext.Production
+                LpSolveContext.Production.copy(tuning = config.lpEngineTuning)
             },
             sink: SolveStatsSink = SolveStatsSink("spatial-bnb", LpRoute.NODE),
             session: PropagationSession? = null,

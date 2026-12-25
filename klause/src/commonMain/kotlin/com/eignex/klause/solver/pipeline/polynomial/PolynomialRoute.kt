@@ -49,7 +49,7 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
             invocation, polynomial, invocation.workingLinearObjective, invocation.sourceQuadraticObjective,
             request.polynomial, effectivePresolve, request.presolveCancellation, request.presolveBudget,
             request.cores, request.nodeBudget, callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent,
-            request.tuning.bnb, request.tuning.localSearch, request.tuning.backtrack,
+            request.tuning.bnb, request.tuning.localSearch, request.tuning.backtrack, request.tuning.lpEngine,
         )
         val observed = execution.preparationStats
         return when (execution) {

@@ -147,7 +147,8 @@ internal class LinearResidualCompletion(
                     ?: solveCertificationWork(profile.work, current.lastMetrics.workOps, token)
                 val limits = budget.context.reconstructionLimits(model, certWork, funding?.remainingAllocation)
                 val reconstructed = reconstructCertificate(model, primal = result.primal, basis = result.basis,
-                    cancellation = token, limits = limits, claim = LpClaim.FEASIBLE_COMPLETION)
+                    cancellation = token, limits = limits, claim = LpClaim.FEASIBLE_COMPLETION,
+                    tuning = budget.context.tuning)
                 budget.observe(refinement = reconstructed.metrics.work)
                 budget.funding?.charge(0L, reconstructed.metrics.allocation)
                 observe("PrimalRecoverySparsePointWork", reconstructed.metrics.work)

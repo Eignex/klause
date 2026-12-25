@@ -20,6 +20,7 @@ internal class DualSimplexPhase(
     private val pricing: LpPricingOptions,
     private val tolerance: Double = SIMPLEX_TOLERANCE,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -39,7 +40,7 @@ internal class DualSimplexPhase(
     private val recoveryViolationLimit = simplexRecoveryViolationLimit(feasibilityTolerance)
     private val theoryPivotFloor = theoryPivotMagnitudeFloor(tolerance)
     private val leavingPricing = DualLeavingPricing(
-        basicVar, gamma, artificialBounds, observations, feasibilityTolerance,
+        basicVar, gamma, artificialBounds, observations, feasibilityTolerance, tuning.minIndexedLeavingRows,
     )
     private val reducedPricing = DualReducedCostPricing(
         basis, workspace, costPerturbation, operations, observations, work, tolerance,
@@ -176,7 +177,7 @@ internal class DualSimplexPhase(
                             continue@iterations
                         }
 
-                        artificialBounds.widenings < MAX_ARTIFICIAL_WIDENINGS -> {
+                        artificialBounds.widenings < tuning.maxArtificialWidenings -> {
                             // Widening moves only nonbasic seats, so the basis stays dual feasible.
                             artificialBounds.widenSeated()
                             progress.dualIterations--
@@ -194,7 +195,7 @@ internal class DualSimplexPhase(
                 pivotRow = operations.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
                 trueWeight = pivotRowNorm * pivotRowNorm
-                if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) {
+                if (!(gamma[r] < tuning.devexWeightThreshold * trueWeight)) {
                     if (pricingState.steepestEdge) pricingState.correctWeight(r, trueWeight)
                     break
                 }
@@ -212,7 +213,7 @@ internal class DualSimplexPhase(
                 }
             }
 
-            val dualStallThreshold = maxOf(DUAL_STALL_THRESHOLD, 2 * model.m)
+            val dualStallThreshold = maxOf(tuning.dualStallThreshold, 2 * model.m)
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
                 progress.dualStallPressure >= dualStallThreshold
             ) {
@@ -369,7 +370,7 @@ internal class DualSimplexPhase(
             if (dualStep <= tolerance) {
                 progress.dualStallPressure++
             } else {
-                progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
+                progress.dualStallPressure = maxOf(0, progress.dualStallPressure - tuning.dualStallRelief)
             }
             val canCarryValues = choice.flipCount == 0 || flipDelta != null
             val enteringSeat = if (canCarryValues) artificialBounds.seat(numerical, status[q], q) else Double.NaN
@@ -876,7 +877,7 @@ internal class DualSimplexPhase(
         var bestSupport = Int.MAX_VALUE
         var bestNnz = Int.MAX_VALUE
         var bestTie = Long.MAX_VALUE
-        val samples = minOf(THEORY_SAMPLE_LIMIT, candidates.size)
+        val samples = minOf(tuning.theorySampleLimit, candidates.size)
         for (position in 0 until samples) {
             if (pricingResourceStopped()) return EnteringChoice.ResourceStopped
             val candidate = candidates[order[position]]

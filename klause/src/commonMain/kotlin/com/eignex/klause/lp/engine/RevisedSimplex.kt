@@ -62,7 +62,7 @@ internal class FloatLpResult(
 internal class RevisedSimplex(
     private var model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    private val refactorUpdateLimit: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    private val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
     private val iterationLimit: Int = 0,
     private val workLimit: Long = 0L,
     private val trackDegeneracy: Boolean = false,
@@ -80,6 +80,7 @@ internal class RevisedSimplex(
     initialMatrix: SimplexMatrixView? = null,
     private val allowUnscaledFallback: Boolean = true,
     private var initialFactorCopy: SimplexFactorCopy? = null,
+    internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -181,7 +182,7 @@ internal class RevisedSimplex(
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
-    private val pricingState = SimplexPricingState(m, numVars)
+    private val pricingState = SimplexPricingState(m, numVars, tuning)
     private val workspace = SimplexWorkspace(m, numVars)
     private val dualBoundPresence = SimplexDualBoundPresence()
     private val dualRhs = workspace.dualRhs
@@ -267,11 +268,11 @@ internal class RevisedSimplex(
     }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
-        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
-    private val artificialBounds = SimplexArtificialBounds(status, observations)
-    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed, tolerance)
+    private val artificialBounds = SimplexArtificialBounds(status, observations, tuning)
+    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed, tolerance, tuning)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
@@ -301,7 +302,7 @@ internal class RevisedSimplex(
     private val dualPhase = DualSimplexPhase(
         basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
         dualOperations, phaseMonitor, pricing,
-        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
     private val basicValueCache = SimplexBasicValues()
@@ -331,6 +332,7 @@ internal class RevisedSimplex(
     private var refactorPolicy = RefactorPolicy(
         RefactorPolicyConfig(
             hardUpdateCap = refactorUpdateLimit,
+            relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
             syntheticWorkEnabled = syntheticWorkEnabled,
         ),
     )
@@ -1267,7 +1269,7 @@ internal class RevisedSimplex(
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder, scalingOptions,
                 feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
                 phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
-                allowUnscaledFallback = false, initialFactorCopy = copy)
+                allowUnscaledFallback = false, initialFactorCopy = copy, tuning = tuning)
         }
     }
 
@@ -1366,6 +1368,7 @@ internal class RevisedSimplex(
         refactorPolicy = RefactorPolicy(
             RefactorPolicyConfig(
                 hardUpdateCap = refactorUpdateLimit,
+                relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
                 syntheticWorkEnabled = syntheticWorkEnabled,
             ),
         )
@@ -1857,16 +1860,19 @@ internal class RevisedSimplex(
             violated
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
-        if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
+        if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations, tuning.minIndexedLeavingRows)) return true
         val openingAllowance = offered - (work.ops - before)
         val forward = forwardFeasibilityCrashBasis(
-            numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance, ::sparseAxpy,
+            numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance,
+            tuning.minCrashPivotRatio, ::sparseAxpy,
         )
         work.add(forward.metrics.workOps)
         val basis = forward.basis ?: run {
             val remaining = offered - (work.ops - before)
             if (remaining <= 0L || !resourcesRemain(progress)) return true
-            val ordinary = triangularCrashBasis(model, cancellation, remaining, violatedRows)
+            val ordinary = triangularCrashBasis(
+                model, cancellation, remaining, violatedRows, tuning.minCrashPivotRatio,
+            )
             work.add(ordinary.metrics.workOps)
             ordinary.basis ?: return true
         }
@@ -1934,7 +1940,7 @@ internal class RevisedSimplex(
 
     private suspend fun restartDual(enforced: BooleanArray?, progress: SolveProgress): FloatLpResult? {
         if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
-        if (progress.restarts >= MAX_SIMPLEX_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
+        if (progress.restarts >= tuning.maxSimplexRestarts) return stopped(LpFloatTermination.NUMERICAL)
         progress.restarts++
         basisLifecycle.kept = true
         return solveCore(
@@ -2599,7 +2605,7 @@ internal class RevisedSimplex(
         val basis = optimalBasis ?: return TableauCuts.EMPTY
         val primal = optimalPrimal ?: return TableauCuts.EMPTY
         if (request.empty) return TableauCuts.EMPTY
-        return integerTableauCuts(model, basis, primal, request, feasibilityTolerance) { charge ->
+        return integerTableauCuts(model, basis, primal, request, feasibilityTolerance, tuning) { charge ->
             liveTableauRows(basis, charge)
         }
     }
@@ -2866,7 +2872,7 @@ internal class RevisedSimplex(
 
     private suspend fun restartPrimal(progress: SolveProgress): FloatLpResult? {
         if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
-        if (progress.restarts >= MAX_SIMPLEX_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
+        if (progress.restarts >= tuning.maxSimplexRestarts) return stopped(LpFloatTermination.NUMERICAL)
         progress.restarts++
         basisLifecycle.kept = true
         return solvePrimalCore(

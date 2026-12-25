@@ -29,7 +29,7 @@ internal class LpReplaySettings(
     val cancellationPollLimit: Int = 0,
     val pivotLimit: Int = 0,
     val workLimit: Long = 0L,
-    val refactorUpdateLimit: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
     val trackDegeneracy: Boolean = false,
 )
 

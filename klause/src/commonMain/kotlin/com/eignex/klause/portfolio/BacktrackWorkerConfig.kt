@@ -27,6 +27,7 @@ import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -63,6 +64,7 @@ internal data class BacktrackWorkerConfig(
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
@@ -87,6 +89,8 @@ internal data class BacktrackWorkerConfig(
     fun withBnbTuning(tuning: BnbTuning): BacktrackWorkerConfig = copy(bnbTuning = tuning)
 
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
+
+    fun withLpEngineTuning(tuning: LpEngineTuning): BacktrackWorkerConfig = copy(lpEngineTuning = tuning)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector =
@@ -174,6 +178,7 @@ internal data class BacktrackWorkerConfig(
                 coreRefinement = coreRefinement,
                 numericalLp = numericalLp,
                 backtrackTuning = backtrackTuning,
+                lpEngineTuning = lpEngineTuning,
             ) { coreParams }
             return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
@@ -250,7 +255,7 @@ internal data class BacktrackWorkerConfig(
                     { supplier().also { observedCutoff = it } }
                 })
             } else null
-        val finite = LpSolveContext.forProblem(problem, numericalLp)
+        val finite = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
@@ -296,6 +301,7 @@ internal data class BacktrackWorkerConfig(
                     tuning = bnbTuning,
                 ),
                 backtrackTuning = backtrackTuning,
+                lpEngineTuning = lpEngineTuning,
             )
             worker = PortfolioWorker.ofMinimize(
                 label = workerLabel,
@@ -381,7 +387,7 @@ internal data class BacktrackWorkerConfig(
         }
         val solver = BacktrackSolver(
             problem,
-            LpSolveContext.forProblem(problem, numericalLp),
+            LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning),
             pools?.nativeProjection,
             backtrackTuning,
         )

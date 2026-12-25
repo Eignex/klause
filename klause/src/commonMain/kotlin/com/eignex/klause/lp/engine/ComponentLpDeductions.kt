@@ -8,7 +8,10 @@ internal class ComponentLpDeductions(
     val alternatives: List<LpDeductionCertificate>,
 )
 
-internal class ComponentLpDeductionCache(size: Int) {
+internal class ComponentLpDeductionCache(
+    size: Int,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+) {
     private class Entry(
         val result: FloatLpResult,
         val policy: LpCertificationPolicy,
@@ -22,7 +25,7 @@ internal class ComponentLpDeductionCache(size: Int) {
     private var retainedBytes = 0L
 
     fun remapped(origins: IntArray): ComponentLpDeductionCache {
-        val next = ComponentLpDeductionCache(origins.size)
+        val next = ComponentLpDeductionCache(origins.size, tuning)
         for (index in origins.indices) {
             val origin = origins[index]
             if (origin < 0) continue
@@ -57,7 +60,7 @@ internal class ComponentLpDeductionCache(size: Int) {
         sharedMeter: MixedCertificateMeter?,
     ): ComponentLpDeductions? {
         val state = model.exactState ?: return null
-        val meter = sharedMeter ?: MixedCertificateMeter(cancellation)
+        val meter = sharedMeter ?: MixedCertificateMeter(cancellation, tuning)
         val initialWork = meter.work
         val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
         var childWork = 0L
@@ -74,7 +77,9 @@ internal class ComponentLpDeductionCache(size: Int) {
                 !state.model.objective.externalConstant.value.isZero || !model.hasIntegralObjective()
             ) return null
             if (duals.size != model.m) return null
-            val scaleBits = dualRoundingScaleBits(duals, inspect = meter::step) ?: return null
+            val scaleBits = dualRoundingScaleBits(
+                duals, tuning.defaultDualScaleBits, inspect = meter::step,
+            ) ?: return null
             meter.poll()
             val children = ArrayList<ComponentLpDeductions>(parts.size)
             for (index in parts.indices) {
@@ -99,6 +104,7 @@ internal class ComponentLpDeductionCache(size: Int) {
                             { alternatives.add(it) }
                         } else null,
                         sharedMeter = meter, scaleBits = scaleBits, requireIntegerPrimary = true,
+                        tuning = tuning,
                     )
                 } finally {
                     childWork += meter.work - beforeWork
@@ -114,7 +120,7 @@ internal class ComponentLpDeductionCache(size: Int) {
                 val deductions = ComponentLpDeductions(primary, alternatives)
                 val bytes = meter.allocation - beforeAllocation
                 val retained = retainedBytes - (entries[index]?.bytes ?: 0L)
-                if (bytes <= MAX_COMPONENT_DEDUCTION_CACHE_BYTES - retained) {
+                if (bytes <= tuning.maxComponentDeductionCacheBytes - retained) {
                     entries[index] = Entry(result, policy, scaleBits, withAlternatives, deductions, bytes)
                     retainedBytes = retained + bytes
                 }

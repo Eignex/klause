@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
@@ -117,6 +118,7 @@ object PortfolioBuilder {
         bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -202,11 +204,14 @@ object PortfolioBuilder {
                 val rooted = if (onRootPoint != null && guided is BacktrackWorkerConfig)
                     guided.withRootPointObserver(onRootPoint) else guided
                 val withTuning = when (rooted) {
-                    is BacktrackWorkerConfig -> rooted.withBnbTuning(bnbTuning).withBacktrackTuning(backtrackTuning)
+                    is BacktrackWorkerConfig -> rooted.withBnbTuning(bnbTuning)
+                        .withBacktrackTuning(backtrackTuning).withLpEngineTuning(lpEngineTuning)
                     is CoreGuidedWorkerConfig -> rooted.withBacktrackTuning(backtrackTuning)
+                        .withLpEngineTuning(lpEngineTuning)
                     is LocalSearchWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
+                        .withLpEngineTuning(lpEngineTuning)
                     is AlnsWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
-                        .withBacktrackTuning(backtrackTuning)
+                        .withBacktrackTuning(backtrackTuning).withLpEngineTuning(lpEngineTuning)
                 }
                 val bounded = if (onSession != null && withTuning is BacktrackWorkerConfig)
                     withTuning.withSessionObserver(onSession) else withTuning

@@ -344,7 +344,10 @@ private inline fun <T> FiniteExecutionRequest.withLocalSearch(
     run: (LocalSearchSolver) -> T,
 ): T {
     val completion = if (problem.numRealVars > 0) {
-        LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions)
+        LeafRealCompletion(
+            problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions,
+            lpEngineTuning = executionOptions.tuning.lpEngine,
+        )
     } else null
     return try {
         run(LocalSearchSolver(problem, completion = completion).withTuning(executionOptions.tuning.localSearch))
@@ -754,6 +757,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         bnbTuning = request.executionOptions.tuning.bnb,
         localSearchTuning = request.executionOptions.tuning.localSearch,
         backtrackTuning = request.executionOptions.tuning.backtrack,
+        lpEngineTuning = request.executionOptions.tuning.lpEngine,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

@@ -470,8 +470,9 @@ private fun newSolver(
         model,
         cancellation,
         settings.componentSplit,
-        context.engineFactory,
+        context.tunedEngineFactory,
         feasibilityTolerance = context.feasibilityTolerance,
+        tuning = context.tuning,
     )
 
     LpReplaySolverKind.TABLEAU -> newTableauCutSolver(
@@ -480,7 +481,7 @@ private fun newSolver(
         settings.pivotLimit,
         settings.workLimit,
         settings.trackDegeneracy,
-        factory = context.engineFactory,
+        factory = context.tunedEngineFactory,
         feasibilityTolerance = context.feasibilityTolerance,
     )
 
@@ -491,7 +492,7 @@ private fun newSolver(
         settings.pivotLimit,
         settings.workLimit,
         settings.trackDegeneracy,
-        factory = context.engineFactory,
+        factory = context.tunedEngineFactory,
         feasibilityTolerance = context.feasibilityTolerance,
     )
 }
@@ -499,16 +500,17 @@ private fun newSolver(
 private fun validateForReplay(capture: LpCapture) {
     capture.validateFormat()
     val settings = capture.settings
+    val defaultRefactorUpdateLimit = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
     if (settings.solverKind == LpReplaySolverKind.GENERAL) {
         require(settings.pivotLimit == 0 && settings.workLimit == 0L) {
             "general solver factory does not expose pivot/work budgets"
         }
-        require(settings.refactorUpdateLimit == DEFAULT_REFACTOR_UPDATE_LIMIT && !settings.trackDegeneracy) {
+        require(settings.refactorUpdateLimit == defaultRefactorUpdateLimit && !settings.trackDegeneracy) {
             "general solver factory does not expose refactor/degeneracy settings"
         }
     }
     if (settings.solverKind == LpReplaySolverKind.TABLEAU) {
-        require(settings.refactorUpdateLimit == DEFAULT_REFACTOR_UPDATE_LIMIT) {
+        require(settings.refactorUpdateLimit == defaultRefactorUpdateLimit) {
             "tableau solver factory does not expose a refactor update limit"
         }
     }

@@ -2022,7 +2022,7 @@ internal class LpEngine(
                         params.cancellation,
                         refactorUpdateLimit = GATED_UPDATE_LIMIT,
                         workLimit = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: 0L,
-                        factory = solveContext.engineFactory,
+                        factory = solveContext.tunedEngineFactory,
                         pricing = pricingOptions,
                         feasibilityTolerance = solveContext.feasibilityTolerance,
                     )

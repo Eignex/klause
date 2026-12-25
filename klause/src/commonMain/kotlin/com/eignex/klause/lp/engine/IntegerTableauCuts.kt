@@ -100,6 +100,7 @@ internal fun integerTableauCuts(
     primal: DoubleArray,
     request: TableauCutRequest,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     live: TableauRowSource? = null,
 ): TableauCuts {
     val m = model.m
@@ -171,15 +172,21 @@ internal fun integerTableauCuts(
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
             if (w == null || w.all { it == 0L }) continue
 
-            val minViolation = maxOf(TABLEAU_MIN_VIOLATION, lpIntegralityTolerance(feasibilityTolerance))
+            val minViolation = maxOf(tuning.tableauMinViolation, lpIntegralityTolerance(feasibilityTolerance))
             if (gomory.size < request.gomoryCuts) {
                 val rounding = TimeSource.Monotonic.markNow()
-                bestRoundedCut(input, w, isLeRow, zStar, mir = false, minViolation = minViolation)?.let(gomory::add)
+                bestRoundedCut(
+                    input, w, isLeRow, zStar, mir = false, minViolation = minViolation,
+                    maxDivisors = tuning.maxTableauCutDivisors,
+                )?.let(gomory::add)
                 gomoryNanos += rounding.elapsedNow().inWholeNanoseconds
             }
             if (mir.size < request.mirCuts) {
                 val rounding = TimeSource.Monotonic.markNow()
-                bestRoundedCut(input, w, isLeRow, zStar, mir = true, minViolation = minViolation)?.let(mir::add)
+                bestRoundedCut(
+                    input, w, isLeRow, zStar, mir = true, minViolation = minViolation,
+                    maxDivisors = tuning.maxTableauCutDivisors,
+                )?.let(mir::add)
                 mirNanos += rounding.elapsedNow().inWholeNanoseconds
             }
         }
@@ -333,6 +340,7 @@ private fun bestRoundedCut(
     zStar: DoubleArray,
     mir: Boolean,
     minViolation: Double,
+    maxDivisors: Int = LpEngineTuning.DEFAULT.maxTableauCutDivisors,
 ): Cut? {
     val model = input.model
     val m = model.m
@@ -362,7 +370,7 @@ private fun bestRoundedCut(
     val divisors = divisorSet.toLongArray()
     divisors.sort()
     // Highest magnitudes first (likely the basic column), capped.
-    val divisorCount = minOf(divisors.size, MAX_TABLEAU_CUT_DIVISORS)
+    val divisorCount = minOf(divisors.size, maxDivisors)
     val fw = LongArray(m)
     val cutCols = IntArrayList()
     val cutVals = LongArrayList()

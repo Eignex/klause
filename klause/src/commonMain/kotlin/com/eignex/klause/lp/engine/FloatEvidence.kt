@@ -575,11 +575,14 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
     } == true
 
 // Shared by the certificates priced against one node model.
-internal class FloatNodeView(model: LpModel) {
+internal class FloatNodeView(
+    model: LpModel,
+    maxIntegralObjectiveRows: Int = LpEngineTuning.DEFAULT.maxIntegralObjectiveRows,
+) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
     val rows = lazy { RowView(evidence) }
-    val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence) }
+    val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence, maxIntegralObjectiveRows) }
 }
 
 // For `LpSolveContext.numericalDeductions`. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
@@ -856,6 +859,7 @@ internal fun floatFarkasRay(
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
@@ -881,8 +885,10 @@ internal fun floatFarkasRay(
     foldOpenColumns(view, oriented, rows, open)
     if (cancellation()) return null
     onScanWork?.invoke(2L * rowWork)
-    val folded = roundDuals(model, oriented)?.mult
-        ?.let { foldExactly(model, view, rows, it, open, cancellation, onScanWork) }
+    val folded = roundDuals(model, oriented, tuning.defaultDualScaleBits)?.mult
+        ?.let {
+            foldExactly(model, view, rows, it, open, cancellation, tuning.maxExactFarkasFolds, onScanWork)
+        }
     if (cancellation()) return null
     val citable = folded != null && refutesInBox(model, view, folded, evidenceTolerance, onScanWork)
     if (cancellation()) return null
@@ -958,8 +964,9 @@ private const val CHARGED_CHECK_SCANS: Int = 4
 
 // Row initialization, pricing, open-column collection and floating folding, the final box check and the charged check.
 // Each exact fold can scan the model and rescale the row weights once.
-internal fun LpModel.farkasWorkBound(): Long =
-    (5L + CHARGED_CHECK_SCANS + MAX_EXACT_FARKAS_FOLDS) * (farkasScanWork() + m)
+internal fun LpModel.farkasWorkBound(
+    maxExactFarkasFolds: Int = LpEngineTuning.DEFAULT.maxExactFarkasFolds,
+): Long = (5L + CHARGED_CHECK_SCANS + maxExactFarkasFolds) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -996,11 +1003,12 @@ private fun foldExactly(
     ray: LongArray,
     open: IntArray,
     cancellation: ExecutionControl,
+    maxFolds: Int,
     onScanWork: ((Long) -> Unit)?,
 ): LongArray? {
     var current = ray
     val accumulator = Int128()
-    repeat(MAX_EXACT_FARKAS_FOLDS) {
+    repeat(maxFolds) {
         if (cancellation()) return null
         model.reportFarkasScan(onScanWork)
         var column = -1
@@ -1176,7 +1184,10 @@ private fun isFloatInteger(value: Double, error: Double): Boolean =
 // Empty array when the objective is directly integer-valued, the defining equality row when a single continuous
 // objective column eliminates into an integral expression, or null otherwise.
 @Suppress("ReturnCount")
-private fun floatIntegralObjectiveRows(view: FloatEvidenceModel): IntArray? {
+private fun floatIntegralObjectiveRows(
+    view: FloatEvidenceModel,
+    maxIntegralObjectiveRows: Int = LpEngineTuning.DEFAULT.maxIntegralObjectiveRows,
+): IntArray? {
     if (view.hasLongOnlyData()) {
         val model = view.model
         for (j in 0 until view.numVars) {
@@ -1198,7 +1209,7 @@ private fun floatIntegralObjectiveRows(view: FloatEvidenceModel): IntArray? {
     }
     val extFrac = external - round(external)
     if (continuous < 0) return directIntegralObjective(view, scale, constant, extFrac)
-    return equalityIntegralObjective(view, continuous, scale, constant, extFrac)
+    return equalityIntegralObjective(view, continuous, scale, constant, extFrac, maxIntegralObjectiveRows)
 }
 
 @Suppress("ReturnCount")
@@ -1245,14 +1256,15 @@ private fun equalityIntegralObjective(
     scale: Double,
     constant: Double,
     extFrac: Double,
+    maxIntegralObjectiveRows: Int,
 ): IntArray? {
     val objCost = view.cost(objective)
-    val rows = IntArray(MAX_INTEGRAL_OBJECTIVE_ROWS)
-    val aObjs = DoubleArray(MAX_INTEGRAL_OBJECTIVE_ROWS)
-    val fixedSlacks = DoubleArray(MAX_INTEGRAL_OBJECTIVE_ROWS)
+    val rows = IntArray(maxIntegralObjectiveRows)
+    val aObjs = DoubleArray(maxIntegralObjectiveRows)
+    val fixedSlacks = DoubleArray(maxIntegralObjectiveRows)
     var count = 0
     view.forEachInColumn(objective) { row, a ->
-        if (a != 0.0 && count < MAX_INTEGRAL_OBJECTIVE_ROWS) {
+        if (a != 0.0 && count < maxIntegralObjectiveRows) {
             val fixed = view.globalEqualitySlack(row)
             if (fixed != null && fixed.isFinite()) {
                 rows[count] = row

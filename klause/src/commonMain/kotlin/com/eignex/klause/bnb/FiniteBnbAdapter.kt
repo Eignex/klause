@@ -437,6 +437,7 @@ internal class FiniteBnbAdapter(
             stop,
             observer,
             solveContext.certificationPolicy,
+            tuning = solveContext.tuning,
         ).bound?.value
         if (boundOnly != null) {
             val fullExact = boundOnly + BigFraction.ofLong(relaxation.objectiveConstant)
