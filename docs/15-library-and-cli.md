@@ -173,8 +173,10 @@ a level and individual techniques to add or remove, as in `--presolve default,-s
 
 **Statistics.** `-s` prints what the solver did: which route was taken, how much presolve
 removed, how the workers spent their turns and why the run stopped. The time is given as
-parse time, solve time and their total. In an SMT-LIB script each check has its own three
-times, counted from the answer before it. The keys follow the
+parse time, solve time and their total. In an SMT-LIB script each answered check has its own
+three times, counted from the answer before it, so work between two checks, such as
+extracting an unsatisfiable core, counts for the later one. A check that calls the solver
+several times counts everything after its first parse as solving. The keys follow the
 implementation, so scripts should rely on the verdict and the objective instead.
 
 A few behaviors are easy to miss because the flag list does not mention them:

@@ -4259,6 +4259,22 @@ public final class com/eignex/klause/formats/smtlib/SExprReader {
 	public final fun readCommandOrNull ()Lcom/eignex/klause/formats/smtlib/SExpr;
 }
 
+public abstract interface class com/eignex/klause/formats/smtlib/SmtCheckObserver {
+	public static final field None Lcom/eignex/klause/formats/smtlib/SmtCheckObserver$None;
+	public fun answered (Lcom/eignex/klause/formats/smtlib/SmtSessionResult;)Lcom/eignex/klause/formats/smtlib/SmtSessionResult;
+	public fun started ()V
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtCheckObserver$DefaultImpls {
+	public static fun answered (Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;Lcom/eignex/klause/formats/smtlib/SmtSessionResult;)Lcom/eignex/klause/formats/smtlib/SmtSessionResult;
+	public static fun started (Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;)V
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtCheckObserver$None : com/eignex/klause/formats/smtlib/SmtCheckObserver {
+	public fun answered (Lcom/eignex/klause/formats/smtlib/SmtSessionResult;)Lcom/eignex/klause/formats/smtlib/SmtSessionResult;
+	public fun started ()V
+}
+
 public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
 	public static final fun smtAlgebraicTerm (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
 	public static synthetic fun smtAlgebraicTerm$default (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
@@ -4346,10 +4362,10 @@ public final class com/eignex/klause/formats/smtlib/SmtLibSession : java/lang/Au
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSession$Companion {
-	public final fun forIncremental (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
-	public static synthetic fun forIncremental$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
-	public final fun forSnapshots (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
-	public static synthetic fun forSnapshots$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public final fun forIncremental (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public static synthetic fun forIncremental$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public final fun forSnapshots (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public static synthetic fun forSnapshots$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSessionKt {

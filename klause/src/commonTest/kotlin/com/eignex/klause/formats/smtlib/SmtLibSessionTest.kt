@@ -83,6 +83,22 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `an interrupted check should let the observer complete its answer`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forSnapshots(
+            solve = { throw CancellationException("stopped") },
+            respond = replies::add,
+            checks = object : SmtCheckObserver {
+                override fun answered(result: SmtSessionResult) = result.copy(observations = listOf("completed"))
+            },
+        )
+
+        session.execute(SExprReader("(assert true) (check-sat)"))
+
+        assertEquals(listOf("unknown", "; completed"), replies)
+    }
+
+    @Test
     fun `interrupted assumption preparation returns unknown without solving`() {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 16 }, WorkMeter { work += it })

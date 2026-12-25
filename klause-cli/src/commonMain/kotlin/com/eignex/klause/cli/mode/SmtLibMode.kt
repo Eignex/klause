@@ -13,8 +13,6 @@ import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.sourceQualified
-import com.eignex.klause.cli.stats.RunClock
-import com.eignex.klause.cli.stats.timeStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SExpr
 import com.eignex.klause.formats.smtlib.SExprReader
@@ -58,13 +56,11 @@ internal object SmtLibMode : CliMode {
         private var latestSourceObjective: BigFraction? = null
         private var latestInterpretation: SmtSessionModel? = null
 
-        // Times the next query. Each query counts from the answer before it, so the totals add up to the time that the
-        // limit of the script has counted.
-        private var queryClock = RunClock()
-        private var answered = false
+        // Set for a script of commands; a source loaded on its own has no checks.
+        private var checkTimes: SmtCheckTimes? = null
 
         override fun runCommands(path: String, context: RunContext): Boolean {
-            queryClock = context.clock
+            val checks = SmtCheckTimes(context.clock, comments = context.statistics).also { checkTimes = it }
             var source: CharSource? = openInputText(path)
             val stop = context.invocationStop.withBoundedPolling()
             lateinit var session: SmtLibSession
@@ -81,7 +77,7 @@ internal object SmtLibMode : CliMode {
                 } else {
                     canUseIncrementalSession(context)
                 }
-                session = createSession(path, context, useIncremental, stop) { session }
+                session = createSession(path, context, useIncremental, stop, checks) { session }
                 initialized = true
                 context.withDiagnostic(session::diagnose) {
                     executeWithPrescan(session, reader, prescan) {
@@ -90,7 +86,6 @@ internal object SmtLibMode : CliMode {
                         openInputText(path).also { source = it }
                     }
                 }
-                reportUnansweredTimes(session, context, stop)
             } catch (_: CancellationException) {
                 val reason = if (context.options.timeLimitMs != null && stop()) {
                     "wall timeout"
@@ -99,7 +94,6 @@ internal object SmtLibMode : CliMode {
                 }
                 if (initialized) {
                     session.interrupt(reason)
-                    reportUnansweredTimes(session, context, stop)
                 } else {
                     SmtLibSession.forSnapshots(
                         solve = { error("interrupted before execution") },
@@ -108,22 +102,14 @@ internal object SmtLibMode : CliMode {
                         diagnostic = context.diagnostic,
                         openAppend = ::openSmtSessionAppend,
                         version = BuildInfo.VERSION,
-                    ).use {
-                        it.interrupt(reason)
-                        reportUnansweredTimes(it, context, stop)
-                    }
+                        checks = checks,
+                    ).use { it.interrupt(reason) }
                 }
             } finally {
                 if (initialized) session.close()
                 source?.close()
             }
             return true
-        }
-
-        // A script stopped before its first answer has no query to report times for it.
-        private fun reportUnansweredTimes(session: SmtLibSession, context: RunContext, stop: ExecutionControl) {
-            if (answered || !context.statistics || !stop()) return
-            timeStatPairs(queryClock.times()).forEach { (key, value) -> session.comment("$key=$value") }
         }
 
         private fun respondLine(line: String) {
@@ -153,8 +139,6 @@ internal object SmtLibMode : CliMode {
                 queryContext,
                 captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
             )
-            queryClock = queryClock.next()
-            answered = true
             return captured.result().copy(observations = observations)
         }
 
@@ -163,6 +147,7 @@ internal object SmtLibMode : CliMode {
             context: RunContext,
             useIncremental: Boolean,
             stop: ExecutionControl,
+            checks: SmtCheckTimes,
             sessionRef: () -> SmtLibSession,
         ): SmtLibSession {
             val snapshotSolver: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
@@ -176,7 +161,9 @@ internal object SmtLibMode : CliMode {
                     diagnostic = context.diagnostic,
                     openAppend = ::openSmtSessionAppend,
                     version = BuildInfo.VERSION,
+                    checks = checks,
                     queryControls = {
+                        checks.lowered()
                         val current = sessionRef()
                         val queryContext = sessionQueryContext(context, current)
                         SmtIncrementalQueryControls(
@@ -201,6 +188,7 @@ internal object SmtLibMode : CliMode {
                     diagnostic = context.diagnostic,
                     openAppend = ::openSmtSessionAppend,
                     version = BuildInfo.VERSION,
+                    checks = checks,
                 )
             }
         }
@@ -247,6 +235,7 @@ internal object SmtLibMode : CliMode {
                 semanticOverrides = overrides,
             )
             context.clock.sourceRead()
+            checkTimes?.sourceRead()
             val stop = context.invocationStop.withBoundedPolling()
             val preparationStop = if (reproducibleLimit > 0L) {
                 ExecutionControl { (context.presolveBudget?.remaining() ?: 1L) <= 0L }
@@ -315,7 +304,6 @@ internal object SmtLibMode : CliMode {
             return RunContext(
                 options = queryOptions,
                 config = base.config,
-                clock = queryClock,
                 deadlineAtMs = base.deadlineAtMs,
                 deadline = base.invocationDeadline,
                 diagnostic = base.diagnostic,

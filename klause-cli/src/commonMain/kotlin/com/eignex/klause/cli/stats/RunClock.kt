@@ -4,9 +4,14 @@ import com.eignex.klause.cli.nowMillis
 
 // Times a run from the moment its time limit counts from. A run that stops before its source is read spent all of its
 // time parsing.
-internal class RunClock(private val now: () -> Long = ::nowMillis) {
-    val startedAtMs: Long = now()
+internal class RunClock private constructor(private val now: () -> Long, val startedAtMs: Long) {
+    constructor(now: () -> Long = ::nowMillis) : this(now, now())
+
     private var parseMs: Long? = null
+
+    fun sourcePending() {
+        parseMs = null
+    }
 
     fun sourceRead() {
         parseMs = elapsedMs()
@@ -17,8 +22,8 @@ internal class RunClock(private val now: () -> Long = ::nowMillis) {
         return RunTimes(parseMs ?: total, total)
     }
 
-    // The clock of a run that starts where this one is read.
-    fun next(): RunClock = RunClock(now)
+    // The clock of what follows, from the very moment that [times] ended.
+    fun next(times: RunTimes): RunClock = RunClock(now, startedAtMs + times.totalMs)
 
     private fun elapsedMs(): Long = now() - startedAtMs
 }
