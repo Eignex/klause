@@ -184,8 +184,6 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                 is LinearPinnedObjective -> put("bound", proof(value.bound, depth + 1))
                 is LinearPinnedRefutation -> put("conflict", proof(value.conflict, depth + 1))
                 else -> when (value::class.simpleName) {
-                    "LinearActiveRefutation" -> put("conflict", proof(field(value, "conflict") as SourceDerivation,
-                        depth + 1))
                     "SourceBoundImport" -> {
                         val imported = field(value, "evidence") as SourceEvidence
                         val claim = imported.claim as SourceClaim.Bound

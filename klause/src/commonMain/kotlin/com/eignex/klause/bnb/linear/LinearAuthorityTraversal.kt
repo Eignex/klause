@@ -34,7 +34,6 @@ import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
-import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
@@ -68,7 +67,6 @@ internal class LinearAuthorityTraversal(
     private val useGuidance: Boolean = false,
     private val inheritBounds: Boolean = false,
     private val useCuts: Boolean = true,
-    useActiveRows: Boolean = false,
     aggregateBranching: Boolean = false,
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
@@ -88,7 +86,7 @@ internal class LinearAuthorityTraversal(
     private val minimizes = source.scope.objective?.sense != ObjectiveSense.MAXIMIZE
     private val gapEnabled = gap != null || (useSourceGap && gapTolerance?.isExact == false)
 
-    private val aggregateBranches = if (aggregateBranching && !useActiveRows && numerical == null) {
+    private val aggregateBranches = if (aggregateBranching && numerical == null) {
         LinearAggregateBranches(budget)
     } else null
 
@@ -116,7 +114,6 @@ internal class LinearAuthorityTraversal(
     }, retainLp = true, establishRefutation = frontierRefutations?.let { it::establish })
 
     private val initialCutObservations = authority.cutObservations()
-    private val activeRows = if (useActiveRows && numerical == null) LinearActiveRows(source, budget) else null
 
     internal val root = ProofNode(source.scope.condition)
     private var activeNode: BnbNode? = null
@@ -176,7 +173,7 @@ internal class LinearAuthorityTraversal(
         authority.capture = journal
     }
 
-    fun observations(): Map<String, Long> = observations + activeRows?.observations.orEmpty() +
+    fun observations(): Map<String, Long> = observations +
         authority.cutObservations().mapValues { (key, value) ->
             if ("Max" in key || "Peak" in key) value else value - (initialCutObservations[key] ?: 0L)
         } + mapOf(
@@ -221,7 +218,7 @@ internal class LinearAuthorityTraversal(
             return BnbPropagationOutcome.Consistent()
         }
 
-        // Exact mode pre-LP checks: partial active rows, inherited cutoff, learned refutations.
+        // Exact mode pre-LP checks: inherited cutoff, learned refutations.
         val pNode = proofNodeOf(node)
         if (pNode.result?.evidence?.claim == SourceClaim.Refutation) {
             return BnbPropagationOutcome.Infeasible(pNode.result?.evidence)
@@ -229,26 +226,8 @@ internal class LinearAuthorityTraversal(
         if (booleanCoordinates.any { !condition.bools.containsKey(it) }) {
             val branch = source.atScope(source.scope.copy(condition = condition))
             authority.capture?.record(branch, null, null, null, LinearAuthorityResult())
-            val partial = activeRows?.check(condition, stop, onNodeCheck, authority.capture)
-            if (partial == null) return BnbPropagationOutcome.Consistent()
-            if (partial.attempted) observe("numericalPartialChecks")
-            if (partial.captureDeclined) observe("numericalPartialIncompleteCaptures")
-            if (partial.unchanged) observe("numericalPartialUnchangedStates")
-            if (partial.paused) {
-                observe("numericalPartialPauses")
-                return BnbPropagationOutcome.Paused
-            }
-            linkCapture(node, branch.scope)
-            partial.evidence?.let {
-                pNode.result = LinearAuthorityResult(evidence = it)
-                pending--
-                observe("numericalPartialConflicts")
-                observe("numericalClosedLeaves")
-                return BnbPropagationOutcome.Infeasible(it)
-            }
             return BnbPropagationOutcome.Consistent()
         }
-        activeRows?.release()
 
         if (closeCurrentBound(pNode)) return BnbPropagationOutcome.Infeasible(pNode.coveredBound)
         if (inheritBounds && pNode.result == null && pNode.split == null && closeInheritedBound(node, pNode)) {
@@ -961,7 +940,6 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun close() {
-        activeRows?.close()
         frontierRefutations?.clear()
         if (ownsAuthority) authority.close()
         numerical?.close()

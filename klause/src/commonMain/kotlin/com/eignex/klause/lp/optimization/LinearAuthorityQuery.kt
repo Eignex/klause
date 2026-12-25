@@ -49,7 +49,6 @@ internal class LinearAuthorityQuery private constructor(
             source: SourceProofContext, template: LinearAuthorityTemplate?, cancellation: ExecutionControl,
             maximumCutProofSteps: Int = 100_000,
             onCutWork: (Long) -> Unit = {},
-            consequences: List<SourceEvidence> = emptyList(),
             onCut: (CutFamily, String, Long) -> Unit = { _, _, _ -> },
         ): LinearAuthorityQuery? {
             val coordinates = template?.coordinates ?: source.numericCoordinates()
@@ -105,12 +104,6 @@ internal class LinearAuthorityQuery private constructor(
                     if (cut.mixed) activeMixedCuts++
                 } else inactive += cited.size
                 cited += cut.inequality to cut.derivation
-            }
-            for (evidence in consequences) {
-                if (cancellation()) return null
-                require(evidence.scope == source.scope)
-                val claim = evidence.claim as SourceClaim.Consequence
-                cited += claim.inequality to SourceDerivation.Import(evidence)
             }
             val condition = source.scope.condition
             for (row in condition.integerRows) {
