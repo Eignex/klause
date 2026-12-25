@@ -22,48 +22,35 @@ class SourceMappingEvidence(
         claim: SourceClaim,
         context: SourceProofContext,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceEvidenceCheck = select(claim, context, cancellation).second
-
-    internal fun project(
-        claim: SourceClaim,
-        context: SourceProofContext,
-        cancellation: ExecutionControl,
-    ): SourceEvidence = select(claim, context, cancellation).first
-
-    private fun select(
-        claim: SourceClaim,
-        context: SourceProofContext,
-        cancellation: ExecutionControl,
-    ): Pair<SourceEvidence, SourceEvidenceCheck> {
-        fun absent(reason: String) = SourceEvidence(source, claim, SourceDerivation.Unavailable(reason)) to
-            SourceEvidenceCheck.Unavailable(reason)
-        if (context.scope != source) return SourceEvidence(source, claim,
-            SourceDerivation.Unavailable("mapping has a foreign original invocation")) to
-            SourceEvidenceCheck.Rejected("mapping has a foreign original invocation")
-        val payload = target ?: return absent("reduced-source evidence capture unavailable")
+    ): SourceEvidenceCheck {
+        if (context.scope != source) {
+            return SourceEvidenceCheck.Rejected("mapping has a foreign original invocation")
+        }
+        val payload = target
+            ?: return SourceEvidenceCheck.Unavailable("reduced-source evidence capture unavailable")
         if (payload.derivations.any { it.scope != payload.scope }) {
-            return absent("mapped evidence has mixed target scopes")
+            return SourceEvidenceCheck.Unavailable("mapped evidence has mixed target scopes")
         }
         val limited = cancellation.latched()
         val translator = MappingProofTranslation(limited)
         val verifier = SourceEvidenceVerifier(context)
-        var unavailable = absent("mapping has no captured target claim")
+        var unavailable = SourceEvidenceCheck.Unavailable("mapping has no captured target claim")
         for (terminal in payload.derivations) {
-            if (limited.stoppedAfter()) return absent("mapping evidence verification cancelled")
+            if (limited.stoppedAfter()) {
+                return SourceEvidenceCheck.Unavailable("mapping evidence verification cancelled")
+            }
             if (claim is SourceClaim.Bound) {
                 if (terminal.claim !is SourceClaim.Bound && terminal.claim !is SourceClaim.Optimal) continue
             } else if (claim != SourceClaim.Refutation || terminal.claim != SourceClaim.Refutation) continue
             val proof = try {
                 translator.project(source, payload.scope, captured, terminal, claim)
             } catch (stop: MappingProofUnavailable) {
-                unavailable = absent(stop.reason)
+                unavailable = SourceEvidenceCheck.Unavailable(stop.reason)
                 continue
             }
-            val evidence = SourceEvidence(source, claim, proof)
-            when (val checked = verifier.verify(evidence, limited)) {
-                SourceEvidenceCheck.Checked -> return evidence to checked
-                is SourceEvidenceCheck.Rejected -> return evidence to checked
-                is SourceEvidenceCheck.Unavailable -> unavailable = absent(checked.reason)
+            when (val checked = verifier.verify(SourceEvidence(source, claim, proof), limited)) {
+                is SourceEvidenceCheck.Unavailable -> unavailable = checked
+                else -> return checked
             }
         }
         return unavailable

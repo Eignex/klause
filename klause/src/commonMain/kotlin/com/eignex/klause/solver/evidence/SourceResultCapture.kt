@@ -37,11 +37,6 @@ class SourceResultCapture private constructor(
         sourceBinding?.matches(invocation) == true && invocation.condition == context.scope.condition &&
             invocation.sense == context.scope.objective?.sense
 
-    internal fun belongsTo(source: Problem): Boolean = sourceBinding?.belongsTo(source) == true
-
-    internal fun belongsTo(source: Problem, objective: LinearObjective): Boolean =
-        sourceBinding?.matches(source, objective) == true
-
     internal companion object {
         fun forOriginal(
             context: SourceProofContext, source: Problem, objective: LinearObjective?,
@@ -188,9 +183,6 @@ private class OriginalSourceBinding(
     private val objective: QuadraticObjectiveSpec?,
     private val affine: LinearObjective? = null,
 ) {
-    fun belongsTo(model: Problem): Boolean = source === model
-    fun matches(model: Problem, original: LinearObjective): Boolean = source === model && affine === original
-
     fun matches(invocation: QuadraticEngineInvocation): Boolean =
         (invocation.source as? QuadraticEngineSource.ExactIr)?.problem === source &&
             if (affine != null) invocation.affineObjective === affine
