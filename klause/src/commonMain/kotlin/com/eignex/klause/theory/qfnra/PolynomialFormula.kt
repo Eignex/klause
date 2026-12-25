@@ -582,7 +582,7 @@ internal class ConditionedPolynomialAssumptions(
                 continue
             }
             if (state.currentLevel >= assumptionLits.size) break
-            when (state.decideNext(allowRestart = false)) {
+            when (state.assumeNext()) {
                 BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
                 BooleanDecideOutcome.ASSUMPTION_CONFLICT ->
                     return ForcedAssumptionState.Conflict(coreFromIndices(state.conflictAssumptionIndices))

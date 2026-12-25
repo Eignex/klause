@@ -129,14 +129,10 @@ internal class PolynomialBooleanRegions(
         val result = IntArrayList(coreAtomIds.size)
         for (i in coreAtomIds.indices) {
             arithmetic.step()
-            val atomId = coreAtomIds[i]
-            val nodeIndex = proof.atomNode(atomId)
-            if (nodeIndex >= 0) {
-                val assigned = state.value(nodeIndex)
-                if (assigned == TRUE || assigned == FALSE) {
-                    result.add(PolynomialBooleanPropagation.lit(nodeIndex, assigned xor 1))
-                }
-            }
+            val nodeIndex = proof.atomNode(coreAtomIds[i])
+            val assigned = if (nodeIndex >= 0) state.value(nodeIndex) else PolynomialFormula.UNASSIGNED
+            if (assigned != TRUE && assigned != FALSE) return proof.blockingLiterals
+            result.add(PolynomialBooleanPropagation.lit(nodeIndex, assigned xor 1))
         }
         return result.toIntArray()
     }

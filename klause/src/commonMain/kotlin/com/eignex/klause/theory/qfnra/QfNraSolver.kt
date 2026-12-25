@@ -687,11 +687,19 @@ internal class QfNraQuery(
             }, region.bools)
         } else region
         val nonzero = ArrayList<Polynomial>()
+        val nonzeroAtomIds = IntArrayList()
+        val fixedAtomIds = IntArrayList()
         val polynomials = activeRegion.atoms.map { (index, truth) ->
             arithmetic.step()
             val atom = activeFormula.atoms[index]
             if (atom.holds(0) != truth) {
                 nonzero.add(atom.polynomial)
+                nonzeroAtomIds.add(index)
+            }
+            if (fixed.isNotEmpty() && atom.polynomial.variables.size == 1 &&
+                atom.polynomial.variables[0] in fixed
+            ) {
+                fixedAtomIds.add(index)
             }
             atom.polynomial
         }
@@ -796,22 +804,20 @@ internal class QfNraQuery(
                 if (complete && !reduction.changed) {
                     val rejected = searchResult.rejectedAtoms
                     if (rejected != null) {
-                        val merged = IntArrayList(rejected.size + equationAtomIds.size)
+                        val merged = IntArrayList(
+                            rejected.size + equationAtomIds.size + nonzeroAtomIds.size + fixedAtomIds.size,
+                        )
                         val seen = BooleanArray(activeFormula.atoms.size)
-                        for (i in 0 until equationAtomIds.size) {
-                            val id = equationAtomIds[i]
+                        fun addCoreAtom(id: Int) {
                             if (!seen[id]) {
                                 seen[id] = true
                                 merged.add(id)
                             }
                         }
-                        for (i in rejected.indices) {
-                            val id = rejected[i]
-                            if (!seen[id]) {
-                                seen[id] = true
-                                merged.add(id)
-                            }
-                        }
+                        for (i in 0 until equationAtomIds.size) addCoreAtom(equationAtomIds[i])
+                        for (i in 0 until nonzeroAtomIds.size) addCoreAtom(nonzeroAtomIds[i])
+                        for (i in 0 until fixedAtomIds.size) addCoreAtom(fixedAtomIds[i])
+                        for (i in rejected.indices) addCoreAtom(rejected[i])
                         if (merged.size > 0) finalCore = merged.toIntArray()
                     }
                 }

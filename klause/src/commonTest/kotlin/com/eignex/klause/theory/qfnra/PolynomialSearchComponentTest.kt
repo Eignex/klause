@@ -198,6 +198,7 @@ class PolynomialSearchComponentTest {
         service.invocation().use { invocation ->
             val component = PolynomialSearchComponent(service, invocation)
             val session = SearchSession(listOf(ClauseSearchComponent(clauses), component))
+            assertIs<ComponentResult.Consistent>(session.initialize())
 
             val outcome = session.solve(
                 numBoolVars = source.boolCount,
@@ -205,6 +206,27 @@ class PolynomialSearchComponentTest {
             )
 
             assertIs<SearchResult.Exhausted>(outcome)
+        }
+    }
+
+    @Test
+    fun `implied last assumption does not leak an arbitrary leaf decision into forced atoms`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const y Real) (declare-const z Real)
+            (declare-const a Bool) (declare-const b Bool)
+            (assert (and
+                (=> a b)
+                (=> a (and (> x 0) (> y 0)))
+                (or (not (>= (* x y) 0)) (> z 0))))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation)
+            val session = SearchSession(listOf(component))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
         }
     }
 }

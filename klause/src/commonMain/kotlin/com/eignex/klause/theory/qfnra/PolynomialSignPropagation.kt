@@ -37,6 +37,7 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         arithmetic.step()
         ALL_SIGNS
     }
+
     // For each variable and sign bit (0=NEG, 1=ZERO, 2=POS), the constraint index that eliminated that bit, or -1.
     private val signReasons = IntArray(realCount * SIGN_BITS) { -1 }
     private val adjacent = Array(realCount) {

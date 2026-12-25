@@ -31,12 +31,15 @@ internal class PolynomialBooleanPropagation(
     private val trailLim = IntArrayList()
     private var qhead = 0
 
-    private val leaves = IntArrayList()
+    private val boolLeaves = IntArrayList()
+    private val atomLeaves = IntArrayList()
     private val nodeToLeaf = IntArray(nodes.size) { -1 }
-    private var vsidsHeap: IndexedMaxHeap? = null
+    private var boolHeap: IndexedMaxHeap? = null
+    private var atomHeap: IndexedMaxHeap? = null
     private var varIncrement = 1.0
 
     private val clauses = ArrayList<IntArray?>()
+
     // Packed metadata: bits 0..1 = kind, bit 2 = sign-clause used flag, bits 3..30 = LBD.
     private val clauseMeta = IntArrayList()
     private val watches = arrayOfNulls<IntArrayList>(nodes.size * 2)
@@ -317,15 +320,7 @@ internal class PolynomialBooleanPropagation(
         return analyzeAndBackjump(id)
     }
 
-    fun decideNext(allowRestart: Boolean = true): BooleanDecideOutcome {
-        if (allowRestart && currentLevel > assumptions.size && conflictsSinceRestart >= restartLimit) {
-            backtrackTo(0)
-            conflictsSinceRestart = 0L
-            restartIndex++
-            restartLimit = luby(restartIndex) * QFNRA_CDCL_RESTART_BASE
-            if (learnedActiveCount > learnedLimit) reduceLearnedClauses()
-            return BooleanDecideOutcome.RESTARTED
-        }
+    fun assumeNext(): BooleanDecideOutcome {
         while (currentLevel < assumptions.size) {
             arithmetic.step()
             val p = assumptions[currentLevel]
@@ -340,6 +335,24 @@ internal class PolynomialBooleanPropagation(
             trailLim.add(trail.size)
             assignInternal(p ushr 1, p and 1, NO_REASON)
             return BooleanDecideOutcome.DECIDED
+        }
+        return BooleanDecideOutcome.COMPLETE
+    }
+
+    fun decideNext(allowRestart: Boolean = true): BooleanDecideOutcome {
+        if (allowRestart && currentLevel > assumptions.size && conflictsSinceRestart >= restartLimit) {
+            backtrackTo(0)
+            conflictsSinceRestart = 0L
+            restartIndex++
+            restartLimit = luby(restartIndex) * QFNRA_CDCL_RESTART_BASE
+            if (learnedActiveCount > learnedLimit) reduceLearnedClauses()
+            return BooleanDecideOutcome.RESTARTED
+        }
+        if (currentLevel < assumptions.size) {
+            when (val assumed = assumeNext()) {
+                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return assumed
+                BooleanDecideOutcome.COMPLETE, BooleanDecideOutcome.RESTARTED -> Unit
+            }
         }
         if (trackWitnesses && witnessed(root)) return BooleanDecideOutcome.COMPLETE
         val leaf = pickUnassignedLeaf() ?: return BooleanDecideOutcome.COMPLETE
@@ -385,7 +398,8 @@ internal class PolynomialBooleanPropagation(
         if (targetLevel >= currentLevel) return
         val mark = trailLim[targetLevel]
         trailLim.truncateTo(targetLevel)
-        val heap = vsidsHeap
+        val bHeap = boolHeap
+        val aHeap = atomHeap
         while (trail.size > mark) {
             arithmetic.step()
             val last = trail.size - 1
@@ -396,10 +410,12 @@ internal class PolynomialBooleanPropagation(
             levels[node] = 0
             reasons[node] = NO_REASON
             witnesses?.changed(node)
-            if (nodes[node] is FormulaNode.Atom) numericChanges++
-            if (heap != null) {
-                val leafIdx = nodeToLeaf[node]
-                if (leafIdx >= 0 && !heap.contains(leafIdx)) heap.restore(leafIdx)
+            val leafNode = nodes[node]
+            if (leafNode is FormulaNode.Atom) numericChanges++
+            val leafIdx = nodeToLeaf[node]
+            if (leafIdx >= 0) {
+                val heap = if (leafNode is FormulaNode.BooleanVariable) bHeap else aHeap
+                if (heap != null && !heap.contains(leafIdx)) heap.restore(leafIdx)
             }
         }
         qhead = trail.size
@@ -586,11 +602,9 @@ internal class PolynomialBooleanPropagation(
         }
     }
 
-    private fun ensureHeap(): IndexedMaxHeap {
-        vsidsHeap?.let { return it }
-        val count = leaves.size
+    private fun buildHeap(count: Int): IndexedMaxHeap {
         val h = IndexedMaxHeap.fullWithZeroKeys(count)
-        // Tiny descending tie-breaker keeps source leaf order (Booleans before atoms) before conflicts bump activities.
+        // Tiny descending tie-breaker keeps source leaf order before conflicts bump activities.
         if (count > 0) {
             val scale = QFNRA_CDCL_INITIAL_TIE_BREAK / count.toDouble()
             for (i in 0 until count) {
@@ -598,15 +612,17 @@ internal class PolynomialBooleanPropagation(
                 h.updateKey(i, (count - i).toDouble() * scale)
             }
         }
-        vsidsHeap = h
         return h
     }
 
-    private fun pickUnassignedLeaf(): Int? {
-        val h = ensureHeap()
-        while (h.size > 0) {
+    private fun ensureBoolHeap(): IndexedMaxHeap = boolHeap ?: buildHeap(boolLeaves.size).also { boolHeap = it }
+
+    private fun ensureAtomHeap(): IndexedMaxHeap = atomHeap ?: buildHeap(atomLeaves.size).also { atomHeap = it }
+
+    private fun pickUnassignedFrom(leaves: IntArrayList, heap: IndexedMaxHeap): Int? {
+        while (heap.size > 0) {
             arithmetic.step()
-            val leafIdx = h.extractMax()
+            val leafIdx = heap.extractMax()
             val node = leaves[leafIdx]
             if (values[node] == UNASSIGNED) return node
         }
@@ -614,9 +630,20 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             val node = leaves[i]
             if (values[node] == UNASSIGNED) {
-                if (!h.contains(i)) h.restore(i)
+                if (!heap.contains(i)) heap.restore(i)
                 return node
             }
+        }
+        return null
+    }
+
+    // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches never trigger spurious partial checks.
+    private fun pickUnassignedLeaf(): Int? {
+        if (boolLeaves.size > 0) {
+            pickUnassignedFrom(boolLeaves, ensureBoolHeap())?.let { return it }
+        }
+        if (atomLeaves.size > 0) {
+            pickUnassignedFrom(atomLeaves, ensureAtomHeap())?.let { return it }
         }
         return null
     }
@@ -624,7 +651,7 @@ internal class PolynomialBooleanPropagation(
     private fun bumpLeaf(node: Int) {
         val leafIdx = nodeToLeaf[node]
         if (leafIdx < 0) return
-        val h = ensureHeap()
+        val h = if (nodes[node] is FormulaNode.BooleanVariable) ensureBoolHeap() else ensureAtomHeap()
         h.updateKey(leafIdx, h.keyOf(leafIdx) + varIncrement)
     }
 
@@ -632,7 +659,8 @@ internal class PolynomialBooleanPropagation(
         varIncrement /= QFNRA_CDCL_VAR_DECAY
         if (varIncrement > QFNRA_CDCL_ACTIVITY_RESCALE) {
             val scale = 1.0 / QFNRA_CDCL_ACTIVITY_RESCALE
-            vsidsHeap?.scaleKeys(scale)
+            boolHeap?.scaleKeys(scale)
+            atomHeap?.scaleKeys(scale)
             varIncrement *= scale
         }
     }
@@ -765,8 +793,9 @@ internal class PolynomialBooleanPropagation(
     }
 
     private fun registerLeaf(index: Int) {
-        nodeToLeaf[index] = leaves.size
-        leaves.add(index)
+        val target = if (nodes[index] is FormulaNode.BooleanVariable) boolLeaves else atomLeaves
+        nodeToLeaf[index] = target.size
+        target.add(index)
     }
 
     private fun buildWitnessTracker() {
