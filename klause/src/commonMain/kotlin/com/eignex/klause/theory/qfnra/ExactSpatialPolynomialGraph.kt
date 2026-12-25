@@ -361,7 +361,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
         val root = exactRootNode()
         when (val synced = it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> {
-                val conflictCol = it.lastConflictExplanation?.conflictColumn
+                val conflictCol = it.lastConflictColumn
                 if (conflictCol != null && provenance != null) {
                     connectedComponentAtoms(
                         atoms,
@@ -556,7 +556,7 @@ internal fun queryExactPolynomialBounds(
         when (it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> {
                 work.envelopeRefutations++
-                val conflictCol = it.lastConflictExplanation?.conflictColumn
+                val conflictCol = it.lastConflictColumn
                 val core = if (conflictCol != null && provenance != null) {
                     connectedComponentAtoms(
                         atoms,
