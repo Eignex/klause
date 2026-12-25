@@ -782,7 +782,6 @@ class PreparedSourcePlanTest {
     fun `nonlinear source declarations should keep interleaved exact numeric coordinates`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const r Real) (declare-const z Int) (assert (= (* x z) r))",
-            allowIntegers = true,
         ).integerSource()
 
         val plan = source.prepareExecutionPlan()

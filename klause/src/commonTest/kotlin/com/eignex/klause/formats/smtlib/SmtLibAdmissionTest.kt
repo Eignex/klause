@@ -242,7 +242,7 @@ class SmtLibAdmissionTest {
                 (declare-const x $sort) (declare-const b Bool)
                 (define-fun selected () $sort (ite b (* x x) 3))
                 (assert (= selected 4)) (check-sat)
-                """.trimIndent(), allowIntegers = true,
+                """.trimIndent(),
             )
             val formula = input.formula
 

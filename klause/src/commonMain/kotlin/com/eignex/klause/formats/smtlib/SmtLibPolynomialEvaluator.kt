@@ -126,7 +126,6 @@ private sealed interface PolynomialFrame {
 internal class SmtLibPolynomialEvaluator(
     private val lowering: PolynomialRealLowering,
     private val validateOnly: Boolean = false,
-    private val allowWidePowers: Boolean = false,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val functions: FunctionSourceLowering? = null,
 ) {
@@ -317,9 +316,6 @@ internal class SmtLibPolynomialEvaluator(
                     smtUnsupported("polynomial power requires a nonnegative integer exponent")
                 }
                 val directExponent = value.toLongExactOrNull()?.takeIf { it <= Int.MAX_VALUE }?.toInt()
-                if (directExponent == null && !allowWidePowers) {
-                    smtUnsupported("polynomial power exceeds the direct exponent representation")
-                }
                 if ((directExponent == null || directExponent >= 2) && rational(base) == null) hasNonlinearTerms = true
                 val expression = if (directExponent != null) {
                     if (functions == null) power(base, directExponent, cancellation)
