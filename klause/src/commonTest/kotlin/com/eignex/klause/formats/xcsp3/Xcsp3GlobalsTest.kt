@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.PropagationSession
@@ -424,13 +425,8 @@ class Xcsp3GlobalsTest {
                 """<var id="x">0..$value</var><var id="y">0..$value</var><var id="n">0..3</var>""",
             )
             val problem = parsed.problem
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, parsed.definitionHints))
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, 0L)
-            state.assignment.setInt(1, 0L)
-            sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-            state.recompute()
+            val state = sweep.maintainedState(problem, 0L, 0L, factors = problem.factors)
 
             for ((variable, choice, expected) in listOf(
                 Triple(0, value.toLong(), 2L), Triple(1, value.toLong(), 3L), Triple(0, 0L, 1L),
@@ -727,10 +723,7 @@ class Xcsp3GlobalsTest {
             DefinitionalSweep.withSource(problem, inferred, parsed.definitionHints, ExecutionControl.Never),
             DefinitionalSweep.fromSource(problem, parsed.definitionHints),
         ).map { assertNotNull(it) }) {
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-            state.recompute()
+            val state = sweep.maintainedState(problem, seed = 5, factors = problem.factors)
             val names = parsed.intVarNames
 
             for ((item, period) in listOf("x" to 1L, "y" to 1L, "x" to 0L)) {

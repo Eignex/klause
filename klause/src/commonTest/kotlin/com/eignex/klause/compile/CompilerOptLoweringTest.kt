@@ -204,6 +204,14 @@ class CompilerOptLoweringTest {
         }
     }
 
+    private fun solveUnder(
+        baked: BakedProblem,
+        ints: Map<Int, Long> = emptyMap(),
+        bools: Map<Int, Boolean> = emptyMap(),
+    ): SolveResult = BacktrackSolver(baked).solve(
+        BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = ints, bools = bools)),
+    )
+
     private fun satisfiable(
         compiled: CompiledSchema,
         baked: BakedProblem,
@@ -214,8 +222,7 @@ class CompilerOptLoweringTest {
         val ints = terms.indices.associate { compiled.intVarIdByName.getValue("x$it") to terms[it] }
         val bools = presents.indices.associate { compiled.boolVarIdByName.getValue("p$it") to presents[it] } +
             (compiled.boolVarIdByName.getValue("b") to flag)
-        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = ints, bools = bools))
-        return BacktrackSolver(baked).solve(params) is SolveResult.Sat
+        return solveUnder(baked, ints, bools) is SolveResult.Sat
     }
 
     private fun tuples(n: Int, values: Int): List<List<Long>> = (0 until n).fold(listOf(emptyList())) { acc, _ ->
@@ -385,12 +392,7 @@ class CompilerOptLoweringTest {
         val directBaked = compiled.problem.bake()
         val directSat = assertIs<SolveResult.Sat>(BacktrackSolver(directBaked).solve(BacktrackParams(randomSeed = 0L)))
         assertEquals(2L, directSat.assignment.intValue(nVar))
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(directBaked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(ints = mapOf(nVar to 1L)),
-            )),
-        )
+        assertIs<SolveResult.Unsat>(solveUnder(directBaked, ints = mapOf(nVar to 1L)))
 
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
         assertEquals(0, presolved.problem.factors.filterIsInstance<Reified>().size)
@@ -431,22 +433,8 @@ class CompilerOptLoweringTest {
         for (baked in listOf(compiled.problem.bake(), presolved.problem.bake())) {
             for ((xv, yv, holds) in cases) {
                 val ints = mapOf(x to xv, y to yv, n to 2L)
-                assertIs<SolveResult.Sat>(
-                    BacktrackSolver(baked).solve(
-                        BacktrackParams(
-                            randomSeed = 0L,
-                            assumptions = Assumptions(ints = ints, bools = mapOf(b to holds)),
-                        ),
-                    ),
-                )
-                assertIs<SolveResult.Unsat>(
-                    BacktrackSolver(baked).solve(
-                        BacktrackParams(
-                            randomSeed = 0L,
-                            assumptions = Assumptions(ints = ints, bools = mapOf(b to !holds)),
-                        ),
-                    ),
-                )
+                assertIs<SolveResult.Sat>(solveUnder(baked, ints, mapOf(b to holds)))
+                assertIs<SolveResult.Unsat>(solveUnder(baked, ints, mapOf(b to !holds)))
             }
         }
     }
@@ -471,12 +459,7 @@ class CompilerOptLoweringTest {
         val directBaked = compiled.problem.bake()
         assertFalse(assertIs<SolveResult.Sat>(BacktrackSolver(directBaked)
             .solve(BacktrackParams(randomSeed = 0L))).assignment.boolValue(b))
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(directBaked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(bools = mapOf(b to true)),
-            )),
-        )
+        assertIs<SolveResult.Unsat>(solveUnder(directBaked, bools = mapOf(b to true)))
 
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
         assertEquals(0, presolved.problem.factors.filterIsInstance<Reified>().size)
@@ -532,22 +515,8 @@ class CompilerOptLoweringTest {
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
         for (baked in listOf(compiled.problem.bake(), presolved.problem.bake())) {
             for ((ints, pres, holds) in cases) {
-                assertIs<SolveResult.Sat>(
-                    BacktrackSolver(baked).solve(
-                        BacktrackParams(
-                            randomSeed = 0L,
-                            assumptions = Assumptions(ints = ints, bools = pres + (b to holds)),
-                        ),
-                    ),
-                )
-                assertIs<SolveResult.Unsat>(
-                    BacktrackSolver(baked).solve(
-                        BacktrackParams(
-                            randomSeed = 0L,
-                            assumptions = Assumptions(ints = ints, bools = pres + (b to !holds)),
-                        ),
-                    ),
-                )
+                assertIs<SolveResult.Sat>(solveUnder(baked, ints, pres + (b to holds)))
+                assertIs<SolveResult.Unsat>(solveUnder(baked, ints, pres + (b to !holds)))
             }
         }
     }
@@ -576,8 +545,7 @@ class CompilerOptLoweringTest {
         val baked = compiled.problem.bake()
         val sat = assertIs<SolveResult.Sat>(BacktrackSolver(baked).solve(BacktrackParams(randomSeed = 0L))).assignment
         assertTrue(sat.intValue(x) != sat.intValue(y))
-        val equal = Assumptions(ints = mapOf(x to 5_000_000_000L, y to 5_000_000_000L))
-        assertIs<SolveResult.Unsat>(BacktrackSolver(baked).solve(BacktrackParams(randomSeed = 0L, assumptions = equal)))
+        assertIs<SolveResult.Unsat>(solveUnder(baked, mapOf(x to 5_000_000_000L, y to 5_000_000_000L)))
     }
 
     @Test
@@ -736,12 +704,7 @@ class CompilerOptLoweringTest {
         val directBaked = problem.bake()
         assertFalse(assertIs<SolveResult.Sat>(BacktrackSolver(directBaked)
             .solve(BacktrackParams(randomSeed = 0L))).assignment.boolValue(0))
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(directBaked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(bools = mapOf(0 to true)),
-            )),
-        )
+        assertIs<SolveResult.Unsat>(solveUnder(directBaked, bools = mapOf(0 to true)))
 
         val ls = LocalSearchSolver(directBaked).solve(LocalSearchParams(randomSeed = 0L, maxFlips = 200))
         assertFalse(assertIs<SolveResult.Sat>(ls).assignment.boolValue(0))
@@ -775,14 +738,6 @@ class CompilerOptLoweringTest {
             numBoolVars = 1,
         )
         val overloadedStarts = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
-        val invalid = BacktrackParams(
-            randomSeed = 0L,
-            assumptions = Assumptions(ints = overloadedStarts, bools = mapOf(0 to true)),
-        )
-        val valid = BacktrackParams(
-            randomSeed = 0L,
-            assumptions = Assumptions(ints = overloadedStarts, bools = mapOf(0 to false)),
-        )
 
         val interrupted = PresolvePipeline.run(
             problem,
@@ -792,8 +747,8 @@ class CompilerOptLoweringTest {
             presolveBudget = PresolveBudget(150L),
         )
         assertEquals(1, interrupted.problem.factors.filterIsInstance<Reified>().size)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(interrupted.problem.bake()).solve(invalid))
-        assertIs<SolveResult.Sat>(BacktrackSolver(interrupted.problem.bake()).solve(valid))
+        assertIs<SolveResult.Unsat>(solveUnder(interrupted.problem.bake(), overloadedStarts, mapOf(0 to true)))
+        assertIs<SolveResult.Sat>(solveUnder(interrupted.problem.bake(), overloadedStarts, mapOf(0 to false)))
 
         val completed = PresolvePipeline.run(
             problem,
@@ -803,8 +758,8 @@ class CompilerOptLoweringTest {
             presolveBudget = PresolveBudget(50_000L),
         )
         assertEquals(0, completed.problem.factors.filterIsInstance<Reified>().size)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(completed.problem.bake()).solve(invalid))
-        assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake()).solve(valid))
+        assertIs<SolveResult.Unsat>(solveUnder(completed.problem.bake(), overloadedStarts, mapOf(0 to true)))
+        assertIs<SolveResult.Sat>(solveUnder(completed.problem.bake(), overloadedStarts, mapOf(0 to false)))
     }
 
     @Test
@@ -833,12 +788,7 @@ class CompilerOptLoweringTest {
         state.assignment.setInt(2, 0L)
         state.recompute()
         assertTrue(state.cost > 0L)
-        val baked = presolved.problem.bake()
-        val overlapped = BacktrackParams(
-            randomSeed = 0L,
-            assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L, 2 to 0L)),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(baked).solve(overlapped))
+        assertIs<SolveResult.Unsat>(solveUnder(presolved.problem.bake(), mapOf(0 to 0L, 1 to 0L, 2 to 0L)))
     }
 
     @Test
@@ -919,30 +869,9 @@ class CompilerOptLoweringTest {
             numBoolVars = 1,
         )
         val baked = problem.bake()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 1L), bools = mapOf(0 to true)),
-                ),
-            ),
-        )
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L), bools = mapOf(0 to true)),
-                ),
-            ),
-        )
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L), bools = mapOf(0 to false)),
-                ),
-            ),
-        )
+        assertIs<SolveResult.Sat>(solveUnder(baked, mapOf(0 to 0L, 1 to 1L), mapOf(0 to true)))
+        assertIs<SolveResult.Unsat>(solveUnder(baked, mapOf(0 to 0L, 1 to 0L), mapOf(0 to true)))
+        assertIs<SolveResult.Sat>(solveUnder(baked, mapOf(0 to 0L, 1 to 0L), mapOf(0 to false)))
         val ls = assertIs<SolveResult.Sat>(
             LocalSearchSolver(baked).solve(
                 LocalSearchParams(
@@ -962,28 +891,17 @@ class CompilerOptLoweringTest {
             Reified(auxBoolVar = 0, body = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))),
         )
         val baked = problem.bake()
-        val lsFalse = assertIs<SolveResult.Sat>(
-            LocalSearchSolver(baked).solve(
-                LocalSearchParams(
-                    randomSeed = 0L,
-                    maxFlips = 100L,
-                    assumptions = Assumptions(bools = mapOf(0 to false)),
-                ),
-            ),
-        )
-        assertFalse(lsFalse.assignment.boolValue(1))
-        assertFalse(lsFalse.assignment.boolValue(2))
+        fun solved(output: Boolean): Sample {
+            val pinned = Assumptions(bools = mapOf(0 to output))
+            val params = LocalSearchParams(randomSeed = 0L, maxFlips = 100L, assumptions = pinned)
+            return assertIs<SolveResult.Sat>(LocalSearchSolver(baked).solve(params)).assignment
+        }
+        val lsFalse = solved(output = false)
+        assertFalse(lsFalse.boolValue(1))
+        assertFalse(lsFalse.boolValue(2))
 
-        val lsTrue = assertIs<SolveResult.Sat>(
-            LocalSearchSolver(baked).solve(
-                LocalSearchParams(
-                    randomSeed = 0L,
-                    maxFlips = 100L,
-                    assumptions = Assumptions(bools = mapOf(0 to true)),
-                ),
-            ),
-        )
-        assertTrue(lsTrue.assignment.boolValue(1) || lsTrue.assignment.boolValue(2))
+        val lsTrue = solved(output = true)
+        assertTrue(lsTrue.boolValue(1) || lsTrue.boolValue(2))
     }
 
     @Test

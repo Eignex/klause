@@ -142,17 +142,17 @@ class ExtremumRepairTest {
         assertEquals(1L, state.assignment.intValue(2))
         assertEquals(0L, state.cost)
     }
+}
 
-    // A state over the XCSP3 `source` whose defined variables follow from `ints`, the first integer values.
-    private fun sweptState(source: String, vararg ints: Long, pins: Assumptions = Assumptions.None): LocalSearchState {
-        val parsed = Xcsp3.parse(source)
-        val problem = parsed.problem
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
-        val state = LocalSearchState(problem.bake(), Random(0), pins)
-        state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-        state.assignInts(*ints)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
-        return state
-    }
+// A state over the XCSP3 `source` whose defined variables follow from `ints`, the first integer values.
+internal fun sweptState(source: String, vararg ints: Long, pins: Assumptions = Assumptions.None): LocalSearchState {
+    val parsed = Xcsp3.parse(source)
+    val problem = parsed.problem
+    val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
+    val state = LocalSearchState(problem.bake(), Random(0), pins)
+    state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
+    state.assignInts(*ints)
+    sweep.sweep(state.assignment, state.rootDomains)
+    state.recompute()
+    return state
 }
