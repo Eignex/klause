@@ -23,7 +23,7 @@ class PolynomialRemainderTest {
         val product = arithmetic.multiply(x, y)
         val polynomial = arithmetic.add(arithmetic.add(xSquared, ySquared), product)
 
-        val remainder = preparePolynomialRemainder(polynomial, divisors, arithmetic)
+        val remainder = PolynomialRemainder(divisors, arithmetic).prepare(polynomial)
             .asSequence().filterNotNull().single()
 
         val constant = BigFraction.ofLong(7) * BigFraction.ofLong(6).reciprocal()
@@ -36,7 +36,7 @@ class PolynomialRemainderTest {
         val polynomial = arithmetic.add(y, xSquared)
         val divisor = arithmetic.subtract(xSquared, Polynomial.constant(BigFraction.ofLong(2)))
 
-        val remainder = preparePolynomialRemainder(polynomial, listOf(divisor), arithmetic)
+        val remainder = PolynomialRemainder(listOf(divisor), arithmetic).prepare(polynomial)
             .asSequence().filterNotNull().single()
 
         assertEquals(arithmetic.add(y, Polynomial.constant(BigFraction.ofLong(2))), remainder)
@@ -47,8 +47,8 @@ class PolynomialRemainderTest {
         val polynomial = arithmetic.add(y, arithmetic.power(x, 2))
         val divisor = arithmetic.subtract(arithmetic.power(x, 2), Polynomial.ONE)
         var stopped = false
-        val pending = preparePolynomialRemainder(polynomial, listOf(divisor),
-            PolynomialArithmetic(ExecutionControl { stopped }))
+        val pending = PolynomialRemainder(listOf(divisor), PolynomialArithmetic(ExecutionControl { stopped }))
+            .prepare(polynomial)
         assertNull(pending.next())
 
         stopped = true
@@ -62,7 +62,7 @@ class PolynomialRemainderTest {
             BigFraction.ONE)))
         val divisor = arithmetic.subtract(y, large)
         val polynomial = arithmetic.power(y, 2)
-        val pending = preparePolynomialRemainder(polynomial, listOf(divisor), arithmetic)
+        val pending = PolynomialRemainder(listOf(divisor), arithmetic).prepare(polynomial)
 
         val failure = assertFailsWith<PolynomialResourceLimit> {
             pending.asSequence().filterNotNull().single()

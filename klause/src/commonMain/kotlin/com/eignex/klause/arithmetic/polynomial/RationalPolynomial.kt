@@ -24,8 +24,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
-internal data class SquareFreeFactor(val polynomial: RationalPolynomial, val multiplicity: Int)
-
 // Exactly one is set: the inverse, or the monic factor the value shares with the modulus.
 internal class ModularInverse(val inverse: RationalPolynomial?, val sharedFactor: RationalPolynomial?)
 
@@ -545,25 +543,6 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     fun squareFree(value: RationalPolynomial): RationalPolynomial =
         if (value.degree <= 0) monic(value) else monic(divideExact(value, gcd(value, derivative(value))))
-
-    fun squareFreeFactors(value: RationalPolynomial): List<SquareFreeFactor> = arithmetic.execution.operation {
-        arithmetic.step()
-        if (value.degree <= 0) return@operation emptyList()
-        var common = gcd(value, derivative(value))
-        var remaining = divideExact(monic(value), common)
-        var multiplicity = 1
-        val result = mutableListOf<SquareFreeFactor>()
-        while (remaining.degree > 0) {
-            arithmetic.step()
-            val shared = gcd(remaining, common)
-            val factor = divideExact(remaining, shared)
-            if (factor.degree > 0) result.add(SquareFreeFactor(factor, multiplicity))
-            remaining = shared
-            common = divideExact(common, shared)
-            multiplicity++
-        }
-        return@operation result
-    }
 
     fun sturm(value: RationalPolynomial): List<RationalPolynomial> = arithmetic.execution.operation {
         require(value.degree > 0)
