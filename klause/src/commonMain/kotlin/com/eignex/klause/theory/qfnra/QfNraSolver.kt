@@ -156,15 +156,29 @@ internal class QfNraQuery(
         try {
             arithmetic.step()
             if (collectConflictCore && !condition.isEmpty) {
-                val coreResult = awaitResult(searchWithConflictCore(formula, condition, algebraic))
-                yield(coreResult)
-                return@sequence
+                for ((col, lo) in condition.lower) {
+                    arithmetic.step()
+                    val hi = condition.upper[col]
+                    if (hi != null && lo > hi) {
+                        yield(QfNraResult.Unsatisfiable(
+                            work.snapshot(),
+                            PolynomialConflictCore(lower = setOf(col), upper = setOf(col)),
+                        ))
+                        return@sequence
+                    }
+                }
             }
             val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
             conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
             val fixed = condition.lower.filter { (id, value) ->
                 arithmetic.step()
                 condition.upper[id] == value
+            }
+            suspend fun SequenceScope<QfNraResult?>.finalizeOutcome(outcome: QfNraResult): QfNraResult {
+                if (outcome !is QfNraResult.Unsatisfiable || !collectConflictCore) return outcome
+                if (condition.isEmpty) return outcome.copy(conflictCore = PolynomialConflictCore.EMPTY)
+                val extracted = awaitResult(extractConflictCore(formula, condition, fixed, algebraic)).core
+                return outcome.copy(stats = work.snapshot(), conflictCore = extracted)
             }
             val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
             val mandatory = normalized.forcedAtoms(arithmetic)
@@ -186,7 +200,7 @@ internal class QfNraQuery(
                     val envelope = advanceEnvelopes(normalized, fixed, algebraic,
                         envelopeAllowance())
                     if (envelope != null) {
-                        yield(envelope)
+                        yield(finalizeOutcome(envelope))
                         return@sequence
                     }
                     yield(null)
@@ -208,7 +222,7 @@ internal class QfNraQuery(
                         reduction = stage
                         if (stage.inconsistent) {
                             arithmetic.step()
-                            yield(QfNraResult.Unsatisfiable(work.snapshot()))
+                            yield(finalizeOutcome(QfNraResult.Unsatisfiable(work.snapshot())))
                             return@sequence
                         }
                         if ((searching == null && (!startedSearch || stage.formula !== searched.formula)) ||
@@ -242,7 +256,7 @@ internal class QfNraQuery(
                             progress.searchRestarts++
                         }
                     } else if (completed != null) {
-                        yield(completed)
+                        yield(finalizeOutcome(completed))
                         return@sequence
                     }
                 } else {
@@ -390,93 +404,64 @@ internal class QfNraQuery(
         work.booleanTheoryResourceRefusals = work.booleanTheoryResourceRefusals ?: 0
     }
 
-    private fun searchWithConflictCore(
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    private fun extractConflictCore(
         formula: PolynomialRealFormula,
         condition: PolynomialCondition,
+        fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
-    ): Iterator<QfNraResult?> = sequence<QfNraResult?> {
-        // Direct contradictory bounds on one coordinate need no normalization or search.
-        for ((col, lo) in condition.lower) {
-            arithmetic.step()
-            val hi = condition.upper[col]
-            if (hi != null && lo > hi) {
-                yield(QfNraResult.Unsatisfiable(
-                    work.snapshot(),
-                    PolynomialConflictCore(lower = setOf(col), upper = setOf(col)),
-                ))
-                return@sequence
-            }
-        }
-        val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
-        conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-        val fixed = condition.lower.filter { (id, value) ->
-            arithmetic.step()
-            condition.upper[id] == value
-        }
-        val baseNormalized = PolynomialFormula.normalize(formula, arithmetic)
-        val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
-        yield(null)
-        when (val forced = assumptions.forcedAtomsWithAssumptions(arithmetic)) {
-            is ForcedAssumptionState.Conflict -> {
-                yield(QfNraResult.Unsatisfiable(work.snapshot(), forced.core))
-                return@sequence
-            }
-            is ForcedAssumptionState.Consistent -> {
-                if (forced.atoms.isNotEmpty()) {
-                    val signProp = PolynomialSignPropagation(realCount, arithmetic)
-                    val signConflict = awaitResult(signProp.prepare(forced.atoms))
-                    if (signConflict) {
-                        val signCore = signProp.conflictCoreTags()
-                        yield(QfNraResult.Unsatisfiable(
-                            work.snapshot(),
-                            assumptions.coreForAtomIndices(forced, signCore),
-                        ))
-                        return@sequence
-                    }
-                    val beforeLp = work.spentWork
-                    val lpCore = try {
-                        work.envelope(INITIAL_POLYNOMIAL_BOUND_WORK) {
-                            checkExactPolynomialRegionInfeasibleCore(
-                                forced.atoms, realCount, arithmetic, work, bnbTuning,
-                            )
-                        }
-                    } finally {
-                        envelopeSpent += work.spentWork - beforeLp
-                    }
-                    if (lpCore != null) {
-                        work.envelopeRefutations++
-                        yield(QfNraResult.Unsatisfiable(
-                            work.snapshot(),
-                            assumptions.coreForAtomIndices(forced, lpCore),
-                        ))
-                        return@sequence
-                    }
-                }
-            }
-        }
-        yield(null)
-        val conditionedNormalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
-        val witness = work.probe {
-            WitnessProbe(conditionedNormalized, boolCount, arithmetic, algebraic, work)
-                .probeWitness(realCount, fixed, work::coupled)
-        }
-        probeCompleted = true
-        if (witness != null) {
-            yield(QfNraResult.Satisfiable(witness, work.snapshot()))
+    ): Iterator<ConflictCoreResult?> = sequence<ConflictCoreResult?> {
+        val budget = maxOf(INITIAL_POLYNOMIAL_BOUND_WORK, work.spentWork)
+        val deadline = work.spentWork + minOf(budget, Long.MAX_VALUE - work.spentWork)
+        fun withinBudget(): Boolean = !work() && work.spentWork < deadline
+        if (!withinBudget()) {
+            yield(ConflictCoreResult(null))
             return@sequence
         }
-        yield(null)
-        work.equationalSections = work.equationalSections ?: 0
-        initRegionStats()
-        val regionSearch = assumptions.regionSearch(
-            arithmetic,
-            progress,
-            onConflict = {
-                partialConflictObserver?.let { observer -> arithmetic.execution.handoff { observer(it) } }
-            },
-        )
-        val outcome = awaitResult(
-            exploreRegions(
+        try {
+            val baseNormalized = PolynomialFormula.normalize(formula, arithmetic)
+            val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
+            yield(null)
+            if (!withinBudget()) {
+                yield(ConflictCoreResult(null))
+                return@sequence
+            }
+            val forced = when (val result = assumptions.forcedAtomsWithAssumptions(arithmetic)) {
+                is ForcedAssumptionState.Conflict -> {
+                    yield(ConflictCoreResult(result.core))
+                    return@sequence
+                }
+                is ForcedAssumptionState.Consistent -> result
+            }
+            assumptions.refuteBooleanWithCore(arithmetic)?.let { core ->
+                yield(ConflictCoreResult(core))
+                return@sequence
+            }
+            if (forced.atoms.isNotEmpty() && withinBudget()) {
+                val signProp = PolynomialSignPropagation(realCount, arithmetic)
+                if (awaitResult(signProp.prepare(forced.atoms))) {
+                    yield(ConflictCoreResult(assumptions.coreForAtomIndices(forced, signProp.conflictCoreTags())))
+                    return@sequence
+                }
+                val lpAllowance = minOf(INITIAL_POLYNOMIAL_BOUND_WORK, (deadline - work.spentWork).coerceAtLeast(0L))
+                val lpCore = work.envelope(lpAllowance) {
+                    checkExactPolynomialRegionInfeasibleCore(
+                        forced.atoms, realCount, arithmetic, work, bnbTuning,
+                    )
+                }
+                if (lpCore != null) {
+                    yield(ConflictCoreResult(assumptions.coreForAtomIndices(forced, lpCore)))
+                    return@sequence
+                }
+            }
+            if (!withinBudget()) {
+                yield(ConflictCoreResult(null))
+                return@sequence
+            }
+            work.equationalSections = work.equationalSections ?: 0
+            initRegionStats()
+            val regionSearch = assumptions.regionSearch(arithmetic, progress)
+            val exploring = exploreRegions(
                 regionSearch = regionSearch,
                 reducedFormula = assumptions.formula,
                 fixed = fixed,
@@ -488,10 +473,33 @@ internal class QfNraQuery(
                     }
                 },
                 buildUnsatCore = { assumptions.coreFromIndices(regionSearch.conflictAssumptionIndices()) },
-            ),
-        )
-        yield(outcome)
+            )
+            while (exploring.hasNext()) {
+                if (!withinBudget()) {
+                    yield(ConflictCoreResult(null))
+                    return@sequence
+                }
+                when (val step = exploring.next()) {
+                    null -> yield(null)
+                    is QfNraResult.Unsatisfiable -> {
+                        yield(ConflictCoreResult(step.conflictCore))
+                        return@sequence
+                    }
+                    else -> {
+                        yield(ConflictCoreResult(null))
+                        return@sequence
+                    }
+                }
+            }
+            yield(ConflictCoreResult(null))
+        } catch (_: PolynomialInterrupted) {
+            yield(ConflictCoreResult(null))
+        } catch (_: PolynomialResourceLimit) {
+            yield(ConflictCoreResult(null))
+        }
     }.iterator()
+
+    private class ConflictCoreResult(val core: PolynomialConflictCore?)
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth")
     private fun exploreRegions(

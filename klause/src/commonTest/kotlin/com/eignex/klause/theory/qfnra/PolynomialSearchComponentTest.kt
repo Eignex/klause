@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.Lit
@@ -219,14 +220,37 @@ class PolynomialSearchComponentTest {
                 (=> a (and (> x 0) (> y 0)))
                 (or (not (>= (* x y) 0)) (> z 0))))
         """.trimIndent())
+        val arithmetic = PolynomialArithmetic()
+        val normalized = PolynomialFormula.normalize(source.formula, arithmetic)
+        val assumptions = normalized.conditionedAssumptions(
+            PolynomialCondition(bools = mapOf(0 to true, 1 to true)),
+            arithmetic,
+        )
+
+        val forced = assertIs<ForcedAssumptionState.Consistent>(assumptions.forcedAtomsWithAssumptions(arithmetic))
+
+        assertEquals(2, forced.atoms.size)
+    }
+
+    @Test
+    fun `CAD only conflict explanation excludes unrelated Booleans`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const y Real)
+            (declare-const b0 Bool) (declare-const b1 Bool)
+            (assert (and
+                (=> b0 (= (+ (* (* x x) (* x x)) (* (- 2) (* x x)) 2) 0))
+                (=> b1 (= y 2))))
+        """.trimIndent())
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         service.invocation().use { invocation ->
             val component = PolynomialSearchComponent(service, invocation)
             val session = SearchSession(listOf(component))
             assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertIs<ComponentCheck.Feasible>(component.check(session))
+
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertEquals(listOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toList())
         }
     }
 }

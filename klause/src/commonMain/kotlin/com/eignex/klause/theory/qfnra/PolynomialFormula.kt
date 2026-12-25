@@ -602,4 +602,27 @@ internal class ConditionedPolynomialAssumptions(
         }
         return ForcedAssumptionState.Consistent(state, forcedAtoms, forcedNodes.toIntArray())
     }
+
+    fun refuteBooleanWithCore(arithmetic: PolynomialArithmetic): PolynomialConflictCore? {
+        val state = PolynomialBooleanPropagation(
+            nodes = nodes,
+            root = root,
+            arithmetic = arithmetic,
+            assumptions = assumptionLits,
+        )
+        if (!state.initialize() || !state.assignConstantAtoms(atoms)) return PolynomialConflictCore.EMPTY
+        while (true) {
+            arithmetic.step()
+            val conflict = state.propagateConflict()
+            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
+                if (!state.analyzeAndBackjump(conflict)) return PolynomialConflictCore.EMPTY
+                continue
+            }
+            when (state.decideNext()) {
+                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
+                BooleanDecideOutcome.COMPLETE -> return null
+                BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return coreFromIndices(state.conflictAssumptionIndices)
+            }
+        }
+    }
 }
