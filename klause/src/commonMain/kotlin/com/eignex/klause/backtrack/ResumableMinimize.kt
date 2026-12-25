@@ -30,6 +30,7 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.BakedProblem
@@ -309,7 +310,9 @@ internal class ResumableMinimize(
     }
 
     private val realLeaf = RealLeafCompletion(
-        problem, objective, params, solver.lpSolveContext, sink.lp, resources, slice, pausable,
+        problem, objective, params.lpPlan.componentSplit,
+        LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L),
+        solver.lpSolveContext, sink.lp, resources, slice, pausable,
         sliceExpired = ::sliceExpired,
         runEndToken = ::runEndToken,
         toleranceCheck = { if (exactObjectiveBoundSupplier?.invoke() != null) null else params.toleranceCheck },
