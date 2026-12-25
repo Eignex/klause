@@ -240,7 +240,7 @@ class PolynomialConsequenceRefutationTest {
         val refuted = source.refutesConsequences()
 
         assertFalse(refuted)
-        val point = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 0, 2)).assignment
+        val point = assertIs<QfNraResult.Satisfiable>(source.solve()).assignment
         assertEquals(BigFraction.ONE, point.realValue(1).rational)
     }
 

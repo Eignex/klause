@@ -2,6 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExecutionControl
@@ -13,12 +14,18 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class PolynomialObjectiveImageTest {
+    private fun SmtLibPolynomialProblem.optimize(
+        objective: PolynomialExpression,
+        params: QfNraParams = QfNraParams(),
+        condition: PolynomialCondition = PolynomialCondition(),
+    ) = preparePolynomialObjectiveImage(formula, objective, boolCount, realCount, params, condition).finish()
+
     @Test
     fun `square objective should attain its global continuous minimum`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
         assertEquals(BigFraction.ZERO, optimum.value.rational)
@@ -34,8 +41,7 @@ class PolynomialObjectiveImageTest {
             assertNull(pending.next())
             assertIs<PolynomialObjectiveResult.Optimum>(pending.finish())
         }
-        val completed = assertIs<PolynomialObjectiveResult.Optimum>(solvePolynomialObjectiveImage(source.formula,
-            objective, 0, 1))
+        val completed = assertIs<PolynomialObjectiveResult.Optimum>(source.optimize(objective))
 
         assertEquals(completed.stats, resumed.stats)
         assertEquals(completed.value.rational, resumed.value.rational)
@@ -46,7 +52,7 @@ class PolynomialObjectiveImageTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Infimum>(result).value.rational)
     }
@@ -58,7 +64,7 @@ class PolynomialObjectiveImageTest {
         )
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Optimum>(result).value.rational)
     }
@@ -73,7 +79,7 @@ class PolynomialObjectiveImageTest {
             ),
         )
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         assertIs<PolynomialObjectiveResult.Unbounded>(result)
     }
@@ -83,7 +89,7 @@ class PolynomialObjectiveImageTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (< (* x x) 0)) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         assertIs<PolynomialObjectiveResult.Infeasible>(result)
     }
@@ -95,7 +101,7 @@ class PolynomialObjectiveImageTest {
         )
         val objective = PolynomialExpression.Variable(SourceRealId(0))
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
         assertEquals(0, AlgebraicArithmetic().compare(optimum.value, optimum.assignment.realValue(0)))
@@ -106,13 +112,7 @@ class PolynomialObjectiveImageTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = solvePolynomialObjectiveImage(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            QfNraParams(cancellation = ExecutionControl { true }),
-        )
+        val result = source.optimize(objective, QfNraParams(cancellation = ExecutionControl { true }))
 
         assertEquals(QfNraReason.Interrupted, assertIs<PolynomialObjectiveResult.Unknown>(result).reason)
     }
@@ -124,13 +124,7 @@ class PolynomialObjectiveImageTest {
         var work = 0L
         val cancellation = ExecutionControl(accounting = WorkMeter { work += it })
 
-        val result = solvePolynomialObjectiveImage(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            QfNraParams(cancellation),
-        )
+        val result = source.optimize(objective, QfNraParams(cancellation))
 
         assertEquals(work, assertIs<PolynomialObjectiveResult.Optimum>(result).stats.workSpent)
     }
@@ -139,15 +133,9 @@ class PolynomialObjectiveImageTest {
     fun `conditioned optimization should not mutate the retained source scope`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-        solvePolynomialObjectiveImage(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ofLong(2))),
-        )
+        source.optimize(objective, condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ofLong(2))))
 
-        val result = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
+        val result = source.optimize(objective)
 
         assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Optimum>(result).value.rational)
     }
@@ -160,13 +148,7 @@ class PolynomialObjectiveImageTest {
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
         val fixed = mapOf(1 to BigFraction.ofLong(2))
 
-        val result = solvePolynomialObjectiveImage(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed),
-        )
+        val result = source.optimize(objective, condition = PolynomialCondition(lower = fixed, upper = fixed))
 
         val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
         assertEquals(BigFraction.ofLong(4), optimum.value.rational)

@@ -485,7 +485,7 @@ class PolynomialBooleanRegionsTest {
             PolynomialRealFormula.And(emptyList()) to true,
             PolynomialRealFormula.Or(emptyList()) to false,
         )) {
-            val result = solveQfNra(formula, 0, 33)
+            val result = formula.solve(0, 33)
 
             if (feasible) assertIs<QfNraResult.Satisfiable>(result)
             else assertIs<QfNraResult.Unsatisfiable>(result)

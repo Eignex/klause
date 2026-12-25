@@ -20,7 +20,7 @@ class PolynomialBooleanRefutationTest {
         val source = polynomialSource("(and (or a b) (or a (not b)) (or (not a) b))", bools = "a b")
 
         assertFalse(source.refutesBooleans())
-        val point = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 2, 0)).assignment
+        val point = assertIs<QfNraResult.Satisfiable>(source.solve()).assignment
         assertTrue(point.boolValue(0))
         assertTrue(point.boolValue(1))
     }
@@ -44,7 +44,7 @@ class PolynomialBooleanRefutationTest {
         val source = polynomialSource("(and (=> a (= (* x x) 4)) (=> (not a) (= (* x x) 9)))", reals = "x", bools = "a")
 
         assertFalse(source.refutesBooleans())
-        assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 1, 1))
+        assertIs<QfNraResult.Satisfiable>(source.solve())
     }
 
     @Test
@@ -114,9 +114,9 @@ class PolynomialBooleanRefutationTest {
     fun `Boolean pins remain confined to their conditioned query`() {
         val source = polynomialSource("(or (and a b) (and (not a) (not b)))", bools = "a b")
 
-        assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, 2, 0,
+        assertIs<QfNraResult.Unsatisfiable>(source.solve(
             condition = PolynomialCondition(bools = mapOf(0 to true, 1 to false))))
-        assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 2, 0))
+        assertIs<QfNraResult.Satisfiable>(source.solve())
     }
 
     @Test

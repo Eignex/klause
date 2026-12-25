@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertEquals
@@ -52,7 +53,16 @@ internal class UnprobedSource(private val problem: SmtLibPolynomialProblem) {
 internal fun SmtLibPolynomialProblem.solve(
     params: QfNraParams = QfNraParams(),
     condition: PolynomialCondition = PolynomialCondition(),
-): QfNraResult = solveQfNra(formula, boolCount, realCount, params, condition)
+): QfNraResult = formula.solve(boolCount, realCount, params, condition)
+
+internal fun PolynomialRealFormula.solve(
+    boolCount: Int,
+    realCount: Int,
+    params: QfNraParams = QfNraParams(),
+    condition: PolynomialCondition = PolynomialCondition(),
+): QfNraResult = QfNraQuery(this, boolCount, realCount, params, condition).use { query ->
+    generateSequence { }.firstNotNullOf { query.next() }
+}
 
 internal fun SmtLibPolynomialProblem.satisfyingAssignment(
     params: QfNraParams = QfNraParams(),
