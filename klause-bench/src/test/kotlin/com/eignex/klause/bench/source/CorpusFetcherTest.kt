@@ -13,8 +13,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.LZMAOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -64,11 +62,7 @@ class CorpusFetcherTest {
     fun `ZIP extraction preserves nested instance bytes`(@TempDir root: File) {
         val archive = File(root, "collection.zip")
         val bytes = "<instance>original source</instance>\n".encodeToByteArray()
-        ZipOutputStream(archive.outputStream()).use { zip ->
-            zip.putNextEntry(ZipEntry("family/instance.xml"))
-            zip.write(bytes)
-            zip.closeEntry()
-        }
+        archive.writeBytes(zipOf("family/instance.xml" to bytes))
 
         CorpusFetcher.extractZip(archive, File(root, "collection"))
 
@@ -81,11 +75,7 @@ class CorpusFetcherTest {
         val archive = File(root, "collection.zip")
         val outside = File(root, "outside.xml")
         val name = if (absolute) outside.absolutePath else "../outside.xml"
-        ZipOutputStream(archive.outputStream()).use { zip ->
-            zip.putNextEntry(ZipEntry(name))
-            zip.write(byteArrayOf(1))
-            zip.closeEntry()
-        }
+        archive.writeBytes(zipOf(name to byteArrayOf(1)))
 
         assertFailsWith<IllegalArgumentException> {
             CorpusFetcher.extractZip(archive, File(root, "collection"))

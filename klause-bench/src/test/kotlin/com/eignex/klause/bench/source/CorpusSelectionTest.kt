@@ -11,16 +11,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CorpusSelectionTest {
+    private fun placeFixtures(root: File, paths: List<String>) {
+        for (path in paths) File(root, path).apply { parentFile.mkdirs() }.writeText("fixture")
+    }
 
     @Test
     fun `archive paths preserve flat discovery and seeded family selection`(@TempDir root: File) {
         val paths = listOf("set/alpha-2.mps.zst", "set/beta-1.mps.zst", "set/alpha-1.mps.zst", "README")
-        for (path in paths) {
-            File(root, path).apply {
-                parentFile.mkdirs()
-                writeText("fixture")
-            }
-        }
+        placeFixtures(root, paths)
         val layout = Layout.Flat("set", "mps") { it.substringBefore('-') }
         val selection = Selection(perFamily = 1, maxInstances = 2, sampleSeed = 7)
 
@@ -35,9 +33,7 @@ class CorpusSelectionTest {
 
     @Test
     fun `named flat selection should match discovery and reject paths outside its layout`(@TempDir root: File) {
-        for (path in listOf("set/a/one.smt2", "set/b/two.smt2.zst", "set/unrelated/other.smt2")) {
-            File(root, path).apply { parentFile.mkdirs() }.writeText("fixture")
-        }
+        placeFixtures(root, listOf("set/a/one.smt2", "set/b/two.smt2.zst", "set/unrelated/other.smt2"))
         val layout = Layout.Flat("set", "smt2")
         val names = listOf("b/two", "a/one", "missing/three", "a/one")
         val expected = layout.discover(root).associateBy { it.name }
@@ -252,12 +248,7 @@ class CorpusSelectionTest {
         @TempDir root: File,
     ) {
         val paths = listOf("COP/Mkp-1.xml", "COP/Mkp-1.xml.zst", "COP/Other-2.xml.zst")
-        for (path in paths) {
-            File(root, path).apply {
-                parentFile.mkdirs()
-                writeText("fixture")
-            }
-        }
+        placeFixtures(root, paths)
         val layout = Layout.Flat("COP", "xml")
         val stored = listOf("COP/Mkp-1.xml.zst", "COP/Other-2.xml.zst")
 

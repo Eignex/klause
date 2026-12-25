@@ -1,8 +1,12 @@
 package com.eignex.klause.bench.source
 
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.ByteBuffer
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -56,6 +60,25 @@ class CorpusRangeChannelTest {
 
         assertEquals(1, requests)
     }
+}
+
+// A zip archive of `members`, of which those named in `stored` are uncompressed.
+internal fun zipOf(vararg members: Pair<String, ByteArray>, stored: Set<String> = emptySet()): ByteArray {
+    val archive = ByteArrayOutputStream()
+    ZipOutputStream(archive).use { zip ->
+        for ((name, bytes) in members) {
+            val entry = ZipEntry(name)
+            if (name in stored) {
+                entry.method = ZipEntry.STORED
+                entry.size = bytes.size.toLong()
+                entry.crc = CRC32().also { it.update(bytes) }.value
+            }
+            zip.putNextEntry(entry)
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+    }
+    return archive.toByteArray()
 }
 
 internal fun rangeDownload(source: ByteArray, onTransfer: (Int) -> Unit = {}) = CorpusDownload(open = { uri ->

@@ -11,9 +11,6 @@ import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -32,22 +29,9 @@ class CorpusZipSelectionTest {
         val packed = if (xz) ByteArrayOutputStream().also { out ->
             XZOutputStream(out, LZMA2Options(0)).use { it.write(bytes) }
         }.toByteArray() else bytes
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                val unrelated = ByteArray(262144)
-                zip.putNextEntry(ZipEntry("unrelated").apply {
-                    method = ZipEntry.STORED
-                    size = unrelated.size.toLong()
-                    compressedSize = size
-                    crc = CRC32().also { it.update(unrelated) }.value
-                })
-                zip.write(unrelated)
-                zip.closeEntry()
-                zip.putNextEntry(ZipEntry("nested/$name"))
-                zip.write(packed)
-                zip.closeEntry()
-            }
-        }.toByteArray()
+        val archive = zipOf(
+            "unrelated" to ByteArray(262144), "nested/$name" to packed, stored = setOf("unrelated"),
+        )
         var transferred = 0
         val downloader = rangeDownload(archive) { transferred += it }
         val member = FetchMethod.ZipMember(
@@ -62,13 +46,7 @@ class CorpusZipSelectionTest {
 
     @Test
     fun `a source hash mismatch leaves the existing published member intact`(@TempDir root: File) {
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                zip.putNextEntry(ZipEntry("source.wcnf"))
-                zip.write("changed".encodeToByteArray())
-                zip.closeEntry()
-            }
-        }.toByteArray()
+        val archive = zipOf("source.wcnf" to "changed".encodeToByteArray())
         val downloader = rangeDownload(archive)
         root.resolve("source.wcnf").writeText("existing")
         assertFailsWith<IllegalArgumentException> {
@@ -84,15 +62,7 @@ class CorpusZipSelectionTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `missing or ambiguous member basenames do not publish a source`(ambiguous: Boolean, @TempDir root: File) {
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                for (parent in listOf("one", "two")) {
-                    zip.putNextEntry(ZipEntry("$parent/other.wcnf"))
-                    zip.write(byteArrayOf(1))
-                    zip.closeEntry()
-                }
-            }
-        }.toByteArray()
+        val archive = zipOf("one/other.wcnf" to byteArrayOf(1), "two/other.wcnf" to byteArrayOf(1))
         val downloader = rangeDownload(archive)
         val name = if (ambiguous) "other.wcnf" else "missing.wcnf"
 

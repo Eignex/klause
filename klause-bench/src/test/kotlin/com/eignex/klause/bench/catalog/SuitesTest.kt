@@ -40,6 +40,21 @@ class SuitesTest {
         "minlplib",
     )
 
+    private fun assertIndexed(entries: List<SetEntry>, set: String) {
+        for ((suiteId, members) in entries.groupBy { it.suite }) {
+            val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId' for set '$set'")
+            val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
+            val collection = layout.collection.id
+            val index = assertNotNull(
+                CommittedCorpusIndexes.load(collection), "missing committed index for '$collection'",
+            )
+            for (member in members) {
+                val path = layout.member(member.problem)
+                assertNotNull(index.entry(path), "missing '$path' in '$collection' for set '$set'")
+            }
+        }
+    }
+
     @Test
     fun `every large dynamic suite should declare a per-family default`() {
         for (id in largeCorpusSuites) {
@@ -107,20 +122,7 @@ class SuitesTest {
         for (setName in sets) {
             val entries = ProblemSets.load(listOf(setName))
             assertTrue(entries.isNotEmpty(), "set '$setName' is empty")
-            for ((suiteId, members) in entries.groupBy { it.suite }) {
-                val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId' for set '$setName'")
-                val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
-                val index = assertNotNull(
-                    CommittedCorpusIndexes.load(layout.collection.id),
-                    "missing committed index for '${layout.collection.id}'",
-                )
-                for (member in members) {
-                    assertNotNull(
-                        index.entry(layout.member(member.problem)),
-                        "missing '${layout.member(member.problem)}' in '${layout.collection.id}' for set '$setName'",
-                    )
-                }
-            }
+            assertIndexed(entries, setName)
         }
     }
 
@@ -152,19 +154,6 @@ class SuitesTest {
     fun `datatype set resolves offline against committed corpus indexes`() {
         val entries = ProblemSets.load(listOf("smt-datatypes-v1"))
         assertEquals(12, entries.size)
-        for ((suiteId, members) in entries.groupBy { it.suite }) {
-            val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId'")
-            val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
-            val index = assertNotNull(
-                CommittedCorpusIndexes.load(layout.collection.id),
-                "missing committed index for '${layout.collection.id}'",
-            )
-            for (member in members) {
-                assertNotNull(
-                    index.entry(layout.member(member.problem)),
-                    "missing '${layout.member(member.problem)}' in '${layout.collection.id}'",
-                )
-            }
-        }
+        assertIndexed(entries, "smt-datatypes-v1")
     }
 }

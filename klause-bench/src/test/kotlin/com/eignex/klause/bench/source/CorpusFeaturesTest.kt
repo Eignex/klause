@@ -129,57 +129,50 @@ class CorpusFeaturesTest {
         }
     }
 
-    @Test
-    fun `corpus features bench adapter plans from index and classifies staged inputs`(@TempDir root: Path) {
+    // The feature table the bench adapter publishes for `paths` of a collection holding `sources`.
+    private fun publishedFeatures(root: Path, sources: Map<String, String>, paths: String): CorpusFeatureTable {
         val workspace = root.resolve("ws").toFile().apply { mkdirs() }
-        val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
-        val out = root.resolve("out").apply { Files.createDirectories(this) }
-        val col = corpusRoot.resolve("demo").apply { mkdirs() }
-        col.resolve("a.xml").writeText(
-            "<instance><constraints><sum><list>x</list></sum></constraints></instance>\n",
-        )
-        col.resolve("b.xml").writeText(
-            "<instance><constraints><circuit>x</circuit></constraints></instance>\n",
-        )
+        val corpusRoot = root.resolve("corpus").toFile()
+        val out = Files.createDirectories(root.resolve("out"))
+        val col = corpusRoot.resolve("demo")
+        for ((path, source) in sources) col.resolve(path).apply { parentFile.mkdirs() }.writeText(source)
         CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
-        withSystemProperties("klause.workspace.root" to workspace.path) {
-            val cases = CorpusFeaturesSuite.plan(BenchRequest(mapOf("collection" to "demo", "paths" to "a.xml,b.xml")))
+        return withSystemProperties("klause.workspace.root" to workspace.path) {
+            val cases = CorpusFeaturesSuite.plan(BenchRequest(mapOf("collection" to "demo", "paths" to paths)))
             val result = CorpusFeaturesSuite.run(
                 cases.single(),
                 BenchContext(out, worktree = workspace.toPath(), corpusDirectory = corpusRoot.toPath()),
             )
-            val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", out.toFile()))
-
             assertEquals(BenchStatus.SUCCESS, result.status)
             assertEquals("demo.tsv.gz", result.artifacts.single().path)
-            assertEquals(setOf("finite-cp"), loaded.entry("a.xml")?.themes)
-            assertEquals(setOf("routing"), loaded.entry("b.xml")?.themes)
+            assertNotNull(CommittedCorpusFeatures.load("demo", out.toFile()))
         }
     }
 
     @Test
-    fun `corpus features bench adapter stages sibling minizinc includes when filtering paths`(@TempDir root: Path) {
-        val workspace = root.resolve("ws").toFile().apply { mkdirs() }
-        val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
-        val out = root.resolve("out").apply { Files.createDirectories(this) }
-        val col = corpusRoot.resolve("demo").apply { mkdirs() }
-        val dir = col.resolve("2010/bacp").apply { mkdirs() }
-        dir.resolve("curriculum.mzn.model").writeText("var int: total;\nconstraint all_different([total]);\n")
-        dir.resolve("bacp-1.mzn").writeText("include \"curriculum.mzn.model\";\nconstraint total >= 0;\n")
-        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
-        withSystemProperties("klause.workspace.root" to workspace.path) {
-            val cases = CorpusFeaturesSuite.plan(
-                BenchRequest(mapOf("collection" to "demo", "paths" to "2010/bacp/bacp-1.mzn")),
-            )
-            val result = CorpusFeaturesSuite.run(
-                cases.single(),
-                BenchContext(out, worktree = workspace.toPath(), corpusDirectory = corpusRoot.toPath()),
-            )
-            val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", out.toFile()))
+    fun `corpus features bench adapter plans from index and classifies staged inputs`(@TempDir root: Path) {
+        val sources = mapOf(
+            "a.xml" to "<instance><constraints><sum><list>x</list></sum></constraints></instance>\n",
+            "b.xml" to "<instance><constraints><circuit>x</circuit></constraints></instance>\n",
+        )
 
-            assertEquals(BenchStatus.SUCCESS, result.status)
-            assertEquals(listOf("2010/bacp/bacp-1.mzn"), loaded.entries.map { it.path })
-            assertEquals(setOf("globals", "open-int"), loaded.entry("2010/bacp/bacp-1.mzn")?.themes)
-        }
+        val published = publishedFeatures(root, sources, "a.xml,b.xml")
+
+        assertEquals(setOf("finite-cp"), published.entry("a.xml")?.themes)
+        assertEquals(setOf("routing"), published.entry("b.xml")?.themes)
+    }
+
+    @Test
+    fun `corpus features bench adapter stages sibling minizinc includes when filtering paths`(@TempDir root: Path) {
+        val path = "2010/bacp/bacp-1.mzn"
+        val sources = mapOf(
+            "2010/bacp/curriculum.mzn.model" to "var int: total;\nconstraint all_different([total]);\n",
+            path to "include \"curriculum.mzn.model\";\nconstraint total >= 0;\n",
+        )
+
+        val published = publishedFeatures(root, sources, path)
+
+        assertEquals(listOf(path), published.entries.map { it.path })
+        assertEquals(setOf("globals", "open-int"), published.entry(path)?.themes)
     }
 }
