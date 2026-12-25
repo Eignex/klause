@@ -15,7 +15,6 @@ import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.withPreparationStop
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -24,8 +23,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.ComponentPlan
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -136,97 +133,6 @@ internal val SourceProblemRoute.preparationDecline: TerminationReason?
 
         else -> null
     }
-
-/**
- * Select the same source route as [SourceSetup.prepare]. Source mathematics, objective precision and the
- * source feasibility tolerance determine ownership. [boundCancellation] bounds optional deduction and
- * required admission.
- */
-fun Problem.pipelineRoute(
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    boundCancellation: ExecutionControl = ExecutionControl.Never,
-): SourceProblemRoute = sharedPipelineRoute(objective, maximize, boundCancellation, boundCancellation)
-
-/** Select the shared source route and observe bound-probing LP work. */
-fun Problem.pipelineRoute(
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    boundCancellation: ExecutionControl = ExecutionControl.Never,
-    onLpStats: (LpStats) -> Unit,
-): SourceProblemRoute = sharedPipelineRoute(
-    objective,
-    maximize,
-    boundCancellation,
-    boundCancellation,
-    onLpStats = onLpStats,
-)
-
-/** Select the shared source route with per-invocation factor projection providers. */
-fun Problem.pipelineRoute(
-    providers: FactorProjectionProviders,
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    boundCancellation: ExecutionControl = ExecutionControl.Never,
-    onLpStats: ((LpStats) -> Unit)? = null,
-): SourceProblemRoute = sharedPipelineRoute(
-    objective,
-    maximize,
-    boundCancellation,
-    boundCancellation,
-    providers,
-    onLpStats,
-)
-
-/**
- * Select the shared source route with separate optional deduction and required admission allowances.
- *
- * [boundCancellation] stops optional deductions. [preparationCancellation] bounds complete source
- * installation and retains the containing invocation's deadline and work allowance. Completed bounds
- * survive either stop.
- */
-fun Problem.pipelineRoute(
-    boundCancellation: ExecutionControl,
-    preparationCancellation: ExecutionControl,
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    providers: FactorProjectionProviders = (this as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.Default,
-    onLpStats: ((LpStats) -> Unit)? = null,
-): SourceProblemRoute = sharedPipelineRoute(
-    objective,
-    maximize,
-    boundCancellation,
-    preparationCancellation,
-    providers,
-    onLpStats,
-)
-
-private fun Problem.sharedPipelineRoute(
-    objective: LinearObjective?,
-    maximize: Boolean,
-    boundCancellation: ExecutionControl,
-    preparationCancellation: ExecutionControl,
-    providers: FactorProjectionProviders? = null,
-    onLpStats: ((LpStats) -> Unit)? = null,
-): SourceProblemRoute {
-    val source = SourceAttachment(this)
-    val request = SourceSetupRequest(
-        source,
-        if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
-        FiniteEngine.MIXED,
-        objective,
-        maximize,
-        providers ?: source.providers,
-        preparationCancellation,
-        boundCancellation,
-    )
-    return if (onLpStats == null) {
-        SourceSetup.prepare(request).route
-    } else {
-        SourceSetup.prepare(request, onLpStats).route
-    }
-}
 
 internal fun Problem.pipelineRoute(
     projections: PreparedFactorProjections,

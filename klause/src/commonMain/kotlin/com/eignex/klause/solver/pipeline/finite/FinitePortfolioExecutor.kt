@@ -51,7 +51,7 @@ import com.eignex.klause.util.ExecutionControl
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
  *  claims against [problem] and reporting each arm quarantined for a refuted claim to [onFault]. */
-fun FinitePipeline.portfolioExecutor(
+internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,

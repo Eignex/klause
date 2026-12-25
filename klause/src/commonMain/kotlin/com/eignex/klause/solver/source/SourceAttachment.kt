@@ -112,7 +112,7 @@ class SourceAttachment private constructor(
     val searchHints: SearchHints? get() = search?.captured()
 
     /** Add an original-source witness check, preserving this attachment and its source identity. */
-    fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
+    internal fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
         weightedClauses, deferredSource,
     )

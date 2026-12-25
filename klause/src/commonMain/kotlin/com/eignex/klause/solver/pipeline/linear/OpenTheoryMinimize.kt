@@ -69,7 +69,7 @@ internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveSta
  * which the objective strictly decreases states [OpenTheoryOptimum.Unbounded], where the descent would
  * otherwise improve until a budget fired.
  */
-class OpenTheoryMinimizer internal constructor(
+internal class OpenTheoryMinimizer(
     model: Problem,
     objective: LinearObjective,
     private val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,

@@ -68,7 +68,6 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
-import com.eignex.klause.solver.source.sourceLinearObjective
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
@@ -776,7 +775,6 @@ class LinearSourceExecutionTest {
         assertLinear(result)
         val outcome = assertNotNull(result.linearSource)
         assertSame(source, invocation.source.originalSource)
-        assertSame(source.objective, invocation.sourceLinearObjective)
         assertNull(invocation.sourceObjective)
         assertSame(source, assertNotNull(invocation.preparedPlan).originalSource)
         assertEquals(0, assertNotNull(invocation.preparedPlan).sourceRealCount)

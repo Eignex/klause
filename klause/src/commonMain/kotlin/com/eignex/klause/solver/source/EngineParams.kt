@@ -522,16 +522,10 @@ internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolutio
 }
 
 /**
- * The `--param` key naming a [NodeBudget]; consumed by the caller because one budget serves the whole
- * invocation while each plan reads its options separately.
- */
-const val NODE_LIMIT_KEY = "node-limit"
-
-/**
  * Default arm-pool size: [ARMS_PER_CORE] arms per core so every core has a pool to draw on, floored at
  * [PortfolioScenario.DEFAULT_ARMS].
  */
-fun autoArms(cores: Int): Int = maxOf(PortfolioScenario.DEFAULT_ARMS, cores * ARMS_PER_CORE)
+internal fun autoArms(cores: Int): Int = maxOf(PortfolioScenario.DEFAULT_ARMS, cores * ARMS_PER_CORE)
 
 private const val ARMS_PER_CORE = 2
 

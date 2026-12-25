@@ -50,7 +50,7 @@ import kotlin.time.TimeSource
  * Executes the complete theory route selected for a prepared open source model and answers one uniform
  * [OpenTheoryResult].
  */
-class OpenTheoryEngine internal constructor(
+internal class OpenTheoryEngine(
     // The route the caller's source model declared, which is all there is to name a backend by when
     // preparation refutes the model before a plan exists.
     private val declaredRoute: ProblemPipeline,

@@ -98,7 +98,7 @@ private val OPEN_PRODUCT = """
     solve satisfy;
 """.trimIndent()
 
-class NativeSourceExecutionTest : RuntimeInitializedTest() {
+class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
     private fun execute(request: SourceExecutionRequest) = SourceSetup.execute(request)
 
     // Decides a FlatZinc source at its default tolerance, with every undeclared integer bound open.
