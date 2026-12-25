@@ -245,10 +245,19 @@ internal class RealDifferenceEngine private constructor(
 
     private val scratch = RealDifferencePathScratch(numNodes)
     private val settledNodes = IntArrayList()
+    private val bucketNeeded = IntArrayList()
     private val bfsQueue = IntArray(numNodes)
     private val bfsVisited = IntArray(numNodes)
     private val bfsPred = IntArray(numNodes)
     private var bfsStamp = 0
+    private var sccValid = false
+    private var sccId: IntArray = EMPTY_INT_ARRAY
+    private var tarjanIndex: IntArray = EMPTY_INT_ARRAY
+    private var tarjanLow: IntArray = EMPTY_INT_ARRAY
+    private var tarjanOnStack: BooleanArray = EMPTY_BOOLEAN_ARRAY
+    private var tarjanStack: IntArray = EMPTY_INT_ARRAY
+    private var dfsNode: IntArray = EMPTY_INT_ARRAY
+    private var dfsEdge: IntArray = EMPTY_INT_ARRAY
 
     val edgeCount: Int get() = source.size
 
@@ -320,7 +329,10 @@ internal class RealDifferenceEngine private constructor(
             promoteToExact()
             return activateEdgeExact(edge, u, v, edgeEps, level, stop)
         }
-        val status = runIncrementalLongDijkstra(edge, u, v, gammaVal, gammaEps, limitVal, limitEps, stop)
+        var status = runIncrementalLongDijkstra(edge, u, v, gammaVal, gammaEps, limitVal, limitEps, stop)
+        if (status === LongIncrementalOutcome.Overflow && recenterLongPotentials()) {
+            status = runIncrementalLongDijkstra(edge, u, v, gammaVal, gammaEps, limitVal, limitEps, stop)
+        }
         return when (status) {
             is LongIncrementalOutcome.Conflict -> RealActivationResult.Conflict(status.cycle)
             LongIncrementalOutcome.Abandoned -> RealActivationResult.Abandoned
@@ -586,24 +598,217 @@ internal class RealDifferenceEngine private constructor(
         return path.toIntArray()
     }
 
-    // Dijkstra shortest paths over active edges using the current feasible potential, stopping once
-    // every `needed` vertex is settled.
+    private fun ensureTarjanScratch() {
+        if (sccId.size == numNodes) return
+        sccId = IntArray(numNodes)
+        tarjanIndex = IntArray(numNodes)
+        tarjanLow = IntArray(numNodes)
+        tarjanOnStack = BooleanArray(numNodes)
+        tarjanStack = IntArray(numNodes)
+        dfsNode = IntArray(numNodes)
+        dfsEdge = IntArray(numNodes)
+    }
+
+    // Computes strongly connected components of the zero-reduced-weight active subgraph `G_0` via
+    // iterative Tarjan's algorithm. Under feasible potentials, both zero-reduced paths `s -> t` and
+    // `t -> s` exist iff `s` and `t` belong to the same SCC of `G_0`.
     @Suppress("ReturnCount")
-    fun shortestPaths(
+    fun ensureZeroReducedScc(stop: ExecutionControl): Boolean {
+        if (sccValid) return true
+        ensureTarjanScratch()
+        val accounting = stop.accounting
+        tarjanIndex.fill(-1)
+        var nextIndex = 0
+        var nextScc = 0
+        var stackTop = 0
+        val weights = longWeights
+        fun abort(): Boolean {
+            while (stackTop > 0) tarjanOnStack[tarjanStack[--stackTop]] = false
+            return false
+        }
+        for (start in 0 until numNodes) {
+            if (tarjanIndex[start] >= 0) continue
+            accounting?.charge(1)
+            if (stop()) return abort()
+            if (activeHead[start] < 0) {
+                tarjanIndex[start] = nextIndex++
+                sccId[start] = nextScc++
+                continue
+            }
+            var dfsTop = 0
+            tarjanIndex[start] = nextIndex
+            tarjanLow[start] = nextIndex
+            nextIndex++
+            tarjanStack[stackTop++] = start
+            tarjanOnStack[start] = true
+            dfsNode[dfsTop] = start
+            dfsEdge[dfsTop] = activeHead[start]
+            dfsTop++
+            while (dfsTop > 0) {
+                val v = dfsNode[dfsTop - 1]
+                val e = dfsEdge[dfsTop - 1]
+                if (e >= 0) {
+                    dfsEdge[dfsTop - 1] = activeNext[e]
+                    accounting?.charge(1)
+                    if (stop()) return abort()
+                    val w = target[e]
+                    if (!isZeroReducedEdge(e, v, w, weights, accounting)) continue
+                    if (tarjanIndex[w] < 0) {
+                        tarjanIndex[w] = nextIndex
+                        tarjanLow[w] = nextIndex
+                        nextIndex++
+                        tarjanStack[stackTop++] = w
+                        tarjanOnStack[w] = true
+                        dfsNode[dfsTop] = w
+                        dfsEdge[dfsTop] = activeHead[w]
+                        dfsTop++
+                    } else if (tarjanOnStack[w] && tarjanIndex[w] < tarjanLow[v]) {
+                        tarjanLow[v] = tarjanIndex[w]
+                    }
+                } else {
+                    dfsTop--
+                    if (tarjanLow[v] == tarjanIndex[v]) {
+                        val id = nextScc++
+                        while (true) {
+                            val member = tarjanStack[--stackTop]
+                            tarjanOnStack[member] = false
+                            sccId[member] = id
+                            if (member == v) break
+                        }
+                    }
+                    if (dfsTop > 0) {
+                        val parent = dfsNode[dfsTop - 1]
+                        if (tarjanLow[v] < tarjanLow[parent]) tarjanLow[parent] = tarjanLow[v]
+                    }
+                }
+            }
+        }
+        sccValid = true
+        return true
+    }
+
+    fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
+
+    // Filters open edges into `origin` to those violated by the current feasible potential
+    // (`gamma(e) < (0, 0)`), then runs bounded reduced-weight Dijkstra pruned at `max(-gamma(e))`.
+    // Edges already satisfied by the current potential cannot close a negative cycle.
+    @Suppress("ReturnCount")
+    fun shortestPathsForOpenBucket(
         origin: Int,
-        needed: IntIndexedCollection,
+        openEdges: IntArrayList,
+        violatedEdges: IntArrayList,
         queryScratch: RealDifferencePathScratch,
         stop: ExecutionControl,
-    ): DifferencePathCompletion = if (useLong) {
-        shortestPathsLong(origin, needed, queryScratch, stop)
-    } else {
-        shortestPathsExact(origin, needed, queryScratch, stop)
+    ): DifferencePathCompletion {
+        violatedEdges.clear()
+        bucketNeeded.clear()
+        return if (useLong) {
+            shortestPathsForOpenBucketLong(origin, openEdges, violatedEdges, queryScratch, stop)
+        } else {
+            shortestPathsForOpenBucketExact(origin, openEdges, violatedEdges, queryScratch, stop)
+        }
     }
 
     @Suppress("ReturnCount")
+    private fun shortestPathsForOpenBucketLong(
+        origin: Int,
+        openEdges: IntArrayList,
+        violatedEdges: IntArrayList,
+        queryScratch: RealDifferencePathScratch,
+        stop: ExecutionControl,
+    ): DifferencePathCompletion {
+        val weights = checkNotNull(longWeights)
+        val accounting = stop.accounting
+        val originVal = potVal[origin]
+        val originEps = potEps[origin]
+        var maxLimitVal = 0L
+        var maxLimitEps = 0L
+        var unbounded = false
+        for (i in 0 until openEdges.size) {
+            accounting?.charge(1)
+            if (stop()) return DifferencePathCompletion.Abandoned
+            val edge = openEdges[i]
+            val u = source[edge]
+            val edgeEps = if (strict[edge]) -1L else 0L
+            val gammaVal = computeLongReduced(potVal[u], weights[edge], originVal)
+            val gammaEps = computeLongReduced(potEps[u], edgeEps, originEps)
+            if (gammaVal == null || gammaEps == null) {
+                unbounded = true
+                violatedEdges.add(edge)
+                bucketNeeded.add(u)
+            } else if (isNegativeInfLong(gammaVal, gammaEps)) {
+                violatedEdges.add(edge)
+                bucketNeeded.add(u)
+                if (!unbounded) {
+                    val limVal = subExactOrNull(0L, gammaVal)
+                    val limEps = subExactOrNull(0L, gammaEps)
+                    if (limVal == null || limEps == null) {
+                        unbounded = true
+                    } else if (compareInfLong(limVal, limEps, maxLimitVal, maxLimitEps) > 0) {
+                        maxLimitVal = limVal
+                        maxLimitEps = limEps
+                    }
+                }
+            }
+        }
+        if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined
+        return shortestPathsLong(origin, bucketNeeded, unbounded, maxLimitVal, maxLimitEps, queryScratch, stop)
+    }
+
+    @Suppress("ReturnCount")
+    private fun shortestPathsForOpenBucketExact(
+        origin: Int,
+        openEdges: IntArrayList,
+        violatedEdges: IntArrayList,
+        queryScratch: RealDifferencePathScratch,
+        stop: ExecutionControl,
+    ): DifferencePathCompletion {
+        val accounting = stop.accounting
+        val originVal = exactPotVal[origin]
+        val originEps = potEps[origin]
+        var maxLimitVal = BigFraction.ZERO
+        var maxLimitEps = 0L
+        var unbounded = false
+        for (i in 0 until openEdges.size) {
+            accounting?.charge(1)
+            if (stop()) return DifferencePathCompletion.Abandoned
+            val edge = openEdges[i]
+            val u = source[edge]
+            val edgeEps = if (strict[edge]) -1L else 0L
+            val w = exactWeights[edge]
+            accounting?.charge(exactWorkUnits(exactPotVal[u], w) + exactWorkUnits(w, originVal))
+            val gammaVal = exactPotVal[u] + w - originVal
+            val gammaEps = computeLongReduced(potEps[u], edgeEps, originEps)
+            if (gammaEps == null) {
+                unbounded = true
+                violatedEdges.add(edge)
+                bucketNeeded.add(u)
+            } else if (isNegativeInfExact(gammaVal, gammaEps)) {
+                violatedEdges.add(edge)
+                bucketNeeded.add(u)
+                if (!unbounded) {
+                    val limVal = gammaVal.negated()
+                    val limEps = subExactOrNull(0L, gammaEps)
+                    if (limEps == null) {
+                        unbounded = true
+                    } else if (compareInfExact(limVal, limEps, maxLimitVal, maxLimitEps) > 0) {
+                        maxLimitVal = limVal
+                        maxLimitEps = limEps
+                    }
+                }
+            }
+        }
+        if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined
+        return shortestPathsExact(origin, bucketNeeded, unbounded, maxLimitVal, maxLimitEps, queryScratch, stop)
+    }
+
+    @Suppress("ReturnCount", "LongParameterList")
     private fun shortestPathsLong(
         origin: Int,
         needed: IntIndexedCollection,
+        unbounded: Boolean,
+        maxLimitVal: Long,
+        maxLimitEps: Long,
         queryScratch: RealDifferencePathScratch,
         stop: ExecutionControl,
     ): DifferencePathCompletion {
@@ -631,9 +836,11 @@ internal class RealDifferenceEngine private constructor(
                         ?: return DifferencePathCompletion.Declined
                     val candEps = addExactOrNull(queryScratch.longDistEps[x], redEps)
                         ?: return DifferencePathCompletion.Declined
-                    if (!queryScratch.reached(y) ||
-                        compareInfLong(candVal, candEps, queryScratch.longDistVal[y], queryScratch.longDistEps[y]) < 0
-                    ) {
+                    val withinLimit = unbounded || compareInfLong(candVal, candEps, maxLimitVal, maxLimitEps) < 0
+                    val improves = withinLimit && (!queryScratch.reached(y) || compareInfLong(
+                        candVal, candEps, queryScratch.longDistVal[y], queryScratch.longDistEps[y],
+                    ) < 0)
+                    if (improves) {
                         queryScratch.reach(y)
                         queryScratch.longDistVal[y] = candVal
                         queryScratch.longDistEps[y] = candEps
@@ -649,10 +856,13 @@ internal class RealDifferenceEngine private constructor(
         return result
     }
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongParameterList")
     private fun shortestPathsExact(
         origin: Int,
         needed: IntIndexedCollection,
+        unbounded: Boolean,
+        maxLimitVal: BigFraction,
+        maxLimitEps: Long,
         queryScratch: RealDifferencePathScratch,
         stop: ExecutionControl,
     ): DifferencePathCompletion {
@@ -680,9 +890,10 @@ internal class RealDifferenceEngine private constructor(
                         ?: return DifferencePathCompletion.Declined
                     accounting?.charge(exactWorkUnits(queryScratch.exactDistVal[x], redVal))
                     val candVal = queryScratch.exactDistVal[x] + redVal
-                    val improves = !queryScratch.reached(y) || compareInfExact(
+                    val withinLimit = unbounded || compareInfExact(candVal, candEps, maxLimitVal, maxLimitEps) < 0
+                    val improves = withinLimit && (!queryScratch.reached(y) || compareInfExact(
                         candVal, candEps, queryScratch.exactDistVal[y], queryScratch.exactDistEps[y],
-                    ) < 0
+                    ) < 0)
                     if (improves) {
                         queryScratch.reach(y)
                         queryScratch.exactDistVal[y] = candVal
@@ -708,34 +919,35 @@ internal class RealDifferenceEngine private constructor(
     ): Boolean {
         val node = source[edge]
         val edgeEps = if (strict[edge]) -1L else 0L
-        return if (!queryScratch.exactMode && useLong) {
+        if (!queryScratch.exactMode && useLong) {
             val weights = checkNotNull(longWeights)
-            val offsetVal = subExactOrNull(queryScratch.longDistVal[node], potVal[origin]) ?: return false
-            val distVal = addExactOrNull(offsetVal, potVal[node]) ?: return false
-            val cycleVal = addExactOrNull(distVal, weights[edge]) ?: return false
-            val offsetEps = subExactOrNull(queryScratch.longDistEps[node], potEps[origin]) ?: return false
-            val distEps = addExactOrNull(offsetEps, potEps[node]) ?: return false
-            val cycleEps = addExactOrNull(distEps, edgeEps) ?: return false
-            isNegativeInfLong(cycleVal, cycleEps)
-        } else {
-            val originPot = if (useLong) BigFraction.of(potVal[origin], scaleDen) else exactPotVal[origin]
-            val nodePot = if (useLong) BigFraction.of(potVal[node], scaleDen) else exactPotVal[node]
-            val distVal = if (queryScratch.exactMode) {
-                queryScratch.exactDistVal[node] - originPot + nodePot
-            } else {
-                BigFraction.of(queryScratch.longDistVal[node], scaleDen) - originPot + nodePot
+            val gammaVal = computeLongReduced(potVal[node], weights[edge], potVal[origin])
+            val gammaEps = computeLongReduced(potEps[node], edgeEps, potEps[origin])
+            if (gammaVal != null && gammaEps != null) {
+                val cycleVal = addExactOrNull(queryScratch.longDistVal[node], gammaVal)
+                val cycleEps = addExactOrNull(queryScratch.longDistEps[node], gammaEps)
+                if (cycleVal != null && cycleEps != null) {
+                    return isNegativeInfLong(cycleVal, cycleEps)
+                }
             }
-            val distEps = if (queryScratch.exactMode) {
-                val off = subExactOrNull(queryScratch.exactDistEps[node], potEps[origin]) ?: return false
-                addExactOrNull(off, potEps[node]) ?: return false
-            } else {
-                val off = subExactOrNull(queryScratch.longDistEps[node], potEps[origin]) ?: return false
-                addExactOrNull(off, potEps[node]) ?: return false
-            }
-            val cycleEps = addExactOrNull(distEps, edgeEps) ?: return false
-            stop.charge(exactWorkUnits(distVal, exactWeights[edge]))
-            isNegativeInfExact(distVal + exactWeights[edge], cycleEps)
         }
+        val originPot = if (useLong) BigFraction.of(potVal[origin], scaleDen) else exactPotVal[origin]
+        val nodePot = if (useLong) BigFraction.of(potVal[node], scaleDen) else exactPotVal[node]
+        val distVal = if (queryScratch.exactMode) {
+            queryScratch.exactDistVal[node] - originPot + nodePot
+        } else {
+            BigFraction.of(queryScratch.longDistVal[node], scaleDen) - originPot + nodePot
+        }
+        val distEps = if (queryScratch.exactMode) {
+            val off = subExactOrNull(queryScratch.exactDistEps[node], potEps[origin]) ?: return false
+            addExactOrNull(off, potEps[node]) ?: return false
+        } else {
+            val off = subExactOrNull(queryScratch.longDistEps[node], potEps[origin]) ?: return false
+            addExactOrNull(off, potEps[node]) ?: return false
+        }
+        val cycleEps = addExactOrNull(distEps, edgeEps) ?: return false
+        stop.charge(exactWorkUnits(distVal, exactWeights[edge]))
+        return isNegativeInfExact(distVal + exactWeights[edge], cycleEps)
     }
 
     @Suppress("ReturnCount")
@@ -911,6 +1123,7 @@ internal class RealDifferenceEngine private constructor(
     private fun linkActive(edge: Int, level: Int) {
         val u = source[edge]
         active[edge] = true
+        sccValid = false
         val oldHead = activeHead[u]
         activeNext[edge] = oldHead
         activePrev[edge] = -1
@@ -929,10 +1142,13 @@ internal class RealDifferenceEngine private constructor(
         activePrev[edge] = -1
         activeNext[edge] = -1
         active[edge] = false
+        sccValid = false
     }
 
     internal companion object {
         private val EMPTY_ENDPOINTS = IntArrayList()
+        private val EMPTY_INT_ARRAY = IntArray(0)
+        private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)
 
         fun create(
             fragment: RealDifferenceFragment,

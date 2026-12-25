@@ -33,6 +33,7 @@ internal class RealDifferencePropagation private constructor(
 ) {
     private var alwaysActivated = false
     private var processedTrailPos = 0
+    private var activeDiseqChecked = false
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private val conflictSeen = IntHashSet()
@@ -45,6 +46,7 @@ internal class RealDifferencePropagation private constructor(
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
         }
         if (processedTrailPos > newBoolTrailSize) processedTrailPos = newBoolTrailSize
+        activeDiseqChecked = false
         guards?.retract()
     }
 
@@ -82,6 +84,7 @@ internal class RealDifferencePropagation private constructor(
         }
         if (forcePoll()) return ComponentResult.Indeterminate
         var changed = false
+        var diseqAdded = false
         if (!alwaysActivated) {
             for (edge in alwaysEdges) {
                 localStop.charge(1)
@@ -99,6 +102,7 @@ internal class RealDifferencePropagation private constructor(
             for (d in alwaysDisequalities) {
                 activeDiseq.add(d)
                 activeDiseqLevels.add(0)
+                diseqAdded = true
             }
             alwaysActivated = true
             changed = true
@@ -131,13 +135,16 @@ internal class RealDifferencePropagation private constructor(
                 for (pos in dFrom until dTo) {
                     activeDiseq.add(guardDiseq[pos])
                     activeDiseqLevels.add(level)
+                    diseqAdded = true
                 }
             }
             processedTrailPos++
         }
-        if (!activeDiseq.isEmpty()) {
+        if (changed || diseqAdded) activeDiseqChecked = false
+        if (!activeDiseq.isEmpty() && !activeDiseqChecked) {
             val diseqConflict = checkActiveDisequalities(localStop, ::forcePoll)
             if (diseqConflict != null) return diseqConflict
+            activeDiseqChecked = true
         }
         if (forcePoll()) return ComponentResult.Indeterminate
         return if (imply == null) {
@@ -152,12 +159,14 @@ internal class RealDifferencePropagation private constructor(
         stop: ExecutionControl,
         forcePoll: () -> Boolean,
     ): ComponentResult? {
+        if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
         for (i in 0 until activeDiseq.size) {
             stop.charge(1)
             if (stop()) return ComponentResult.Indeterminate
             val dIdx = activeDiseq[i]
             val s = diseqSource[dIdx]
             val t = diseqTarget[dIdx]
+            if (!engine.sameZeroReducedScc(s, t)) continue
             val disequality = fragment.disequalities[dIdx]
             if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(dIdx))) continue
             val pathBack = engine.zeroReducedPath(t, s, stop)

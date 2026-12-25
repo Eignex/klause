@@ -26,19 +26,23 @@ internal class RealDifferenceGuards private constructor(
     private val diseqScaledBounds: LongArray?,
     private val bucketStart: IntArray,
     private val bucketEdge: IntArray,
+    private val bucketGuard: IntArray,
     private val guardedDisequalities: IntArray,
 ) {
-    private val needed = IntArrayList()
+    private val openEdges = IntArrayList()
+    private val violatedEdges = IntArrayList()
     private val scratch = RealDifferencePathScratch(base.numNodes)
     private val reasonSeen = IntHashSet()
     private val reasonLits = IntArrayList()
     private var cursor = 0
     private var sweptSinceChange = 0
+    private var diseqSwept = false
     private var reset = true
 
     fun retract() {
         reset = true
         sweptSinceChange = 0
+        diseqSwept = false
         scratch.completion = DifferencePathCompletion.Declined
     }
 
@@ -80,6 +84,7 @@ internal class RealDifferenceGuards private constructor(
         }
         if (changed || reset) {
             sweptSinceChange = 0
+            diseqSwept = false
             reset = false
         }
         scratch.completion = DifferencePathCompletion.Declined
@@ -107,31 +112,32 @@ internal class RealDifferenceGuards private constructor(
             val first = bucketStart[origin]
             val end = bucketStart[origin + 1]
             if (first == end) continue
-            stop.charge((end - first) * 2L)
-            if (forcePoll()) return ComponentResult.Indeterminate
-            needed.clear()
-            var open = false
+            openEdges.clear()
             for (visit in first until end) {
                 stop.charge(1)
                 if (stop()) return ComponentResult.Indeterminate
-                val edge = bucketEdge[visit]
-                needed.add(engine.source[edge])
-                if (context.boolValue(Lit.variable(base.edges[edge].guard)) == null) open = true
+                if (context.boolValue(Lit.variable(bucketGuard[visit])) == null) {
+                    openEdges.add(bucketEdge[visit])
+                }
             }
-            if (!open) continue
+            if (openEdges.isEmpty()) continue
+            val completion = engine.shortestPathsForOpenBucket(origin, openEdges, violatedEdges, scratch, stop)
+            if (violatedEdges.isEmpty()) {
+                if (completion == DifferencePathCompletion.Abandoned || stop()) return ComponentResult.Indeterminate
+                continue
+            }
             heads++
-            if (forcePoll()) return ComponentResult.Indeterminate
-            val completion = engine.shortestPaths(origin, needed, scratch, stop)
             if (forcePoll()) return ComponentResult.Indeterminate
             when (completion) {
                 DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
                 DifferencePathCompletion.Declined -> continue
                 DifferencePathCompletion.Completed -> Unit
             }
-            for (visit in first until end) {
+            var impliedAny = false
+            for (i in 0 until violatedEdges.size) {
                 stop.charge(1)
                 if (stop()) return ComponentResult.Indeterminate
-                val edge = bucketEdge[visit]
+                val edge = violatedEdges[i]
                 val guard = base.edges[edge].guard
                 val src = engine.source[edge]
                 if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) continue
@@ -143,12 +149,19 @@ internal class RealDifferenceGuards private constructor(
                 val reason = edgeReason(edge, path, context, stop, forcePoll)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
                 if (forcePoll()) return ComponentResult.Indeterminate
-                reset = true
+                val outcome = imply(Lit.negate(guard), reason)
+                if (outcome !is ComponentResult.Consistent) {
+                    scratch.completion = DifferencePathCompletion.Declined
+                    return outcome
+                }
+                impliedAny = true
+            }
+            if (impliedAny) {
                 scratch.completion = DifferencePathCompletion.Declined
-                return imply(Lit.negate(guard), reason)
+                return ComponentResult.Consistent
             }
         }
-        if (guardedDisequalities.isNotEmpty()) {
+        if (guardedDisequalities.isNotEmpty() && !diseqSwept) {
             val diseqResult = sweepDisequalities(context, stop, forcePoll, imply)
             if (diseqResult != null) return diseqResult
         }
@@ -161,6 +174,8 @@ internal class RealDifferenceGuards private constructor(
         forcePoll: () -> Boolean,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult? {
+        if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
+        var impliedAny = false
         for (idx in guardedDisequalities) {
             stop.charge(1)
             if (stop()) return ComponentResult.Indeterminate
@@ -169,6 +184,7 @@ internal class RealDifferenceGuards private constructor(
             if (context.boolValue(Lit.variable(guard)) != null) continue
             val s = diseqSource[idx]
             val t = diseqTarget[idx]
+            if (!engine.sameZeroReducedScc(s, t)) continue
             if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(idx))) continue
             val pathBack = engine.zeroReducedPath(t, s, stop)
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
@@ -177,9 +193,17 @@ internal class RealDifferenceGuards private constructor(
             val reason = disequalityReason(guard, pathBack, pathForward, context, stop, forcePoll)
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
             if (forcePoll()) return ComponentResult.Indeterminate
-            reset = true
+            val outcome = imply(Lit.negate(guard), reason)
+            if (outcome !is ComponentResult.Consistent) {
+                scratch.completion = DifferencePathCompletion.Declined
+                return outcome
+            }
+            impliedAny = true
+        }
+        diseqSwept = true
+        if (impliedAny) {
             scratch.completion = DifferencePathCompletion.Declined
-            return imply(Lit.negate(guard), reason)
+            return ComponentResult.Consistent
         }
         return null
     }
@@ -291,12 +315,16 @@ internal class RealDifferenceGuards private constructor(
                 bucketStart[node] += bucketStart[node - 1]
             }
             val bucketEdge = IntArray(guardedEdges)
+            val bucketGuard = IntArray(guardedEdges)
             val incoming = bucketStart.copyOf()
             for (edgeIndex in base.edges.indices) {
                 stop.charge(1)
                 if (stop()) return null
-                if (base.edges[edgeIndex].guard != RealDifferenceEdge.ALWAYS) {
-                    bucketEdge[incoming[engine.target[edgeIndex]]++] = edgeIndex
+                val guard = base.edges[edgeIndex].guard
+                if (guard != RealDifferenceEdge.ALWAYS) {
+                    val slot = incoming[engine.target[edgeIndex]]++
+                    bucketEdge[slot] = edgeIndex
+                    bucketGuard[slot] = guard
                 }
             }
             val prepared = RealDifferenceGuards(
@@ -307,6 +335,7 @@ internal class RealDifferenceGuards private constructor(
                 diseqScaledBounds = scale?.disequalityBounds,
                 bucketStart = bucketStart,
                 bucketEdge = bucketEdge,
+                bucketGuard = bucketGuard,
                 guardedDisequalities = guardedDiseqList.toIntArray(),
             )
             return if (stop()) null else prepared

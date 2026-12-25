@@ -2547,6 +2547,7 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Infeasible(result.explanation)
             observeCompleteStage("REAL_DIFFERENCE_CONFLICT")
         }
+        if (implied) observeCompleteStage("REAL_DIFFERENCE_DEDUCTION")
         if (result !is ComponentResult.Consistent || implied) return result
         if (partial) {
             dirty = false
