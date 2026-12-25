@@ -37,11 +37,9 @@ internal data class LuBuildReport(
     val proposedOrder: Boolean,
     val reusedOrder: Boolean,
     val fallback: Boolean,
-    val proposedRejection: LuBuildRejection?,
     val proposedWork: LuBuildWork?,
     val selectedWork: LuBuildWork,
     val dense: Boolean = false,
-    val denseRejection: LuBuildRejection? = null,
     val denseRejectedWork: LuBuildWork? = null,
     val selectionUnits: Long = 0,
 ) {
@@ -131,38 +129,17 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         if (proposal != null) {
             val proposed = attempt(proposal)
             if (proposed is LuAttemptResult.Built) {
-                return proposed.result(
-                    LuBuildReport(true, true, false, null, null, proposed.work),
-                )
+                return proposed.result(LuBuildReport(true, true, false, null, proposed.work))
             }
-            val rejected = proposed as LuAttemptResult.Rejected
             val fallback = attempt(null)
-            return fallback.result(
-                LuBuildReport(
-                    true,
-                    false,
-                    true,
-                    rejected.reason,
-                    rejected.work,
-                    fallback.work,
-                ),
-            )
+            return fallback.result(LuBuildReport(true, false, true, proposed.work, fallback.work))
         }
         if (proposedOrder != null) {
             val fallback = attempt(null)
-            return fallback.result(
-                LuBuildReport(
-                    true,
-                    false,
-                    true,
-                    LuBuildRejection.NO_USABLE_PIVOT,
-                    EMPTY_LU_BUILD_WORK,
-                    fallback.work,
-                ),
-            )
+            return fallback.result(LuBuildReport(true, false, true, EMPTY_LU_BUILD_WORK, fallback.work))
         }
         val fresh = attempt(null)
-        return fresh.result(LuBuildReport(false, false, false, null, null, fresh.work))
+        return fresh.result(LuBuildReport(false, false, false, null, fresh.work))
     }
 
     private fun buildDiagonal(columns: IntArray, units: IntArray, tolerance: Double): LuBuildResult.Built? {
@@ -198,7 +175,7 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         val symbolic = SymbolicLu(rowOrder, IntArray(n) { it })
         val factors = LuFactors(columns, units, symbolic, lower, upper, lower, upper)
         val work = LuBuildWork(n, n, n, 0, n.toLong(), 0, 0, 0, n)
-        return LuBuildResult.Built(factors, work, LuBuildReport(false, false, false, null, null, work))
+        return LuBuildResult.Built(factors, work, LuBuildReport(false, false, false, null, work))
     }
 }
 

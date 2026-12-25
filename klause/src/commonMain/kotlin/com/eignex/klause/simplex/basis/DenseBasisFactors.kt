@@ -149,7 +149,7 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
         inputEntries, pivots, 0, n, candidates, 0, updates, 0, entries, visits,
     )
 
-    private fun report(work: LuBuildWork) = LuBuildReport(false, false, false, null, null, work, dense = true)
+    private fun report(work: LuBuildWork) = LuBuildReport(false, false, false, null, work, dense = true)
 
     private fun rejected(reason: LuBuildRejection): LuBuildResult {
         val work = work()

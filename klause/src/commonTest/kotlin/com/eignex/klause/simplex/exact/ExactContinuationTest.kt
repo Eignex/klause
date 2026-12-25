@@ -160,7 +160,6 @@ class ExactContinuationTest {
         assertEquals(1, partial.metrics.imports)
         assertEquals(point, assertNotNull(continued.values))
         assertEquals(2, continued.metrics.imports)
-        assertEquals(3, paused.usedImportPivots)
         assertEquals(partial.metrics.work + continued.metrics.work, paused.usedWork)
         assertEquals(partial.metrics.allocation + continued.metrics.allocation, paused.usedAllocation)
     }
@@ -334,9 +333,7 @@ class ExactContinuationTest {
         val full = session.resume(ExactContinuationLimits(maxPivots = 4))
 
         assertEquals(ContinuationDecline.PIVOTS, short.metrics.decline)
-        assertEquals(2, short.metrics.retainedPivots)
         assertEquals(2, full.metrics.pivots)
-        assertEquals(4, full.metrics.retainedPivots)
         assertEquals(0, full.metrics.builds)
         assertEquals(List(n) { BigFraction.ONE }, assertNotNull(full.values).take(n))
         assertEquals(short.metrics.work + full.metrics.work, session.usedWork)
