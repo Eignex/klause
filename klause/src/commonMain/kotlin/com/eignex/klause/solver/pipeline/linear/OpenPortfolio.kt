@@ -391,7 +391,7 @@ internal class OpenPortfolio(
         invocation: () -> EngineInvocation?,
     ): ResumableSolve = object : ResumableSolve {
         private val search = ResumableOpenTheory(
-            OpenTheoryPipeline.engineFor(request), params,
+            OpenTheoryPipeline.engineFor(request, lpEngineTuning), params,
             automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
                 params.openLinearIncremental && params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
