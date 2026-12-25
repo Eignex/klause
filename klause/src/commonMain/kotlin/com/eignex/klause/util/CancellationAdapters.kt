@@ -39,3 +39,26 @@ internal fun ExecutionControl.counting(record: (Long) -> Unit): ExecutionControl
         }
     }
 }
+
+// Reports the charged units and those settled by admitted work to record. The result is never work-scheduled.
+internal fun ExecutionControl.countingAdmitted(record: (Long) -> Unit): ExecutionControl {
+    val containing = this
+    return object : ExecutionControl() {
+        override fun isCancelled(): Boolean = containing()
+        override fun deadline() = containing.deadline()
+        override val accounting: WorkMeter = WorkMeter { units ->
+            record(units)
+            containing.charge(units)
+        }
+        override val admission get() = containing.admission?.let { parent ->
+            object : ArithmeticWorkSource {
+                override val quotaOwner get() = parent.quotaOwner
+                override val quotaRemaining get() = parent.quotaRemaining
+                override val quotaAvailable get() = parent.quotaAvailable
+                override val metered get() = parent.metered
+                override val exhausted get() = parent.exhausted
+                override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), parent) { record(it.toLong()) }
+            }
+        }
+    }
+}
