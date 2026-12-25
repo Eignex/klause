@@ -328,7 +328,13 @@ internal object AffineSingletons {
             if (invalidPartner) continue
             val constTerm = row.lower / cx
             val isAlias = termVars.size == 1 && termCoeffs[0] == 1L && constTerm == 0L
-            if (isAlias && state.aliasOverflowsLong(di, x, termVars[0], scan)) continue
+            if (isAlias && (
+                    state.aliasOverflowsLong(di, x, termVars[0], scan) ||
+                        !state.aliasPreservesTolerance(di, x, termVars[0], scan)
+                    )
+            ) {
+                continue
+            }
             if (!isAlias) {
                 if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
                 if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > tuning.affineWideFillIn) continue

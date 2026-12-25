@@ -17,6 +17,9 @@ import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -24,8 +27,12 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.PreparedSource
+import com.eignex.klause.presolve.retainedCoordinates
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -45,6 +52,8 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.finiteFactorPeer
+import com.eignex.klause.solver.plan.hasFinitePeer
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -60,7 +69,9 @@ import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.exp
@@ -71,6 +82,7 @@ import kotlin.math.nextUp
 internal fun executeNumericalPolynomial(
     invocation: PreparedSourceInvocation,
     polynomial: PolynomialTheoryRequest,
+    prepared: PreparedSource,
     params: PolynomialTheoryParams,
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
@@ -82,6 +94,7 @@ internal fun executeNumericalPolynomial(
     ) return NumericalPolynomialResult.Unsupported
 
     val model = polynomial.resolvedModel()
+    require(prepared.source === model.source) { "prepared numerical polynomial must match the resolved source" }
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
     val budget = nodeBudget ?: backtrack.nodeBudget
     val native = QuadraticNativeScope(params, concurrent = false)
@@ -89,7 +102,7 @@ internal fun executeNumericalPolynomial(
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
-        model, sink, params, native, publication, bnbTuning)
+        model, prepared, sink, params, native, publication, bnbTuning)
     return publication.execute {
         val spent = try {
             numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
@@ -112,12 +125,14 @@ private class NumericalPolynomialExecution(
     private val budget: NodeBudget?,
     private val stop: ExecutionControl,
     private val model: SharedPolynomialModel,
+    private val prepared: PreparedSource,
     private val sink: SolveStatsSink,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
+    private val reducedSource = prepared.problem
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
     private val costs = objective?.realCoefficientValues?.let { values ->
         DoubleArray(values.size) { sign * values[it] }
@@ -151,16 +166,53 @@ private class NumericalPolynomialExecution(
     private var checkedSourcePoint: LinearSourceWitness? = null
     private var closedBound = Double.POSITIVE_INFINITY
 
+    private fun reconstruct(sample: Sample): Sample? {
+        if (!prepared.changed) return sample
+        return try {
+            prepared.mapping.reconstructFrom(reducedSource, sample)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
     fun traverse(backtrack: BacktrackParams): Boolean {
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
-        val selected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
-        val baked = selected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
-        val discrete = model.finitePointCheck(selected, stop)
+        val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
+        val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
+        val needsReducedBake = prepared.changed || (relaxesDiscreteRows && model.finite.factors.any {
+            it is Linear && linearAdmitsIntegerSlack(it, absoluteFeasibility, relativeFeasibility)
+        })
+        val baked = if (!needsReducedBake) {
+            originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
+        } else {
+            val providers = invocation.preparedPlan?.factorProjections?.providers ?: FactorProjectionProviders.Default
+            val reducedProjections = providers.prepare(reducedSource)
+            val view = quadraticSource?.view
+            val sourceIds = prepared.sourceFactorIds
+            val finiteIndices = reducedSource.factors.indices.filter { idx ->
+                if (!reducedProjections.hasFinitePeer(idx)) return@filter false
+                val factor = reducedSource.factors[idx]
+                if (!relaxesDiscreteRows || factor !is Linear) return@filter true
+                val origIdx = if (sourceIds != null) sourceIds[idx] else if (!prepared.changed) idx else -1
+                if (view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0) return@filter true
+                !linearAdmitsIntegerSlack(factor, absoluteFeasibility, relativeFeasibility)
+            }
+            val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
+            reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
+        }
+        val discrete = if (relaxesDiscreteRows) null else model.finitePointCheck(originalSelected, stop)
+        val reducedObjective = if (objective != null && objective.boolWeightValues.size < reducedSource.numBoolVars) {
+            objective.copy(boolWeights = objective.boolWeightValues.copyOf(reducedSource.numBoolVars))
+        } else {
+            objective
+        }
+        val hasRebuilds = prepared.changed && !prepared.rebuild.isEmpty
+        val retained = if (hasRebuilds) prepared.mapping.retainedCoordinates(stop) else null
         // Primary path: shared spatial branch-and-bound in BnbEngine (interleaves real-bound splits
         // with Boolean/integer splits without waiting for finite coordinates to be pinned).
         when (val built = SpatialBnbGraphBuilder.build(
-            problem = model.source,
-            objective = objective,
+            problem = reducedSource,
+            objective = reducedObjective,
             maximize = invocation.maximizeSourceObjective,
             assumptions = backtrack.assumptions,
             view = quadraticSource?.view,
@@ -168,6 +220,9 @@ private class NumericalPolynomialExecution(
             functionReals = quadraticSource?.functionReals,
             stop = stop,
             toleranceSource = factorQuadratic?.original ?: model.source,
+            sourceFactorIds = prepared.sourceFactorIds,
+            retainedCoordinates = retained,
+            hasCoordinateRebuilds = hasRebuilds,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {
@@ -186,15 +241,23 @@ private class NumericalPolynomialExecution(
                     tuning = bnbTuning,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
-                    val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
-                        is Verification.Accepted -> Unit
-                        is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
-                            SpatialWitnessOutcome.Refuted
-                        } else {
-                            SpatialWitnessOutcome.Rejected
+                    val rawSample = build.toSample(point)
+                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    val sample = reconstruct(rawSample)
+                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    if (discrete != null) {
+                        when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
+                            is Verification.Accepted -> Unit
+                            is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
+                                SpatialWitnessOutcome.Refuted
+                            } else {
+                                SpatialWitnessOutcome.Rejected
+                            }
+                            is Verification.Indeterminate ->
+                                return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                         }
-                        is Verification.Indeterminate -> return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    } else if (!assumptionsAdmit(backtrack.assumptions, sample)) {
+                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
                     val before = incumbent
@@ -221,7 +284,7 @@ private class NumericalPolynomialExecution(
                 } else null
                 val rayChecker = logisticRecession?.let { plan ->
                     { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
-                        val leaf = build.toSample(primal)
+                        val leaf = build.toSample(primal)?.let(::reconstruct)
                         if (leaf != null) {
                             val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
                             val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
@@ -232,13 +295,14 @@ private class NumericalPolynomialExecution(
                     }
                 } ?: factorRays?.let { directions ->
                     { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
-                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)?.let(::reconstruct)
                         val anchor = if (raw != null && factorQuadratic != null) {
                             factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                         } else raw
                         if (anchor != null && directions.admits(anchor) &&
-                            discrete.check(Candidate(anchor, Unit), checkStop, backtrack.assumptions)
-                                is Verification.Accepted &&
+                            (discrete == null || discrete.check(Candidate(anchor, Unit), checkStop,
+                                backtrack.assumptions) is Verification.Accepted) &&
+                            (discrete != null || assumptionsAdmit(backtrack.assumptions, anchor)) &&
                             considerFactorRay(anchor, directions, checkStop)
                         ) {
                             unboundedFactor
@@ -290,12 +354,17 @@ private class NumericalPolynomialExecution(
         val point = DoubleArray(columns.size)
         val direction = DoubleArray(columns.size)
         for ((column, term) in columns.withIndex()) {
-            if (Term.isReal(term)) {
-                val id = Term.realVar(term)
-                point[column] = rayPoint[id]
-                direction[column] = rayDir[id]
-            } else {
-                point[column] = leaf.intValue(Term.intVar(term)).toDouble()
+            when {
+                Term.isReal(term) -> {
+                    val id = Term.realVar(term)
+                    point[column] = rayPoint[id]
+                    direction[column] = rayDir[id]
+                }
+                Term.isInt(term) -> point[column] = leaf.intValue(Term.intVar(term)).toDouble()
+                else -> {
+                    val lit = Term.lit(term)
+                    point[column] = if (Lit.evaluate(lit, leaf.boolValue(Lit.variable(lit)))) 1.0 else 0.0
+                }
             }
         }
         fun candidate(anchor: DoubleArray): Sample {
@@ -570,6 +639,33 @@ private class NumericalPolynomialExecution(
             nonrationalGapBound = nonrationalBound,
         )))
     }
+}
+
+private fun linearAdmitsIntegerSlack(factor: Linear, absTol: Double, relTol: Double): Boolean {
+    if (absTol >= 0.5 || relTol > 0.0) return true
+    val storage = factor.storage as? LinearStorage.Int64 ?: return true
+    if (storage.lowerDivisor != BIG_ONE || storage.upperDivisor != BIG_ONE) return true
+    var maxAbs = NO_SCALING_MAX_MAGNITUDE
+    for (k in 0 until storage.coefficients.size) {
+        val a = abs(storage.coefficients.at(k).toDouble())
+        if (a > maxAbs) maxAbs = a
+    }
+    return absTol * (2.0 * maxAbs) >= 0.5
+}
+
+private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean {
+    for (i in assumptions.boolKeys.indices) {
+        if (sample.boolValue(assumptions.boolKeys[i]) != assumptions.boolValues[i]) return false
+    }
+    for (i in assumptions.intKeys.indices) {
+        if (sample.intValue(assumptions.intKeys[i]) != assumptions.intValues[i]) return false
+    }
+    if (!assumptions.deductions.isEmpty) {
+        for (i in 0 until sample.numIntVars) {
+            if (!assumptions.deductions.admitsInt(i, sample.intValue(i))) return false
+        }
+    }
+    return true
 }
 
 private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Boolean): Double {

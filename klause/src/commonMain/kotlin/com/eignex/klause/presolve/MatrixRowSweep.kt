@@ -412,7 +412,7 @@ internal object MatrixRowSweep {
                 }
             }
             if (hasReal) continue
-            if (columns.toleranceAdmitsIntegers()) continue
+            if (columns.rowAdmitsIntegerSlack(constants.coeffs)) continue
             if (options.strengthenCoefficients && row.relation == LinearOp.EQ) {
                 val g = PresolveShared.gcdOf(constants.coeffs)
                 if (equalityIsIndivisible(constants.bound, g)) {
@@ -567,7 +567,7 @@ internal object MatrixRowSweep {
         return if (upperHolds && lowerHolds) RowOutcome.Keep(outRow) else RowOutcome.Infeasible
     }
 
-    // Whether the source tolerance can admit an integer point that an integral row refuses.
+    // Whether the source tolerance alone (without row equilibration) admits non-exact integers.
     private fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
         semantics.relaxesRows(0) && (absTolerance >= 0.5 || relTolerance > 0.0)
 
@@ -1020,7 +1020,11 @@ internal object MatrixRowSweep {
         if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return RowOutcome.Keep(row)
         if (columns.toleranceAdmitsIntegers()) return RowOutcome.Keep(row)
         return when (row) {
-            is MatrixRow.LongRow -> strengthenLongRow(matrix, row, scan)
+            is MatrixRow.LongRow -> if (columns.rowAdmitsIntegerSlack(row.coeffs)) {
+                RowOutcome.Keep(row)
+            } else {
+                strengthenLongRow(matrix, row, scan)
+            }
             is MatrixRow.WideRow ->
                 if (columns.semantics.relaxesRows(0)) RowOutcome.Keep(row) else strengthenWideRow(row, scan)
             is MatrixRow.DoubleRow -> RowOutcome.Keep(row)
@@ -1210,7 +1214,7 @@ internal object MatrixRowSweep {
         if (!row.hasLower || !row.hasUpper || row.lower != row.upper) return true
         if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return true
         val columns = matrix.columns
-        if (columns.toleranceAdmitsIntegers()) return true
+        if (columns.rowAdmitsIntegerSlack(row.coeffs)) return true
         val b = row.lower
         val n = row.size
         if (n < 2 || !fitsHalfLong(b)) return true

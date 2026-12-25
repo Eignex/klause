@@ -5,7 +5,12 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.SourceAnalyticFunction
+import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
@@ -19,10 +24,14 @@ import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -39,7 +48,10 @@ internal sealed class PolynomialRouteExecution(val preparationStats: PresolveSta
     class Optimization(val execution: QuadraticOptimizationExecution, preparationStats: PresolveStats?) :
         PolynomialRouteExecution(preparationStats)
 
-    class NumericalOptimization(val execution: OpenTheoryExecution.Optimize) : PolynomialRouteExecution(null)
+    class NumericalOptimization(
+        val execution: OpenTheoryExecution.Optimize,
+        preparationStats: PresolveStats? = null,
+    ) : PolynomialRouteExecution(preparationStats)
 }
 
 internal fun executePolynomialRoute(
@@ -62,15 +74,40 @@ internal fun executePolynomialRoute(
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
+        val objective = invocation.workingLinearObjective
+        if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
+            (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
+        ) {
+            return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
+        }
+        val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
+        val hasAssumptions = !backtrack.assumptions.isEmpty || !backtrack.assumptions.deductions.isEmpty
+        val prepared = if (!hasAssumptions) {
+            val protection = objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+            original.prepareSource(
+                presolveConfig ?: PresolveConfig.DEFAULT,
+                protection,
+                presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
+                invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
+                presolveBudget,
+                solutionSetSensitive = hasHiddenDiscreteQuadraticOperands(invocation.linearSource),
+            )
+        } else {
+            PreparedSource.unchanged(model, presolveBudget)
+        }
+        if (prepared.infeasible) return PolynomialRouteExecution.Refuted(prepared.stats)
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
-        val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onAccepted, bnbTuning)
+        val numerical = executeNumericalPolynomial(
+            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning,
+        )
+        val stats = prepared.stats
         return when (numerical) {
             NumericalPolynomialResult.Unsupported ->
-                PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
+                PolynomialRouteExecution.Declined(TerminationReason.Unsupported, stats)
             is NumericalPolynomialResult.Satisfaction ->
-                PolynomialRouteExecution.Satisfaction(numerical.execution, null)
+                PolynomialRouteExecution.Satisfaction(numerical.execution, stats)
             is NumericalPolynomialResult.Optimization ->
-                PolynomialRouteExecution.NumericalOptimization(numerical.execution)
+                PolynomialRouteExecution.NumericalOptimization(numerical.execution, stats)
         }
     }
     val source = if (invocation.canonicalPolynomial) {
@@ -120,3 +157,16 @@ internal fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation
     ).includingStop(invocation.cancellation),
     timeout = timeout.includingStop(invocation.containingDeadline(timeout)),
 )
+
+private fun hasHiddenDiscreteQuadraticOperands(source: PreparedLinearSource?): Boolean {
+    val quadratic = source?.quadratic ?: return false
+    val columns = source.view.columns
+    fun isDiscrete(column: Int): Boolean = column in columns.indices && !Term.isReal(columns[column])
+    return quadratic.functions.any { fn ->
+        isDiscrete(fn.result) || isDiscrete(fn.expected) || when (fn) {
+            is SourceAnalyticFunction -> isDiscrete(fn.input)
+            is SourceEuclideanNorm -> fn.inputs.any(::isDiscrete)
+            is SourcePolynomialFunction -> fn.input?.let(::isDiscrete) == true
+        }
+    }
+}

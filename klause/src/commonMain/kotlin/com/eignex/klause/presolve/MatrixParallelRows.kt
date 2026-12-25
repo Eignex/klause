@@ -335,9 +335,8 @@ internal class MatrixParallelRows {
         scan: PresolveScan,
     ): SlotRecord.Bucketed<*, *>? {
         val columns = matrix.columns
-        // A DoubleRow, or a relaxed real/divisor row, belongs in the max-abs floating bucket.
-        val floating = row is MatrixRow.DoubleRow ||
-            (columns.relaxesRows && (row.hasReals || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE))
+        // A DoubleRow, or any tolerance-relaxed row, belongs in the max-abs floating bucket.
+        val floating = row is MatrixRow.DoubleRow || columns.semantics.relaxesRows(row.realCount)
         return when {
             !floating && !row.hasReals ->
                 canonicalizeDiscreteIntegralRow(matrix, row, slot, discreteDroppable, scan)?.let(integralBuckets::add)

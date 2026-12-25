@@ -119,6 +119,7 @@ object PresolvePipeline {
             elapsed = mark.elapsedNow(),
             transformObjective = rewriteObjective,
             solutionCoverage = solutionCoverage,
+            sourceFactorIds = presolved.sourceFactorIds,
         )
     }
 

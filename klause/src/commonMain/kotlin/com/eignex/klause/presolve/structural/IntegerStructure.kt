@@ -36,7 +36,7 @@ internal class IntegerStructure private constructor(
             ) continue
             if (row.excluded && row.isUnconditional && row.size == 2) {
                 if (row.refs.all { matrix.columns.isIntClosed(Term.intVar(it)) }) distinct.record(row, slot)
-            } else if (matrix.numBoolVars > 0) {
+            } else if (matrix.numBoolVars > 0 && !matrix.columns.semantics.relaxesRows(0)) {
                 recordChannelOrSum(row, slot)
             }
         }

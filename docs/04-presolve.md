@@ -166,10 +166,10 @@ infeasible, and whether it is depends on which reductions run.
 The slack still matters where floating-point error enters. Bound tightening rounds outward
 and widens by the slack. Rounded decimals need more care when rows are combined: `x = 0.1`,
 `y = 0.2` and `x + y = 0.3` agree on paper and contradict each other in binary. Under a
-tolerance, the search for dependent equalities keeps exact elimination for integer rows and
-runs a floating-point elimination on rows over real variables, dropping an equality whose
-residual stays within its slack and refuting one whose residual exceeds the combined slack.
-Parallel rows are contradictory only when they cross by more than their slack.
+tolerance, the search for dependent equalities keeps exact elimination only for unrelaxed
+integer rows and runs a floating-point elimination on every tolerance-relaxed row, dropping an
+equality whose residual stays within its slack and refuting one whose residual exceeds the
+combined slack. Parallel rows are contradictory only when they cross by more than their slack.
 
 The last limit runs the other way. A row reads its slack on its own scale, so replacing it
 with a bound, or with a multiple of another row, can loosen it. The reduced model could

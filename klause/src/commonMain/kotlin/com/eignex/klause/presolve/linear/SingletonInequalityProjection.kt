@@ -9,8 +9,10 @@ import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
+import kotlin.math.abs
 
 // Fourier-Motzkin elimination of a column that occurs in exactly one linear inequality and not in the objective:
 // a*x + rest <=/>= b becomes rest <=/>= b - a*x_best with x pinned at the bound giving rest the most room.
@@ -76,6 +78,7 @@ internal object SingletonInequalityProjection {
                 val restCoeffs = LongArray(restCount)
                 var w = 0
                 var coeffFits = true
+                var maxAbsRest = 0.0
                 for (k in 0 until longRow.size) {
                     scan.charge(workWeight)
                     if (scan.poll()) {
@@ -88,6 +91,8 @@ internal object SingletonInequalityProjection {
                         coeffFits = false
                         break
                     }
+                    val ac = abs(coefficient.toDouble())
+                    if (ac > maxAbsRest) maxAbsRest = ac
                     restRefs[w] = longRow.refs[k]
                     restVars[w] = Term.intVar(longRow.refs[k])
                     restCoeffs[w] = if (relaxingSideOpen) -coefficient else coefficient
@@ -95,6 +100,11 @@ internal object SingletonInequalityProjection {
                 }
                 if (scan.stopped) break
                 if (!coeffFits) continue
+                if (!relaxingSideOpen && columns.semantics.relaxesRows(0) &&
+                    abs(a.toDouble()) > maxOf(NO_SCALING_MAX_MAGNITUDE, maxAbsRest)
+                ) {
+                    continue
+                }
 
                 val step: RebuildStep
                 if (relaxingSideOpen) {

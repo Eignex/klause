@@ -16,6 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 
 /**
@@ -552,10 +553,15 @@ object Presolver {
         cancellation()
         val infeasible = rounds.infeasible || m?.infeasible == true
         val fired = rounds.fired.ifEmpty { listOfNotNull(folded) }
+        val sourceIds = if (!infeasible && m != null && (m.modified || fired.isNotEmpty())) {
+            IntArrayList(m.liveSlotCount)
+        } else {
+            null
+        }
         val transformed = when {
             infeasible -> problem
             m == null || (!m.modified && fired.isEmpty()) -> return SourcePresolved(problem)
-            else -> checkNotNull(PresolveMatrixCodec.materialize(m))
+            else -> checkNotNull(PresolveMatrixCodec.materialize(m, outSourceFactorIds = sourceIds))
         }
         return SourcePresolved(
             transformed,
@@ -563,6 +569,7 @@ object Presolver {
             infeasible = infeasible,
             rebuild = host.composedRebuilds(),
             objective = host.ctx.linearObjective,
+            sourceFactorIds = sourceIds?.toIntArray(),
         )
     }
 

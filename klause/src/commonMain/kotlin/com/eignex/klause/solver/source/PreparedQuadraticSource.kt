@@ -31,8 +31,10 @@ internal fun prepareNumericalQuadraticSource(
     if (quadratic.isAffineMipSource) {
         return prepareLinearSource(request, source, stop, onLpStats, quadratic)
     }
-    val lowered = lowerQuadraticSource(quadratic, quadratic.working, request.source.settings, stop)
-        ?: return interrupted()
+    val lowered = lowerQuadraticSource(
+        quadratic, quadratic.working, request.source.settings, stop,
+        numerical = quadratic.semantics.relaxesFeasibility,
+    ) ?: return interrupted()
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
         SourceFunctionResult(function.result, function.expected)
     }

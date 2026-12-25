@@ -25,6 +25,7 @@ internal fun lowerQuadraticSource(
     settings: ProblemSettings,
     stop: ExecutionControl,
     allowBooleanIndicators: Boolean = true,
+    numerical: Boolean = false,
 ): LinearSourceView? {
     if (stop()) return null
     val columns = working.variableValues.toMutableList()
@@ -151,7 +152,8 @@ internal fun lowerQuadraticSource(
         working.binaryColumns, working.extensions)
     val view = lowerLinearSource(linked, settings, numerical = false, stop, allowIntegralRealBounds = false,
         projectedRealBounds = nonlinearRanges?.projected.orEmpty(), hardExtensions = hardExtensions,
-        allowBooleanIndicators = allowBooleanIndicators, sourceRowCount = working.rowValues.size) ?: return null
+        allowBooleanIndicators = allowBooleanIndicators, sourceRowCount = working.rowValues.size,
+        directRealBounds = numerical) ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
     val factors = products.map { product ->
         if (stop.stoppedAfter()) return null

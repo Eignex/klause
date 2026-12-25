@@ -14,6 +14,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
+import kotlin.math.abs
 
 internal object XorUnits {
 
@@ -185,10 +186,23 @@ internal object XorUnits {
             if (!row.isUnconditional || row.excluded || row.hasReals || row.hasBools) return true
             if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return true
             return when (row) {
-                is MatrixRow.LongRow -> !row.hasLower || !row.hasUpper || row.lower != row.upper ||
+                is MatrixRow.LongRow -> {
+                    if (!row.hasLower || !row.hasUpper || row.lower != row.upper) return true
+                    if (cols.semantics.relaxesRows(0)) {
+                        var maxAbs = 0.0
+                        for (c in row.coeffs) {
+                            val a = abs(c.toDouble())
+                            if (a > maxAbs) maxAbs = a
+                        }
+                        if (cols.absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5) return true
+                    }
                     addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
-                is MatrixRow.WideRow -> row.lower == null || row.lower != row.upper ||
-                    addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
+                }
+                is MatrixRow.WideRow -> {
+                    if (cols.semantics.relaxesRows(0)) return true
+                    row.lower == null || row.lower != row.upper ||
+                        addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
+                }
                 is MatrixRow.DoubleRow -> true
             }
         }

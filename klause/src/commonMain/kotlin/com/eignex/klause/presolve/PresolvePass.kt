@@ -83,7 +83,7 @@ internal class MatrixPassState(
                 return true
             }
             val row = m.rowOrNull(slot) ?: continue
-            if (isAffineDefinition(row)) {
+            if (isAffineDefinition(row, m.columns)) {
                 affineCursor.restoreFrom(saved)
                 return true
             }

@@ -173,6 +173,7 @@ internal class PresolveMatrix internal constructor(
     private val rows = ArrayList<MatrixRow?>()
     private val factors = ArrayList<Factor?>()
     private val origins = ArrayList<Factor?>()
+    private val sourceFactorIds = IntArrayList()
     private val tombstones = DynamicBits()
     private val impliedFlags = DynamicBits()
 
@@ -293,6 +294,9 @@ internal class PresolveMatrix internal constructor(
     fun factorOrNull(slot: Int): Factor? = if (isLive(slot)) factors[slot] else null
 
     internal fun originOrNull(slot: Int): Factor? = if (isLive(slot)) origins[slot] else null
+
+    internal fun sourceFactorId(slot: Int): Int =
+        if (slot in 0 until sourceFactorIds.size) sourceFactorIds[slot] else -1
 
     // Reads a live MatrixRow while charging work and recording a row visit on the active PresolveInvocation.
     fun readRow(slot: Int, control: ExecutionControl = ExecutionControl.Never): MatrixRow? {
@@ -433,6 +437,7 @@ internal class PresolveMatrix internal constructor(
         foldSingleVar: Boolean = true,
         markAsModified: Boolean = true,
         control: ExecutionControl = ExecutionControl.Never,
+        sourceFactorId: Int = -1,
     ): Int {
         control.charge(1L + row.size)
         var toStore = row
@@ -456,6 +461,7 @@ internal class PresolveMatrix internal constructor(
         rows.add(toStore)
         factors.add(null)
         origins.add(rowOrigin)
+        sourceFactorIds.add(sourceFactorId)
         tombstones.add(false)
         impliedFlags.add(implied)
         occurrences.indexRow(slot, toStore)
@@ -473,11 +479,13 @@ internal class PresolveMatrix internal constructor(
         implied: Boolean = false,
         markAsModified: Boolean = true,
         control: ExecutionControl = ExecutionControl.Never,
+        sourceFactorId: Int = -1,
     ): Int {
         val slot = rows.size
         rows.add(null)
         factors.add(factor)
         origins.add(null)
+        sourceFactorIds.add(sourceFactorId)
         tombstones.add(false)
         impliedFlags.add(implied)
         val indexedVars = occurrences.indexFactor(slot, factor)
@@ -624,9 +632,15 @@ internal class PresolveMatrix internal constructor(
         val lit = factor.activatorLit
         val pinned = columns.boolValueOrNull(Lit.variable(lit)) ?: return false
         val wasImplied = isImplied(slot)
+        val sourceId = sourceFactorId(slot)
         tombstone(slot, control)
         if (pinned == Lit.isPositive(lit)) {
-            addRow(PresolveMatrixCodec.rowFromLinearUnconditional(factor), implied = wasImplied, control = control)
+            addRow(
+                PresolveMatrixCodec.rowFromLinearUnconditional(factor),
+                implied = wasImplied,
+                control = control,
+                sourceFactorId = sourceId,
+            )
         }
         return true
     }
@@ -851,6 +865,7 @@ internal class PresolveMatrix internal constructor(
             factors.removeAt(factors.size - 1)
             origins.removeAt(origins.size - 1)
         }
+        sourceFactorIds.truncateTo(journal.savedSlotCount)
         tombstones.resize(journal.savedSlotCount)
         impliedFlags.resize(journal.savedSlotCount)
         while (rebuildStack.size > journal.savedRebuildSize) {

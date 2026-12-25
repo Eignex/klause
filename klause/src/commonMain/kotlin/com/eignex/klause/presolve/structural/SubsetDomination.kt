@@ -31,6 +31,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
+import kotlin.math.abs
 
 internal class SubsetDomination(
     private val visitCap: Int? = null,
@@ -272,11 +273,11 @@ internal class SubsetDomination(
             val out = ArrayList<Normal>(if (singleSide) 1 else 2)
             if (mRow.hasUpper) {
                 if (!scan.visit(1 + 4 * mRow.size)) return null
-                normalizedLongRowSide(mRow, isUpper = true, droppable = singleSide)?.let(out::add)
+                normalizedLongRowSide(mRow, matrix.columns, isUpper = true, droppable = singleSide)?.let(out::add)
             }
             if (mRow.hasLower) {
                 if (!scan.visit(1 + 4 * mRow.size)) return null
-                normalizedLongRowSide(mRow, isUpper = false, droppable = singleSide)?.let(out::add)
+                normalizedLongRowSide(mRow, matrix.columns, isUpper = false, droppable = singleSide)?.let(out::add)
             }
             return out
         }
@@ -287,18 +288,35 @@ internal class SubsetDomination(
         for (row in factor.impliedLinearRows) {
             if (row.size > widthCap) continue
             if (!scan.visit(1 + 4 * row.size)) return null
-            normalized(row, droppable)?.let(out::add)
+            normalized(row, matrix.columns, droppable)?.let(out::add)
         }
         return out
     }
 
-    private fun normalizedLongRowSide(row: MatrixRow.LongRow, isUpper: Boolean, droppable: Boolean): Normal? {
+    private fun gcdRoundingUnsafe(columns: MatrixColumns, coeffs: LongArray, gcd: Long): Boolean {
+        if (gcd <= 1L || !columns.semantics.relaxesRows(0)) return false
+        if (columns.relTolerance > 0.0 || columns.absTolerance >= 0.5) return true
+        var maxAbs = 0.0
+        for (c in coeffs) {
+            val a = abs(c.toDouble())
+            if (a > maxAbs) maxAbs = a
+        }
+        return columns.absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
+    }
+
+    private fun normalizedLongRowSide(
+        row: MatrixRow.LongRow,
+        columns: MatrixColumns,
+        isUpper: Boolean,
+        droppable: Boolean,
+    ): Normal? {
         val bound = if (isUpper) row.upper else row.lower
         if (bound == Long.MIN_VALUE) return null
         for (k in 0 until row.size) {
             if (row.coeffs[k] == Long.MIN_VALUE) return null
         }
         val gcd = maxOf(1L, PresolveShared.gcdOf(row.coeffs))
+        if (gcdRoundingUnsafe(columns, row.coeffs, gcd)) return null
         val sign = if (isUpper) 1L else -1L
         val cols = IntArray(row.size) { Term.intVar(row.refs[it]) }
         val coeffs = LongArray(row.size) { sign * (row.coeffs[it] / gcd) }
@@ -349,13 +367,14 @@ internal class SubsetDomination(
         state.complete = true
     }
 
-    private fun normalized(row: LinearRow, droppable: Boolean): Normal? {
+    private fun normalized(row: LinearRow, columns: MatrixColumns, droppable: Boolean): Normal? {
         if (!row.isIntegerOnly || !row.isLongUnconditional || row.bound == Long.MIN_VALUE ||
             (row.relation != LinearOp.LE && row.relation != LinearOp.GE) ||
             (0 until row.size).any { row.coeff(it) == Long.MIN_VALUE }
         ) return null
         val coefficients = LongArray(row.size) { row.coeff(it) }
         val gcd = maxOf(1L, PresolveShared.gcdOf(coefficients))
+        if (gcdRoundingUnsafe(columns, coefficients, gcd)) return null
         val sign = if (row.relation == LinearOp.LE) 1L else -1L
         val terms = MutableIntLongMap()
         for (index in coefficients.indices) {
