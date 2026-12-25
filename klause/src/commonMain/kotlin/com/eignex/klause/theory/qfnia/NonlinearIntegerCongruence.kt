@@ -10,7 +10,6 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -34,6 +33,7 @@ import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 private val MAX_MODULUS = bigIntOf(CONGRUENCE_EXTRA_MODULI.last())
+private const val MULTIPLE_OCCURRENCES = -2
 
 private data class CanonicalExpression(val terms: List<Pair<Monomial, BigInt>>)
 
@@ -51,6 +51,8 @@ private class ModConstraint(
     val terms: List<ModTerm>,
     val allowedMask: Long,
     val activeVars: IntArray,
+    val soleUnivariateVars: IntArray,
+    val soleUnivariateTermIndices: IntArray,
 )
 
 private class PreparedModSystem(
@@ -422,35 +424,70 @@ private fun prepareModSystem(
         return id
     }
 
-    val seenEqVars = IntHashSet()
+    val varTermIndex = MutableIntIntMap()
     val eqVars = IntArrayList()
-    val constraints = ArrayList<ModConstraint>(equations.size + ranges.size)
-    for (eq in equations) {
-        arithmetic.step()
-        val cMod = modInt(eq.constant, m, bigM)
-        val modTerms = ArrayList<ModTerm>(eq.terms.size)
-        seenEqVars.clear()
+    val soleVars = IntArrayList()
+    val soleTerms = IntArrayList()
+    fun buildConstraint(
+        terms: List<Pair<Monomial, BigInt>>,
+        allowedMask: Long,
+    ): ModConstraint? {
+        val modTerms = ArrayList<ModTerm>(terms.size)
+        varTermIndex.clear()
         eqVars.clear()
-        for ((monomial, coeff) in eq.terms) {
+        soleVars.clear()
+        soleTerms.clear()
+        for ((monomial, coeff) in terms) {
             arithmetic.step()
             val coeffMod = modInt(coeff, m, bigM)
             if (coeffMod == 0) continue
+            val tIdx = modTerms.size
             val vars = IntArray(monomial.variableCount)
             val exps = IntArray(monomial.variableCount)
             for (k in 0 until monomial.variableCount) {
                 val lv = localVar(monomial.variableAt(k))
                 vars[k] = lv
                 exps[k] = monomial.degreeAt(k)
-                if (seenEqVars.add(lv)) eqVars.add(lv)
+                val prev = varTermIndex.getOrDefault(lv, -1)
+                if (prev == -1) {
+                    eqVars.add(lv)
+                    varTermIndex.put(lv, tIdx)
+                } else {
+                    varTermIndex.put(lv, MULTIPLE_OCCURRENCES)
+                }
             }
             modTerms.add(ModTerm(vars, exps, coeffMod))
         }
+        if (modTerms.isEmpty()) return null
+        for (i in 0 until eqVars.size) {
+            arithmetic.step()
+            val lv = eqVars[i]
+            val soleTerm = varTermIndex.getOrDefault(lv, -1)
+            if (soleTerm >= 0 && modTerms[soleTerm].vars.size == 1) {
+                soleVars.add(lv)
+                soleTerms.add(soleTerm)
+            }
+        }
+        return ModConstraint(
+            terms = modTerms,
+            allowedMask = allowedMask,
+            activeVars = eqVars.toIntArray(),
+            soleUnivariateVars = soleVars.toIntArray(),
+            soleUnivariateTermIndices = soleTerms.toIntArray(),
+        )
+    }
+
+    val constraints = ArrayList<ModConstraint>(equations.size + ranges.size)
+    for (eq in equations) {
+        arithmetic.step()
+        val cMod = modInt(eq.constant, m, bigM)
         val target = if (cMod == 0) 0 else m - cMod
-        if (modTerms.isEmpty()) {
+        val constraint = buildConstraint(eq.terms, 1L shl target)
+        if (constraint == null) {
             if (target != 0) return null
             continue
         }
-        constraints.add(ModConstraint(modTerms, 1L shl target, eqVars.toIntArray()))
+        constraints.add(constraint)
     }
     for (range in ranges) {
         arithmetic.step()
@@ -463,28 +500,12 @@ private fun prepareModSystem(
             allowed = allowed or (1L shl ((startMod + offset) % m))
         }
         if (allowed == allMask) continue
-        val modTerms = ArrayList<ModTerm>(range.terms.size)
-        seenEqVars.clear()
-        eqVars.clear()
-        for ((monomial, coeff) in range.terms) {
-            arithmetic.step()
-            val coeffMod = modInt(coeff, m, bigM)
-            if (coeffMod == 0) continue
-            val vars = IntArray(monomial.variableCount)
-            val exps = IntArray(monomial.variableCount)
-            for (k in 0 until monomial.variableCount) {
-                val lv = localVar(monomial.variableAt(k))
-                vars[k] = lv
-                exps[k] = monomial.degreeAt(k)
-                if (seenEqVars.add(lv)) eqVars.add(lv)
-            }
-            modTerms.add(ModTerm(vars, exps, coeffMod))
-        }
-        if (modTerms.isEmpty()) {
+        val constraint = buildConstraint(range.terms, allowed)
+        if (constraint == null) {
             if ((allowed and 1L) == 0L) return null
             continue
         }
-        constraints.add(ModConstraint(modTerms, allowed, eqVars.toIntArray()))
+        constraints.add(constraint)
     }
 
     val numVars = localToVar.size
@@ -547,6 +568,7 @@ private fun propagateConstraint(
     var tupleProduct = 1L
     var unfixedCount = 0
     for (v in constraint.activeVars) {
+        arithmetic.step()
         val sz = domains[v].countOneBits()
         if (sz == 0) return -1
         if (sz > 1) {
@@ -597,33 +619,39 @@ private fun propagateConstraint(
     if ((totalImage and constraint.allowedMask) == 0L) return -1
 
     // 3. Single-occurrence univariate-term arc-consistency filtering (`c * v^e + rest in allowedMask`).
+    val soleVars = constraint.soleUnivariateVars
+    if (soleVars.isEmpty()) return 0
+    var hasUnfixedSole = false
+    for (v in soleVars) {
+        arithmetic.step()
+        if (domains[v].countOneBits() > 1) {
+            hasUnfixedSole = true
+            break
+        }
+    }
+    if (!hasUnfixedSole) return 0
+    val numTerms = constraint.terms.size
+    val prefixImages = LongArray(numTerms + 1)
+    prefixImages[0] = 1L
+    for (tIdx in 0 until numTerms) {
+        arithmetic.step()
+        prefixImages[tIdx + 1] = addMask(prefixImages[tIdx], termImages[tIdx], m, allMask)
+    }
+    val suffixImages = LongArray(numTerms + 1)
+    suffixImages[numTerms] = 1L
+    for (tIdx in numTerms - 1 downTo 0) {
+        arithmetic.step()
+        suffixImages[tIdx] = addMask(suffixImages[tIdx + 1], termImages[tIdx], m, allMask)
+    }
     var shrunk = 0
-    for (v in constraint.activeVars) {
+    for (i in soleVars.indices) {
+        arithmetic.step()
+        val v = soleVars[i]
         if (domains[v].countOneBits() <= 1) continue
-        var soleTerm = -1
-        var occurrences = 0
-        for (tIdx in constraint.terms.indices) {
-            val term = constraint.terms[tIdx]
-            for (tv in term.vars) {
-                if (tv == v) {
-                    occurrences++
-                    soleTerm = tIdx
-                    break
-                }
-            }
-            if (occurrences > 1) break
-        }
-        if (occurrences != 1) continue
-        val term = constraint.terms[soleTerm]
-        if (term.vars.size != 1) continue
-        var restImage = 1L
-        for (tIdx in constraint.terms.indices) {
-            if (tIdx == soleTerm) continue
-            arithmetic.step()
-            restImage = addMask(restImage, termImages[tIdx], m, allMask)
-            if (restImage == allMask) break
-        }
+        val soleTerm = constraint.soleUnivariateTermIndices[i]
+        val restImage = addMask(prefixImages[soleTerm], suffixImages[soleTerm + 1], m, allMask)
         if (restImage == allMask) continue
+        val term = constraint.terms[soleTerm]
         val coeff = term.coeff
         val exp = term.exps[0]
         var nextMask = 0L
