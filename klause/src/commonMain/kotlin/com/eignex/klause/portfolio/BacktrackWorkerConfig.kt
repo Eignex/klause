@@ -164,8 +164,12 @@ internal data class BacktrackWorkerConfig(
         }
         if (recipe.arm == BacktrackArm.CoreGuided) {
             val coreParams = params
-            val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement,
-                numericalLp = numericalLp) { coreParams }
+            val core = CoreGuidedWorkerConfig(
+                params.nodeBudget,
+                coreRefinement = coreRefinement,
+                numericalLp = numericalLp,
+                backtrackTuning = backtrackTuning,
+            ) { coreParams }
             return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
         // Shared entries name the worker's position as their origin, so replicas of one arm are credited apart.

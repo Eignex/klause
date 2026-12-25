@@ -216,8 +216,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 finite,
                 params.strategy.backtrack.copy(
                     assumptions = assumptions,
-                    cancellation =
-                        params.strategy.backtrack.cancellation.withAccounting(native.polynomial) or native.polynomial,
+                    cancellation = params.strategy.backtrack.cancellation
+                        .withAccounting(native.polynomial) or native.polynomial,
                     minHammingDistance = 0,
                     recentWindow = 0,
                 ),
