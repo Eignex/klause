@@ -206,7 +206,6 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     val usedAllocation get() = allocation
     val usedTimeNs get() = elapsed
     val usedImportPivots get() = imports
-    val usedPivots get() = pivots
     val normalizedScalarPeak get() = maxOf(scalarHistory, lane?.normalizedScalarPeak ?: 0)
     val canRebind get() = lane?.ready == true
 
