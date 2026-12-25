@@ -1,7 +1,9 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -14,6 +16,7 @@ import com.eignex.klause.lowering.polynomialSelectionEncoding
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal data class PolynomialAtom(val polynomial: Polynomial, val relation: PolynomialRelation) {
@@ -48,6 +51,92 @@ internal class PolynomialFormula private constructor(
     fun withAtoms(replacements: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
         require(replacements.size == atoms.size)
         return PolynomialFormula(nodes, root, replacements.toList(), booleanVariables).sharePredicates(arithmetic)
+    }
+
+    @Suppress("LongMethod", "LongParameterList")
+    fun conjoinCondition(
+        condition: PolynomialCondition,
+        boolCount: Int,
+        realCount: Int,
+        arithmetic: PolynomialArithmetic,
+        fixed: Map<Int, BigFraction> = emptyMap(),
+        substitute: ((Polynomial) -> Polynomial)? = null,
+    ): PolynomialFormula {
+        val polyCache = if (fixed.isEmpty()) null else HashMap<Polynomial, Polynomial>()
+        fun specialize(polynomial: Polynomial): Polynomial {
+            if (fixed.isEmpty()) return polynomial
+            polyCache?.get(polynomial)?.let { return it }
+            var current = polynomial
+            for (variable in polynomial.variables) {
+                arithmetic.step()
+                val value = fixed[variable] ?: continue
+                current = arithmetic.substitute(current, variable, Polynomial.constant(value))
+            }
+            polyCache?.put(polynomial, current)
+            return current
+        }
+        val nextAtoms = ArrayList<PolynomialAtom>(atoms.size + condition.lower.size + condition.upper.size)
+        for (atom in atoms) {
+            arithmetic.step()
+            nextAtoms.add(if (fixed.isEmpty()) atom else PolynomialAtom(specialize(atom.polynomial), atom.relation))
+        }
+        val nextNodes = ArrayList<FormulaNode>(
+            nodes.size + condition.bools.size * 2 + condition.lower.size + condition.upper.size + 1,
+        )
+        nextNodes.addAll(nodes)
+        val conjuncts = IntArrayList()
+        conjuncts.add(root)
+        val booleans = LinkedHashSet<Int>(booleanVariables)
+        for ((id, value) in condition.bools) {
+            arithmetic.step()
+            require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
+            booleans.add(id)
+            nextNodes.add(FormulaNode.BooleanVariable(id))
+            var nodeIndex = nextNodes.lastIndex
+            if (!value) {
+                nextNodes.add(FormulaNode.Not(nodeIndex))
+                nodeIndex = nextNodes.lastIndex
+            }
+            conjuncts.add(nodeIndex)
+        }
+        fun addBound(id: Int, value: BigFraction, relation: PolynomialRelation) {
+            arithmetic.step()
+            require(id in 0 until realCount) { "conditioned real id out of range" }
+            var polynomial = Polynomial.of(
+                listOf(
+                    PolynomialTerm(Monomial.of(mapOf(id to 1)), BigFraction.ONE),
+                    PolynomialTerm(Monomial.ONE, value.negated()),
+                ),
+            )
+            if (substitute != null) polynomial = substitute(polynomial)
+            polynomial = specialize(polynomial)
+            nextAtoms.add(PolynomialAtom(polynomial, relation))
+            nextNodes.add(FormulaNode.Atom(nextAtoms.lastIndex))
+            conjuncts.add(nextNodes.lastIndex)
+        }
+        for ((id, value) in condition.lower) {
+            if (condition.upper[id] == value) {
+                addBound(id, value, PolynomialRelation.EQ)
+            } else {
+                addBound(id, value, PolynomialRelation.GE)
+            }
+        }
+        for ((id, value) in condition.upper) {
+            if (condition.lower[id] == value) continue
+            addBound(id, value, PolynomialRelation.LE)
+        }
+        arithmetic.step()
+        val newRoot = if (conjuncts.size == 1) {
+            root
+        } else {
+            nextNodes.add(FormulaNode.Junction(IntArray(conjuncts.size) { conjuncts[it] }, true))
+            nextNodes.lastIndex
+        }
+        val sortedBooleans = booleans.sortedWith(Comparator { left, right ->
+            arithmetic.step()
+            left.compareTo(right)
+        })
+        return PolynomialFormula(nextNodes, newRoot, nextAtoms, sortedBooleans).sharePredicates(arithmetic)
     }
 
     fun reduceBooleanDefinitions(arithmetic: PolynomialArithmetic): PolynomialFormula? {

@@ -27,3 +27,7 @@ internal const val QFNRA_STEP_MAX_WORK: Long = 32768L
 // Single-row active-set guesses tried in convex quadratic optimum and recession shortcuts; later rows fall back to
 // exact objective image or continued enumeration.
 internal const val QUADRATIC_ACTIVE_ROW_GUESSES: Int = 64
+
+// Maximum entries retained in a ProjectionSubresultantCache shared across B&B nodes; once full, existing root
+// entries stay cached and further results are computed without inserting.
+internal const val MAX_SHARED_SUBRESULTANT_ENTRIES: Int = 16_384

@@ -10,6 +10,11 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayList
 
+internal class PreparedPolynomialRoot(
+    val normalized: PolynomialFormula,
+    val reduction: PolynomialFormulaReduction,
+)
+
 internal class PolynomialFormulaReduction private constructor(
     val formula: PolynomialFormula,
     private val fibres: FormulaFibre?,
@@ -17,8 +22,42 @@ internal class PolynomialFormulaReduction private constructor(
     private val booleansReduced: Boolean,
     val finished: Boolean,
 ) {
+    private val forwardFibres: Array<FormulaFibre> = run {
+        val count = fibres?.count ?: 0
+        if (count == 0) {
+            emptyArray()
+        } else {
+            val ordered = arrayOfNulls<FormulaFibre>(count)
+            var index = count - 1
+            var cursor = fibres
+            while (cursor != null) {
+                ordered[index--] = cursor
+                cursor = cursor.previous
+            }
+            @Suppress("UNCHECKED_CAST")
+            ordered as Array<FormulaFibre>
+        }
+    }
+
     val eliminatedCount: Int get() = fibres?.count ?: 0
     val requiresOriginalCheck: Boolean get() = booleansReduced || fibres != null
+    val eliminatedVariables: Set<Int> = if (forwardFibres.isEmpty()) {
+        emptySet()
+    } else {
+        forwardFibres.mapTo(HashSet(forwardFibres.size)) { it.variable }
+    }
+
+    fun substituteForward(polynomial: Polynomial, arithmetic: PolynomialArithmetic): Polynomial {
+        if (forwardFibres.isEmpty()) return polynomial
+        var current = polynomial
+        for (fibre in forwardFibres) {
+            arithmetic.step()
+            if (fibre.variable in current.variables) {
+                current = arithmetic.substitute(current, fibre.variable, fibre.replacement)
+            }
+        }
+        return current
+    }
 
     fun reconstruct(
         assignment: QfNraAssignment,
@@ -35,6 +74,27 @@ internal class PolynomialFormulaReduction private constructor(
         for (id in 0 until assignment.realCount) {
             arithmetic.step()
             point[id] = assignment.realValue(id)
+        }
+        var fibre = fibres
+        while (fibre != null) {
+            arithmetic.step()
+            point[fibre.variable] = algebraic.evaluate(fibre.replacement, point)
+            fibre = fibre.previous
+            if (fibre != null) yield(null)
+        }
+        arithmetic.step()
+        yield(point)
+    }.iterator())
+
+    fun prepareReconstruction(
+        initial: Map<Int, AlgebraicReal>,
+        arithmetic: PolynomialArithmetic,
+        algebraic: AlgebraicArithmetic,
+    ): Iterator<Map<Int, AlgebraicReal>?> = arithmetic.execution.iterator(sequence {
+        val point = HashMap<Int, AlgebraicReal>(initial.size + eliminatedCount)
+        for ((id, value) in initial) {
+            arithmetic.step()
+            point[id] = value
         }
         var fibre = fibres
         while (fibre != null) {

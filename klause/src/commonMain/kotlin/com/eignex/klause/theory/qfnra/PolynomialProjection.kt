@@ -11,25 +11,33 @@ import com.eignex.klause.util.forEachStored
 
 internal class PolynomialRootSection(val variable: Int, val polynomial: Polynomial, val degree: Int)
 
-internal class ProjectionSubresultantCache {
+internal class ProjectionSubresultantCache(
+    private val maxEntries: Int? = null,
+) {
     private data class SelfKey(val polynomial: Polynomial, val variable: Int)
     private data class PairKey(val first: Polynomial, val second: Polynomial, val variable: Int)
 
     private val discriminants = HashMap<SelfKey, List<Polynomial>>()
     private val pairs = HashMap<PairKey, List<Polynomial>>()
 
+    val size: Int get() = discriminants.size + pairs.size
+
     fun getDiscriminant(polynomial: Polynomial, variable: Int): List<Polynomial>? =
         discriminants[SelfKey(polynomial, variable)]
 
     fun putDiscriminant(polynomial: Polynomial, variable: Int, result: List<Polynomial>) {
-        discriminants[SelfKey(polynomial, variable)] = result
+        val key = SelfKey(polynomial, variable)
+        if (maxEntries != null && key !in discriminants && size >= maxEntries) return
+        discriminants[key] = result
     }
 
     fun getPair(first: Polynomial, second: Polynomial, variable: Int): List<Polynomial>? =
         pairs[PairKey(first, second, variable)]
 
     fun putPair(first: Polynomial, second: Polynomial, variable: Int, result: List<Polynomial>) {
-        pairs[PairKey(first, second, variable)] = result
+        val key = PairKey(first, second, variable)
+        if (maxEntries != null && key !in pairs && size >= maxEntries) return
+        pairs[key] = result
     }
 
     fun clear() {

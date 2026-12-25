@@ -101,11 +101,16 @@ internal class PolynomialTheoryInvocation(
         private set
     val workExhausted: Boolean get() = params.maximumWork?.let { stats.workSpent >= it } == true
 
+    @Suppress("LongParameterList")
     fun bounds(
         condition: PolynomialCondition,
         variables: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
         workAllowance: Long? = null,
+        integerColumns: Set<Int> = emptySet(),
+        probeLpBounds: Boolean = true,
+        requireProducts: Boolean = true,
+        preparedRoot: PreparedPolynomialRoot? = null,
     ): PolynomialLpBounds {
         check(!closed && !active)
         require(workAllowance == null || workAllowance >= 0L)
@@ -119,7 +124,10 @@ internal class PolynomialTheoryInvocation(
                 remaining?.div(4) ?: Long.MAX_VALUE,
                 work.admission.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
             return work.envelope(allowance) {
-                queryBounds(condition, variables, arithmetic, work)
+                queryBounds(
+                    condition, variables, arithmetic, work, integerColumns, probeLpBounds,
+                    requireProducts, preparedRoot,
+                )
             } ?: PolynomialLpBounds()
         } catch (_: PolynomialInterrupted) {
             return PolynomialLpBounds(stopped = true)
@@ -131,13 +139,28 @@ internal class PolynomialTheoryInvocation(
         }
     }
 
-    private fun queryBounds(condition: PolynomialCondition, variables: Set<Int>,
-        arithmetic: PolynomialArithmetic, work: QfNraWork): PolynomialLpBounds {
-        val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
-        conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-        val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
+    @Suppress("LongParameterList")
+    private fun queryBounds(
+        condition: PolynomialCondition,
+        variables: Set<Int>,
+        arithmetic: PolynomialArithmetic,
+        work: QfNraWork,
+        integerColumns: Set<Int>,
+        probeLpBounds: Boolean,
+        requireProducts: Boolean,
+        preparedRoot: PreparedPolynomialRoot?,
+    ): PolynomialLpBounds {
+        val normalized = if (preparedRoot != null) {
+            preparedRoot.normalized.conjoinCondition(condition, boolCount, realCount, arithmetic)
+        } else {
+            val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
+            conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
+            PolynomialFormula.normalize(conditioned, arithmetic)
+        }
         val atoms = normalized.forcedAtoms(arithmetic) ?: return PolynomialLpBounds(infeasible = true)
-        return queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work)
+        return queryExactPolynomialBounds(
+            atoms, realCount, variables, arithmetic, work, integerColumns, probeLpBounds, requireProducts,
+        )
     }
 
     fun check(

@@ -36,6 +36,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
@@ -267,10 +268,10 @@ class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
-            "(declare-const n Int) (assert (= (* n n n) 2))" to 1L,
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))" to 1L,
-            "(declare-const x Int) (declare-const y Int) (assert (= (* 2 (* x x)) (+ (* 2 (* y y)) 1)))" to 6L,
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))" to 1L,
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))" to 6L,
         )
 
         for ((smt, limit) in sources) {
@@ -286,6 +287,53 @@ class NonlinearIntegerTheoryRequestTest {
                 assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
             }
         }
+    }
+
+    @Test
+    fun `modular refutation should close congruence contradictions at the root node`() {
+        val sources = listOf(
+            "(declare-const x Int) (declare-const y Int) (assert (= (- (* x x) (* 4 y)) 2))",
+            "(declare-const x Int) (declare-const y Int) (assert (= (* 2 (* x x)) (+ (* 2 (* y y)) 1)))",
+            "(declare-const k Int) (declare-const q Int) " +
+                "(assert (= (* (+ (* 2 k) 1) (+ (* 2 k) 1)) (+ (* 8 q) 5)))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (or (= (+ (* x x) (* y y)) 3) (= (- (* x x) (* 4 y)) 2)))",
+        ).map(::integerModel)
+
+        for (source in sources) {
+            val execution = OpenTheoryPipeline.execute(
+                source.pipelineRequest(),
+                NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+                engine = FiniteEngine.BACKTRACK,
+            )
+
+            assertIs<OpenTheoryResult.Unsat>(execution.result)
+        }
+    }
+
+    @Test
+    fun `child node tightening and shared root preparation should prune infeasible subtrees and keep witnesses`() {
+        val unsat = integerModel(
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
+                "(assert (and (>= x 1) (<= x 2) (= (- (* x y y) (* 4 z)) 2) (= x 1)))",
+        )
+        assertIs<OpenTheoryResult.Unsat>(
+            OpenTheoryPipeline.execute(unsat.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        )
+
+        val eliminatedSat = integerModel(
+            "(declare-const x Int) (declare-const y Int) (declare-const t Int) " +
+                "(assert (and (= t (+ (* x x) 1)) (>= x 1) (>= (* x x) 2) (= y (+ t 2))))",
+        )
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(eliminatedSat.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        ).assignment
+        val x = parseBigInt(sat.intValue(0))
+        val y = parseBigInt(sat.intValue(1))
+        val t = parseBigInt(sat.intValue(2))
+        assertTrue(x >= parseBigInt("2"))
+        assertEquals(x * x + parseBigInt("1"), t)
+        assertEquals(t + parseBigInt("2"), y)
     }
 
     @Test
@@ -307,7 +355,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `resumable branch and bound slices should pause and resume to refutation`() {
-        val source = integerModel("(declare-const n Int) (assert (= (* n n n) 2))")
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+        )
         val search = branchAndBound(source, maxNodes = 64L)
 
         search.use { bnb ->
