@@ -3,8 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.internals.maximalAmoCliques
+import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliques
 import com.eignex.klause.factor.bool.internals.mergeCliques
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DomainStorageSettings
@@ -13,7 +12,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
@@ -169,15 +167,6 @@ class PresolveSharedTest {
     }
 
     @Test
-    fun `a knapsack should yield a clique only over literal pairs exceeding the bound`() {
-        val problem = boolProblem(
-            3,
-            PseudoBoolean(longArrayOf(5, 4, 1), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
-        )
-        assertEquals(listOf(setOf(pos(0), pos(1))), maximalAmoCliques(problem.factors.asList()))
-    }
-
-    @Test
     fun `overlapping binary cliques should merge into one maximal clique`() {
         val problem = boolProblem(
             3,
@@ -185,7 +174,7 @@ class PresolveSharedTest {
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         )
-        assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), maximalAmoCliques(problem.factors.asList()))
+        assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), maximalPersistentAmoCliques(problem.factors.asList()))
     }
 
     @Test
