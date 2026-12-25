@@ -71,8 +71,8 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun component56 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
 	public final fun component57 ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun component58 ()I
-	public final fun component6 ()Lcom/eignex/klause/solution/Assumptions;
 	public final fun component59 ()Ljava/lang/Long;
+	public final fun component6 ()Lcom/eignex/klause/solution/Assumptions;
 	public final fun component60 ()Lkotlin/jvm/functions/Function1;
 	public final fun component61 ()Lcom/eignex/klause/propagation/ClauseExchange;
 	public final fun component62 ()Lcom/eignex/klause/lp/cut/CutExchange;
@@ -82,8 +82,8 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun component66 ()Z
 	public final fun component67 ()Z
 	public final fun component68 ()Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;
-	public final fun component7 ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
 	public final fun component69 ()J
+	public final fun component7 ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
 	public final fun component70 ()Z
 	public final fun component71 ()J
 	public final fun component72 ()Z
