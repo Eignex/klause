@@ -86,8 +86,7 @@ class PolynomialLpRelaxationTest {
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
         assertIs<ExactPolynomialGraphBuild.Unsupported>(buildExactPolynomialGraph(atoms, 1, arithmetic))
 
-        val result = solveQfNra(source.formula, 0, 1,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Satisfiable>(result)
         val algebraic = AlgebraicArithmetic()

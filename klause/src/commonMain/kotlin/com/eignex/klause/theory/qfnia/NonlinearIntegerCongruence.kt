@@ -7,7 +7,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
-import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -63,15 +62,7 @@ private class PreparedModSystem(
 )
 
 // Exact modular and GCD refutation for mandatory pure-integer polynomial atoms under `condition`.
-// Returns true only when no integer point can satisfy the atoms and `condition`.
-internal fun refuteIntegerCongruences(
-    atoms: List<PolynomialAtom>,
-    integerCoordinates: Set<Int>,
-    condition: PolynomialCondition,
-    arithmetic: PolynomialArithmetic,
-): Boolean = prepareIntegerCongruenceRefutation(atoms, integerCoordinates, condition, arithmetic).complete()
-
-// Cooperative resumable modular and GCD refutation over mandatory pure-integer atoms.
+// Yields true only when no integer point can satisfy the atoms and `condition`.
 // Runs polynomial-time GCD, squeezed-inequality, and residue-propagation checks across all moduli before
 // entering coupled component backtracking, yielding null at checkpoints so callers can pause and resume.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -237,17 +228,7 @@ internal fun prepareIntegerCongruenceRefutation(
 }.iterator()
 
 // Replaces globally impossible pure-integer equality/disequality atoms in `formula` under `condition`
-// with constant false/true atoms.
-internal fun simplifyFormulaCongruences(
-    formula: PolynomialFormula,
-    integerCoordinates: Set<Int>,
-    condition: PolynomialCondition,
-    arithmetic: PolynomialArithmetic,
-): PolynomialFormula = prepareFormulaCongruenceSimplification(
-    formula, integerCoordinates, condition, arithmetic,
-).complete()
-
-// Cooperative resumable single-atom congruence simplification (polynomial-time GCD + residue propagation).
+// with constant false/true atoms, one atom at a time (polynomial-time GCD + residue propagation).
 internal fun prepareFormulaCongruenceSimplification(
     formula: PolynomialFormula,
     integerCoordinates: Set<Int>,

@@ -112,21 +112,6 @@ internal sealed interface QfNraResult {
     ) : QfNraResult
 }
 
-internal fun solveQfNra(
-    formula: PolynomialRealFormula,
-    boolCount: Int,
-    realCount: Int,
-    params: QfNraParams = QfNraParams(),
-    condition: PolynomialCondition = PolynomialCondition(),
-): QfNraResult {
-    val query = QfNraQuery(formula, boolCount, realCount, params, condition)
-    try {
-        while (true) query.next()?.let { return it }
-    } finally {
-        query.close()
-    }
-}
-
 @Suppress("LongParameterList")
 internal class QfNraQuery(
     formula: PolynomialRealFormula,

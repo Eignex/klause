@@ -117,7 +117,7 @@ class PolynomialLpPruningTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const x Real) (assert (<= (* x x) 1)) (assert $boundary)")
 
-            val result = solveQfNra(source.formula, 0, 1)
+            val result = source.solve()
 
             assertIs<QfNraResult.Satisfiable>(result, boundary)
         }
@@ -131,7 +131,7 @@ class PolynomialLpPruningTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const x Real) (declare-const y Real) (assert $premise) (assert (> (* x y) 1))")
 
-            val result = solveQfNra(source.formula, 0, 2)
+            val result = source.solve()
 
             assertIs<QfNraResult.Satisfiable>(result, premise)
         }
@@ -145,7 +145,7 @@ class PolynomialLpPruningTest {
             (assert (> (* x y) 1))
         """.trimIndent())
 
-        val result = solveQfNra(source.formula, 0, 2)
+        val result = source.solve()
 
         assertIs<QfNraResult.Satisfiable>(result)
     }

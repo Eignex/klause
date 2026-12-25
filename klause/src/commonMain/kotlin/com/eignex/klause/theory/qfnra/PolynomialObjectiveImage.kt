@@ -61,16 +61,6 @@ internal sealed interface PolynomialObjectiveResult {
     ) : PolynomialObjectiveResult
 }
 
-internal fun solvePolynomialObjectiveImage(
-    formula: PolynomialRealFormula,
-    objective: PolynomialExpression,
-    boolCount: Int,
-    realCount: Int,
-    params: QfNraParams = QfNraParams(),
-    condition: PolynomialCondition = PolynomialCondition(),
-): PolynomialObjectiveResult = preparePolynomialObjectiveImage(formula, objective, boolCount, realCount, params,
-    condition).finish()
-
 internal fun preparePolynomialObjectiveImage(
     formula: PolynomialRealFormula,
     objective: PolynomialExpression,

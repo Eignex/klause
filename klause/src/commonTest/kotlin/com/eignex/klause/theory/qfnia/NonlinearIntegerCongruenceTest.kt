@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.complete
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -114,9 +115,9 @@ class NonlinearIntegerCongruenceTest {
                 "(assert (or (= (+ (* x x) (* y y)) 3) (= (- (* x x) (* 4 y)) 2)))",
         )
         val impossibleNorm = PolynomialFormula.normalize(impossible.formula, arithmetic)
-        val simplifiedUnsat = simplifyFormulaCongruences(
+        val simplifiedUnsat = prepareFormulaCongruenceSimplification(
             impossibleNorm, impossible.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
-        )
+        ).complete()
         assertNull(simplifiedUnsat.forcedAtoms(arithmetic))
 
         val mixedDisjunct = integerProblem(
@@ -124,9 +125,9 @@ class NonlinearIntegerCongruenceTest {
                 "(assert (or (= (- (* x x) (* 4 y)) 2) (and (= x 2) (= y 1))))",
         )
         val mixedNorm = PolynomialFormula.normalize(mixedDisjunct.formula, arithmetic)
-        val simplifiedSat = simplifyFormulaCongruences(
+        val simplifiedSat = prepareFormulaCongruenceSimplification(
             mixedNorm, mixedDisjunct.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
-        )
+        ).complete()
         assertNotSame(mixedNorm, simplifiedSat)
         assertNotNull(simplifiedSat.forcedAtoms(arithmetic))
 
@@ -135,9 +136,9 @@ class NonlinearIntegerCongruenceTest {
                 "(assert (or (= (+ (* x x) (* r r)) 3) (= x 1)))",
         )
         val realNorm = PolynomialFormula.normalize(realMix.formula, arithmetic)
-        val untouched = simplifyFormulaCongruences(
+        val untouched = prepareFormulaCongruenceSimplification(
             realNorm, realMix.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
-        )
+        ).complete()
         assertSame(realNorm, untouched)
     }
 
@@ -163,7 +164,7 @@ class NonlinearIntegerCongruenceTest {
         var polls = 0
         val cancelled = PolynomialArithmetic(ExecutionControl { ++polls >= 3 })
         assertFailsWith<PolynomialInterrupted> {
-            refuteIntegerCongruences(atoms, ints, PolynomialCondition(), cancelled)
+            prepareIntegerCongruenceRefutation(atoms, ints, PolynomialCondition(), cancelled).complete()
         }
     }
 
@@ -172,6 +173,7 @@ class NonlinearIntegerCongruenceTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(problem.formula, arithmetic)
         val atoms = requireNotNull(formula.forcedAtoms(arithmetic))
-        return refuteIntegerCongruences(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+        return prepareIntegerCongruenceRefutation(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+            .complete()
     }
 }
