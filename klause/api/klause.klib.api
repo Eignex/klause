@@ -7135,8 +7135,6 @@ final class com.eignex.klause.brute/BruteForceSolver : com.eignex.klause.engine/
 final class com.eignex.klause.compile/CompiledSchema { // com.eignex.klause.compile/CompiledSchema|null[0]
     final val boolVarIdByName // com.eignex.klause.compile/CompiledSchema.boolVarIdByName|{}boolVarIdByName[0]
         final fun <get-boolVarIdByName>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.compile/CompiledSchema.boolVarIdByName.<get-boolVarIdByName>|<get-boolVarIdByName>(){}[0]
-    final val defaultBacktrackParams // com.eignex.klause.compile/CompiledSchema.defaultBacktrackParams|{}defaultBacktrackParams[0]
-        final fun <get-defaultBacktrackParams>(): com.eignex.klause.backtrack/BacktrackParams? // com.eignex.klause.compile/CompiledSchema.defaultBacktrackParams.<get-defaultBacktrackParams>|<get-defaultBacktrackParams>(){}[0]
     final val floatDecoders // com.eignex.klause.compile/CompiledSchema.floatDecoders|{}floatDecoders[0]
         final fun <get-floatDecoders>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.model/FloatSpec> // com.eignex.klause.compile/CompiledSchema.floatDecoders.<get-floatDecoders>|<get-floatDecoders>(){}[0]
     final val floatRepresentations // com.eignex.klause.compile/CompiledSchema.floatRepresentations|{}floatRepresentations[0]

@@ -724,7 +724,6 @@ public final class com/eignex/klause/compile/CompiledSchema {
 	public final fun decode (Lcom/eignex/klause/schema/OptIntHandle;Lcom/eignex/klause/solution/Sample;)Ljava/lang/Long;
 	public final fun decode (Lcom/eignex/klause/schema/OptNominalHandle;Lcom/eignex/klause/solution/Sample;)Ljava/lang/String;
 	public final fun getBoolVarIdByName ()Ljava/util/Map;
-	public final fun getDefaultBacktrackParams ()Lcom/eignex/klause/backtrack/BacktrackParams;
 	public final fun getFloatDecoders ()Ljava/util/Map;
 	public final fun getFloatRepresentations ()Ljava/util/Map;
 	public final fun getIntVarIdByName ()Ljava/util/Map;
