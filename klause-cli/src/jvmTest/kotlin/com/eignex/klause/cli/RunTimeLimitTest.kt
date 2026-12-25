@@ -6,16 +6,13 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 
 // One small satisfiable source of each input format, by file extension.
 internal val formatSources: Map<String, String> = mapOf(
@@ -69,22 +66,17 @@ internal val formatSources: Map<String, String> = mapOf(
 @RunWith(Parameterized::class)
 class RunTimeLimitTest(private val extension: String) {
     companion object {
+        // An SMT-LIB script runs its commands in a session, which SmtLibSessionCliTest covers.
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun extensions(): List<String> = formatSources.keys.toList()
+        fun extensions(): List<String> = (formatSources.keys - "smt2").toList()
     }
 
     @Test
-    fun `a time limit that passes during the parse should end the run as unknown by timeout`() {
-        val time = TestTimeSource()
-        val limit = time.markNow() + 10.milliseconds
-        val stop = object : Cancellation {
-            override fun isCancelled(): Boolean = limit.hasPassedNow()
-            override fun deadline() = limit
-        }
+    fun `a time limit that ran out before the source was read should end the run as unknown by timeout`() {
+        // The clock of the process starts at zero, so this run began before it and its limit has passed.
         val context = RunContext(
-            CliOptions(engine = "cp", parallel = 1), deadline = stop,
-            presolveTimeCancellationOverride = ExecutionControl.Never,
+            CliOptions(engine = "cp", parallel = 1, timeLimitMs = 10L), clock = RunClock { -1_000L },
         )
         var points = 0
         val output = object : RecordingOutput(SmtLibOutput()) {
@@ -93,8 +85,6 @@ class RunTimeLimitTest(private val extension: String) {
             }
         }
         val source = sourceFile(".$extension", formatSources.getValue(extension))
-        // The parse never reads the clock, so the limit passes at any moment of it alike.
-        time += 20.milliseconds
 
         val solvable = MODES.first { extension in it.extensions }.newSession().load(source.absolutePath, context)
         SolveCore.solve(solvable, context, output)

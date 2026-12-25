@@ -19,8 +19,8 @@ class RunClockTest(private val extension: String) {
     }
 
     @Test
-    fun `the parse should be reported apart from the solve and add up with it to the total`() {
-        // The run starts, its source is read, and its statistics are printed.
+    fun `every format should mark the end of its parse once and report three times that add up`() {
+        // The start of the run, the mark at the end of the parse, and the statistics.
         val clock = scriptedClock(0L, 30L, 42L)
         val context = RunContext(CliOptions(engine = "cp", parallel = 1, statistics = true), clock = clock)
         val path = sourceFile(".$extension", formatSources.getValue(extension)).absolutePath
@@ -44,5 +44,5 @@ internal fun scriptedClock(vararg readings: Long): RunClock {
 
 // The printed time statistics in milliseconds, in their printed order.
 internal fun printedTimes(text: String): List<Pair<String, Long>> =
-    Regex("(solveTime|parseTime|totalTime)=([0-9.]+)").findAll(text)
+    Regex("(solveTime|parseTime|totalTime)[= ]([0-9.]+)").findAll(text)
         .map { it.groupValues[1] to (it.groupValues[2].toBigDecimal() * 1000.toBigDecimal()).toLong() }.toList()

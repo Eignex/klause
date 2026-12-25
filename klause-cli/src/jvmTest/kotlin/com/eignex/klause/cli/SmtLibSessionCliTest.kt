@@ -3,7 +3,6 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.util.Cancellation
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -19,8 +18,8 @@ class SmtLibSessionCliTest {
     @Test
     fun `each query should count its times from the answer before it`() {
         val source = sourceFile(".smt2", "(declare-const x Int) (assert (<= 2 x 5)) (check-sat) (check-sat)")
-        // Start, read and report for the first query, then the same for the second.
-        val clock = scriptedClock(0L, 10L, 15L, 15L, 21L, 40L)
+        // The start, then the end of the parse and the answer of each query.
+        val clock = scriptedClock(0L, 10L, 15L, 21L, 40L)
         val context = RunContext(CliOptions(engine = "cp", parallel = 1, statistics = true), clock = clock)
 
         val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
@@ -34,14 +33,55 @@ class SmtLibSessionCliTest {
     fun `a script stopped before its first answer should report its time as parse time`() {
         val source = sourceFile(".smt2", "(declare-const x Int) (assert (<= 2 x 5)) (check-sat)")
         val context = RunContext(
-            CliOptions(engine = "cp", parallel = 1, statistics = true),
-            clock = scriptedClock(0L, 25L), deadline = Cancellation { true },
+            CliOptions(engine = "cp", parallel = 1, statistics = true, timeLimitMs = 10L),
+            clock = scriptedClock(-1_000L, -975L),
         )
 
         val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
 
         assertEquals("unknown", text.lines().first())
         assertEquals(listOf("solveTime" to 0L, "parseTime" to 25L, "totalTime" to 25L), printedTimes(text))
+    }
+
+    @Test
+    fun `a check that needs the solver should not count the incremental check before it`() {
+        val run = PolledRun(statistics = false)
+
+        val times = printedTimes(
+            run.output(
+                "(declare-const x Int) (assert (> x 0)) (check-sat)" +
+                    "(minimize x) (check-sat) (get-info :all-statistics)",
+            ),
+        )
+
+        val total = times.single { it.first == "totalTime" }.second
+        assertTrue(total in 1L..<run.lastReading, "total $total of ${run.lastReading}")
+    }
+
+    @Test
+    fun `an incremental check should report its times`() {
+        val source = sourceFile(
+            ".smt2", "(declare-const x Int) (assert (> x 0)) (check-sat) (get-info :all-statistics)",
+        )
+        val context = RunContext(CliOptions(engine = "cp", parallel = 1), clock = scriptedClock(0L, 10L, 15L))
+
+        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
+
+        assertEquals(listOf("solveTime" to 5L, "parseTime" to 10L, "totalTime" to 15L), printedTimes(text))
+    }
+
+    @Test
+    fun `a recursive check should count all its solver calls as solving`() {
+        val source = sourceFile(
+            ".smt2", "(define-fun-rec f ((p Bool)) Bool (f p)) (assert (f true)) (check-sat)",
+        )
+        val context = RunContext(
+            CliOptions(engine = "cp", parallel = 1, statistics = true), clock = scriptedClock(0L, 10L, 50L),
+        )
+
+        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
+
+        assertEquals(listOf("solveTime" to 40L, "parseTime" to 10L, "totalTime" to 50L), printedTimes(text))
     }
 
     @Test

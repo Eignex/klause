@@ -55,6 +55,7 @@ class SmtLibSession private constructor(
     private val incremental: SmtLibIncrementalBackend?,
     private val incrementalQueryControls: (() -> SmtIncrementalQueryControls)?,
     private val onIncrementalResult: ((SmtSessionResult) -> Unit)?,
+    private val checks: SmtCheckObserver,
     private val solve: (List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
     /** Supply each active assertion snapshot to a text-based solver. */
@@ -69,9 +70,11 @@ class SmtLibSession private constructor(
         version: String = "unknown",
         authors: String = "Eignex",
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
-    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, null, { commands ->
-        solve(commands.joinToString("\n") { it.smtText() })
-    })
+    ) : this(
+        respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, null,
+        SmtCheckObserver.None,
+        { commands -> solve(commands.joinToString("\n") { it.smtText() }) },
+    )
 
     private data class Entry(
         val command: SExpr.SList, val global: Boolean,
@@ -298,8 +301,7 @@ class SmtLibSession private constructor(
             channels.regular(smtSessionError(error.message ?: "invalid command"))
         } catch (error: PolynomialSourceRepresentationDeclined) {
             if (commandName in setOf("check-sat", "check-sat-assuming")) {
-                result = SmtSessionResult("unknown", reasonUnknown = error.message ?: "representation declined")
-                channels.regular("unknown")
+                answer(SmtSessionResult("unknown", reasonUnknown = error.message ?: "representation declined"))
             } else {
                 channels.regular(smtSessionError(error.message ?: "representation declined"))
             }
@@ -315,10 +317,17 @@ class SmtLibSession private constructor(
 
     private fun interrupted(commandName: String?, error: CancellationException) {
         if (commandName in setOf("check-sat", "check-sat-assuming")) {
-            result = SmtSessionResult("unknown", reasonUnknown = "interrupted")
-            channels.regular("unknown")
+            answer(SmtSessionResult("unknown", reasonUnknown = "interrupted"))
             exited = true
         } else throw error
+    }
+
+    private fun answer(checked: SmtSessionResult, note: String? = null) {
+        val answered = checks.answered(checked)
+        result = answered
+        channels.regular(answered.status)
+        note?.let(::comment)
+        answered.observations.forEach(::comment)
     }
 
     private fun commands(limit: Int = scopes.size): List<SExpr.SList> = buildList {
@@ -407,6 +416,7 @@ class SmtLibSession private constructor(
     }
 
     private fun check(command: SExpr.SList, head: String) {
+        checks.started()
         command.size(if (head == "check-sat") 1 else 2)
         val assumptions = if (head == "check-sat") emptyList() else
             (command.items[1] as? SExpr.SList)?.items ?: fail("expected assumption formulas")
@@ -474,7 +484,6 @@ class SmtLibSession private constructor(
                 sessionScope.rollback(mark)
             }
         }
-        result = solved.result
         lastCheckAssumptions = checkAssumptions
         cachedUnsatCoreIndices = solved.unsatCoreNames?.let { names ->
             val activeEntries = scopes.flatMap { it.entries }
@@ -484,8 +493,7 @@ class SmtLibSession private constructor(
         cachedUnsatAssumptionIndices = solved.unsatAssumptionIndices
         queryDefinitions.clear()
         started = true
-        channels.regular(solved.result.status)
-        solved.result.observations.forEach(::comment)
+        answer(solved.result)
         if (cancellation()) {
             // Printing a model the check already holds needs no solving time.
             expired = true
@@ -684,10 +692,10 @@ class SmtLibSession private constructor(
     /** End an interrupted invocation while preserving any status already returned for the current context. */
     fun interrupt(reason: String) {
         if (result == null) {
-            result = SmtSessionResult("unknown", reasonUnknown = reason)
-            channels.regular("unknown")
+            answer(SmtSessionResult("unknown", reasonUnknown = reason), note = reason)
+        } else {
+            comment(reason)
         }
-        comment(reason)
         exited = true
     }
 
@@ -731,8 +739,10 @@ class SmtLibSession private constructor(
             },
             version: String = "unknown",
             authors: String = "Eignex",
+            checks: SmtCheckObserver = SmtCheckObserver.None,
         ): SmtLibSession = SmtLibSession(
             respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null, null,
+            checks,
         ) { commands ->
             solveSmtRecursiveCommands(commands, solve, cancellation)
         }
@@ -755,6 +765,7 @@ class SmtLibSession private constructor(
             authors: String = "Eignex",
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
+            checks: SmtCheckObserver = SmtCheckObserver.None,
         ): SmtLibSession = SmtLibSession(
             respond,
             cancellation,
@@ -766,6 +777,7 @@ class SmtLibSession private constructor(
             SmtLibIncrementalBackend(cancellation),
             queryControls,
             onIncrementalResult,
+            checks,
         ) { commands ->
             solveSmtRecursiveCommands(commands, fallbackSolve, cancellation)
         }
