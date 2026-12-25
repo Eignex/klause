@@ -4,10 +4,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
-import java.util.zip.CRC32
 import java.util.zip.GZIPOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -19,18 +16,7 @@ class CorpusZipCollectionTest {
     fun `a corrupted selected member fails its archive checksum before publication`(@TempDir root: File) {
         val original = "NAME ORIGINAL\nENDATA\n".encodeToByteArray()
         val name = "source.mps"
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                zip.putNextEntry(ZipEntry(name).apply {
-                    method = ZipEntry.STORED
-                    size = original.size.toLong()
-                    compressedSize = size
-                    crc = CRC32().also { it.update(original) }.value
-                })
-                zip.write(original)
-                zip.closeEntry()
-            }
-        }.toByteArray()
+        val archive = zipOf(name to original, stored = setOf(name))
         archive[30 + name.length] = 'X'.code.toByte()
         val downloads = rangeDownload(archive)
         assertFailsWith<IllegalArgumentException> {
@@ -46,27 +32,10 @@ class CorpusZipCollectionTest {
         val gzip = ByteArrayOutputStream().also { out ->
             GZIPOutputStream(out).use { it.write(original) }
         }.toByteArray()
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                val unrelated = ByteArray(524288)
-                zip.putNextEntry(ZipEntry("unrelated").apply {
-                    method = ZipEntry.STORED
-                    size = unrelated.size.toLong()
-                    compressedSize = size
-                    crc = CRC32().also { it.update(unrelated) }.value
-                })
-                zip.write(unrelated)
-                zip.closeEntry()
-                val instances = listOf(
-                    "nested/neos.mps.gz" to gzip, "other.mps" to original, "oversized.mps.gz" to ByteArray(2048),
-                )
-                for ((name, bytes) in instances) {
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(bytes)
-                    zip.closeEntry()
-                }
-            }
-        }.toByteArray()
+        val archive = zipOf(
+            "unrelated" to ByteArray(524288), "nested/neos.mps.gz" to gzip, "other.mps" to original,
+            "oversized.mps.gz" to ByteArray(2048), stored = setOf("unrelated"),
+        )
         var transferred = 0
         val downloads = rangeDownload(archive) { transferred += it }
         val collection = CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)
@@ -88,22 +57,13 @@ class CorpusZipCollectionTest {
             End
         """.trimIndent().encodeToByteArray()
         val large = ByteArray(2048) { ' '.code.toByte() }
-        val archive = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                val entries = listOf(
-                    "qplib/html/lp/QPLIB_0001.lp" to model,
-                    "qplib/html/lp/QPLIB_LARGE.lp" to large,
-                    "qplib/html/lp/QPLIB_DROPPED.lp" to large,
-                    "qplib/html/gms/QPLIB_0001.gms" to model,
-                    "other/QPLIB_0002.lp" to model,
-                )
-                for ((name, bytes) in entries) {
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(bytes)
-                    zip.closeEntry()
-                }
-            }
-        }.toByteArray()
+        val archive = zipOf(
+            "qplib/html/lp/QPLIB_0001.lp" to model,
+            "qplib/html/lp/QPLIB_LARGE.lp" to large,
+            "qplib/html/lp/QPLIB_DROPPED.lp" to large,
+            "qplib/html/gms/QPLIB_0001.gms" to model,
+            "other/QPLIB_0002.lp" to model,
+        )
         val downloads = rangeDownload(archive)
 
         val uncapped = CorpusZipCollection(

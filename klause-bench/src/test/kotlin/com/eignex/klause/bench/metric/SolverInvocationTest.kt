@@ -67,6 +67,11 @@ class SolverInvocationTest {
         assertEquals(listOf("--$name", value), command.takeLast(2))
     }
 
+    private fun satisfied(vararg attribution: Attribution) = SolverInvocation.Result(
+        true, null, null, proven = false, stats = emptyMap(), attribution = attribution.toList(),
+        stdout = SolverOutput.Text("sat"), command = "cli",
+    )
+
     private fun solverCommand(settings: SolverInvocation.Settings): List<String> {
         val root = Files.createTempDirectory("solver-command").toFile()
         try {
@@ -246,8 +251,7 @@ class SolverInvocationTest {
         ) { _, remaining ->
             assertEquals(997L, remaining.timeoutMillis)
             nanos += 10_000_000
-            SolverInvocation.Result(true, null, null, proven = false,
-                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = "cli")
+            satisfied()
         }
 
         assertEquals("3", result.stats["sourceObservationSetupMs"])
@@ -271,8 +275,7 @@ class SolverInvocationTest {
             },
         ) { _, _ ->
             nanos = 10_000_000
-            SolverInvocation.Result(true, null, null, proven = false,
-                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = "cli")
+            satisfied()
         }
 
         assertEquals("2", result.stats["sourceObservationFinishMs"])
@@ -295,8 +298,7 @@ class SolverInvocationTest {
             },
         ) { _, remaining ->
             assertEquals(998L, remaining.timeoutMillis)
-            SolverInvocation.Result(true, null, null, proven = false,
-                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = "cli")
+            satisfied()
         }
 
         assertEquals("2", result.stats["sourcePreparationMs"])
@@ -306,8 +308,7 @@ class SolverInvocationTest {
     @Test
     fun `ordinary invocation omits optional harness counters`() {
         val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000)) { _, _ ->
-            SolverInvocation.Result(true, null, null, proven = false,
-                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = "cli")
+            satisfied()
         }
 
         assertTrue(result.stats.keys.none {
@@ -840,19 +841,10 @@ class SolverInvocationTest {
 
     @Test
     fun `calibration timing should find the best-valued incumbent when attribution arrives out of order`() {
-        val r = SolverInvocation.Result(
-            feasible = true,
-            objective = null,
-            timeToBestMs = 100,
-            proven = false,
-            stats = emptyMap(),
-            attribution = listOf(
-                Attribution("first", exactObjective = "5", elapsedMs = 10, processElapsedMs = 110),
-                Attribution("true-best", exactObjective = "-3", elapsedMs = 20, processElapsedMs = 120),
-                Attribution("late-but-worse", exactObjective = "2", elapsedMs = 30, processElapsedMs = 130),
-            ),
-            stdout = SolverOutput.Text(""),
-            command = "",
+        val r = satisfied(
+            Attribution("first", exactObjective = "5", elapsedMs = 10, processElapsedMs = 110),
+            Attribution("true-best", exactObjective = "-3", elapsedMs = 20, processElapsedMs = 120),
+            Attribution("late-but-worse", exactObjective = "2", elapsedMs = 30, processElapsedMs = 130),
         )
 
         assertEquals(10L to 20L, SolveMetric.timings(r, maximize = false))
@@ -861,19 +853,10 @@ class SolverInvocationTest {
 
     @Test
     fun `calibration timing should compare on the continuous channel once any entry carries one`() {
-        val r = SolverInvocation.Result(
-            feasible = true,
-            objective = null,
-            timeToBestMs = 100,
-            proven = false,
-            stats = emptyMap(),
-            attribution = listOf(
-                Attribution("integer", exactObjective = "9007199254740993", elapsedMs = 10),
-                Attribution("continuous", exactObjective = "0", continuousObjective = 60.0, elapsedMs = 20),
-                Attribution("mixed", exactObjective = "-3", continuousObjective = -63.5, elapsedMs = 30),
-            ),
-            stdout = SolverOutput.Text(""),
-            command = "",
+        val r = satisfied(
+            Attribution("integer", exactObjective = "9007199254740993", elapsedMs = 10),
+            Attribution("continuous", exactObjective = "0", continuousObjective = 60.0, elapsedMs = 20),
+            Attribution("mixed", exactObjective = "-3", continuousObjective = -63.5, elapsedMs = 30),
         )
 
         assertEquals(10L to 30L, SolveMetric.timings(r, maximize = false))

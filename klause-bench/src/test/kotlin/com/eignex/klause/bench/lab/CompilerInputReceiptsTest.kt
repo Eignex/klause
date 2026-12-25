@@ -12,21 +12,24 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CompilerInputReceiptsTest {
+    private class CountingHash : (Path) -> String {
+        var reads = 0
+
+        override fun invoke(path: Path): String {
+            reads++
+            return LabInputs.treeHash(path)
+        }
+    }
+
     @Test
     fun `fresh consumers reuse unchanged compiler bytes`(@TempDir root: Path) {
         val compiler = Files.createDirectory(root.resolve("compiler"))
         Files.writeString(compiler.resolve("tool"), "original")
         val expected = LabInputs.treeHash(compiler)
         val cache = root.resolve("receipts")
-        var reads = 0
-        repeat(2) {
-            val receipts = CompilerInputReceipts(cache, hash = { path ->
-                reads++
-                LabInputs.treeHash(path)
-            })
-            assertTrue(receipts.matches(compiler, expected))
-        }
-        assertEquals(1, reads)
+        val hash = CountingHash()
+        repeat(2) { assertTrue(CompilerInputReceipts(cache, hash).matches(compiler, expected)) }
+        assertEquals(1, hash.reads)
     }
 
     @ParameterizedTest
@@ -58,13 +61,9 @@ class CompilerInputReceiptsTest {
             "delete" -> Files.delete(file)
             else -> error(change)
         }
-        var reads = 0
-        val receipts = CompilerInputReceipts(cache, hash = { path ->
-            reads++
-            LabInputs.treeHash(path)
-        })
-        assertEquals(matches, receipts.matches(compiler, expected))
-        assertEquals(1, reads)
+        val hash = CountingHash()
+        assertEquals(matches, CompilerInputReceipts(cache, hash).matches(compiler, expected))
+        assertEquals(1, hash.reads)
     }
 
     @Test
@@ -76,13 +75,9 @@ class CompilerInputReceiptsTest {
         assertTrue(CompilerInputReceipts(cache).matches(compiler, expected))
         val receipt = Files.list(cache).use { it.findFirst().orElseThrow() }
         Files.writeString(receipt, "broken")
-        var reads = 0
-        val receipts = CompilerInputReceipts(cache, hash = { path ->
-            reads++
-            LabInputs.treeHash(path)
-        })
-        assertTrue(receipts.matches(compiler, expected))
-        assertEquals(1, reads)
+        val hash = CountingHash()
+        assertTrue(CompilerInputReceipts(cache, hash).matches(compiler, expected))
+        assertEquals(1, hash.reads)
     }
 
     @Test
@@ -100,17 +95,11 @@ class CompilerInputReceiptsTest {
         Files.writeString(compiler.resolve("tool"), "original")
         val expected = LabInputs.treeHash(compiler)
         val cache = root.resolve("receipts")
-        var reads = 0
+        val hash = CountingHash()
         repeat(2) {
-            val receipts = CompilerInputReceipts(
-                cache, hash = { path ->
-                    reads++
-                    LabInputs.treeHash(path)
-                }, reliable = { false },
-            )
-            assertTrue(receipts.matches(compiler, expected))
+            assertTrue(CompilerInputReceipts(cache, hash, reliable = { false }).matches(compiler, expected))
         }
-        assertEquals(2, reads)
+        assertEquals(2, hash.reads)
         assertFalse(Files.exists(cache))
     }
 
