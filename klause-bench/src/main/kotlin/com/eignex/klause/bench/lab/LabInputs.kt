@@ -33,11 +33,20 @@ internal object LabInputs {
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
     // MiniZinc models stay materialized: their include directories and dependency scan need real trees and content.
+    // When declared inputs are off, locally present sources still materialize so unpacking and staging run locally,
+    // while absent indexed sources stay declared instead of fetching the collection.
     internal fun indexed(ref: ProblemRef): List<BenchInput>? {
-        if (!CorpusFetcher.declaredInputs || ref.format == Format.MINIZINC) return null
-        return (listOf(ref.source to "model") + listOfNotNull(ref.data?.let { it to "data" })).map { (source, role) ->
+        if (ref.format == Format.MINIZINC) return null
+        val sources = listOf(ref.source to "model") + listOfNotNull(ref.data?.let { it to "data" })
+        if (!CorpusFetcher.declaredInputs && sources.all { (source, _) -> isMaterialized(source) }) return null
+        return sources.map { (source, role) ->
             declared(source, role) ?: return null
         }.distinct()
+    }
+
+    private fun isMaterialized(source: ProblemSource): Boolean = when (source) {
+        is ProblemSource.External -> CorpusFetcher.materialized(source.collection, source.relPath) != null
+        else -> true
     }
 
     private fun declared(source: ProblemSource, role: String): BenchInput? {
