@@ -567,21 +567,9 @@ internal object MatrixRowSweep {
         return if (upperHolds && lowerHolds) RowOutcome.Keep(outRow) else RowOutcome.Infeasible
     }
 
-    // Whether the source tolerance (including row equilibration up to 2 * max |c_k|) can admit an integer
-    // point that an integral row refuses.
+    // Whether the source tolerance alone (without row equilibration) admits non-exact integers.
     private fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
         semantics.relaxesRows(0) && (absTolerance >= 0.5 || relTolerance > 0.0)
-
-    private fun MatrixColumns.rowAdmitsIntegerSlack(coeffs: LongArray): Boolean {
-        if (!semantics.relaxesRows(0)) return false
-        if (absTolerance >= 0.5 || relTolerance > 0.0) return true
-        var maxAbs = 0.0
-        for (c in coeffs) {
-            val a = abs(c.toDouble())
-            if (a > maxAbs) maxAbs = a
-        }
-        return absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
-    }
 
     // Whether the Bool or Int term [ref] has a finite end on the given side.
     private fun MatrixColumns.hasEnd(ref: Int, lower: Boolean): Boolean = Term.isBool(ref) ||

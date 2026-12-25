@@ -188,12 +188,13 @@ internal object AmoCliqueMerge {
             return if (origin is Cardinality && origin.max == 1) origin.distinctLiterals.toHashSet() else null
         }
         val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
-        return atMostOneLiterals(row)
+        return atMostOneLiterals(row, matrix.columns)
     }
 
     // The literals of a Boolean row that allows at most one of them, or null for any other row.
-    private fun atMostOneLiterals(row: MatrixRow.LongRow): Set<Int>? {
+    private fun atMostOneLiterals(row: MatrixRow.LongRow, columns: MatrixColumns): Set<Int>? {
         if (!row.isUnconditional || !row.isBoolOnly || row.excluded || !row.hasUpper || row.size < 2) return null
+        if (columns.rowAdmitsIntegerSlack(row.coeffs)) return null
         var negCount = 0L
         for (k in 0 until row.size) {
             val c = row.coeffs[k]
@@ -222,7 +223,7 @@ internal object AmoCliqueMerge {
         }
         val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
         if (row.hasLower && row.lower > row.upper - 1L) return null
-        return atMostOneLiterals(row)?.also { fund(row.size) }
+        return atMostOneLiterals(row, matrix.columns)?.also { fund(row.size) }
     }
 
     private fun ExecutionControl.workFunding(): (Long) -> Boolean {

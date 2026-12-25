@@ -85,6 +85,19 @@ internal class MatrixColumns private constructor(
         return maxOf(absTolerance, relTolerance * scale)
     }
 
+    // Whether source tolerance (including row equilibration up to 2 * max |c_k|) can admit an integer
+    // point that an integral-storage row refuses.
+    internal fun rowAdmitsIntegerSlack(coeffs: LongArray): Boolean {
+        if (!semantics.relaxesRows(0)) return false
+        if (absTolerance >= 0.5 || relTolerance > 0.0) return true
+        var maxAbs = 0.0
+        for (c in coeffs) {
+            val a = abs(c.toDouble())
+            if (a > maxAbs) maxAbs = a
+        }
+        return absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
+    }
+
     fun isBoolPinned(v: Int): Boolean = boolState[v] != BOOL_UNPINNED
 
     fun boolValueOrNull(v: Int): Boolean? = when (boolState[v]) {

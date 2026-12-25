@@ -246,6 +246,7 @@ internal object ComparisonClauseFold {
 
     private fun singleVarImpliedComparison(factor: Linear, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
         val c = factor.integerConstants ?: return null
+        if (columns.rowAdmitsIntegerSlack(c.coeffs)) return null
         return freeVarComparison(factor.vars.size, factor.op, c.bound, columns, { factor.vars[it] }, { c.coeff(it) })
     }
 
@@ -254,6 +255,7 @@ internal object ComparisonClauseFold {
         if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) {
             return null
         }
+        if (columns.rowAdmitsIntegerSlack(row.coeffs)) return null
         val op: LinearOp
         val bound: Long
         when {

@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
@@ -100,7 +101,7 @@ internal object LinearSubSumAggregation {
                 if (!work.visit()) break
                 if (targetSlot == def.defSlot || targetSlot in rewritten || targetSlot in retainedDefinitions) continue
                 val row = matrix.rowOrNull(targetSlot) ?: continue
-                if (!isExactIntMatrixRow(row)) continue
+                if (!isExactIntMatrixRow(row, matrix.columns)) continue
                 PresolveMatrix.recordRowVisit(control, 1L)
                 val longRow = row as MatrixRow.LongRow
                 val k = matchMatrixMultiplier(longRow, def, work) ?: continue
@@ -137,7 +138,7 @@ internal object LinearSubSumAggregation {
             if (!matrix.isLive(slot)) continue
             if (!work.visit()) return MatrixPassResult.INTERRUPTED
             val row = matrix.rowOrNull(slot) ?: continue
-            if (!isSparsifiableEquality(row, maxSparseWidth)) continue
+            if (!isSparsifiableEquality(row, maxSparseWidth, matrix.columns)) continue
             val longRow = row as MatrixRow.LongRow
             PresolveMatrix.recordRowVisit(control, 1L)
             val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
@@ -178,7 +179,11 @@ internal object LinearSubSumAggregation {
                         continue
                     }
                     val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isSparsifiableTarget(targetRow, maxSparseWidth) || eqRow.size > targetRow.size + 1) continue
+                    if (!isSparsifiableTarget(targetRow, maxSparseWidth, matrix.columns) ||
+                        eqRow.size > targetRow.size + 1
+                    ) {
+                        continue
+                    }
                     PresolveMatrix.recordRowVisit(control, 1L)
                     val targetLong = targetRow as MatrixRow.LongRow
                     val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
@@ -215,15 +220,16 @@ internal object LinearSubSumAggregation {
         return if (control()) MatrixPassResult.INTERRUPTED else null
     }
 
-    private fun isExactIntMatrixRow(row: MatrixRow?): Boolean {
+    private fun isExactIntMatrixRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (row !is MatrixRow.LongRow) return false
         return row.isUnconditional && row.isIntOnly && row.size > 0 &&
             !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
+            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
+            !columns.rowAdmitsIntegerSlack(row.coeffs)
     }
 
-    private fun isSparsifiableTarget(row: MatrixRow?, maxSparseWidth: Int): Boolean {
-        if (!isExactIntMatrixRow(row)) return false
+    private fun isSparsifiableTarget(row: MatrixRow?, maxSparseWidth: Int, columns: MatrixColumns): Boolean {
+        if (!isExactIntMatrixRow(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
         if (longRow.size > maxSparseWidth) return false
         if ((longRow.hasLower || longRow.excluded) &&
@@ -233,8 +239,8 @@ internal object LinearSubSumAggregation {
         return true
     }
 
-    private fun isSparsifiableEquality(row: MatrixRow?, maxSparseWidth: Int): Boolean {
-        if (!isSparsifiableTarget(row, maxSparseWidth)) return false
+    private fun isSparsifiableEquality(row: MatrixRow?, maxSparseWidth: Int, columns: MatrixColumns): Boolean {
+        if (!isSparsifiableTarget(row, maxSparseWidth, columns)) return false
         val longRow = row as MatrixRow.LongRow
         return !longRow.excluded && longRow.hasLower && longRow.hasUpper && longRow.lower == longRow.upper
     }
@@ -256,7 +262,7 @@ internal object LinearSubSumAggregation {
             if (!matrix.isLive(slot)) continue
             if (!work.visit()) return emptyList()
             val row = matrix.rowOrNull(slot) ?: continue
-            if (!isExactIntMatrixRow(row)) continue
+            if (!isExactIntMatrixRow(row, matrix.columns)) continue
             val longRow = row as MatrixRow.LongRow
             if (longRow.excluded || !longRow.hasLower || !longRow.hasUpper ||
                 longRow.lower != longRow.upper || longRow.size < 3

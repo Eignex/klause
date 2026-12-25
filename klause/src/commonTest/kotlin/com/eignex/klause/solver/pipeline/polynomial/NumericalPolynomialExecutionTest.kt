@@ -229,6 +229,96 @@ class NumericalPolynomialExecutionTest {
     }
 
     @Test
+    fun `numerical miqp does not refute tolerance-feasible large-coefficient integer equalities via affine elimination`() {
+        val mps = """
+            NAME TOL_AFFINE_MIQP
+            ROWS
+             N OBJ
+             E E1
+             E E2
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X1 E1 1.0
+                X1 E2 1.0
+                Y1 E1 100000000.0
+                Y1 E2 100000000.0
+                MARK1 'MARKER' 'INTEND'
+                Z OBJ 0.0
+            RHS
+             B E1 100000001.0
+             B E2 100000002.0
+            BOUNDS
+             LO B X1 0.0
+             UP B X1 3.0
+             LO B Y1 0.0
+             UP B Y1 3.0
+             LO B Z 2.0
+             UP B Z 4.0
+            QUADOBJ
+             Z Z 2.0
+            ENDATA
+        """.trimIndent()
+        val invocation = prepareSource(
+            SourceAttachment(Mps.parse(mps), ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
+        )
+
+        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
+        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
+        assertNotNull(result.linearSource?.incumbent)
+    }
+
+    @Test
+    fun `numerical miqp does not refute tolerance-feasible large-coefficient row via affine aliasing`() {
+        val mps = """
+            NAME TOL_ALIAS_MIQP
+            ROWS
+             N OBJ
+             E EQ
+             E HUGE
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X1 EQ 1.0
+                X1 HUGE 100000000.0
+                Y1 EQ -1.0
+                Y1 HUGE -100000000.0
+                MARK1 'MARKER' 'INTEND'
+                Z OBJ 0.0
+            RHS
+             B EQ 0.0
+             B HUGE 1.0
+            BOUNDS
+             LO B X1 0.0
+             UP B X1 3.0
+             LO B Y1 0.0
+             UP B Y1 3.0
+             LO B Z 2.0
+             UP B Z 4.0
+            QUADOBJ
+             Z Z 2.0
+            ENDATA
+        """.trimIndent()
+        val invocation = prepareSource(
+            SourceAttachment(Mps.parse(mps), ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
+        )
+
+        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
+        assertEquals(4.0, rationalDouble(opt.value), 1e-4)
+        assertNotNull(result.linearSource?.incumbent)
+    }
+
+    @Test
     fun `numerical qp skips presolve when disabled or when assumptions are present`() {
         val mps = """
             NAME ASSUME_MIQP
