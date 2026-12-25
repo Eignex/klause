@@ -814,8 +814,8 @@ including work from failed solves. These units overlap the numerical cost model;
 retain ordinary numerical failure and work counters too.
 
 For finite controls compare `param.lp-root-cuts=false|true` under the same pinned
-LP arm. For numerical source traversal retain a no-cut arm
-(`param.source-cuts=false`) and current cuts (`param.source-cuts=true`).
+LP arm. Numerical source traversal always separates checked cuts, so compare a
+change to them across code revisions.
 `numericalCutLifecycle*` separates
 installed rows, checked bound/conflict proposals and actual frontier closures;
 family work and allocation include failed containing operations and overlap the

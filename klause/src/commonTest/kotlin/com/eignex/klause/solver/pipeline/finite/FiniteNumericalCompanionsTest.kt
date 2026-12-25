@@ -141,7 +141,7 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `a paused numerical companion should retain its global bound after retirement`() {
-        val setup = CompanionSetup(3, TheoryParams(sourceCuts = false),
+        val setup = CompanionSetup(3, TheoryParams(),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1))

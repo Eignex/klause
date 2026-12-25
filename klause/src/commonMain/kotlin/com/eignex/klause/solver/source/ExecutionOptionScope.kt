@@ -5,7 +5,6 @@ internal enum class ExecutionOptionScope {
     PRESOLVE,
     SOURCE_BOUNDARY,
     SOURCE_LP,
-    SOURCE_CUTS,
 
     // maxDecisions also reaches finite backtracking, so only these limits stop at the companion boundary.
     COMPANION_STRATEGY,

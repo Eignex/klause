@@ -108,7 +108,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a caller allocation refusal should precede sparse owner construction`() {
         val source = minimizing(real, "lower" to premise(-1L, real to -1L))
-        val params = TheoryParams(sourceLpAllocationLimit = 1023L, sourceCuts = false)
+        val params = TheoryParams(sourceLpAllocationLimit = 1023L)
 
         val result = LinearAuthorityInvocation(source, params, boundOrdered = true).runToEnd()
 
@@ -122,7 +122,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a sparse allocation guard should leave the caller budget available`() {
         val source = minimizing(real, "lower" to premise(-1L, real to -1L))
-        val params = TheoryParams(sourceCuts = false)
+        val params = TheoryParams()
         val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
         val budget = SourceLpBudget(funding = funding)
         val safety = SparseSourceLpPolicy()
@@ -163,7 +163,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `cancelling a paused sparse query should spend no further funding`() {
         val source = minimizing(real, "lower" to premise(-1L, real to -1L))
-        val params = TheoryParams(sourceLpWorkLimit = 100_000L, sourceCuts = false)
+        val params = TheoryParams(sourceLpWorkLimit = 100_000L)
         val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
         val budget = SourceLpBudget(funding = funding, onWork = {
             if (it.operations > 0L) funding.grant(0L)
@@ -189,8 +189,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         for (timeout in listOf(false, true)) {
             var publications = 0
             val stop = ExecutionControl { publications > 0 }
-            val params = TheoryParams(sourceCuts = false,
-                timeout = if (timeout) stop else ExecutionControl.Never,
+            val params = TheoryParams(timeout = if (timeout) stop else ExecutionControl.Never,
                 cancellation = if (timeout) ExecutionControl.Never else stop)
 
             val result = LinearAuthorityInvocation(source, params, boundOrdered = true)
@@ -218,7 +217,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
                 mapOf("lower" to premise(-1L, integer to -2L)), mapOf(integer to sign), semantics = semantics)
             val point = Sample(booleanArrayOf(), longArrayOf(1))
 
-            val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), external = { point })
+            val result = LinearAuthorityInvocation(source, TheoryParams(), external = { point })
                 .runToEnd()
 
             assertTrue(result.gapClosed)
@@ -252,7 +251,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
         val source = minimizing(integer, "lower" to premise(-1L, integer to -2L), semantics = semantics)
 
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false),
+        val result = LinearAuthorityInvocation(source, TheoryParams(),
             external = { Sample(booleanArrayOf(), longArrayOf(1)) }).runToEnd()
 
         assertEquals(false, result.gapClosed)
@@ -265,7 +264,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = minimizing(integer, "lower" to premise(-1L, integer to -2L))
         val policy = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val gap = OptimalityGap(policy, scale = BigFraction.ofLong(10), offset = BigFraction.ofLong(90))
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), boundOrdered = true,
+        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, cuts = false,
             external = { Sample(booleanArrayOf(), longArrayOf(1)) }, gap = gap, useSourceGap = false).runToEnd()
         val authority = LinearOptimizationResult(source.scope, result.terminal,
             result.bound, result.incumbent, result.value, result.reason, result.stats, gapClosed = result.gapClosed)
@@ -414,7 +413,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `another grant should resume the same sparse query under one cumulative allowance`() {
         val source = sharedCover()
-        val params = TheoryParams(sourceLpWorkLimit = 100_000L, sourceCuts = false)
+        val params = TheoryParams(sourceLpWorkLimit = 100_000L)
         fun solve(pauseAfterAdmission: Boolean): LinearInvocationResult {
             val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
             var pause = pauseAfterAdmission
