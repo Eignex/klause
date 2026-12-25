@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.collections.IntArrayList
@@ -450,5 +451,42 @@ class LearnedReclamationTest {
             assertEquals(0, session.activeLearnedClauseCount)
             assertTrue(cleanupFinished(session))
         }
+    }
+
+    @Test
+    fun `compaction should drop a retired pending attachment after metadata release`() {
+        val session = PropagationSession(Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        session.addLearnedClause(Clause(intArrayOf(2, 3)), 1, permanent = true)
+        session.addLearnedClause(Clause(intArrayOf(0, 1)), 9)
+        val atom = session.explanationState.atomVarLe(0, 5)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), Lit.make(atom, true))), 9)
+        session.pinBool(0, true)
+        assertEquals(IntDomain(0, 5), session.intDomain(0))
+        session.popToLevel(0)
+        assertEquals(2, session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false })
+
+        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> true }
+        session.pinBool(0, true)
+
+        assertTrue(published)
+        assertEquals(1, session.learnedClauseCount)
+        assertEquals(1, session.activeLearnedClauseCount)
+        assertEquals(IntDomain(0, 10), session.intDomain(0))
+    }
+
+    @Test
+    fun `a swept retired pending attachment should not break the next fixpoint`() {
+        val session = PropagationSession(Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        val atom = session.explanationState.atomVarLe(0, 5)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), Lit.make(atom, true))), 9)
+        session.pinBool(0, true)
+        assertEquals(IntDomain(0, 5), session.intDomain(0))
+        session.popToLevel(0)
+        assertEquals(1, session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false })
+        assertEquals(LearnedSweep.Done, session.sweepRetiredLearned(65_536L, 1_048_576L, { false }))
+
+        session.pinBool(0, true)
+
+        assertEquals(IntDomain(0, 10), session.intDomain(0))
     }
 }

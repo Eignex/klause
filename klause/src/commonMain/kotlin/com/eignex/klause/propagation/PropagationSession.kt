@@ -1954,7 +1954,7 @@ class PropagationSession private constructor(
                 state.runCancelled = true
                 return false
             }
-            if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+            if (state.nativeEngine == null) state.deferLearnedAttachment(fid)
             return true
         }
         state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
@@ -1979,7 +1979,7 @@ class PropagationSession private constructor(
             translated
         }
         val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
-        if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+        if (state.nativeEngine == null) state.deferLearnedAttachment(fid)
         return true
     }
 

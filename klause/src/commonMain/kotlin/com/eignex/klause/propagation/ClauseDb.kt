@@ -355,7 +355,6 @@ internal fun PropagationState.forgetLearnedClauses(
             if (learned.retiredOf(w)) {
                 learned.retiredCount++
                 learned.markRetiredBit(w)
-                learned.enqueueRetiredMetadata(w)
             } else {
                 work += learned.trackCapObject(w, learned.store[w, GeneralLearnedRows.PERMANENT] == 1, learnedKind(w))
                 if (propagator !is ClausePropagator) {
@@ -441,7 +440,7 @@ internal fun PropagationState.forgetLearnedClauses(
     for (i in 0 until learned.pendingAttach.size) {
         work++
         val old = learned.pendingAttach[i] - refBase
-        if (remap[old] >= 0) learned.pendingAttach[pending++] = refBase + remap[old]
+        if (remap[old] >= 0 && !learned.retiredOf(remap[old])) learned.pendingAttach[pending++] = refBase + remap[old]
     }
     learned.pendingAttach.truncateTo(pending)
     work += atoms.dirtyFactors.size * 2L
@@ -548,7 +547,7 @@ internal fun PropagationState.recheckRetractedLearning(fid: Int) {
 
 internal fun PropagationState.deferLearnedAttachment(fid: Int) {
     val index = fid - baseFactorCount
-    if (index !in 0 until learned.size) return
+    if (index !in 0 until learned.size || learned.retiredOf(index)) return
     if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) return
     learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or 4
     learned.pendingAttach.add(fid)
@@ -588,7 +587,11 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
     for (i in 0 until learned.pendingAttach.size) {
         visit()
         val fid = learned.pendingAttach[i]
-        if (learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] and 2 == 0) protect(fid)
+        val index = fid - baseFactorCount
+        // A retired row whose metadata slot was released reads only the retired flag, leaving bit 2 clear.
+        if (index in 0 until count && !learned.retiredOf(index) &&
+            learned.store[index, GeneralLearnedRows.STAGES] and 2 == 0
+        ) protect(fid)
     }
 }
 
