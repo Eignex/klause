@@ -37,11 +37,12 @@ internal object RootMultiplierAdapter : BenchSuite {
     )
     private val settingKeys = (listOf("producer", "mps-policy") + workSettings.keys).map { "$PREFIX$it" }.toSet()
 
-    // The request settings that change the planned cases or their runs. The suite runs its own profile instead of the
-    // CLI, so any other setting, such as an engine or a solver option, would have no effect.
+    // The request settings that change the planned cases, their runs or the sweep history that the lab keeps them in.
+    // The suite runs its own profile instead of the CLI, so any other setting, such as an engine or a solver option,
+    // would have no effect or be recorded without being applied.
     private val honoredSettings = LabSettings.SELECTORS + settingKeys + setOf(
         "cases", "selections", "solver-seeds", "repeats", "cpus", "memory-mib", "heap-mib", "timeout-ms",
-        "compile-timeout-sec", "measurement", "gc",
+        "compile-timeout-sec", "measurement", "gc", "comparison-series",
     )
 
     override fun describe() = BenchDescriptor("root-multipliers", "Paired LP root multiplier producers")
@@ -108,7 +109,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
-        val controls = KlauseLabSuite.comparisonControls(case) + ("series" to "root-multipliers-v1") +
+        val controls = KlauseLabSuite.comparisonControls(case) +
+            mapOf("series" to "root-multipliers-v1", "debug" to "false") +
             identities.controls(provenance) + settings.filterKeys { it != "producer" }
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
