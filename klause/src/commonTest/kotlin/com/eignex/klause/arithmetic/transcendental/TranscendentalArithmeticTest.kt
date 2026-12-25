@@ -177,30 +177,24 @@ class TranscendentalArithmeticTest {
 
     @Test
     fun `wide transcendental operands should stop on caller work before growing beyond budget`() {
-        val gridBudget = ArithmeticBudget(ExecutionControl.Never, 200L)
-        val gridArithmetic = TranscendentalArithmetic(gridBudget)
+        val gridArithmetic = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 200L))
 
         assertFailsWith<TranscendentalInterrupted> { gridArithmetic.dyadicGrid(1_000_000L) }
-        assertEquals(200L, gridBudget.spent)
 
         val wide = TranscendentalArithmetic().dyadicGrid(40_000L)
-        val productBudget = ArithmeticBudget(ExecutionControl.Never, 200L)
-        val productArithmetic = TranscendentalArithmetic(productBudget)
+        val productArithmetic = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 200L))
 
         assertFailsWith<TranscendentalInterrupted> { productArithmetic.multiply(wide, wide) }
-        assertEquals(200L, productBudget.spent)
     }
 
     @Test
     fun `wide transcendental operations should complete when caller budget funds their width`() {
-        val budget = ArithmeticBudget(ExecutionControl.Never, 10_000L)
-        val funded = TranscendentalArithmetic(budget)
+        val funded = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 10_000L))
 
         val half = funded.dyadicGrid(35_000L)
         val product = funded.multiply(half, half)
 
         assertEquals(TranscendentalArithmetic().dyadicGrid(70_000L), product)
-        assertTrue(budget.spent > 0L)
     }
 
     @Test

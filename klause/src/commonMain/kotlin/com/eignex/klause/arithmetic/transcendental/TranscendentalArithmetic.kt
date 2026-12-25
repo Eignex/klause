@@ -10,9 +10,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 
-// Scalar bit width above which transcendental operations flush a cancellation checkpoint and charge word work.
-internal const val TRANSCENDENTAL_CHECKPOINT_BITS: Int = 4096
-
 internal class TranscendentalInterrupted : RuntimeException()
 internal class TranscendentalResourceLimit : RuntimeException()
 

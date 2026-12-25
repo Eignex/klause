@@ -20,7 +20,6 @@ fun BigFraction.toExactRealValue(): ExactRealValue = AlgebraicArithmetic().ratio
  * or [cancellation] stopped it.
  */
 fun ExactRealValue.approximate(cancellation: ExecutionControl = ExecutionControl.Never): Double {
-    if (cancellation()) return Double.NaN
     rational?.let { return it.toDouble() }
     return withinAllowance(cancellation, Double.NaN) { arithmetic ->
         val enclosure = arithmetic.enclose(this, 16)

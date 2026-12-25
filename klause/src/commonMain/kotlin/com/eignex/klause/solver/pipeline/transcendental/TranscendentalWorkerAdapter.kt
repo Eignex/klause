@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
@@ -383,13 +382,8 @@ internal class TranscendentalWorkerAdapter(
     internal fun capture(witness: TranscendentalWitness): Sample {
         val integers = witness.integers
         val reals = witness.reals
-        val displayStop = if (external === ExecutionControl.Never) {
-            ExecutionControl.Never
-        } else {
-            ExecutionControl { external() }
-        }
         val approximate = DoubleArray(reals.size) { id ->
-            reals[id].approximate(displayStop)
+            service.approximate(reals[id])
         }
         val finite = if (integers.all { it.fitsLong() }) {
             LongArray(integers.size) { integers[it].toLongExact() }
