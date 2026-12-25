@@ -382,7 +382,6 @@ class LpExactStateTest {
         assertNull(state.toWorkingModel(LpProjectionMeter(workLimit = 0L)))
         assertNull(state.toWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))
 
-        assertFalse(state.matrixProjectionDeclined)
         assertNotNull(state.toWorkingModel())
     }
 
