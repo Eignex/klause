@@ -70,13 +70,17 @@ internal class PolynomialSearchComponent(
         }
         val current = bounds.signature(context)
         val pending = invocation.prepareCheck(bounds.condition(current), ExecutionControl { context.cancelled() },
-            collectConflictCore = true)
+            collectConflictCore = context.decisionLevel > 0)
         val result = awaitResult(pending)
         retain(current, result)
         yield(when (result) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
             is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
-                bounds.explainConflict(current, result.conflictCore, context),
+                bounds.explainConflict(
+                    current,
+                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
+                    context,
+                ),
             )
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
         })
@@ -89,7 +93,11 @@ internal class PolynomialSearchComponent(
         return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
             is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
-                bounds.explainConflict(current, result.conflictCore, context),
+                bounds.explainConflict(
+                    current,
+                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
+                    context,
+                ),
             )
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
             null -> ComponentResult.Indeterminate
@@ -107,7 +115,11 @@ internal class PolynomialSearchComponent(
         return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentCheck.Feasible
             is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible(
-                bounds.explainConflict(current, result.conflictCore, context),
+                bounds.explainConflict(
+                    current,
+                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
+                    context,
+                ),
             )
             is QfNraResult.Unknown, null -> ComponentCheck.Indeterminate
         }
@@ -124,7 +136,7 @@ internal class PolynomialSearchComponent(
         if (signature == current) return outcome
         if (!context.consumeCheck()) return null
         val result = invocation.check(bounds.condition(current), ExecutionControl { context.cancelled() },
-            collectConflictCore = true)
+            collectConflictCore = context.decisionLevel > 0)
         retain(current, result)
         return result
     }
