@@ -1507,9 +1507,6 @@ internal class LpEngine(
         initialOps = INITIAL_NODE_WORK_OPS,
     )
 
-    // Also gates the degeneracy count the adaptive budget needs.
-    internal val adaptiveWork: Boolean get() = params.lpPlan.boundAdaptiveWork
-
     internal fun retainedRootRemainingWork(): Long {
         var remaining = retainedRootCumulativeWork()
         val offered = rootWorkAllowance()
@@ -1543,20 +1540,15 @@ internal class LpEngine(
     }
 
     internal fun nodeWorkBudget(): Long {
-        val budget = when {
-            !adaptiveWork -> 0L
-            lpEffortGovernor.isDemoted -> MIN_NODE_WORK_OPS
-            else -> lpWorkBudget.ops()
-        }
+        val budget = if (lpEffortGovernor.isDemoted) MIN_NODE_WORK_OPS else lpWorkBudget.ops()
         // A solve limit of 0 means unbounded, so a spent allowance still leaves one operation.
         val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: return budget
-        return if (budget == 0L) remaining else minOf(budget, remaining)
+        return minOf(budget, remaining)
     }
 
     internal fun nodeQueryWorkBudget(): Long? {
         val offered = nodeWorkAllowance()?.coerceAtLeast(1L) ?: return null
-        val containing = nodeWorkBudget()
-        return if (containing == 0L) offered else minOf(containing, offered)
+        return minOf(nodeWorkBudget(), offered)
     }
 
     internal fun scopedNodeAllowance(): Long? = if (scopedSearch) nodeWorkAllowance() else null
@@ -1576,12 +1568,7 @@ internal class LpEngine(
         val containing = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: if (params.lpPlan.componentOwnership) {
             retainedRootRemainingWork().coerceAtLeast(1L)
         } else nodeWorkBudget()
-        val offered = nodeWorkAllowance()?.coerceAtLeast(1L)
-        when {
-            offered == null -> containing
-            containing == 0L -> offered
-            else -> minOf(containing, offered)
-        }
+        nodeWorkAllowance()?.let { minOf(containing, it.coerceAtLeast(1L)) } ?: containing
     } else nodeWorkBudget()
 
     internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
@@ -1694,13 +1681,12 @@ internal class LpEngine(
         rows: Int,
         nonzeros: Long = 0L,
     ) {
-        if (!adaptiveWork) return
         lpWorkBudget.observe(reachedOptimum, degenerateColumns, columns, sizeBudget(columns, rows, nonzeros))
     }
 
     internal fun observeNodeWorkStop(solver: LpSolver) {
         if ((rootQueryPolicy == LpRootQueryPolicy.SHARED_WORK ||
-                rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK) && adaptiveWork &&
+                rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK) &&
             solver.lastTermination == LpFloatTermination.WORK && solver.lastPivots > 0
         ) {
             lpWorkBudget.observeWorkStop()
@@ -1709,7 +1695,7 @@ internal class LpEngine(
     }
 
     internal fun observeNodePause() {
-        if ((retainedRootEnabled || rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK) && adaptiveWork &&
+        if ((retainedRootEnabled || rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK) &&
             propagator.floatPaused && propagator.lastMetrics.pivots > 0
         ) lpWorkBudget.observeWorkStop()
     }
@@ -1817,7 +1803,7 @@ internal class LpEngine(
             LpEffortProfile(
                 iterations = 0,
                 work = nodePreparationWorkBudget(),
-                trackDegeneracy = adaptiveWork,
+                trackDegeneracy = true,
                 pricing = pricingOptions,
                 componentSplit = params.lpPlan.componentOwnership || automaticComponentReuse,
                 componentAdmission = if (automaticComponentReuse && !params.lpPlan.componentOwnership)
@@ -2522,12 +2508,8 @@ internal class LpEngine(
         }
         lpLadder = LpEffortLadder(
             top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts && !feasibilityOnly),
-            reprobeBase = if (params.lpPlan.autoOffReprobe) LADDER_REPROBE_BASE else Int.MAX_VALUE,
         )
-        lpSeparatorGate = LpSeparatorGate(
-            count = lpSeparators.size,
-            reprobeBase = if (params.lpPlan.autoOffReprobe) LADDER_REPROBE_BASE else Int.MAX_VALUE,
-        )
+        lpSeparatorGate = LpSeparatorGate(count = lpSeparators.size)
         lpNogoods = if (params.lpPlan.learn) LpNogoodPool() else null
         yield(Unit)
         objective.singleIntObjective()?.takeIf { it.ascending }?.let { single ->

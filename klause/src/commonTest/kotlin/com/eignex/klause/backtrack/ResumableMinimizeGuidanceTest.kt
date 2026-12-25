@@ -274,7 +274,7 @@ class ResumableMinimizeGuidanceTest {
                 randomSeed = 0L,
                 maxDecisions = 0L,
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false,
-                    boundAdaptiveWork = false, rootMaxWork = allowance),
+                    rootMaxWork = allowance),
             )
             val offered = ArrayList<Sample>()
 

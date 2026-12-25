@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.bounding
 
-// Adapts from solve completion and dual degeneracy rather than prune counts, because pruning also depends
-// on the incumbent.
+// The adaptive work budget of one node LP: stopping short while progressing raises the next budget, stalling among
+// tied columns lowers it, and a clean optimum resets it to the size-derived value. It adapts from solve completion
+// and dual degeneracy rather than prune counts, because pruning also depends on the incumbent, and budgets work
+// rather than pivots, because a pivot costs far more on a dense basis.
 internal class LpWorkBudget(private val minOps: Long, private val maxOps: Long, initialOps: Long) {
     private var next: Long = initialOps.coerceIn(minOps, maxOps)
 

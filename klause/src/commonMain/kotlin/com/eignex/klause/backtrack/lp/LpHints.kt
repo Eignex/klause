@@ -8,7 +8,6 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
-import com.eignex.klause.stats.CheckedVariableCommit
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.math.floor
@@ -22,14 +21,13 @@ internal class LpHints(
     numBoolVars: Int,
     observe: (String) -> Unit = {},
     charge: (Long) -> Unit = {},
-    applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
-    committed: (CheckedVariableCommit) -> Unit = {},
+    committed: () -> Unit = {},
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : LpHintSink {
     private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val checkedHistory = if (numericalCheckedHistory) {
-        LpCheckedDirectionalHistory(applyAdvice, observe, charge, committed)
+        LpCheckedDirectionalHistory(observe, charge, committed)
     } else null
     private var freshRecord = false
 

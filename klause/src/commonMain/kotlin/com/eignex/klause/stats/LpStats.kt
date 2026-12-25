@@ -458,27 +458,21 @@ data class LpStats(
     ).also { it.scheduling = scheduling.mergedWith(o.scheduling) }
 }
 
-internal enum class CheckedVariableCommit(val label: String) {
-    Changed("VARIABLE_COMMIT_CHANGED"),
-    Withheld("VARIABLE_COMMIT_WITHHELD"),
-}
-
 internal class LpSchedulingStats(
-    val changed: Long,
-    val withheld: Long,
+    val variableCommits: Long,
     val standalonePointWork: Long,
 ) {
-    val hasVariableCommit: Boolean get() = changed > 0L || withheld > 0L
+    val hasVariableCommit: Boolean get() = variableCommits > 0L
 
     fun mergedWith(other: LpSchedulingStats): LpSchedulingStats = when {
         this === Empty -> other
         other === Empty -> this
-        else -> LpSchedulingStats(changed + other.changed, withheld + other.withheld,
+        else -> LpSchedulingStats(variableCommits + other.variableCommits,
             standalonePointWork + other.standalonePointWork)
     }
 
     companion object {
-        val Empty = LpSchedulingStats(0, 0, 0)
+        val Empty = LpSchedulingStats(0, 0)
     }
 }
 

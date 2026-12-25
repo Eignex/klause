@@ -586,12 +586,6 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** The `lp-auto-off-reprobe` execution setting. */
-        val lpAutoOffReprobe: ExecutionOption<Boolean> = bool(
-            "lp-auto-off-reprobe", CAT_LP, "Re-probe LP relaxation periodically after auto-shutoff.", "true",
-            BACKTRACK,
-        )
-
         /** The `lp-component-split` execution setting. */
         val lpComponentSplit: ExecutionOption<Boolean> = bool(
             "lp-component-split", CAT_LP, "Decompose the LP relaxation into disconnected variable components.", "true",
@@ -604,22 +598,9 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** The `lp-adaptive-work` execution setting. */
-        val lpAdaptiveWork: ExecutionOption<Boolean> = bool(
-            "lp-adaptive-work", CAT_LP,
-            "Scale LP relaxation work adaptively from recent bound-tightening yield.", "true",
-            BACKTRACK,
-        )
-
         /** The `lp-branching` execution setting. */
         val lpBranching: ExecutionOption<Boolean> = bool(
             "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",
-            BACKTRACK,
-        )
-
-        /** The `lp-directional-advice` execution setting. */
-        val lpDirectionalAdvice: ExecutionOption<Boolean> = bool(
-            "lp-directional-advice", CAT_LP, "Use LP directional probes to choose branch polarity.", "true",
             BACKTRACK,
         )
 
@@ -645,13 +626,6 @@ class ExecutionOption<T> private constructor(
         val integerRowAdmission: ExecutionOption<Boolean> = bool(
             "integer-row-admission", CAT_BACKTRACK,
             "Attach derived integer rows (false keeps first-UIP clauses only).", "true",
-            BACKTRACK,
-        )
-
-        /** Allow retained integer rows to supply arithmetic reasons and conflict seeds. */
-        val integerRowReuse: ExecutionOption<Boolean> = bool(
-            "integer-row-reuse", CAT_BACKTRACK,
-            "Allow retained integer rows to participate as sources for later cuts.", "true",
             BACKTRACK,
         )
 

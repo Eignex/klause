@@ -264,7 +264,7 @@ internal fun LpEngine.solveRootNode(
             var basis: Basis? = null
             if (token()) return@solveRootNodeWithCrash null
             if (root) {
-                if (parentWork != 0L && parentWork <= 1L) return@solveRootNodeWithCrash null
+                if (parentWork <= 1L) return@solveRootNodeWithCrash null
                 val crash = rootCrashBasis(model, token, parentWork)
                 dive.noteNodeOverhead(crash.metrics.workOps)
                 basis = crash.basis

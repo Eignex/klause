@@ -26,12 +26,6 @@ data class LpPlan(
      */
     val boundMaxDepth: Int = Int.MAX_VALUE,
     /**
-     * Adaptive node LP work budget ([LpWorkBudget]): stopping short while progressing raises the next
-     * budget, stalling among tied columns lowers it, and a clean optimum resets it to the size-derived
-     * value. It budgets work rather than pivots because a pivot costs far more on a dense basis.
-     */
-    val boundAdaptiveWork: Boolean = true,
-    /**
      * Deterministic ceiling on node LP work per explored node, in [com.eignex.klause.lp.engine.LpWork]
      * operations ([LpEffortGovernor]). Exceeding it without a prune demotes the LP to its floor budget;
      * a prune restores it and restarts its evidence window. `0` disables the rule. A work ratio keeps
@@ -123,8 +117,6 @@ data class LpPlan(
      * Requires [bounding].
      */
     val realResidual: Boolean = false,
-    /** Whether the adaptive LP auto-off may re-probe a disabled per-node LP on exponential backoff. */
-    val autoOffReprobe: Boolean = true,
     /**
      * Share of the [lpWorkBudgetFraction] allowance the pre-search root LP may spend when that is more than
      * [rootMaxWork]. `0.0` keeps [rootMaxWork] as the limit.
