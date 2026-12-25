@@ -39,8 +39,10 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val result = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
             executeSourceHeuristic(invocation, native.preparedPlan, params, request.cores, callbacks)
         } else {
+            val effectivePresolve = (request.presolveConfig ?: route.request.presolveConfig)
+                .withTuning(request.tuning.presolve)
             val prepared = native.withPresolve(
-                request.presolveConfig ?: route.request.presolveConfig,
+                effectivePresolve,
                 cancellation = route.request.presolveCancellation.withAccounting(
                     if (request.presolveBudget !=
                         null

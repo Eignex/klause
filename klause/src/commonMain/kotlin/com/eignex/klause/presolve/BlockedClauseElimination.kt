@@ -27,8 +27,9 @@ internal object BlockedClauseElimination {
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
         if (control()) return MatrixPassResult.INTERRUPTED
 
+        val tuning = matrix.tuning
         val savedCursor = cursor.copy()
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, BCE_WORK_WEIGHT, control)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, tuning.bceWorkWeight, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
@@ -43,9 +44,14 @@ internal object BlockedClauseElimination {
                 break
             }
             val clause = matrix.factorOrNull(slot) as? Clause ?: continue
-            val blocking =
-                blockingLiteralOnMatrix(matrix, slot, clause.literals, scope.eligible, AttemptWork(control), control)
-                    ?: continue
+            val blocking = blockingLiteralOnMatrix(
+                matrix,
+                slot,
+                clause.literals,
+                scope.eligible,
+                AttemptWork(control, tuning.bceAttemptVisitCap, tuning.bceWorkWeight),
+                control,
+            ) ?: continue
             matrix.tombstone(slot, control)
             if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
             removed.add(Blocked(clause.literals, blocking))
@@ -105,7 +111,7 @@ internal object BlockedClauseElimination {
             }
             if (hasNeg) {
                 opposite.add(lits)
-                if (opposite.size > BCE_OCCURRENCE_CAP) return false
+                if (opposite.size > matrix.tuning.bceOccurrenceCap) return false
             }
         }
         if (opposite.isEmpty()) return true
@@ -130,20 +136,24 @@ internal object BlockedClauseElimination {
         return false
     }
 
-    private class AttemptWork(private val cancellation: ExecutionControl) {
+    private class AttemptWork(
+        private val cancellation: ExecutionControl,
+        private val visitCap: Int,
+        private val workWeight: Long,
+    ) {
         private var visits = 0
         var stopped = false
             private set
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= BCE_ATTEMPT_VISIT_CAP) {
+            if (visits >= visitCap) {
                 stopped = true
                 cancellation.presolveBudget()?.activeInvocation?.interrupted = true
                 return false
             }
             visits++
-            cancellation.charge(BCE_WORK_WEIGHT)
+            cancellation.charge(workWeight)
             stopped = cancellation()
             return !stopped
         }

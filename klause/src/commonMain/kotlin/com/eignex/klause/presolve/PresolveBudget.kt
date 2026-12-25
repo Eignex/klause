@@ -38,6 +38,7 @@ class PresolveBudget(
 ) : WorkMeter {
     private var spent = 0L
     private var reserved = 0L
+    internal var tuning: PresolveTuning = PresolveTuning.DEFAULT
     internal var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()
     private val preparation = ArrayList<PresolvePreparationStats>()
@@ -134,7 +135,7 @@ class PresolveBudget(
 
     internal fun recordConstruction(entries: Long) {
         rootConstructionEntries = saturatedSum(rootConstructionEntries, entries)
-        val units = saturatedMul(entries, ROOT_CONSTRUCTION_WEIGHT)
+        val units = saturatedMul(entries, tuning.rootConstructionWeight)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(units, Long.MAX_VALUE - spent)) }
         charge(units)
     }
@@ -145,12 +146,14 @@ class PresolveBudget(
         nativeWatches: Boolean = false,
         appendedFactor: Factor? = null,
     ): Boolean {
+        val constructionWeight = tuning.rootConstructionWeight
+        val propagationWeight = tuning.rootPropagationWeight
         val quota = token.admission?.takeIf { it.quotaOwner === this }
         fun available(): Long = quota?.quotaAvailable ?: remaining()
 
         val appendedEntries = appendedFactor?.let { 1L + it.structuralKeyWeight } ?: 0L
         val minimumEntries = problem.rootConstructionEntries(problem.numFactors + appendedEntries)
-        if (minimumEntries > available() / ROOT_CONSTRUCTION_WEIGHT) return false
+        if (minimumEntries > available() / constructionWeight) return false
         val mayUseNative = nativeWatches && problem.numBoolVars > 0 && problem.numIntVars == 0 &&
             problem.numRealVars == 0 && (appendedFactor == null || appendedFactor is Clause)
         val factors = when {
@@ -172,15 +175,15 @@ class PresolveBudget(
         }
         val entries = problem.rootConstructionEntries(factors.units + appendedEntries)
         val credit = available()
-        if (entries > credit / ROOT_CONSTRUCTION_WEIGHT) return false
-        val propagationCredit = credit - entries * ROOT_CONSTRUCTION_WEIGHT
+        if (entries > credit / constructionWeight) return false
+        val propagationCredit = credit - entries * constructionWeight
         val appendedWatches = if (appendedFactor is Clause && appendedFactor.literals.size != 1) 2L else 0L
-        return !mayUseNative || factors.nativeWatches + appendedWatches <= propagationCredit / ROOT_PROPAGATION_WEIGHT
+        return !mayUseNative || factors.nativeWatches + appendedWatches <= propagationCredit / propagationWeight
     }
 
     internal fun recordPropagation(units: Long) {
         rootPropagationWork = saturatedSum(rootPropagationWork, units)
-        val work = saturatedMul(units, ROOT_PROPAGATION_WEIGHT)
+        val work = saturatedMul(units, tuning.rootPropagationWeight)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(work, Long.MAX_VALUE - spent)) }
         charge(work)
     }

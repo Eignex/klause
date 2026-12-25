@@ -155,6 +155,7 @@ internal class SymmetryIncidence(val problem: Problem) {
 // Weisfeiler–Leman refinement to an equitable partition, shared by candidate seeding and the
 // individualization–refinement generator search. Colours are assigned in canonical order, so a discrete
 // partition's colouring is a labeling comparable across individualization branches.
+@Suppress("LongParameterList")
 internal fun equitablePartition(
     problem: Problem,
     seedInt: Array<RefineKey>,
@@ -162,6 +163,7 @@ internal fun equitablePartition(
     budget: IntArray? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     incidence: SymmetryIncidence = SymmetryIncidence(problem),
+    keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
 ): Pair<IntArray, IntArray> {
     require(incidence.problem === problem)
     val nInt = problem.numIntVars
@@ -213,7 +215,7 @@ internal fun equitablePartition(
         // the same round whichever colours have settled. The phase meter takes the rehashing actually done,
         // which grows with factor arity rather than arc count.
         if (budget != null) budget[0] -= incidence.arcs + nInt + nBool
-        cancellation.charge(SYMMETRY_KEY_WORK_WEIGHT * visits + nInt + nBool)
+        cancellation.charge(keyWorkWeight * visits + nInt + nBool)
         val next = assignColours(sigInt, sigBool, intColour, boolColour)
         if (next == numColours) return intColour to boolColour
         numColours = next

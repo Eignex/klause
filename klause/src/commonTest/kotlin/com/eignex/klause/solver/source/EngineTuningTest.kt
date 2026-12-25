@@ -2,6 +2,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.presolve.PresolveTuning
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -91,6 +92,32 @@ class EngineTuningTest {
     }
 
     @Test
+    fun `parsing presolve tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "presolve.max-presolve-rounds=12",
+                "presolve.rerun-change-fraction=0.05",
+                "presolve.probe-real-min-abs=1e-4",
+                "presolve.diophantine-domain-span-cap=32",
+                "presolve.dependent-equalities-max-row-entries=128",
+                "presolve.subset-width-cap=16",
+            ),
+        )
+
+        val expected = PresolveTuning.DEFAULT.copy(
+            maxPresolveRounds = 12,
+            rerunChangeFraction = 0.05,
+            probeRealMinAbs = 1e-4,
+            diophantineDomainSpanCap = 32L,
+            dependentEqualitiesMaxRowEntries = 128,
+            subsetWidthCap = 16,
+        )
+        assertEquals(expected, parsed.presolve)
+        assertEquals(BnbTuning.DEFAULT, parsed.bnb)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
     fun `malformed tuning overrides should be rejected strictly`() {
         val malformed = listOf(
             "",
@@ -168,6 +195,15 @@ class EngineTuningTest {
             "bnb.compact-refutation-max-depth=0",
             "bnb.compact-refutation-max-visited=0",
             "bnb.max-retained-coverage-bytes=0",
+            "presolve.max-presolve-rounds=-1",
+            "presolve.rerun-change-fraction=-0.01",
+            "presolve.rerun-change-fraction=1.5",
+            "presolve.probe-real-min-abs=-1e-9",
+            "presolve.probe-real-min-rel=NaN",
+            "presolve.diophantine-domain-span-cap=-1",
+            "presolve.dependent-equalities-max-row-entries=0",
+            "presolve.subset-visit-cap=0",
+            "presolve.sub-sum-max-scale=0",
         )
         for (entry in invalid) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {
@@ -201,6 +237,10 @@ class EngineTuningTest {
         assertEquals(3.0, stripped.tuning.bnb.defaultPseudocost)
         assertEquals(3.0, mergedLeft.tuning.bnb.defaultPseudocost)
         assertEquals(3.0, mergedRight.tuning.bnb.defaultPseudocost)
-        assertTrue(ExecutionOption.entries.none { it.id.startsWith("bnb.") || it.id == "tune" })
+        assertTrue(
+            ExecutionOption.entries.none {
+                it.id.startsWith("bnb.") || it.id.startsWith("presolve.") || it.id == "tune"
+            },
+        )
     }
 }

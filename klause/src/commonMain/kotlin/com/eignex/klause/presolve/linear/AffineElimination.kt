@@ -24,7 +24,7 @@ internal class AffineMatrixOptions(
     val objective: LinearObjective? = null,
     val isFinite: Boolean = false,
     val capWide: Boolean = false,
-    val maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
+    val maxFactors: Int? = null,
 )
 
 internal object AffineSingletons {
@@ -38,12 +38,14 @@ internal object AffineSingletons {
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
+        val tuning = matrix.tuning
+        val maxFactors = options.maxFactors ?: tuning.affineDefaultMaxFactors
         val columns = matrix.columns
         if (matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
-        if (matrix.liveSlotCount > options.maxFactors) {
+        if (matrix.liveSlotCount > maxFactors) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
@@ -112,7 +114,11 @@ internal object AffineSingletons {
                 }
                 val replacement = objectiveRewrite?.let { checkNotNull(it.substitute(cand)) }
                 val holed = options.isFinite && columns.intDomainOrNull(cand.x) != null
-                val partnerDomain = if (holed) holedPivotPartner(columns, cand, scan) else null
+                val partnerDomain = if (holed) {
+                    holedPivotPartner(columns, cand, scan, tuning.residueDomainSpanCap)
+                } else {
+                    null
+                }
                 if (scan.stopped) break
                 if (holed && partnerDomain == null) {
                     objVars.add(cand.x)
@@ -120,7 +126,7 @@ internal object AffineSingletons {
                     continue
                 }
                 val foldCost = state.degreeOf(cand.x).toLong() * cand.termVars.size
-                scan.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
+                scan.charge(tuning.affineWorkWeight * (1L + foldCost))
                 fillIn += foldCost
                 if (cand.isAlias) state.alias(cand, scan) else state.fold(cand, scan)
                 replacement?.invoke()
@@ -129,7 +135,7 @@ internal object AffineSingletons {
                 }
                 eliminated[cand.x] = true
                 subs.add(AffineSub(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs))
-                if (fillIn > AFFINE_FILL_IN_BUDGET) break
+                if (fillIn > tuning.affineFillInBudget) break
             }
 
             // Residue-class doubletons: finite mode only, because partner domain holes cannot be represented
@@ -187,10 +193,11 @@ internal object AffineSingletons {
     )
 
     private fun PivotScan.findResidueCandidate(): ResidueCandidate? {
+        val workWeight = state.matrix.tuning.affineWorkWeight
         var di = state.nextEqId(0)
         while (di < state.size) {
             if (scan.poll()) return null
-            scan.charge(AFFINE_WORK_WEIGHT)
+            scan.charge(workWeight)
             residueCandidateInSlot(di)?.let { return it }
             if (scan.stopped) return null
             di = state.nextEqId(di + 1)
@@ -204,6 +211,7 @@ internal object AffineSingletons {
         val fBound = row.lower
         if (fBound == Long.MIN_VALUE || row.coeffs[0] == Long.MIN_VALUE || row.coeffs[1] == Long.MIN_VALUE) return null
         val columns = state.matrix.columns
+        val residueSpanCap = state.matrix.tuning.residueDomainSpanCap
         for (xi in 0..1) {
             val x = Term.intVar(row.refs[xi])
             val y = Term.intVar(row.refs[1 - xi])
@@ -215,7 +223,7 @@ internal object AffineSingletons {
             val domY = columns.closedIntDomainOrNull(y) ?: continue
             val domX = columns.closedIntDomainOrNull(x) ?: continue
             val span = domY.max - domY.min
-            if (span < 0L || span > RESIDUE_DOMAIN_SPAN_CAP) continue
+            if (span < 0L || span > residueSpanCap) continue
             val restricted = restrictPartnerDomain(domY, domX, a, b, fBound, scan) ?: continue
             return ResidueCandidate(
                 defIdx = di,
@@ -230,12 +238,17 @@ internal object AffineSingletons {
         return null
     }
 
-    private fun holedPivotPartner(columns: MatrixColumns, c: AffineCandidate, scan: PresolveScan): IntDomain? {
+    private fun holedPivotPartner(
+        columns: MatrixColumns,
+        c: AffineCandidate,
+        scan: PresolveScan,
+        residueSpanCap: Int,
+    ): IntDomain? {
         if (c.termVars.size != 1) return null
         val domY = columns.closedIntDomainOrNull(c.termVars[0]) ?: return null
         val domX = columns.closedIntDomainOrNull(c.x) ?: return null
         val span = domY.max - domY.min
-        if (span < 0L || span > RESIDUE_DOMAIN_SPAN_CAP) return null
+        if (span < 0L || span > residueSpanCap) return null
         return restrictPartnerDomain(domY, domX, 1L, -c.termCoeffs[0], c.constTerm, scan)
     }
 
@@ -285,8 +298,9 @@ internal object AffineSingletons {
     )
 
     internal fun PivotScan.candidateInSlot(di: Int): AffineCandidate? {
+        val tuning = state.matrix.tuning
         val row = state.readDefinition(di, scan) ?: return null
-        scan.charge(AFFINE_WORK_WEIGHT * row.size)
+        scan.charge(tuning.affineWorkWeight * row.size)
         for (xi in 0 until row.size) {
             if (scan.poll()) return null
             val x = Term.intVar(row.refs[xi])
@@ -317,7 +331,7 @@ internal object AffineSingletons {
             if (isAlias && state.aliasOverflowsLong(di, x, termVars[0], scan)) continue
             if (!isAlias) {
                 if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
-                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > AFFINE_WIDE_FILL_IN) continue
+                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > tuning.affineWideFillIn) continue
                 if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan)) continue
             }
             val singlePartnerSubstitutable = !isAlias && termVars.size == 1 &&

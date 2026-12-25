@@ -147,6 +147,7 @@ internal object ComparisonClauseFold {
             var interrupted = false
             val allRebuilds = ArrayList<RebuildStep>()
 
+            val foldWorkWeight = matrix.tuning.comparisonFoldWorkWeight
             for (clauseSlot in orderedClauses) {
                 if (scan.poll()) {
                     interrupted = true
@@ -154,7 +155,7 @@ internal object ComparisonClauseFold {
                 }
                 val clause = matrix.factorOrNull(clauseSlot) as? Clause ?: continue
                 if (clause.literals.size < 2) continue
-                scan.charge(COMPARISON_FOLD_WORK_WEIGHT * (1L + clause.literals.size))
+                scan.charge(foldWorkWeight * (1L + clause.literals.size))
                 val folded = foldMatrixClause(
                     matrix, clauseSlot, clause, objectiveBoolVars, substitutable, foldImplied, scan,
                 ) ?: continue

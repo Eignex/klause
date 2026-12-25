@@ -32,7 +32,7 @@ internal object ReifiedGlobalExpansion {
         factor: Reified,
         scan: PresolveScan,
     ): ExpansionOutcome {
-        val expansion = FactorExpansion(matrix, slot, scan, REIFIED_EXPANSION_WORK_WEIGHT)
+        val expansion = FactorExpansion(matrix, slot, scan, matrix.tuning.reifiedExpansionWorkWeight)
         val emitted = expansion.emitted
 
         fun resetToUnit(auxBoolVar: Int, positive: Boolean) =

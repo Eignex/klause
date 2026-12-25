@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
@@ -43,9 +44,10 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
                 gapTolerance = linearSource.workingGapTolerance(),
             )
         }
+        val effectivePresolve = (request.presolveConfig ?: PresolveConfig.DEFAULT).withTuning(request.tuning.presolve)
         val execution = executePolynomialRoute(
             invocation, polynomial, invocation.workingLinearObjective, invocation.sourceQuadraticObjective,
-            request.polynomial, request.presolveConfig, request.presolveCancellation, request.presolveBudget,
+            request.polynomial, effectivePresolve, request.presolveCancellation, request.presolveBudget,
             request.cores, request.nodeBudget, callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent,
             request.tuning.bnb,
         )

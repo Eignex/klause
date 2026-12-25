@@ -36,8 +36,8 @@ internal object DuplicateColumns {
 
     private class Interrupted : RuntimeException()
 
-    private fun visit(scan: ScanMeter) {
-        if (!scan.visit(DUPLICATE_COLUMNS_WORK_WEIGHT)) throw Interrupted()
+    private fun visit(scan: ScanMeter, workWeight: Long) {
+        if (!scan.visit(workWeight)) throw Interrupted()
     }
 
     // Unified duplicate-column merging directly on PresolveMatrix, using the shared occurrence index
@@ -55,11 +55,12 @@ internal object DuplicateColumns {
         if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)
 
         val scan = ScanMeter(control)
+        val workWeight = matrix.tuning.duplicateColumnsWorkWeight
         return try {
             val res = if (isFinite) {
-                mergeFiniteOnMatrix(matrix, objectiveIntVars, scan, control)
+                mergeFiniteOnMatrix(matrix, objectiveIntVars, scan, workWeight, control)
             } else {
-                mergeSourceOnMatrix(matrix, objectiveIntVars, scan, control)
+                mergeSourceOnMatrix(matrix, objectiveIntVars, scan, workWeight, control)
             }
             if (!res.interrupted) matrix.syncCursor(cursor)
             res
@@ -75,28 +76,29 @@ internal object DuplicateColumns {
         matrix: PresolveMatrix,
         objectiveIntVars: Set<Int>,
         scan: ScanMeter,
+        workWeight: Long,
         control: ExecutionControl,
     ): DuplicateColumnsResult {
         if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
         val n = matrix.numIntVars
         val columns = matrix.columns
-        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = true, scan, control)
+        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = true, scan, workWeight, control)
         val maxClassSize = classes.values.maxOfOrNull {
-            visit(scan)
+            visit(scan, workWeight)
             it.size
         } ?: 0
         if (maxClassSize < 2) return DuplicateColumnsResult(changed = false, interrupted = false)
 
         val keepOf = IntArray(n) {
-            visit(scan)
+            visit(scan, workWeight)
             it
         }
         val runningLo = LongArray(n) {
-            visit(scan)
+            visit(scan, workWeight)
             if (columns.hasIntLower(it)) columns.intLower(it) else 0L
         }
         val runningHi = LongArray(n) {
-            visit(scan)
+            visit(scan, workWeight)
             if (columns.hasIntUpper(it)) columns.intUpper(it) else 0L
         }
         val batches = ArrayList<List<ColumnMerge>>()
@@ -104,7 +106,7 @@ internal object DuplicateColumns {
         for (k in 1 until maxClassSize) {
             val merges = ArrayList<ColumnMerge>()
             for (members in classes.values) {
-                visit(scan)
+                visit(scan, workWeight)
                 if (members.size <= k) continue
                 val rep = members[0]
                 val drop = members[k]
@@ -126,12 +128,12 @@ internal object DuplicateColumns {
         val committed = matrix.runTransaction(control) {
             for (batch in batches) {
                 for (merge in batch) {
-                    visit(scan)
+                    visit(scan, workWeight)
                     val rep = merge.keep
                     matrix.widenIntColumn(rep, runningLo[rep], runningHi[rep], control)
                 }
             }
-            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, control)
+            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, workWeight, control)
             if (!scan.check()) throw Interrupted()
             true
         }
@@ -143,30 +145,31 @@ internal object DuplicateColumns {
         matrix: PresolveMatrix,
         objectiveIntVars: Set<Int>,
         scan: ScanMeter,
+        workWeight: Long,
         control: ExecutionControl,
     ): DuplicateColumnsResult {
         if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
         val n = matrix.numIntVars
         val columns = matrix.columns
-        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = false, scan, control)
+        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = false, scan, workWeight, control)
         val keepOf = IntArray(n) {
-            visit(scan)
+            visit(scan, workWeight)
             it
         }
         val steps = ArrayList<RebuildStep>()
         val mergedDrops = IntArrayList()
         for (members in classes.values) {
-            visit(scan)
+            visit(scan, workWeight)
             if (members.size < 2) continue
-            val rep = sourceRepresentative(members, columns, scan) ?: continue
+            val rep = sourceRepresentative(members, columns, scan, workWeight) ?: continue
             val folded = IntArrayList()
             for (k in 0 until members.size) {
-                visit(scan)
+                visit(scan, workWeight)
                 val y = members[k]
                 if (y != rep && absorbs(rep, y, columns)) folded.add(y)
             }
             for (k in folded.size - 1 downTo 0) {
-                visit(scan)
+                visit(scan, workWeight)
                 val y = folded[k]
                 keepOf[y] = rep
                 mergedDrops.add(y)
@@ -177,7 +180,7 @@ internal object DuplicateColumns {
         if (steps.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
 
         val committed = matrix.runTransaction(control) {
-            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, control)
+            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, workWeight, control)
             matrix.pushRebuild(SourceRebuilds(steps))
             if (!scan.check()) throw Interrupted()
             true
@@ -186,31 +189,33 @@ internal object DuplicateColumns {
         return DuplicateColumnsResult(changed = true, interrupted = false)
     }
 
+    @Suppress("LongParameterList")
     private fun rewriteMergedRows(
         matrix: PresolveMatrix,
         keepOf: IntArray,
         mergedDrops: IntArrayList,
         scan: ScanMeter,
+        workWeight: Long,
         control: ExecutionControl,
     ) {
         val touchedSlots = IntHashSet()
         for (k in 0 until mergedDrops.size) {
-            visit(scan)
+            visit(scan, workWeight)
             val drop = mergedDrops[k]
             val slots = matrix.liveIntSlots(drop, ExecutionControl.Never)
             for (slot in slots) {
-                visit(scan)
+                visit(scan, workWeight)
                 touchedSlots.add(slot)
             }
         }
         touchedSlots.forEach { slot ->
-            visit(scan)
+            visit(scan, workWeight)
             val row = matrix.readRow(slot, ExecutionControl.Never) as? MatrixRow.LongRow ?: return@forEach
             PresolveMatrix.recordRowVisit(control, 1L)
             val keptRefs = IntArrayList(row.size)
             val keptCoeffs = LongArrayList(row.size)
             for (i in 0 until row.size) {
-                visit(scan)
+                visit(scan, workWeight)
                 val v = Term.intVar(row.refs[i])
                 if (keepOf[v] != v) continue
                 keptRefs.add(row.refs[i])
@@ -229,18 +234,20 @@ internal object DuplicateColumns {
         }
     }
 
+    @Suppress("LongParameterList")
     private fun duplicateClassesOnMatrix(
         matrix: PresolveMatrix,
         objectiveIntVars: Set<Int>,
         isFinite: Boolean,
         scan: ScanMeter,
+        workWeight: Long,
         control: ExecutionControl,
     ): Map<ColumnSignature, IntArrayList> {
         val columns = matrix.columns
         val occ = matrix.occurrences
         val classes = LinkedHashMap<ColumnSignature, IntArrayList>()
         for (v in 0 until matrix.numIntVars) {
-            visit(scan)
+            visit(scan, workWeight)
             if (v in objectiveIntVars || columns.intDomainOrNull(v) != null) continue
             if (!isFinite && !splitBoundsFit(columns, v)) continue
             if (isFinite && !columns.isIntClosed(v)) continue
@@ -252,7 +259,7 @@ internal object DuplicateColumns {
             val coeffs = LongArray(slots.size)
             var eligible = true
             for (k in slots.indices) {
-                visit(scan)
+                visit(scan, workWeight)
                 val row = matrix.rowOrNull(slots[k])
                 if (!isAggregatableRow(row)) {
                     eligible = false
@@ -281,19 +288,24 @@ internal object DuplicateColumns {
             row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
     }
 
-    private fun sourceRepresentative(members: IntArrayList, columns: MatrixColumns, scan: ScanMeter): Int? {
+    private fun sourceRepresentative(
+        members: IntArrayList,
+        columns: MatrixColumns,
+        scan: ScanMeter,
+        workWeight: Long,
+    ): Int? {
         var best: Int? = null
         var bestCount = 0
         val tried = BooleanArray(OPEN_PATTERNS)
         for (k in 0 until members.size) {
-            visit(scan)
+            visit(scan, workWeight)
             val r = members[k]
             val pattern = (if (columns.hasIntLower(r)) 0 else 1) + (if (columns.hasIntUpper(r)) 0 else 2)
             if (tried[pattern]) continue
             tried[pattern] = true
             var count = 0
             for (j in 0 until members.size) {
-                visit(scan)
+                visit(scan, workWeight)
                 if (members[j] != r && absorbs(r, members[j], columns)) count++
             }
             if (count > bestCount) {

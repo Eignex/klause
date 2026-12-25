@@ -10,6 +10,7 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolveTuning
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -73,7 +74,12 @@ class SourceExecutionPolicy(
     ): FiniteSolveRequest {
         validateCores(engine, cores)
         val bound = executionOptions.bound
-        val preparation = bound.presolve(presolveConfig)
+        val basePresolve = if (executionOptions.tuning.presolve != PresolveTuning.DEFAULT) {
+            presolveConfig.withTuning(executionOptions.tuning.presolve)
+        } else {
+            presolveConfig
+        }
+        val preparation = bound.presolve(basePresolve)
         val seed = bound[ExecutionOption.seed] ?: randomSeed ?: 0L
         val preparationOnly = bound[ExecutionOption.dryRunPresolve] == true || prepareOnly
         val search = executionOptions.without(ExecutionOptionScope.PRESOLVE).without(ExecutionOption.dryRunPresolve)

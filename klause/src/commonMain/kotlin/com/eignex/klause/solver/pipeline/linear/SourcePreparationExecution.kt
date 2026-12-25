@@ -30,7 +30,7 @@ internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExec
         return invocation.prepared(model, unchanged, mark.elapsedNow())
     }
     val preparation = original.withPresolve(
-        request.presolveConfig ?: original.presolveConfig,
+        (request.presolveConfig ?: original.presolveConfig).withTuning(request.tuning.presolve),
         cancellation = original.presolveCancellation.withAccounting(
             if (request.presolveBudget != null) request.presolveCancellation else original.presolveCancellation,
         ) or request.presolveCancellation or stop,

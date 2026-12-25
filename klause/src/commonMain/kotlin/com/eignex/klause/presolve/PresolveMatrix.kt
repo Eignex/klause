@@ -159,12 +159,15 @@ internal class PresolveMatrix internal constructor(
     val source: Problem,
     val columns: MatrixColumns,
     initialObjective: LinearObjective? = null,
+    val tuning: PresolveTuning = PresolveTuning.DEFAULT,
 ) {
     val numBoolVars: Int get() = columns.numBoolVars
     val numIntVars: Int get() = columns.numIntVars
     val numRealVars: Int get() = columns.numRealVars
 
-    val occurrences = MatrixOccurrenceIndex(numBoolVars, numIntVars, numRealVars)
+    val occurrences = MatrixOccurrenceIndex(
+        numBoolVars, numIntVars, numRealVars, eagerRemoveLimit = tuning.occurrenceEagerRemoveLimit,
+    )
     internal val changeLog = MatrixChangeLog(numBoolVars, numIntVars, numRealVars)
 
     private val rows = ArrayList<MatrixRow?>()

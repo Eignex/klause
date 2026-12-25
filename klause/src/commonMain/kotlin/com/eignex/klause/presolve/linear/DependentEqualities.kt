@@ -35,12 +35,6 @@ import com.eignex.util.numbers.times
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
 // non-linear factors remain premises. Binary partition equations retain finite search structure.
 internal object DependentEqualities {
-    private val limits = EchelonLimits(
-        maxRowEntries = DEPENDENT_EQUALITIES_MAX_ROW_ENTRIES,
-        maxTotalEntries = DEPENDENT_EQUALITIES_MAX_TOTAL_ENTRIES,
-        maxBits = DEPENDENT_EQUALITIES_MAX_BITS,
-    )
-
     fun dropImpliedOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -91,6 +85,13 @@ internal object DependentEqualities {
         cursor: MatrixChangeCursor,
         scan: PresolveScan,
     ): MatrixPassResult {
+        val tuning = matrix.tuning
+        val limits = EchelonLimits(
+            maxRowEntries = tuning.dependentEqualitiesMaxRowEntries,
+            maxTotalEntries = tuning.dependentEqualitiesMaxTotalEntries,
+            maxBits = tuning.dependentEqualitiesMaxBits,
+        )
+        val rowReadWork = tuning.equalityRowReadWorkWeight
         val columns = MutableIntIntMap()
         val references = IntArrayList()
         val droppableSlotOf = IntArrayList()
@@ -128,7 +129,7 @@ internal object DependentEqualities {
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             if (scan.poll()) return MatrixPassResult.INTERRUPTED
-            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
+            scan.charge(rowReadWork)
             val mRow = matrix.rowOrNull(slot)
             if (mRow != null) {
                 if (!isUnconditionalExactEquality(mRow)) continue
@@ -136,7 +137,7 @@ internal object DependentEqualities {
                 PresolveMatrix.recordRowVisit(scan, 1L)
                 if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow)) continue
                 if (exactOverLimit) continue
-                val (terms, bound) = exactMatrixRow(mRow, scan) ?: continue
+                val (terms, bound) = exactMatrixRow(mRow, limits, rowReadWork, scan) ?: continue
                 if (scan.poll()) return MatrixPassResult.INTERRUPTED
                 admit(terms, bound, slot)?.let { return it }
             } else {
@@ -148,7 +149,7 @@ internal object DependentEqualities {
                     }
                     if (relaxed && !isIntegral(declared)) continue
                     if (exactOverLimit) continue
-                    val (terms, bound) = exactLinearRow(declared, scan) ?: continue
+                    val (terms, bound) = exactLinearRow(declared, limits, rowReadWork, scan) ?: continue
                     if (scan.poll()) return MatrixPassResult.INTERRUPTED
                     admit(terms, bound, slot = -1)?.let { return it }
                 }
@@ -243,22 +244,29 @@ internal object DependentEqualities {
         return true
     }
 
-    private fun exactMatrixRow(row: MatrixRow, scan: PresolveScan): Pair<Map<Int, BigInt>, BigInt>? {
+    private fun exactMatrixRow(
+        row: MatrixRow,
+        limits: EchelonLimits,
+        rowReadWork: Long,
+        scan: PresolveScan,
+    ): Pair<Map<Int, BigInt>, BigInt>? {
         if (row.hasBools || row.size > limits.maxRowEntries) return null
         return when (row) {
-            is MatrixRow.LongRow -> termsOf(row, bigIntOf(row.lower), scan) { bigIntOf(row.coeffs[it]) }
-            is MatrixRow.WideRow -> termsOf(row, row.lower ?: return null, scan) { row.coeffs[it] }
+            is MatrixRow.LongRow ->
+                termsOf(row, bigIntOf(row.lower), limits.maxBits, rowReadWork, scan) { bigIntOf(row.coeffs[it]) }
+            is MatrixRow.WideRow ->
+                termsOf(row, row.lower ?: return null, limits.maxBits, rowReadWork, scan) { row.coeffs[it] }
             is MatrixRow.DoubleRow -> {
                 val values = ArrayList<BigFraction>(row.size + 1)
                 values.add(BigFraction.ofDouble(row.lower) ?: return null)
-                scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT * row.size)
+                scan.charge(rowReadWork * row.size)
                 for (k in 0 until row.size) {
                     if (scan.poll()) return null
                     values.add(BigFraction.ofDouble(row.coeffs[k]) ?: return null)
                 }
                 // Binary64 denominators are powers of two, so the largest clears the entire row.
                 val denominator = values.maxBy { it.denominatorBitLength() }.den
-                termsOf(row, values[0].num * (denominator / values[0].den), scan) {
+                termsOf(row, values[0].num * (denominator / values[0].den), limits.maxBits, rowReadWork, scan) {
                     values[it + 1].num * (denominator / values[it + 1].den)
                 }
             }
@@ -268,28 +276,35 @@ internal object DependentEqualities {
     private inline fun termsOf(
         row: MatrixRow,
         bound: BigInt,
+        maxBits: Int,
+        rowReadWork: Long,
         scan: PresolveScan,
         coefficient: (Int) -> BigInt,
     ): Pair<Map<Int, BigInt>, BigInt>? {
-        if (bound.magnitudeBitLength() > limits.maxBits) return null
+        if (bound.magnitudeBitLength() > maxBits) return null
         val terms = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
-            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
+            scan.charge(rowReadWork)
             if (scan.poll()) return null
             val coeff = coefficient(k)
-            if (coeff.magnitudeBitLength() > limits.maxBits) return null
+            if (coeff.magnitudeBitLength() > maxBits) return null
             if (!coeff.isZero()) terms[row.refs[k]] = coeff
         }
         return terms to bound
     }
 
-    private fun exactLinearRow(row: LinearRow, scan: PresolveScan): Pair<Map<Int, BigInt>, BigInt>? {
+    private fun exactLinearRow(
+        row: LinearRow,
+        limits: EchelonLimits,
+        rowReadWork: Long,
+        scan: PresolveScan,
+    ): Pair<Map<Int, BigInt>, BigInt>? {
         val constants = row.constants
         if (((constants as? RealConstants)?.sourceSize ?: row.size) > limits.maxRowEntries) return null
         val realValues = if (constants is RealConstants) {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
-            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT * constants.sourceSize)
+            scan.charge(rowReadWork * constants.sourceSize)
             for (k in 0 until row.size) {
                 if (scan.poll()) return null
                 values.add(constants.exactCoeff(k) ?: return null)
@@ -307,7 +322,7 @@ internal object DependentEqualities {
         if (bound.magnitudeBitLength() > limits.maxBits) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
-            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
+            scan.charge(rowReadWork)
             if (scan.poll()) return null
             val ref = row.ref(k)
             if (!Term.isInt(ref) && !Term.isReal(ref)) return null

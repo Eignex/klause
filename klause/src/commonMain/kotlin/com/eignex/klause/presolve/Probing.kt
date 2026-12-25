@@ -271,6 +271,11 @@ private class MatrixIntervalProbe(
     private val cancellation: ExecutionControl,
 ) : IntervalBounds {
     private val cols = matrix.columns
+    private val tuning = matrix.tuning
+    private val probeSourceWorkWeight = tuning.probeSourceWorkWeight
+    private val probeSourceVisitsPerRow = tuning.probeSourceVisitsPerRow
+    private val probeRealMinAbs = tuning.probeRealMinAbs
+    private val probeRealMinRel = tuning.probeRealMinRel
     private val numInts = matrix.numIntVars
     private val numBools = matrix.numBoolVars
     private val numReals = matrix.numRealVars
@@ -338,8 +343,8 @@ private class MatrixIntervalProbe(
 
     private fun visit(): Boolean {
         if (stopped) return false
-        meter?.charge(PROBE_SOURCE_WORK_WEIGHT)
-        if (poll.due(PROBE_SOURCE_WORK_WEIGHT)) checkStop()
+        meter?.charge(probeSourceWorkWeight)
+        if (poll.due(probeSourceWorkWeight)) checkStop()
         return !stopped
     }
 
@@ -670,7 +675,7 @@ private class MatrixIntervalProbe(
         if (value.isNaN() || value == Double.NEGATIVE_INFINITY) return
         val curLo = realLo[r]
         if (value <= curLo) return
-        if (curLo.isFinite() && value - curLo < maxOf(PROBE_REAL_MIN_ABS, PROBE_REAL_MIN_REL * abs(curLo))) return
+        if (curLo.isFinite() && value - curLo < maxOf(probeRealMinAbs, probeRealMinRel * abs(curLo))) return
         val curHi = realHi[r]
         if (value > curHi) {
             if (cols.relaxesRows) {
@@ -691,7 +696,7 @@ private class MatrixIntervalProbe(
         if (value.isNaN() || value == Double.POSITIVE_INFINITY) return
         val curHi = realHi[r]
         if (value >= curHi) return
-        if (curHi.isFinite() && curHi - value < maxOf(PROBE_REAL_MIN_ABS, PROBE_REAL_MIN_REL * abs(curHi))) return
+        if (curHi.isFinite() && curHi - value < maxOf(probeRealMinAbs, probeRealMinRel * abs(curHi))) return
         val curLo = realLo[r]
         if (value < curLo) {
             if (cols.relaxesRows) {
@@ -906,7 +911,7 @@ private class MatrixIntervalProbe(
 
     private fun propagate(): Boolean {
         var visits = 0L
-        val cap = PROBE_SOURCE_VISITS_PER_ROW * (1L + entryKind.size)
+        val cap = probeSourceVisitsPerRow * (1L + entryKind.size)
         while (!crossed && !stopped && queue.isNotEmpty()) {
             val col = queue.removeFirst()
             queued[col] = false

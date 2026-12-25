@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveTuning
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -66,7 +67,11 @@ internal fun bindSourceExecutionControls(
     val budget = nodeBudget ?: limit?.let(::NodeBudget)
     val seed = reader[ExecutionOption.seed] ?: randomSeed ?: 0L
     val kind = invocation.executionKind
-    val preparation = reader.presolve(presolveConfig ?: PresolveConfig.DEFAULT)
+    val presolveTuning = options.tuning.presolve
+    val basePresolve = (presolveConfig ?: PresolveConfig.DEFAULT).let { cfg ->
+        if (presolveTuning != PresolveTuning.DEFAULT) cfg.withTuning(presolveTuning) else cfg
+    }
+    val preparation = reader.presolve(basePresolve)
     val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
     // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
     if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
@@ -76,7 +81,10 @@ internal fun bindSourceExecutionControls(
     }
     policy.validate(kind, invocation.request.engine, preparation.requested, prepareOnly, preparation.config,
         invocation.canonicalPolynomial)
-    val resolvedPresolve = preparation.config.takeIf { presolveConfig != null || preparation.requested }
+    val explicitPresolve = preparation.config.takeIf { presolveConfig != null || preparation.requested }
+    val resolvedPresolve = preparation.config.takeIf {
+        presolveConfig != null || preparation.requested || presolveTuning != PresolveTuning.DEFAULT
+    }
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
@@ -104,7 +112,7 @@ internal fun bindSourceExecutionControls(
             )
         } else {
             require(supplied.cores == cores) { "finite factory supplied a different lane count" }
-            supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, resolvedPresolve, prepareOnly,
+            supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, explicitPresolve, prepareOnly,
                 selection, reproducible)
         }
     }
@@ -126,7 +134,7 @@ internal fun bindSourceExecutionControls(
             null,
             finite,
             budget,
-            resolvedPresolve,
+            explicitPresolve,
             prepareOnly,
             options.tuning,
         )
@@ -230,7 +238,7 @@ internal fun bindSourceExecutionControls(
     }
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
-        theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly, options.tuning,
+        theory, polynomial, integer, functions, finite, budget, explicitPresolve, prepareOnly, options.tuning,
     )
 }
 
@@ -269,8 +277,11 @@ private fun FiniteSolveRequest.withSourceControls(
     val effectivePresolve = presolveCancellation.withAccounting(
         if (presolveCancellation.accounting != null) presolveCancellation else stop,
     ).includingStop(stop).let { if (reproducible) it.asWorkScheduled() else it }
+    val effectivePresolveConfig = (resolvedPresolve ?: presolveConfig).let { cfg ->
+        if (options.tuning.presolve != PresolveTuning.DEFAULT) cfg.withTuning(options.tuning.presolve) else cfg
+    }
     return FiniteSolveRequest(
-        shape, engine, resolvedPresolve ?: presolveConfig,
+        shape, engine, effectivePresolveConfig,
         explicitPresolveConfig || policy.explicitPresolve, solutionSetSensitive,
         cancellation = effectiveCancel, presolveCancellation = effectivePresolve,
         presolveBudget = presolveBudget, cores = cores,

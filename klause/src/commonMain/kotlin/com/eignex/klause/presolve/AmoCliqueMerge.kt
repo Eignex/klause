@@ -42,6 +42,12 @@ internal object AmoCliqueMerge {
             true
         }
 
+        val tuning = matrix.tuning
+        val amoMatchWeight = tuning.amoMatchWorkWeight
+        val amoIndexPerLit = tuning.amoIndexWorkPerLiteral
+        val amoFootprintPerLit = tuning.amoFootprintWorkPerLiteral
+        val amoCollectPerSlot = tuning.amoCollectWorkPerSlot
+
         val baseCliques = ArrayList<Set<Int>>()
         val amoSlots = IntArrayList()
         val aloSlots = IntArrayList()
@@ -53,7 +59,7 @@ internal object AmoCliqueMerge {
             if (clause != null) {
                 val lits = clause.literals
                 if (lits.size == 2) {
-                    if (!fund(2L * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
+                    if (!fund(2L * amoFootprintPerLit)) return false
                     baseCliques.add(hashSetOf(Lit.negate(lits[0]), Lit.negate(lits[1])))
                     amoSlots.add(slot)
                 } else if (lits.size >= MIN_CLIQUE_SIZE) {
@@ -62,7 +68,7 @@ internal object AmoCliqueMerge {
                 return true
             }
             val base = matrixRowAmoBase(matrix, slot) ?: return true
-            if (!fund(base.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
+            if (!fund(base.size.toLong() * amoFootprintPerLit)) return false
             baseCliques.add(base)
             amoSlots.add(slot)
             return true
@@ -72,7 +78,7 @@ internal object AmoCliqueMerge {
                 val fund: (Long) -> Boolean = { scan.visit(it) }
                 for (slot in 0 until slotCount) {
                     if (!matrix.isLive(slot)) continue
-                    if (!fund(AMO_COLLECT_WORK_PER_SLOT) || !collect(slot, fund)) return@use false
+                    if (!fund(amoCollectPerSlot) || !collect(slot, fund)) return@use false
                 }
                 scan.check()
             }
@@ -103,7 +109,7 @@ internal object AmoCliqueMerge {
         for (ci in cliques.indices) {
             if ((ci and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val clique = cliques[ci]
-            if (!fundWork(clique.size * AMO_INDEX_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
+            if (!fundWork(clique.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
             for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
         }
 
@@ -112,7 +118,7 @@ internal object AmoCliqueMerge {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = aloSlots[k]
             val c = matrix.factorOrNull(slot) as? Clause ?: continue
-            if (!fundWork(c.literals.size * AMO_INDEX_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
+            if (!fundWork(c.literals.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
             atLeastOne.getOrPut(c.literals.toHashSet()) { slot }
         }
 
@@ -121,12 +127,12 @@ internal object AmoCliqueMerge {
         for (k in 0 until amoSlots.size) {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = amoSlots[k]
-            if (!fundMatch(AMO_MATCH_WORK_WEIGHT)) return MatrixPassResult.INTERRUPTED
+            if (!fundMatch(amoMatchWeight)) return MatrixPassResult.INTERRUPTED
             val fp = matrixSlotFootprint(matrix, slot) { literals ->
-                if (source && !fundWork(literals * AMO_FOOTPRINT_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
+                if (source && !fundWork(literals * amoFootprintPerLit)) return MatrixPassResult.INTERRUPTED
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
-            val matchWork = AMO_MATCH_WORK_WEIGHT * cand.size * fp.size
+            val matchWork = amoMatchWeight * cand.size * fp.size
             if (!fundMatch(matchWork)) return MatrixPassResult.INTERRUPTED
             for (m in 0 until cand.size) {
                 val ci = cand[m]
