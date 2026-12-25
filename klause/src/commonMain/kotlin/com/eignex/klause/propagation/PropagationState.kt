@@ -1305,13 +1305,18 @@ class PropagationState private constructor(
     private fun enqueueLearnedAttachments() {
         for (i in 0 until learned.pendingAttach.size) {
             val fid = learned.pendingAttach[i]
-            learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] =
-                learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] and 4.inv()
+            val index = fid - baseFactorCount
+            if (index !in 0 until learned.size || learned.retiredOf(index)) continue
+            learned.store[index, GeneralLearnedRows.STAGES] =
+                learned.store[index, GeneralLearnedRows.STAGES] and 4.inv()
             propEnq(fid)
         }
         learned.pendingAttach.clear()
         if (learned.unitsPending) {
-            for (i in 0 until learned.units.size) propEnq(learned.units[i])
+            for (i in 0 until learned.units.size) {
+                val fid = learned.units[i]
+                if (!retiredLearnedFactor(fid)) propEnq(fid)
+            }
             learned.unitsPending = false
         }
     }

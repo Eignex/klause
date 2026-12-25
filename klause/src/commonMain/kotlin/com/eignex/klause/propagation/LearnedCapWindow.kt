@@ -138,8 +138,9 @@ private fun PropagationState.hasLearnedReason(factor: Int, budget: ReclamationPr
         }
     }
     budget.visit(2L)
-    val stage = learned.store[factor - baseFactorCount, GeneralLearnedRows.STAGES]
-    return stage and 4 != 0 && stage and 2 == 0
+    val index = factor - baseFactorCount
+    val stage = learned.store[index, GeneralLearnedRows.STAGES]
+    return !learned.retiredOf(index) && stage and 4 != 0 && stage and 2 == 0
 }
 
 private fun containsLearnedReason(reasons: IntArray, factor: Int, budget: ReclamationPreparation): Boolean {
