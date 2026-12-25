@@ -340,17 +340,6 @@ private fun openRefuter(
         stop = work,
     )
 
-internal fun checkExactPolynomialRegionInfeasible(
-    atoms: List<PolynomialAtom>,
-    variables: Int,
-    arithmetic: PolynomialArithmetic,
-    work: QfNraWork,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): Boolean = checkExactPolynomialRegionInfeasibleCore(
-    atoms, variables, arithmetic, work, bnbTuning, lpEngineTuning,
-) != null
-
 // Returns a sound subset of input atom indices proving infeasibility, or null when not refuted.
 internal fun checkExactPolynomialRegionInfeasibleCore(
     atoms: List<PolynomialAtom>,

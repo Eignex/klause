@@ -399,7 +399,6 @@ private class MatrixRoundHost(
             val boolLogBefore = m.changeLog.boolColLogSize
             val intLogBefore = m.changeLog.intColLogSize
             val realLogBefore = m.changeLog.realColLogSize
-            val rebuildCountBefore = m.rebuildCount
             val finiteReconstructsBefore = state.finiteReconstructs.size
 
             val result = pass.applyMatrix(m, state, ctx, token)
