@@ -156,9 +156,6 @@ private fun floorShiftRight(value: BigInt, bits: Int): BigInt {
 
 private fun ceilShiftRight(value: BigInt, bits: Int): BigInt = -floorShiftRight(-value, bits)
 
-private const val PAYNE_SCALE_BITS = 1200
-private const val PAYNE_GUARD_BITS = 1260
-private const val PAYNE_OUT_BITS = 56
 private const val PAYNE_INV_OUT_SCALE = 1.0 / (1L shl PAYNE_OUT_BITS).toDouble()
 private val PAYNE_HALF = BIG_ONE shl (PAYNE_SCALE_BITS - 1)
 private val BIG_FOUR = bigIntOf(4L)
@@ -257,5 +254,3 @@ internal fun FloatInterval.divide(other: FloatInterval): FloatInterval? {
     val upper = maxOf(a, b, c, d).nextUp()
     return if (lower.isFinite() && upper.isFinite()) FloatInterval(lower, upper) else null
 }
-
-private const val FAST_REDUCE_LIMIT = 1024.0

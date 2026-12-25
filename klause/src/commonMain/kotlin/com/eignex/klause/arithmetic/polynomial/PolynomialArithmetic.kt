@@ -17,7 +17,8 @@ internal enum class PolynomialResource { DENSE_COEFFICIENTS, MATRIX_CELLS, DEGRE
 internal class PolynomialResourceLimit(val resource: PolynomialResource) : RuntimeException()
 
 internal data class PolynomialLimits(
-    val maxDenseCoefficients: Int? = 65536,
+    // Uncapped by default; caller work budget bounds dense buffers while explicit callers may still cap them.
+    val maxDenseCoefficients: Int? = null,
     private val maxMatrixCells: Long? = AUTOMATIC_MATRIX_CELLS,
 ) {
     init {

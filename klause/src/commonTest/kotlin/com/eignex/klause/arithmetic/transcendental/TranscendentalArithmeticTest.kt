@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -160,6 +161,40 @@ class TranscendentalArithmeticTest {
         val arithmetic = TranscendentalArithmetic(maximumBits = 3)
 
         assertFailsWith<TranscendentalResourceLimit> { arithmetic.divide(q(3), q(1)) }
+    }
+
+    @Test
+    fun `default limits should admit dyadic shifts and products above 65536 bits`() {
+        val arithmetic = TranscendentalArithmetic()
+
+        val shifted = arithmetic.dyadicGrid(65_536L)
+        val half = arithmetic.dyadicGrid(35_000L)
+        val product = arithmetic.multiply(half, half)
+
+        assertEquals(65_537, shifted.numeratorBitLength())
+        assertEquals(arithmetic.dyadicGrid(70_000L), product)
+    }
+
+    @Test
+    fun `wide transcendental operands should stop on caller work before growing beyond budget`() {
+        val gridArithmetic = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 200L))
+
+        assertFailsWith<TranscendentalInterrupted> { gridArithmetic.dyadicGrid(1_000_000L) }
+
+        val wide = TranscendentalArithmetic().dyadicGrid(40_000L)
+        val productArithmetic = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 200L))
+
+        assertFailsWith<TranscendentalInterrupted> { productArithmetic.multiply(wide, wide) }
+    }
+
+    @Test
+    fun `wide transcendental operations should complete when caller budget funds their width`() {
+        val funded = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 10_000L))
+
+        val half = funded.dyadicGrid(35_000L)
+        val product = funded.multiply(half, half)
+
+        assertEquals(TranscendentalArithmetic().dyadicGrid(70_000L), product)
     }
 
     @Test

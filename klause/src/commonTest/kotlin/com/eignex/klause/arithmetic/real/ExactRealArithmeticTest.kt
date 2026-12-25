@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
@@ -60,6 +61,32 @@ class ExactRealArithmeticTest {
         val reconstructed = arithmetic.function(ExactRealFunction.EXP, multiple)
 
         assertNull(reconstructed.rational)
+    }
+
+    @Test
+    fun `integral log powers above 65536 bits should complete without a fixed bit cap`() {
+        val arithmetic = arithmetic()
+        val logarithm = arithmetic.function(ExactRealFunction.LOG, arithmetic.rational(q(2)))
+        val multiple = arithmetic.multiply(listOf(arithmetic.rational(q(70_000)), logarithm))
+
+        val reconstructed = arithmetic.function(ExactRealFunction.EXP, multiple)
+
+        assertEquals(70_001, reconstructed.rational?.numeratorBitLength())
+    }
+
+    @Test
+    fun `integral log powers should stop on caller work before growing a wide value`() {
+        val budget = ArithmeticBudget(ExecutionControl.Never, 500L)
+        val arithmetic = ExactRealArithmetic(
+            TranscendentalArithmetic(budget),
+            AlgebraicArithmetic(PolynomialArithmetic(budget)),
+        )
+        val logarithm = arithmetic.function(ExactRealFunction.LOG, arithmetic.rational(q(2)))
+        val multiple = arithmetic.multiply(listOf(arithmetic.rational(q(1_000_000)), logarithm))
+
+        assertFailsWith<TranscendentalInterrupted> {
+            arithmetic.function(ExactRealFunction.EXP, multiple)
+        }
     }
 
     @Test

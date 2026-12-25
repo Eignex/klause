@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
+import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -121,6 +122,8 @@ internal class TranscendentalTheoryService(
     init {
         require(maximumWork == null || maximumWork >= 0)
     }
+
+    fun approximate(value: ExactRealValue): Double = value.approximate(stop)
 
     fun check(
         condition: TranscendentalCondition = TranscendentalCondition(),

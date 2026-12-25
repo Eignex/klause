@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
@@ -20,8 +21,14 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
+import com.eignex.klause.theory.transcendental.TranscendentalWitness
+import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -177,6 +184,30 @@ class NonlinearRealWorkerAdapterTest {
         assertIs<OpenTheoryResult.Unsat>(refuted.result)
         assertEquals(spent, first.nativeWork)
         assertTrue(second.nativeWork > 0)
+    }
+
+    @Test
+    fun `witness capture should bound symbolic display approximation by caller work budget`() {
+        val source = TranscendentalProblem(
+            TranscendentalFormula.Constant(true),
+            emptyMap(),
+            mapOf("x" to 0),
+            emptyMap(),
+        )
+        val expMillion = ExactRealValue(
+            ExactRealExpression.Function(
+                ExactRealFunction.EXP,
+                ExactRealExpression.Algebraic(AlgebraicArithmetic().rational(BigFraction.ofLong(1_000_000L))),
+            ),
+        )
+        val witness = TranscendentalWitness(BooleanArray(0), emptyList(), listOf(expMillion), listOf(expMillion))
+        val budget = ArithmeticBudget(ExecutionControl.Never, 500L)
+        val sample = backtrackWorker(source, TranscendentalTheoryParams(cancellation = budget)).use { adapter ->
+            adapter.capture(witness)
+        }
+
+        assertTrue(sample.approximateRealValue(0).isNaN())
+        assertEquals(listOf(expMillion), sample.symbolicReals)
     }
 
     private fun trueFormula() =

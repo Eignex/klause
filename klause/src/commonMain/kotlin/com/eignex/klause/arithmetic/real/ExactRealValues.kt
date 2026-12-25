@@ -15,27 +15,36 @@ fun AlgebraicReal.toExactRealValue(): ExactRealValue = ExactRealValue(ExactRealE
 /** Capture a rational scalar without a floating conversion. */
 fun BigFraction.toExactRealValue(): ExactRealValue = AlgebraicArithmetic().rational(this).toExactRealValue()
 
-/** Numerical view for display or learning features; NaN means an enclosure was unavailable. */
-fun ExactRealValue.approximate(): Double {
+/**
+ * Numerical view for display or learning features; NaN means an enclosure was unavailable
+ * or [cancellation] stopped it.
+ */
+fun ExactRealValue.approximate(cancellation: ExecutionControl = ExecutionControl.Never): Double {
     rational?.let { return it.toDouble() }
-    return withinAllowance(Double.NaN) { arithmetic ->
+    return withinAllowance(cancellation, Double.NaN) { arithmetic ->
         val enclosure = arithmetic.enclose(this, 16)
         enclosure.lower.toDouble() / 2 + enclosure.upper.toDouble() / 2
     }
 }
 
-/** Certified comparison; null means the available exact identities and enclosures did not decide it. */
-fun ExactRealValue.compareExactly(other: ExactRealValue): Int? = withinAllowance(null) { it.compare(this, other) }
+/**
+ * Certified comparison; null means the available exact identities and enclosures did not
+ * decide it before [cancellation].
+ */
+fun ExactRealValue.compareExactly(
+    other: ExactRealValue,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): Int? = withinAllowance(cancellation, null) { it.compare(this, other) }
 
-private inline fun <T> withinAllowance(withheld: T, block: (ExactRealArithmetic) -> T): T {
-    var polls = 0
-    val stop = ExecutionControl { ++polls > 100000 }
-    return certifiedOr(withheld, invalid = withheld) {
-        block(
-            ExactRealArithmetic(
-                TranscendentalArithmetic(stop, maximumWork = 100000),
-                AlgebraicArithmetic(PolynomialArithmetic(stop)),
-            ),
-        )
-    }
+private inline fun <T> withinAllowance(
+    cancellation: ExecutionControl,
+    withheld: T,
+    block: (ExactRealArithmetic) -> T,
+): T = certifiedOr(withheld, invalid = withheld) {
+    block(
+        ExactRealArithmetic(
+            TranscendentalArithmetic(cancellation),
+            AlgebraicArithmetic(PolynomialArithmetic(cancellation)),
+        ),
+    )
 }
