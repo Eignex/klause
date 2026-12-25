@@ -17,6 +17,7 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
@@ -109,11 +110,14 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val engine: FiniteEngine,
         private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+        private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ) : NonlinearRealWorkerAdapter() {
         private val assumptions = quadraticAssumptions(params, engine)
         private val proofScope = request.preparedPlan.quadraticEngineInvocation(objective, sense, assumptions)
         private val identity = ModelIdentity.of(request.preparedPlan.originalSource, objective)
-        private val completion = QuadraticBranchCompletion(request, model, objective, sense, params, native, bnbTuning)
+        private val completion = QuadraticBranchCompletion(
+            request, model, objective, sense, params, native, bnbTuning, lpEngineTuning,
+        )
         private val sink = SolveStatsSink("quadratic").also { it.start() }
         private val finite = bakeFinite(request.preparedPlan, model.finite, native.polynomial)
         private val sourceBoolCount = request.problem.sourceBoolCount
@@ -225,6 +229,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 { native.work },
                 complete = { sample, cancellation -> completion.prepare(sample, condition(sample), cancellation) },
                 backtrackTuning = backtrackTuning,
+                lpEngineTuning = lpEngineTuning,
             ).also { traversal = it }
             val event = cursor.advance(global, millis, nodes) { result ->
                 when (result) {
@@ -358,7 +363,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 nodeBudget = params.strategy.localSearch.nodeBudget ?: params.strategy.backtrack.nodeBudget,
             )
             val cursor = CpSatisfactionTraversal(
-                finite, controls, sink, LpSolveContext.Production, tuning = backtrackTuning,
+                finite, controls, sink, LpSolveContext.Production.copy(tuning = lpEngineTuning),
+                tuning = backtrackTuning,
             )
             try {
                 while (!cancellation()) {
@@ -405,6 +411,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         cancellation: ExecutionControl,
         private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+        private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ) : NonlinearRealWorkerAdapter() {
         private val cancellation = cancellation or ExecutionControl {
             invocation.workExhausted || invocation.lastUnknown?.reason == QfNraReason.ResourceLimit
@@ -412,7 +419,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val finite: BakedProblem = bakeFinite(binding.preparedPlan, model.finite, this.cancellation)
 
         // The polynomial route decides exact semantics, so its LP deductions are certified exactly.
-        private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production, tuning = backtrackTuning)
+        private fun exactBacktrack() = BacktrackSolver(
+            finite, LpSolveContext.Production.copy(tuning = lpEngineTuning), tuning = backtrackTuning,
+        )
         private val enforcingFactors = model.finiteEnforcingFactors
         private val pointCheck = FinitePointCheck(finite, enforcingFactors)
 

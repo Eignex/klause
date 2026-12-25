@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
@@ -30,6 +31,7 @@ internal data class QfNraParams(
     // The complete search's own tests grant the witness probe and its fast refuters no work, to isolate that search.
     val witnessWork: Long = MAX_WITNESS_WORK,
     val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
@@ -138,6 +140,7 @@ internal class QfNraQuery(
 ) : AutoCloseable {
     private val work = QfNraWork(params)
     private val bnbTuning: BnbTuning = params.bnbTuning
+    private val lpEngineTuning: LpEngineTuning = params.lpEngineTuning
     private val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
         work.execution = it.execution
     }
@@ -244,7 +247,9 @@ internal class QfNraQuery(
             val searchFixed = queryBase.searchFixed
             val recordRootStages = queryBase.recordRootStages
             val mandatory = searchBase.forcedAtoms(arithmetic)
-            envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning) }
+            envelopePruning = mandatory?.let {
+                PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning, params.lpEngineTuning)
+            }
             yield(null)
             work.equationalSections = 0
             val preparingFormula = PolynomialFormulaReduction.stages(searchBase, realCount, arithmetic) {
@@ -525,7 +530,7 @@ internal class QfNraQuery(
                 val lpAllowance = minOf(INITIAL_POLYNOMIAL_BOUND_WORK, (deadline - work.spentWork).coerceAtLeast(0L))
                 val lpCore = work.envelope(lpAllowance) {
                     checkExactPolynomialRegionInfeasibleCore(
-                        forced.atoms, realCount, arithmetic, work, bnbTuning,
+                        forced.atoms, realCount, arithmetic, work, bnbTuning, lpEngineTuning,
                     )
                 }
                 if (lpCore != null) {
@@ -738,7 +743,9 @@ internal class QfNraQuery(
         val beforeLp = work.spentWork
         val lpCore = try {
             work.envelope(envelopeAllowance()) {
-                checkExactPolynomialRegionInfeasibleCore(regionalAtoms, realCount, arithmetic, work, bnbTuning)
+                checkExactPolynomialRegionInfeasibleCore(
+                    regionalAtoms, realCount, arithmetic, work, bnbTuning, lpEngineTuning,
+                )
             }
         } finally {
             envelopeSpent += work.spentWork - beforeLp

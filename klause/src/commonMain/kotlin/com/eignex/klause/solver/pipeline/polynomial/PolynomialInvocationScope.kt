@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
@@ -17,6 +18,7 @@ internal class PolynomialInvocationScope(
     private val params: PolynomialTheoryParams,
     concurrent: Boolean = true,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val native = QuadraticNativeScope(params, concurrent)
     private val lock = Mutex()
@@ -36,6 +38,7 @@ internal class PolynomialInvocationScope(
             scope.polynomial or slot.cancellation, maximumWork = null,
             polynomialLimits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
             bnbTuning = bnbTuning,
+            lpEngineTuning = lpEngineTuning,
         ))
         slot.own(AutoCloseable {
             scope.observe(invocation.stats)

@@ -45,9 +45,11 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
         val bnbTuning = request.tuning.bnb
         val localSearchTuning = request.tuning.localSearch
         val backtrackTuning = request.tuning.backtrack
+        val lpEngineTuning = request.tuning.lpEngine
         if (invocation.operation != ExecutionOperation.OPTIMIZE) {
             val satisfaction = OpenTheoryPipeline.execute(
                 route.request, params, engine, request.cores, bnbTuning, localSearchTuning, backtrackTuning,
+                lpEngineTuning,
             )
             return SourceExecutionResult(
                 invocation, satisfaction.result.sourceAnswer(),
@@ -62,7 +64,7 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
         }
         val result = optimizeTranscendental(
             route.request, params, engine, run.callbacks.onLinearIncumbent, validate, bnbTuning, localSearchTuning,
-            backtrackTuning,
+            backtrackTuning, lpEngineTuning,
         )
         return if (invocation.request.requiresQuadraticCompletion) {
             val quadratic = result.asQuadraticExecution(

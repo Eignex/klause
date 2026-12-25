@@ -11,6 +11,7 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -79,6 +80,7 @@ internal class TranscendentalWorkerAdapter(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -90,7 +92,9 @@ internal class TranscendentalWorkerAdapter(
         check(!closed) { "transcendental worker is closed" }
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
-            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells), bnbTuning).also {
+            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
+            bnbTuning, lpEngineTuning,
+        ).also {
             nativeService = it
         }
     }
@@ -102,7 +106,9 @@ internal class TranscendentalWorkerAdapter(
     private var decisions = 0L
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
         composition?.let {
-            FiniteTranscendentalWorker(it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning)
+            FiniteTranscendentalWorker(
+                it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning, lpEngineTuning,
+            )
         }
     }
 

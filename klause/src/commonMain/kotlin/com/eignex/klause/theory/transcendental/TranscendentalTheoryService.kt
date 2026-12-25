@@ -19,6 +19,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraParams
@@ -77,6 +78,7 @@ internal class TranscendentalTheoryService(
     maximumBits: Int = 65536,
     private val polynomialLimits: PolynomialLimits = PolynomialLimits(),
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val pool = WorkCreditPool(maximumWork)
     val work: Long get() = pool.spent
@@ -199,7 +201,8 @@ internal class TranscendentalTheoryService(
         val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
             TranscendentalLpSearch(
-                source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula, bnbTuning,
+                source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula,
+                bnbTuning, lpEngineTuning,
             )
         } catch (_: PolynomialResourceLimit) {
             null
@@ -264,7 +267,10 @@ internal class TranscendentalTheoryService(
         return QfNraQuery(
             PolynomialRealFormula.And(constraints + strict),
             source.boolCount, algebraic?.coordinates ?: source.numericCount,
-            QfNraParams(stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning), condition.rational,
+            QfNraParams(
+                stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+            ),
+            condition.rational,
         )
     }
 
@@ -276,7 +282,10 @@ internal class TranscendentalTheoryService(
     ): TranscendentalPolynomialCompletion? {
         val formula = polynomialRegion(atoms, source.numericCount, transcendental) ?: return null
         val query = QfNraQuery(PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
-            source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning),
+            source.numericCount,
+            QfNraParams(
+                stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+            ),
             condition.rational)
         return polynomialCompletion(query) { assignment ->
             val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }

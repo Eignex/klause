@@ -153,7 +153,7 @@ internal class LeafRealCompletion(
     }
 
     private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {
-        val checked = search.complete(candidate, cancellation)
+        val checked = search.complete(candidate, cancellation, solveContext = context)
         val work = movesFor(checked.work.toDouble())
         return when (val result = checked.result) {
             is AbsRealCompletion.Result.Witness -> {

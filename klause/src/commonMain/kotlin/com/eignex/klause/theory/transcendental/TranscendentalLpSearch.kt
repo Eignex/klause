@@ -19,6 +19,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.theory.qfnra.ExactPolynomialGraphBuild
 import com.eignex.klause.theory.qfnra.PolynomialAtom
@@ -43,6 +44,7 @@ internal class TranscendentalLpSearch(
     strict: List<PolynomialRealFormula>,
     sourceFormula: TranscendentalFormula,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : AutoCloseable {
     private val arithmetic = real.transcendental
     private val model = TranscendentalRelaxationModel(source.numericCount, real)
@@ -225,9 +227,10 @@ internal class TranscendentalLpSearch(
                 pointOnlyTranscendentalFbbt = true,
                 lazyTranscendentalEstimators = true,
                 tuning = bnbTuning,
+                lpEngineTuning = lpEngineTuning,
             ),
             witnessChecker = checker,
-            solveContext = LpSolveContext.Production,
+            solveContext = LpSolveContext.Production.copy(tuning = lpEngineTuning),
             exactArithmetic = arithmetic,
             stop = control,
         ) ?: return RegionOpenOutcome.UNAVAILABLE

@@ -10,6 +10,7 @@ import com.eignex.klause.bnb.SpatialBnbAdapter
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.numbers.BigFraction
 
@@ -27,6 +28,7 @@ internal class PolynomialLpPruning(
     private val arithmetic: PolynomialArithmetic,
     private val work: QfNraWork,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : AutoCloseable {
     private var adapter: SpatialBnbAdapter? = null
     private var engine: BnbEngine? = null
@@ -78,9 +80,14 @@ internal class PolynomialLpPruning(
                     }
                     val opened = SpatialBnbAdapter.open(
                         graph = built.graph,
-                        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true, tuning = bnbTuning),
+                        config = SpatialBnbConfig(
+                            numericalMode = false,
+                            satisfactionOnly = true,
+                            tuning = bnbTuning,
+                            lpEngineTuning = lpEngineTuning,
+                        ),
                         witnessChecker = checker,
-                        solveContext = LpSolveContext.Production,
+                        solveContext = LpSolveContext.Production.copy(tuning = lpEngineTuning),
                         exactArithmetic = TranscendentalArithmetic(work),
                         stop = work,
                     ) ?: run {
