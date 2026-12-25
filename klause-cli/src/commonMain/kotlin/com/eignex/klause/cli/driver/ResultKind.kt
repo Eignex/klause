@@ -11,9 +11,6 @@ internal enum class ResultKind(
 
     // Whether the native optimum's proved bound and unattained limit are printed.
     val statesNativeOptimum: Boolean = true,
-
-    // Whether source preparation is part of the solve time.
-    val countsPreparationTime: Boolean = false,
 ) {
     OPEN_SATISFACTION,
 
@@ -30,7 +27,7 @@ internal enum class ResultKind(
     QUADRATIC_OPTIMIZATION,
 
     // Refuted while the source was prepared, before an engine ran.
-    REFUTED(countsPreparationTime = true),
+    REFUTED,
 
     // Declined while the source was prepared, before an engine ran.
     DECLINED,
