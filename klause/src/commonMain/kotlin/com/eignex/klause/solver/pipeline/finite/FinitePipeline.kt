@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.presolve.PresolveBudget
@@ -58,7 +57,6 @@ internal class FinitePipelineRequest(
     // baked part way.
     val solveCancellation: ExecutionControl = cancellation,
     val presolveBudget: PresolveBudget? = null,
-    val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     val randomSeed: Long? = null,
     // Component ownership selected from the untransformed problem during routing.
     //
@@ -186,7 +184,6 @@ internal object FinitePipeline {
             config,
             request.solutionSetSensitive,
             request.cancellation,
-            request.zeroObjectivePricing,
             request.randomSeed,
             plan.factorProjections,
             request.sourcePreparation,

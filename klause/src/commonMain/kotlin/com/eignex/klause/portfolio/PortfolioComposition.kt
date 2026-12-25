@@ -8,7 +8,6 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -70,8 +69,6 @@ data class PortfolioScenario(
     /** The LP ceiling (`--lp`) each backtrack LP arm is capped under. `LpConfig.AGGRESSIVE` with no overrides
      *  leaves the arms uncapped. */
     val lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
-    /** Entering-column policy used by every backtrack arm's zero-objective LP solves. */
-    val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     /** Source tolerance semantics for the arms' continuous completion; see [BacktrackParams.toleranceCheck]. */
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     /** Optional override of the local-search arm pool as per-arm factories; `null` uses the curated pool. */
@@ -311,7 +308,6 @@ internal object PortfolioComposition {
             if (facts.profile.problemClass == ProblemClass.Continuous && !scenario.explicitArms) 1 else count,
             scenario.lpCeiling,
             scenario.nodeBudget,
-            scenario.zeroObjectivePricing,
             facts,
             curatedEdit(scenario, facts),
         ).map { SeatedArm(it, it.arm?.role) }
@@ -324,14 +320,12 @@ internal object PortfolioComposition {
     // names its arms.
     private fun injected(scenario: PortfolioScenario, recipe: () -> BacktrackRecipe) = BacktrackWorkerConfig(
         recipe().editing(scenario.btEdit).capLp(scenario.lpCeiling).spending(scenario.nodeBudget),
-        scenario.zeroObjectivePricing,
     )
 
     private fun annotation(scenario: PortfolioScenario): BacktrackWorkerConfig? {
         val params = scenario.annotationArm ?: return null
         return BacktrackWorkerConfig(
             BacktrackWorkerConfig.ofParams(ANNOTATION, params.copy(nodeBudget = scenario.nodeBudget)),
-            scenario.zeroObjectivePricing,
         )
     }
 
@@ -443,7 +437,6 @@ internal object PortfolioComposition {
                     BacktrackWorkerConfig(
                         BacktrackCatalog.recipe(arm).editing(edit).capLp(scenario.lpCeiling)
                             .spending(scenario.nodeBudget),
-                        scenario.zeroObjectivePricing,
                     )
                 }
             }

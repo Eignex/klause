@@ -787,9 +787,7 @@ internal class DualSimplexPhase(
         zeroObjective: Boolean,
     ): EnteringChoice {
         if (best == -1) return EnteringChoice.Selected(null)
-        val minimizeBoundSupport =
-            pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT && zeroObjective
-        val selected = if (minimizeBoundSupport) {
+        val selected = if (zeroObjective) {
             when (val theory = chooseTheoryEntering(theoryCandidates, leavingRow, enforced)) {
                 EnteringChoice.ResourceStopped -> return theory
                 is EnteringChoice.Selected -> theory.column ?: best
@@ -855,6 +853,8 @@ internal class DualSimplexPhase(
         }
     }
 
+    // Prefers fewer disturbed non-free basics, then source-column sparsity and seeded ties. Selects no column when
+    // there is no candidate to sample or a sample declines, which leaves the Harris choice.
     private fun chooseTheoryEntering(
         candidates: IntArrayList,
         leavingRow: Int,

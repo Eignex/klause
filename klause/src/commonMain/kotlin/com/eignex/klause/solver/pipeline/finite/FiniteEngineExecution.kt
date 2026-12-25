@@ -24,7 +24,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.AttributedImprovement
@@ -91,7 +90,6 @@ internal class FiniteExecutionRequest(
     val randomSeed: Long?,
     val defaultArms: Int,
     val lpConfig: LpConfig,
-    val zeroObjectivePricing: LpZeroObjectivePricing,
     val cancellation: ExecutionControl,
     val nodeBudget: NodeBudget?,
     // Advisory, supplied to fixed-backtrack LP components.
@@ -672,7 +670,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpCeiling = request.lpConfig,
-            zeroObjectivePricing = request.zeroObjectivePricing,
             nodeBudget = request.nodeBudget,
             annotationArm = request.searchHints?.toBacktrackParams(
                 request.problem.numBoolVars,
@@ -691,9 +688,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
 
         is PortfolioPlan.BacktrackDryRun ->
             return PreparedPortfolioExecution.Immediate(
-                backtrackDryRun(
-                    request.problem, request.lpSolveContext, plan.pool, plan.kind, plan.zeroObjectivePricing,
-                ),
+                backtrackDryRun(request.problem, request.lpSolveContext, plan.pool, plan.kind),
             )
 
         is PortfolioPlan.Execute -> Unit
@@ -775,7 +770,6 @@ private fun executePortfolio(
         val params = recipe.build(request.randomSeed ?: 0L, request.onEvent).copy(
             cancellation = request.cancellation, nodeBudget = request.nodeBudget,
             solveBudgetMillis = request.solveBudgetMillis, toleranceCheck = request.toleranceCheck,
-            zeroObjectivePricing = request.zeroObjectivePricing,
         )
         executeFixedSatisfy(
             BacktrackSolver(
@@ -903,7 +897,6 @@ private fun backtrackDryRun(
     lpSolveContext: LpSolveContext,
     pool: List<() -> BacktrackRecipe>?,
     kind: Kind,
-    zeroObjectivePricing: LpZeroObjectivePricing,
 ): FiniteExecutionResult.DryRun {
     val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
     val solver = BacktrackSolver(problem, lpSolveContext)
@@ -912,9 +905,7 @@ private fun backtrackDryRun(
         lines = buildList {
             for (recipe in recipes) {
                 add("  ${recipe.label}:")
-                solver.describe(
-                    recipe.build(0L, null).copy(zeroObjectivePricing = zeroObjectivePricing),
-                ).lines().forEach { add("    $it") }
+                solver.describe(recipe.build(0L, null)).lines().forEach { add("    $it") }
             }
         },
     )
@@ -935,6 +926,5 @@ private fun FiniteExecutionRequest.fixedPlan(options: ExecutionOptions = executi
     nodeBudget = nodeBudget,
     solveBudgetMillis = solveBudgetMillis,
     lpConfig = lpConfig,
-    zeroObjectivePricing = zeroObjectivePricing,
     onEvent = onEvent,
 )

@@ -20,7 +20,6 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.cut.CutExchange
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
@@ -263,8 +262,6 @@ data class BacktrackParams(
     val lpConfig: LpConfig? = null,
     /** Per-technique LP-relaxation plan; the default is all off. */
     val lpPlan: LpPlan = LpPlan(),
-    /** Entering-column policy for exactly zero-objective LP solves. */
-    val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     /**
      * Tolerance semantics for continuous leaves: a float LP optimum is accepted without exact certification if
      * this check accepts the completed sample, and an incumbent without exact reals is admitted when it passes
@@ -394,7 +391,7 @@ data class BacktrackParams(
             remaining > Long.MAX_VALUE / perNode -> Long.MAX_VALUE
             else -> remaining * perNode
         }
-        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing)
+        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed)
             .withComponentReuseWorkHorizon(horizon)
     }
 

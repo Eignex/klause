@@ -15,7 +15,6 @@ internal data class EngineConstructionCall(
     val workLimit: Long = 0L,
     val refactorUpdateLimit: Int = 0,
     val trackDegeneracy: Boolean = false,
-    val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     val tieSeed: Long = 0L,
 )
 
@@ -31,7 +30,6 @@ internal class RecordingLpEngineFactory(delegate: LpEngineFactory = ProductionLp
             workLimit = request.workLimit,
             refactorUpdateLimit = request.refactorUpdateLimit,
             trackDegeneracy = request.trackDegeneracy,
-            zeroObjectivePricing = request.pricing.zeroObjective,
             tieSeed = request.pricing.tieSeed,
         )
     }

@@ -3,7 +3,6 @@ package com.eignex.klause.cli.config
 import com.eignex.klause.cli.usageError
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
@@ -56,7 +55,6 @@ internal class CliEngineParams private constructor(
     val reproducible: Boolean,
     val presolveWorkLimit: AllowanceSetting,
     val nodeLimit: AllowanceSetting,
-    val lpPricing: LpZeroObjectivePricing?,
     val dryRunPresolve: Boolean,
     val solverParams: List<String>,
     val tuningOverrides: List<String>,
@@ -67,7 +65,7 @@ internal class CliEngineParams private constructor(
         // Read here and not forwarded: the CLI turns each into a budget or a request field of its own.
         private val consumed = setOf(
             ExecutionOption.openBoundProof.id, ExecutionOption.presolveWorkLimit.id,
-            ExecutionOption.nodeLimit.id, ExecutionOption.lpPricing.id,
+            ExecutionOption.nodeLimit.id,
         )
 
         // Read here and forwarded as well.
@@ -92,7 +90,6 @@ internal class CliEngineParams private constructor(
             val openBoundProof = booleanSetting(ExecutionOption.openBoundProof, owned) ?: true
             val presolveWork = allowanceSetting(ExecutionOption.presolveWorkLimit, owned)
             val nodes = allowanceSetting(ExecutionOption.nodeLimit, owned)
-            val pricing = owned[ExecutionOption.lpPricing.id]?.map { ExecutionOption.lpPricing.read(it) }?.last()
             val reproducible = booleanSetting(ExecutionOption.reproducible, owned)
             val reproducibleKey = ExecutionOption.reproducible.id
             if (reproducibleFlag && reproducible == false) {
@@ -102,7 +99,7 @@ internal class CliEngineParams private constructor(
             val preparation = ExecutionOption.dryRunPresolve
             val prepareOnly = owned[preparation.id]?.last()?.let { preparation.read(it) } ?: false
             return CliEngineParams(openBoundProof, reproducibleFlag || reproducible == true,
-                presolveWork, nodes, pricing, prepareOnly, forwarded, tuningOverrides.toList())
+                presolveWork, nodes, prepareOnly, forwarded, tuningOverrides.toList())
         }
     }
 }

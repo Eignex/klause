@@ -5,7 +5,6 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFault
@@ -43,7 +42,6 @@ internal class FiniteSolveRequest(
     val randomSeed: Long?,
     val defaultArms: Int,
     val lpConfig: LpConfig,
-    val zeroObjectivePricing: LpZeroObjectivePricing,
     val nodeBudget: NodeBudget?,
     // Advisory wall-clock allowance supplied to fixed-backtrack LP components.
     val solveBudgetMillis: Long?,
@@ -81,8 +79,6 @@ internal class FiniteSolveRequest(
         randomSeed = controls.randomSeed,
         defaultArms = 1,
         lpConfig = LpConfig.OFF,
-        zeroObjectivePricing = (controls as? SourceFiniteControls.Backtrack)?.params?.zeroObjectivePricing
-            ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
         nodeBudget = controls.nodeBudget,
         solveBudgetMillis = (controls as? SourceFiniteControls.Backtrack)?.params?.solveBudgetMillis,
         allSolutions = false,

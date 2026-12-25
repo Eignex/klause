@@ -4,7 +4,6 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.AxisEdits
 import com.eignex.klause.localsearch.strategy.AxisToken
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
@@ -117,12 +116,6 @@ class ExecutionOption<T> private constructor(
                     "got `$raw`",
             )
         }
-
-        ValueKind.LP_PRICING -> when (val raw = params.value.lowercase()) {
-            "min-bound-support" -> LpZeroObjectivePricing.MIN_BOUND_SUPPORT
-            "largest-pivot" -> LpZeroObjectivePricing.LARGEST_PIVOT
-            else -> pipelineConfigError("engine param `$id` expects min-bound-support | largest-pivot, got `$raw`")
-        }
     } as T
 
     private fun positiveLong(value: Long): Long {
@@ -145,7 +138,6 @@ class ExecutionOption<T> private constructor(
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
         OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
-        LP_PRICING("min-bound-support|largest-pivot"),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
@@ -911,16 +903,6 @@ class ExecutionOption<T> private constructor(
          */
         val presolveWorkLimit: ExecutionOption<Long?> = allowance(
             "presolve-work-limit", CAT_PRESOLVE, "Shared presolve work allowance.", "auto",
-            CALLER,
-        )
-
-        /**
-         * Entering-column policy of zero-objective LP solves. The application that calls the library owns this key and
-         * passes the policy on with its request: every library route refuses it as unknown.
-         */
-        val lpPricing: ExecutionOption<LpZeroObjectivePricing> = ExecutionOption(
-            "lp-pricing", ValueKind.LP_PRICING, CAT_LP,
-            "Zero-objective LP entering variable pricing policy.", "min-bound-support",
             CALLER,
         )
 

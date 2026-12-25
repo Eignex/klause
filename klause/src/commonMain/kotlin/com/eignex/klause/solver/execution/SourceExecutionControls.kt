@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveTuning
@@ -107,7 +106,6 @@ internal fun bindSourceExecutionControls(
             cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
             cores = cores, executionOptions = policy.options(engine, engineOptions), randomSeed = seed,
             defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
-            zeroObjectivePricing = policy.zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
             nodeBudget = budget,
             solveBudgetMillis = finiteOptions.solveBudgetMillis
                 .takeIf { engine == FiniteEngine.FIXED && !reproducible },

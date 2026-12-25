@@ -24,7 +24,6 @@ import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -149,8 +148,7 @@ class PortfolioBuilderTest {
             val plan = assertIs<PortfolioPlan.Execute>(
                 FinitePipeline.planPortfolio(
                     PortfolioPlanRequest(
-                        engine, false, 1, params, 3, 1, LpConfig.OFF,
-                        LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, null,
+                        engine, false, 1, params, 3, 1, LpConfig.OFF, null, null,
                     ),
                 ),
             )

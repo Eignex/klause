@@ -28,7 +28,7 @@ class KlauseCommandTest {
         val full = acceptedCli("params")
         assertMentions(
             full,
-            "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "vsids", "(default: min-bound-support)",
+            "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "vsids", "(default: auto)",
         )
 
         val filtered = acceptedCli("params", "luby")

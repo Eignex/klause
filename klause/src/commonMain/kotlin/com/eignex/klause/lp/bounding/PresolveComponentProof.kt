@@ -9,7 +9,6 @@ import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.restrictTo
@@ -54,7 +53,6 @@ internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl =
 internal fun presolveComponentProof(
     problem: BakedProblem,
     token: ExecutionControl,
-    zeroObjectivePricing: LpZeroObjectivePricing,
     randomSeed: Long?,
     stats: LpStatsSink,
 ): Boolean {
@@ -72,7 +70,7 @@ internal fun presolveComponentProof(
         val blocks = parent.compactProofBlocks(token)
         if (blocks.isEmpty() || !token.reserveProofWork(parent.m.toLong())) return false
         val rowMap = IntArray(parent.m) { -1 }
-        val pricing = LpPricingOptions(zeroObjectivePricing, randomSeed ?: 0L)
+        val pricing = LpPricingOptions(randomSeed ?: 0L)
         for (block in blocks) {
             val copyWork = 8L * block.entries + block.dimension + 1L
             if (!token.reserveProofWork(copyWork)) return false

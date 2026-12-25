@@ -7,7 +7,6 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -39,8 +38,6 @@ internal class PortfolioPlanRequest(
     val defaultArms: Int,
     /** Ceiling applied to LP-enabled backtrack arms. */
     val lpCeiling: LpConfig,
-    /** Entering-column policy for exactly zero-objective LP solves. */
-    val zeroObjectivePricing: LpZeroObjectivePricing,
     /** One invocation-wide backtrack node allowance, if selected. */
     val nodeBudget: NodeBudget?,
     val annotationArm: BacktrackParams?,
@@ -55,7 +52,6 @@ internal class PortfolioPlanRequest(
         randomSeed: Long?,
         defaultArms: Int,
         lpCeiling: LpConfig,
-        zeroObjectivePricing: LpZeroObjectivePricing,
         nodeBudget: NodeBudget?,
         annotationArm: BacktrackParams?,
         toleranceCheck: ((Sample) -> Boolean)? = null,
@@ -67,7 +63,6 @@ internal class PortfolioPlanRequest(
         randomSeed = randomSeed,
         defaultArms = defaultArms,
         lpCeiling = lpCeiling,
-        zeroObjectivePricing = zeroObjectivePricing,
         nodeBudget = nodeBudget,
         annotationArm = annotationArm,
         toleranceCheck = toleranceCheck,
@@ -92,8 +87,6 @@ internal sealed class PortfolioPlan {
         /** Resolved backtrack recipes, or `null` for the curated catalog. */
         val pool: List<() -> BacktrackRecipe>?,
         val kind: Kind,
-        /** Zero-objective LP pricing rendered for every resolved arm. */
-        val zeroObjectivePricing: LpZeroObjectivePricing,
     ) : PortfolioPlan()
 }
 
@@ -108,8 +101,6 @@ internal class FixedBacktrackPlanRequest(
     /** Advisory wall-clock budget for LP subcomponents. */
     val solveBudgetMillis: Long?,
     val lpConfig: LpConfig,
-    /** Entering-column policy for exactly zero-objective LP solves. */
-    val zeroObjectivePricing: LpZeroObjectivePricing,
     val onEvent: ((SearchEvent) -> Unit)?,
 ) {
     constructor(
@@ -120,7 +111,6 @@ internal class FixedBacktrackPlanRequest(
         nodeBudget: NodeBudget?,
         solveBudgetMillis: Long?,
         lpConfig: LpConfig,
-        zeroObjectivePricing: LpZeroObjectivePricing,
         onEvent: ((SearchEvent) -> Unit)?,
     ) : this(
         annotatedParams = annotatedParams,
@@ -130,7 +120,6 @@ internal class FixedBacktrackPlanRequest(
         nodeBudget = nodeBudget,
         solveBudgetMillis = solveBudgetMillis,
         lpConfig = lpConfig,
-        zeroObjectivePricing = zeroObjectivePricing,
         onEvent = onEvent,
     )
 }
@@ -159,7 +148,6 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
             propagationCancelFloor = if (solveBudgetMillis != null) 0 else base.propagationCancelFloor,
             onEvent = request.onEvent,
             lpConfig = request.lpConfig,
-            zeroObjectivePricing = request.zeroObjectivePricing,
         ),
         engineParams,
         allowSelectors = annotation == null,
@@ -189,7 +177,7 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
         val rebuilt = bt.edit != null || request.nodeBudget != null
         val listed = bt.pool ?: if (rebuilt) BacktrackCatalog.factories(kind) else null
         val pool = listed?.map { factory -> { factory().editing(bt.edit).spending(request.nodeBudget) } }
-        return PortfolioPlan.BacktrackDryRun(pool, kind, request.zeroObjectivePricing)
+        return PortfolioPlan.BacktrackDryRun(pool, kind)
     }
 
     return PortfolioPlan.Execute(
@@ -201,15 +189,11 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
             defaultEngine = mix,
             defaultArms = request.defaultArms,
             lpCeiling = request.lpCeiling,
-            zeroObjectivePricing = request.zeroObjectivePricing,
             lsPool = lsResolution.pool,
             btPool = bt.pool,
             btEdit = bt.edit,
             nodeBudget = request.nodeBudget,
-            annotationArm = request.annotationArm?.copy(
-                nodeBudget = request.nodeBudget,
-                zeroObjectivePricing = request.zeroObjectivePricing,
-            ),
+            annotationArm = request.annotationArm?.copy(nodeBudget = request.nodeBudget),
         ).copy(toleranceCheck = request.toleranceCheck),
     )
 }
