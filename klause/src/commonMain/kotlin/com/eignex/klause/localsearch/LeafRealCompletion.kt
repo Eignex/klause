@@ -10,7 +10,6 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
@@ -30,23 +29,7 @@ import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
-
-// A completion, whether its point attains the least objective over every completion of its discrete point, and the ray
-// along which that objective descends without limit. A refutation settles the discrete point on its own.
-internal class CompletedLeaf(
-    val completion: Completion,
-    val attained: Boolean = false,
-    val direction: List<BigFraction>? = null,
-) {
-    // Whether another completion of the discrete point could still exist or score lower.
-    val open: Boolean get() = when (completion) {
-        is Completion.Witness -> !attained && direction == null
-        is Completion.Refuted -> false
-        is Completion.Undecided -> true
-    }
-}
 
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.
@@ -62,9 +45,6 @@ internal class LeafRealCompletion(
     private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
-    // Whether the exact search also completes candidates whose LP can leave a choice of the source undecided, for a
-    // caller that needs every candidate settled rather than some of them quickly.
-    settlesChoices: Boolean = false,
 ) : CandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
@@ -73,7 +53,7 @@ internal class LeafRealCompletion(
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val completesByChoice = problem.factors.any {
         (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced)
-    } || (settlesChoices && problem.statesRealChoices())
+    }
     private val absCompletion = if (exactChoices && completesByChoice) AbsRealCompletion(problem, encoders) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()
@@ -88,68 +68,45 @@ internal class LeafRealCompletion(
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
     var observeFloat: ((Sample) -> Unit)? = null
 
-    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
-        completeLeaf(candidate, cancellation).completion
-
-    // The completion of candidate, and what it settles about every other completion of the same discrete point.
-    fun completeLeaf(candidate: Sample, cancellation: ExecutionControl): CompletedLeaf {
+    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
         // The LP states a strict row as its closure and the exact search encodes only relations over the reals.
         val discrete = discreteRows.decide(candidate, cancellation)
-        if (discrete !is Completion.Witness) return CompletedLeaf(discrete)
-        val leaf = completeReals(candidate, cancellation)
-        return if (discrete.work == 0L) leaf
-        else CompletedLeaf(leaf.completion.after(discrete.work), leaf.attained, leaf.direction)
+        if (discrete !is Completion.Witness) return discrete
+        val completion = completeReals(candidate, cancellation)
+        return if (discrete.work == 0L) completion else completion.after(discrete.work)
     }
 
-    private fun completeReals(candidate: Sample, cancellation: ExecutionControl): CompletedLeaf {
+    private fun completeReals(candidate: Sample, cancellation: ExecutionControl): Completion {
         val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
         if (realObjective) return optimizedCompletion(candidate, cancellation)
-        val completion = absCompletion?.let { exactSearch(it, candidate, cancellation) }
+        return absCompletion?.let { exactSearch(it, candidate, cancellation) }
             ?: linearCompletion(candidate, cancellation)
-        return CompletedLeaf(completion, attained = completion is Completion.Witness)
     }
 
     // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
     // backtrack leaf does, and is otherwise minimized exactly over the choices of its real relations.
-    private fun optimizedCompletion(candidate: Sample, cancellation: ExecutionControl): CompletedLeaf {
-        var leaf: LeafRealResult? = null
-        val linear = linearCompletion(candidate, cancellation) { leaf = it }
-        val decided = (linear is Completion.Witness && leaf?.verdict != LpVerdict.FEASIBLE) ||
-            linear is Completion.Refuted
-        val linearLeaf = CompletedLeaf(
-            linear,
-            attained = linear is Completion.Witness &&
-                (leaf?.verdict == LpVerdict.ATTAINED_OPTIMUM || leaf?.verdict == LpVerdict.TOLERANCE_OPTIMUM),
-            direction = leaf?.direction?.takeIf {
-                linear is Completion.Witness && leaf?.verdict == LpVerdict.UNBOUNDED
-            },
-        )
-        if (cancellation() || decided) return linearLeaf
-        val costs = realCosts ?: return linearLeaf
-        val optimization = choiceSearch?.optimize(candidate, costs, context) ?: return linearLeaf
+    private fun optimizedCompletion(candidate: Sample, cancellation: ExecutionControl): Completion {
+        var verdict: LpVerdict? = null
+        val linear = linearCompletion(candidate, cancellation) { verdict = it.verdict }
+        val decided = (linear is Completion.Witness && verdict != LpVerdict.FEASIBLE) || linear is Completion.Refuted
+        if (cancellation() || decided) return linear
+        val costs = realCosts ?: return linear
+        val optimization = choiceSearch?.optimize(candidate, costs, context) ?: return linear
         val step = optimization.use { it.advance(cancellation) }
         val work = linear.work + movesFor(optimization.work.toDouble())
         // A completion the optimization does not improve on keeps the LP's point.
-        val kept = CompletedLeaf(
-            (linear as? Completion.Witness)?.let { Completion.Witness(it.sample, work) } ?: Completion.Undecided(work),
-        )
+        val kept = (linear as? Completion.Witness)?.let { Completion.Witness(it.sample, work) }
+            ?: Completion.Undecided(work)
         val result = (step as? RealOptimizationStep.Completed)?.result ?: return kept
-        fun witness(reals: List<BigFraction>): Completion.Witness? =
-            candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-                .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
-                ?.let { Completion.Witness(it, work) }
-        return when (result) {
-            RealOptimizationResult.Refuted -> CompletedLeaf(Completion.Refuted(realFactors, work))
-            is RealOptimizationResult.Optimum ->
-                witness(result.reals)?.let { CompletedLeaf(it, attained = true) } ?: kept
-            is RealOptimizationResult.Unbounded -> witness(result.reals)?.let { point ->
-                CompletedLeaf(point, direction = result.direction.takeIf {
-                    problem.provesUnbounded(checkNotNull(objective), point.sample, it)
-                })
-            } ?: kept
-            is RealOptimizationResult.Undecided ->
-                result.incumbent?.let(::witness)?.let { CompletedLeaf(it) } ?: kept
+        val reals = when (result) {
+            RealOptimizationResult.Refuted -> return Completion.Refuted(realFactors, work)
+            is RealOptimizationResult.Optimum -> result.reals
+            is RealOptimizationResult.Unbounded -> result.reals
+            is RealOptimizationResult.Undecided -> result.incumbent ?: return kept
         }
+        return candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
+            .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
+            ?.let { Completion.Witness(it, work) } ?: kept
     }
 
     private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {

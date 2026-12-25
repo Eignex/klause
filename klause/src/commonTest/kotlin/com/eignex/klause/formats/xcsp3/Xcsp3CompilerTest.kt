@@ -145,7 +145,7 @@ class Xcsp3CompilerTest {
                     </constraints></instance>""",
             )
 
-            val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L)).toList()
+            val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams()).toList()
 
             assertEquals(expectedCount, actual.size)
         }
@@ -487,7 +487,7 @@ class Xcsp3CompilerTest {
                 assertFalse(prepared.problem.factors.any { it is Product })
                 for (problem in listOf(source, prepared.problem)) {
                     val samples = BruteForceSolver(problem.bake())
-                        .enumerate(BruteForceParams(randomSeed = 0L)).toList()
+                        .enumerate(BruteForceParams()).toList()
                     assertEquals(expected, samples.map { prepared.reconstruct(it).ints.take(3) }.toSet())
                     val sample = samples.first { it.ints[0] == 0L }
                     val state = LocalSearchState(problem.bake(), Random(3))
@@ -806,7 +806,7 @@ class Xcsp3CompilerTest {
                     </constraints></instance>""",
             )
 
-            val witnesses = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
+            val witnesses = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams())
 
             assertEquals(accepted, witnesses.any(),
                 "$slide over $values")

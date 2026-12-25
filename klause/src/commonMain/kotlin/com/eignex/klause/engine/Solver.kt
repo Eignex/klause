@@ -63,8 +63,8 @@ interface SolverParams {
  *    backends with a cheaper one-shot path may override.
  *  - [samples] — *with replacement*. Each yield is an independent draw; the same
  *    assignment may reappear. Dedup fields on [P] (where present) are ignored.
- *  - [enumerate] — *without replacement* for complete backends ([com.eignex.klause.backtrack.BacktrackSolver],
- *    `BruteForceSolver`): distinct satisfying assignments, with optional
+ *  - [enumerate] — *without replacement* for complete backends ([com.eignex.klause.backtrack.BacktrackSolver]):
+ *    distinct satisfying assignments, with optional
  *    rolling-window post-filter via `params.minHammingDistance` / `params.recentWindow`.
  *    Stochastic backends (`LocalSearchSolver`) cannot enumerate; their `enumerate` is
  *    an alias for [samples] and may yield duplicates.
