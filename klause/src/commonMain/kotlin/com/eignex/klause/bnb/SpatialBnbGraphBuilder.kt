@@ -109,7 +109,6 @@ internal object SpatialBnbGraphBuilder {
         functionReals: List<Pair<Int, Int>>?,
         stop: ExecutionControl = ExecutionControl.Never,
         toleranceSource: Problem = problem,
-        unpresolvedModel: Problem = view?.model ?: toleranceSource,
         sourceFactorIds: IntArray? = null,
         retainedCoordinates: VarRemap? = null,
         hasCoordinateRebuilds: Boolean = false,
@@ -137,7 +136,6 @@ internal object SpatialBnbGraphBuilder {
         } else {
             null
         }
-        val isPresolved = problem !== unpresolvedModel
         var problemRowScaleComputed = false
         var cachedProblemRowScale: ToleranceRowScale? = null
         fun problemRowScale(): ToleranceRowScale? {
@@ -338,11 +336,7 @@ internal object SpatialBnbGraphBuilder {
 
         val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
         for ((factorIdx, factor) in problem.factors.withIndex()) {
-            val origIdx = when {
-                sourceFactorIds != null -> sourceFactorIds[factorIdx]
-                !isPresolved -> factorIdx
-                else -> -1
-            }
+            val origIdx = if (sourceFactorIds != null) sourceFactorIds[factorIdx] else factorIdx
             when (factor) {
                 is Linear -> {
                     val isStrictMargin = factor.statesStrictMargin(strictMargin)

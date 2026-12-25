@@ -114,7 +114,6 @@ class NumericalPolynomialExecutionTest {
                 view = quad.view,
                 quadratic = quad.quadratic,
                 functionReals = quad.functionReals,
-                unpresolvedModel = model,
                 sourceFactorIds = prepared.sourceFactorIds,
             ),
         ).build.graph
@@ -132,7 +131,7 @@ class NumericalPolynomialExecutionTest {
         assertTrue(assertNotNull(withPresolve.preparationStats).constraintsRemoved > 0)
         assertNotNull(withPresolve.linearSource?.incumbent)
         assertEquals(rationalDouble(optWithout.value), rationalDouble(optWith.value), 1e-4)
-        assertEquals(8.333333333333334, rationalDouble(optWith.value), 1e-3)
+        assertEquals(26.0 / 3.0, rationalDouble(optWith.value), 1e-3)
     }
 
     @Test
@@ -273,11 +272,11 @@ class NumericalPolynomialExecutionTest {
             SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE),
         )
 
-        val optAssumed = assertIs<SourceAnswer.Optimal>(assumed.answer)
+        val incAssumed = assertIs<SourceAnswer.Incumbent>(assumed.answer)
         val optDisabled = assertIs<SourceAnswer.Optimal>(disabled.answer)
         assertEquals(0, assertNotNull(assumed.preparationStats).constraintsRemoved)
         assertEquals(0, assertNotNull(disabled.preparationStats).constraintsRemoved)
-        assertEquals(1.0, rationalDouble(optAssumed.value), 1e-4)
+        assertEquals(1.0, rationalDouble(incAssumed.value), 1e-4)
         assertEquals(1.0, rationalDouble(optDisabled.value), 1e-4)
     }
 

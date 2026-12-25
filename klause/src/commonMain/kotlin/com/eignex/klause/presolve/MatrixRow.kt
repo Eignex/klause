@@ -1394,10 +1394,11 @@ private fun foldSingleIntLong(
         if (row.lower % a != 0L) return RowFoldResult.Tombstone()
         return foldExcludedInt(row, v, row.lower / a, columns, journal)
     }
+    val absA = abs(a.toDouble())
     val equilSlackAdmitsInt = columns.semantics.relaxesRows(0) && (
         row.lowerDivisor > BIG_ONE || row.upperDivisor > BIG_ONE ||
             columns.relTolerance > 0.0 ||
-            columns.absTolerance * maxOf(1.0, 2.0 * abs(a.toDouble())) >= 0.5
+            (absA > NO_SCALING_MAX_MAGNITUDE && columns.absTolerance * (2.0 * absA) >= 0.5)
         )
     if (equilSlackAdmitsInt) {
         val dL = row.lowerDivisor.toDouble()

@@ -212,7 +212,6 @@ private class NumericalPolynomialExecution(
             functionReals = quadraticSource?.functionReals,
             stop = stop,
             toleranceSource = factorQuadratic?.original ?: model.source,
-            unpresolvedModel = model.source,
             sourceFactorIds = prepared.sourceFactorIds,
             retainedCoordinates = retained,
             hasCoordinateRebuilds = hasRebuilds,
