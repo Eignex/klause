@@ -27,9 +27,12 @@ internal class LocalSearchPreparation private constructor(
     private var completed: LocalSearchProblem? = null
     private var failure: Throwable? = null
 
+    fun matchesDomains(expected: Array<IntDomain>): Boolean =
+        if (domains == null) expected.isEmpty() else domains === expected || domains.contentEquals(expected)
+
     // The built-in ratchet appends one scorer over the same source factors and move domains.
     fun withObjectiveBound(base: BakedProblem, overlay: LocalSearchModel): LocalSearchPreparation? {
-        if (problem !== base || domains !== overlay.domains || !shareable ||
+        if (problem !== base || !matchesDomains(overlay.domains) || !shareable ||
             overlay.selection?.builtInScoring == false
         ) return null
         return LocalSearchPreparation(

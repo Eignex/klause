@@ -87,7 +87,9 @@ internal data class AlnsWorkerConfig(
                 completion = completion,
             ).withTuning(localSearchTuning).apply {
                 engine.sharedRootLpPoint = matchedPools?.rootLpPoint
-                matchedPools?.localSearchProjection?.let { engine.projection = it }
+                matchedPools?.localSearchProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let {
+                    engine.projection = it
+                }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
             destroyOperators = destroyOperators,
@@ -129,7 +131,7 @@ internal data class AlnsWorkerConfig(
         val seed = site.seed + site.index
         val meter = SharingMeter()
         val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply {
-            engine.projection = projection
+            if (projection.matchesDomains(engine.model.domains)) engine.projection = projection
         }
         val repair = BacktrackSolver(relaxation.problem, LpSolveContext.finite(false), pools?.nativeProjection)
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
@@ -166,7 +168,9 @@ internal data class AlnsWorkerConfig(
             definitionalSweep = definitionalSweep,
             perMoveInvariants = definitionalSweep != null,
         ).withTuning(localSearchTuning).apply {
-            pools?.localSearchProjection?.let { engine.projection = it }
+            pools?.localSearchProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let {
+                engine.projection = it
+            }
             pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
         }
         val repair = BacktrackSolver(

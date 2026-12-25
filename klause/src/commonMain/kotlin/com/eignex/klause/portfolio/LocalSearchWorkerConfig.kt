@@ -63,7 +63,9 @@ internal data class LocalSearchWorkerConfig(
             site.problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
         ).withTuning(localSearchTuning)
-        if (projection != null) solver.engine.projection = projection
+        if (projection != null && projection.matchesDomains(solver.engine.model.domains)) {
+            solver.engine.projection = projection
+        }
         val params = searchParams(site, site.pools).copy(objectiveGuidance = recipe.objectiveGuidance)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
@@ -140,7 +142,7 @@ internal data class LocalSearchWorkerConfig(
             engine.sharedRootLpPoint = matchedPools?.rootLpPoint
             val sharedProjection = matchedPools?.localSearchProjection
             if (effectiveProblem === problem) {
-                sharedProjection?.let { engine.projection = it }
+                sharedProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let { engine.projection = it }
                 if (sweep === definitionalSweep) {
                     matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
                 }
@@ -171,7 +173,9 @@ internal data class LocalSearchWorkerConfig(
             perMoveInvariants = definitionalSweep != null && recipe.perMoveInvariants,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
         ).withTuning(localSearchTuning)
-        pools?.localSearchProjection?.let { solver.engine.projection = it }
+        pools?.localSearchProjection?.takeIf { it.matchesDomains(solver.engine.model.domains) }?.let {
+            solver.engine.projection = it
+        }
         pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
         return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)
             .bindEvidence(ModelIdentity.of(problem, scorer.objective))

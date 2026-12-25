@@ -68,8 +68,12 @@ class LocalSearchTuningTest {
 
         assertEquals(IntDomain(0L, 99L), tuned.engine.model.domains[0])
         assertEquals(IntDomain(0L, 99L), tuned.engine.model.domains[1])
-        val saturated = scheduleWindow(IntDomain(10L, 1L shl 32), Long.MAX_VALUE)
-        assertEquals(IntDomain(10L, 1L shl 32), saturated)
+    }
+
+    @Test
+    fun `schedule window should saturate when window exceeds remaining long range`() {
+        val wide = IntDomain(10L, 1L shl 32)
+        assertEquals(wide, scheduleWindow(wide, Long.MAX_VALUE))
     }
 
     @Test
@@ -131,7 +135,10 @@ class LocalSearchTuningTest {
         ObjectiveSeed().generate(largeStep, largeSink)
 
         assertTrue(smallSink.size < largeSink.size)
+    }
 
+    @Test
+    fun `objective seed should terminate without overflow at large max step`() {
         val wideProblem = intProblem(arrayOf(IntDomain(0L, 1L shl 32))).bake()
         val wideState = LocalSearchState(
             wideProblem,
@@ -140,7 +147,12 @@ class LocalSearchTuningTest {
         )
         wideState.assignment.setInt(0, 1L shl 31)
         wideState.initializeFactors()
-        wideState.shaping.objective = objective
+        wideState.shaping.objective = FunctionalObjective(
+            objectiveVar = 0,
+            minimize = true,
+            nodes = emptyList(),
+            leafVars = intArrayOf(0),
+        )
         val wideSink = MoveSink()
         ObjectiveSeed().generate(wideState, wideSink)
         assertTrue(wideSink.size > 0)
