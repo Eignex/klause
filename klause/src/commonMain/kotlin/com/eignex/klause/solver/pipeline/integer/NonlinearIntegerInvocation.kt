@@ -67,18 +67,15 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.TimeSource
 
-/**
- * Execute the original nonlinear source across integer search and exact heuristic neighborhoods.
- * Heuristic failures and incomplete integer candidate exhaustion never refute the whole source.
- */
-fun OpenTheoryPipeline.execute(
+// Execute the original nonlinear source across integer search and exact heuristic neighborhoods.
+// Heuristic failures and incomplete integer candidate exhaustion never refute the whole source.
+internal fun OpenTheoryPipeline.execute(
     request: NonlinearIntegerTheoryRequest,
     params: NonlinearIntegerTheoryParams = NonlinearIntegerTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
 ): PolynomialTheoryExecution = execute(request, params, engine, 1)
 
-/** Execute a native nonlinear source using the requested lane count; FIXED retains one worker. */
-fun OpenTheoryPipeline.execute(
+internal fun OpenTheoryPipeline.execute(
     request: NonlinearIntegerTheoryRequest,
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,

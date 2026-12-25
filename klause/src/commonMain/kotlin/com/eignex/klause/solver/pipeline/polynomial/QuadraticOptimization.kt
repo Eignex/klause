@@ -18,8 +18,7 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Optimize an exact quadratic objective over the existing shared source request. */
-fun OpenTheoryPipeline.minimize(
+internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
@@ -27,8 +26,7 @@ fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
 ): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, 1)
 
-/** Optimize a quadratic source objective with explicit parallel lanes. */
-fun OpenTheoryPipeline.minimize(
+internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams,
@@ -37,8 +35,8 @@ fun OpenTheoryPipeline.minimize(
     cores: Int,
 ): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, cores, null)
 
-/** Observe verified exact source incumbents in their invocation publication order. */
-fun OpenTheoryPipeline.minimize(
+// Observe verified exact source incumbents in their invocation publication order.
+internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams,

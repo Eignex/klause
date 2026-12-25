@@ -11,6 +11,3 @@ class TranscendentalTheoryRequest internal constructor(
     /** Captured native-factor ownership and operation admission. */
     val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
 )
-
-/** Select source-bound transcendental completion without materializing continuous finite domains. */
-fun TranscendentalProblem.pipelineRequest(): TranscendentalTheoryRequest = TranscendentalTheoryRequest(this)

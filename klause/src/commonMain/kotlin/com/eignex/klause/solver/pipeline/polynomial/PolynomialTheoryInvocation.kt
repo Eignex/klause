@@ -26,19 +26,16 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.util.numbers.bigIntOf
 
-/**
- * Optimize a finite objective while completing continuous coordinates exactly.
- * Continuous objective coefficients are unsupported; heuristic strategies publish incumbents only.
- */
-fun OpenTheoryPipeline.minimize(
+// Optimize a finite objective while completing continuous coordinates exactly.
+// Continuous objective coefficients are unsupported; heuristic strategies publish incumbents only.
+internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
 ): PolynomialOptimizationExecution = minimize(request, objective, params, engine, 1)
 
-/** Optimize a finite polynomial objective using the requested lane count; FIXED retains one worker. */
-fun OpenTheoryPipeline.minimize(
+internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams,
@@ -117,18 +114,15 @@ internal fun PolynomialTheoryRequest.capture(sample: Sample): Sample = Sample(
     algebraicReals = requireNotNull(sample.algebraicReals).take(problem.sourceRealCount),
 )
 
-/**
- * Execute a pipeline-selected polynomial source as one complete exact invocation.
- * Only original declared coordinates leave the pipeline; lowering auxiliaries remain private.
- */
-fun OpenTheoryPipeline.execute(
+// Execute a pipeline-selected polynomial source as one complete exact invocation.
+// Only original declared coordinates leave the pipeline; lowering auxiliaries remain private.
+internal fun OpenTheoryPipeline.execute(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
 ): PolynomialTheoryExecution = execute(request, params, engine, 1)
 
-/** Execute a polynomial source using the requested lane count; FIXED retains one worker. */
-fun OpenTheoryPipeline.execute(
+internal fun OpenTheoryPipeline.execute(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,

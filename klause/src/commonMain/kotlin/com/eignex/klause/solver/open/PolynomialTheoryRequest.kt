@@ -8,12 +8,10 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.plan.IndependentLayout
-import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.polynomial
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.util.ExecutionControl
 
@@ -35,21 +33,6 @@ class PolynomialTheoryRequest internal constructor(
                     preparedPlan.originalSource is com.eignex.klause.ir.LinearSourceProblem ||
                     preparedPlan.originalSource is QuadraticSourceProblem
             }
-}
-
-/** Select the complete polynomial-real theory without materializing finite domains. */
-fun PolynomialRealProblem.pipelineRequest(): PolynomialTheoryRequest = PolynomialTheoryRequest(this)
-
-/**
- * Select exact polynomial completion for this shared model.
- * Integer columns require finite source domains; every continuous factor must have an exact encoding.
- */
-fun Problem.pipelineRequest(): PolynomialTheoryRequest {
-    val plan = preparePolynomialExecutionPlan()
-    require(plan.execution is PreparedExecution.Polynomial) {
-        "the shared polynomial pipeline requires finite integers and exactly encodable continuous factors"
-    }
-    return plan.polynomialRequest()
 }
 
 internal fun PreparedSourcePlan.polynomialRequest(): PolynomialTheoryRequest {
