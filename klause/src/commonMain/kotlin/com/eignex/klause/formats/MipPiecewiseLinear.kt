@@ -16,16 +16,6 @@ internal data class MipPiecewiseLinear(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
-    ): LinearSourceExtension? = try {
-        captureUnchecked(column, cancellation, error)
-    } catch (_: SourceNumberInterrupted) {
-        null
-    }
-
-    private fun captureUnchecked(
-        column: (String) -> Int,
-        cancellation: ExecutionControl,
-        error: (String) -> Nothing,
     ): LinearSourceExtension? {
         if (cancellation()) return null
         if (points.isEmpty()) error("a piecewise-linear function requires a breakpoint")

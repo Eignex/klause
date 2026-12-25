@@ -15,16 +15,6 @@ internal data class MipOrderedSet(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
-    ): LinearSourceExtension.OrderedSet? = try {
-        captureUnchecked(column, cancellation, error)
-    } catch (_: SourceNumberInterrupted) {
-        null
-    }
-
-    private fun captureUnchecked(
-        column: (String) -> Int,
-        cancellation: ExecutionControl,
-        error: (String) -> Nothing,
     ): LinearSourceExtension.OrderedSet? {
         if (cancellation()) return null
         if (members.isEmpty()) error("ordered set '$name' has no members")
