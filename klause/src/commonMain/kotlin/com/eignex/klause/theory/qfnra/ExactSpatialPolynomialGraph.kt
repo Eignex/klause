@@ -44,9 +44,9 @@ internal class ExactPolynomialGraphProvenance(
     val opVars: Array<IntArray>,
 ) {
     fun baseLpRowToAtom(graph: SpatialExpressionGraph): IntArray {
-        val mapping = IntArrayList(graph.rows.size)
-        for (i in graph.rows.indices) {
-            val row = graph.rows[i]
+        val mapping = IntArrayList(graph.linearRows.size)
+        for (i in graph.linearRows.indices) {
+            val row = graph.linearRows[i]
             val atom = rowAtoms[i]
             val hasLo = row.exactLower != null || row.lower.isFinite()
             val hasHi = row.exactUpper != null || row.upper.isFinite()
