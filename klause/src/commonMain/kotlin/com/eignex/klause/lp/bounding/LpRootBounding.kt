@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.lp.cut.CUT_POOL_MAX_CUTS
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
@@ -318,6 +317,7 @@ private fun LpEngine.rowGenerationRootBound(
         chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        minBatch = boundingTuning.minRowGenerationBatch,
     )
     val outcome = generation.solve()
     val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
@@ -480,10 +480,12 @@ internal fun LpEngine.harvestRootCuts(
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
-    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(
+    fun pool(limit: Int = cutTuning.cutPoolMaxCuts) = CutPool(
         maxCuts = limit,
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        tuning = cutTuning,
+        maxColumnLayoutUnits = relaxationTuning.cutColumnLayoutMaxUnits,
     )
     var pool = pool()
     try {
@@ -494,7 +496,7 @@ internal fun LpEngine.harvestRootCuts(
         if (relaxation.model.n == 0) return emptyList()
         if (!cutSeparationSupported(relaxation, cancellation, root = true)) return emptyList()
         if (ordinaryCutSeparation) {
-            pool = pool(minOf(CUT_POOL_MAX_CUTS, relaxation.model.m))
+            pool = pool(minOf(cutTuning.cutPoolMaxCuts, relaxation.model.m))
         }
         var simplex = dualSimplex(relaxation.model, cancellation)
         var ownedSimplex: TableauCutSolver? = simplex
@@ -510,13 +512,13 @@ internal fun LpEngine.harvestRootCuts(
             var beforeScheduling = true
             var installedCutRows: List<CutRowKey<Int>>? = null
             var round = 0
-            while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
+            while (round++ < boundingTuning.cutPoolRounds && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
                 val ctx = CutContext(
                     problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead,
-                    solveContext.feasibilityTolerance,
+                    solveContext.feasibilityTolerance, cutTuning,
                 )
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
                 val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {
@@ -526,8 +528,9 @@ internal fun LpEngine.harvestRootCuts(
                         else -> null
                     }
                 }
-                val mappedTableau = constructTableauCuts(simplex, gomory, mir, GOMORY_CUTS_PER_ROUND, cancellation)
-                    .mapNotNull { mapGlobalCut(it, relaxation) }
+                val mappedTableau = constructTableauCuts(
+                    simplex, gomory, mir, boundingTuning.gomoryCutsPerRound, cancellation,
+                ).mapNotNull { mapGlobalCut(it, relaxation) }
                 if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
                     beforeScheduling = false
                     val before = checkedRootBound(relaxation, result, cancellation, charged = true)

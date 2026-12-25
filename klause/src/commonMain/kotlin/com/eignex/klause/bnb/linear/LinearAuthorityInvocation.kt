@@ -14,7 +14,7 @@ import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -67,6 +67,7 @@ internal class LinearAuthorityInvocation(
     solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -101,6 +102,7 @@ internal class LinearAuthorityInvocation(
         solveContext = solveContext,
         onWork = state.smt::observeSourceLp,
         funding = funding,
+        lpTuning = lpTuning,
     )
     val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
     private val useCuts = cuts ?: (boundOrdered || numericalSearch != null)
@@ -149,6 +151,7 @@ internal class LinearAuthorityInvocation(
                 else -> Int.MAX_VALUE
             },
             tuning = bnbTuning,
+            lpTuning = lpTuning,
         ),
         clock = clock,
     )
@@ -210,7 +213,7 @@ internal class LinearAuthorityInvocation(
             }
             funding.grant(
                 if (numericalSearch == null) {
-                    maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
+                    maxOf(lpTuning.sourceLpWorkQuantum, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
                 } else funding.remainingWork,
             )
             external()?.takeUnless { it === incumbent }?.let { sample ->

@@ -6,10 +6,10 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
@@ -86,7 +86,7 @@ internal fun FinitePipeline.portfolioExecutor(
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -108,7 +108,7 @@ internal fun FinitePipeline.portfolioExecutor(
             onJointRepair = onJointRepair,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
             bnbTuning = bnbTuning,
-            lpEngineTuning = lpEngineTuning),
+            lpTuning = lpTuning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
@@ -123,7 +123,7 @@ internal fun FinitePipeline.portfolioExecutor(
         bnbTuning = bnbTuning,
         localSearchTuning = localSearchTuning,
         backtrackTuning = backtrackTuning,
-        lpEngineTuning = lpEngineTuning,
+        lpTuning = lpTuning,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

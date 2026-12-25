@@ -8,8 +8,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.OpenIntBounds
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
 import com.eignex.klause.lp.longOrNull
@@ -56,7 +56,7 @@ internal fun Problem.closeOpenBounds(
     lpStats: LpStatsSink? = null,
     refutes: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenPresolveResult {
     if (numIntVars == 0) return OpenPresolveResult.Tightened(this, closedSides = 0)
     return cancellation.presolveBudget().observePreparation(
@@ -64,7 +64,7 @@ internal fun Problem.closeOpenBounds(
         output = { (it as? OpenPresolveResult.Tightened)?.spec ?: this },
         preserveControl = true,
     ) { token, observation ->
-        closeDeclaredIntegerBounds(token, lpStats, refutes, numericalLp, lpEngineTuning).also {
+        closeDeclaredIntegerBounds(token, lpStats, refutes, numericalLp, lpTuning).also {
             if (it == OpenPresolveResult.Refuted) observation.preparationRefuted()
         }
     }
@@ -75,7 +75,7 @@ private fun Problem.closeDeclaredIntegerBounds(
     lpStats: LpStatsSink?,
     refutes: Boolean,
     numericalLp: Boolean,
-    lpEngineTuning: LpEngineTuning,
+    lpTuning: LpTuning,
 ): OpenPresolveResult {
     val problem = this
     val unclosed = OpenPresolveResult.Tightened(problem, closedSides = 0)
@@ -98,13 +98,13 @@ private fun Problem.closeDeclaredIntegerBounds(
             PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,
         ) { token, observation ->
-            (loaded.infeasible || exactBoundsInfeasible(declared, intRows, token))
+            (loaded.infeasible || exactBoundsInfeasible(declared, intRows, token, lpTuning))
                 .also { if (it) observation.preparationRefuted() }
         }
     ) return OpenPresolveResult.Refuted
     // The projected rows can merge distinct integer coefficients in binary64. Only exact mode certifies an LP
     // refutation at source routing, before the open solve owns the terminal verdict.
-    val lpContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
+    val lpContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
     if (refutes && !numericalLp && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_LP_FEASIBILITY, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,
@@ -135,6 +135,7 @@ private fun Problem.closeDeclaredIntegerBounds(
             realUpper = problem.realUpper,
             observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
             context = lpContext,
+            tuning = lpTuning,
         ).also { if (it.refuted) observation.preparationRefuted() }
     }
     if (tightened.refuted) return refuted

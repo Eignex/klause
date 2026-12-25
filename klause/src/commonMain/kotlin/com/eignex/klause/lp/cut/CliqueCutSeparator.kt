@@ -28,7 +28,7 @@ internal class CliqueCutSeparator(private val proofTerms: Int = CutMappingLimits
     override fun separate(ctx: CutContext): List<Cut> {
         val source = ctx.relaxation.sourceMap ?: return emptyList()
         if (source.model !== ctx.problem || ctx.relaxation.model.n > proofTerms) return emptyList()
-        val work = CliqueSeparationWork(ctx.cancellation, ctx.onWork)
+        val work = CliqueSeparationWork(ctx.cancellation, ctx.onWork, ctx.tuning.separatorWorkLimit)
         val cuts = ArrayList<Cut>()
         try {
             work.checkpoint()
@@ -187,8 +187,9 @@ private class CliqueCutSearch(
 internal class CliqueSeparationWork(
     private val cancellation: ExecutionControl,
     private val onWork: (Long) -> Unit,
+    workLimit: Long = CutTuning.DEFAULT.separatorWorkLimit,
 ) {
-    private var remaining = SEPARATOR_WORK_LIMIT
+    private var remaining = workLimit
     private var pending = 0L
 
     fun visit(units: Int = 1) = visit(units.toLong())

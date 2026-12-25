@@ -21,7 +21,7 @@ internal class GccSeparator : CutSeparator {
         for (factor in ctx.problem.factors) {
             if (factor !is GlobalCardinality || !factor.closed || factor.presents.isNotEmpty()) continue
             val xs = factor.xs
-            if (xs.size < 2 || xs.size > MAX_GCC_VARS) continue
+            if (xs.size < 2 || xs.size > ctx.tuning.maxGccVars) continue
             val cols = IntArray(xs.size)
             var ok = true
             for (k in xs.indices) {
@@ -34,7 +34,7 @@ internal class GccSeparator : CutSeparator {
             }
             if (!ok) continue
 
-            val bounds = sumBounds(factor, xs.size, ctx.session) ?: continue
+            val bounds = sumBounds(factor, xs.size, ctx.session, ctx.tuning.maxGccValues) ?: continue
             // Constant windows make the cut global; count variables only while their live intervals are declared.
             val countVars = factor.countVars
             val global = if (factor.countLow != null && factor.countHigh != null) {
@@ -71,10 +71,15 @@ internal class GccSeparator : CutSeparator {
     }
 
     // `[minSum, maxSum]`, or null when the distribution is infeasible, the cover too large, or arithmetic overflows.
-    private fun sumBounds(gcc: GlobalCardinality, n: Int, session: PropagationSession): LongArray? {
+    private fun sumBounds(
+        gcc: GlobalCardinality,
+        n: Int,
+        session: PropagationSession,
+        maxGccValues: Int,
+    ): LongArray? {
         val groups = gcc.coverGroups
         val cover = groups.values
-        if (cover.isEmpty() || cover.size > MAX_GCC_VALUES) return null
+        if (cover.isEmpty() || cover.size > maxGccValues) return null
         val low = LongArray(cover.size)
         val cap = LongArray(cover.size)
         var forcedSlots = 0L

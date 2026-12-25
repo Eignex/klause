@@ -5,7 +5,7 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.presolvedModelSignature
@@ -121,15 +121,15 @@ internal object OpenTheoryPipeline {
         completeOnly: Boolean = false,
         bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val portfolio = OpenPortfolio(request.model, request, params, seed = params.randomSeed, lanes = cores,
             sourceObjective = values, publication = publication, completeOnly = completeOnly, bnbTuning = bnbTuning,
-            localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning)
+            localSearchTuning = localSearchTuning, lpTuning = lpTuning)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         return OpenTheoryExecution.Optimize(
-            portfolio.minimize(objective, integralMinimizer(request, objective, lpEngineTuning), stop),
+            portfolio.minimize(objective, integralMinimizer(request, objective, lpTuning), stop),
         )
     }
 
@@ -158,7 +158,7 @@ internal object OpenTheoryPipeline {
         publication: SourcePublicationObserver,
         preparedSource: PreparedSourcePlan? = null,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop( params.timeout)
         val prepared = preparedSource ?: model.prepareExecutionPlan(values?.original, values?.maximize ?: false,
@@ -167,14 +167,14 @@ internal object OpenTheoryPipeline {
             if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
         val portfolio = OpenPortfolio(model, request = null, params, lanes = cores,
             searchesContinuousOnly = searchesContinuousOnly, sourceObjective = values, publication = publication,
-            preparedSource = prepared, localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning)
+            preparedSource = prepared, localSearchTuning = localSearchTuning, lpTuning = lpTuning)
         if (objective == null) return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, minimizer = null, stop))
     }
 
     fun engineFor(
         request: OpenTheoryRequest,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryEngine = OpenTheoryEngine(
         request.model,
         request.route,
@@ -184,7 +184,7 @@ internal object OpenTheoryPipeline {
         request.presolveBudget,
         request.preparedPlan.factorProjections,
         request.componentPlan,
-        lpEngineTuning,
+        lpTuning,
     )
 
     // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
@@ -217,11 +217,11 @@ internal object OpenTheoryPipeline {
         bnbTuning: BnbTuning,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
         executeObserved(
             request, params, engine, cores, sourceObjective(request, params), publication, bnbTuning, localSearchTuning,
-            backtrackTuning, lpEngineTuning,
+            backtrackTuning, lpTuning,
         )
     }
 
@@ -235,7 +235,7 @@ internal object OpenTheoryPipeline {
         bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val operation = if (request.objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         if (!request.preparedPlan.capabilities.admission(engine, operation).runnable) {
@@ -246,22 +246,22 @@ internal object OpenTheoryPipeline {
         if (layout.groups.size > 1 && request.linearContext == null) {
             solveOpenBlocks(
                 request, layout, params, engine, cores, values, publication, bnbTuning, localSearchTuning,
-                backtrackTuning, lpEngineTuning,
+                backtrackTuning, lpTuning,
             )?.let { return it }
         }
         val whole = when (engine) {
             FiniteEngine.MIXED -> portfolioExecution(
                 request, params, cores, values, publication,
-                bnbTuning = bnbTuning, localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning,
+                bnbTuning = bnbTuning, localSearchTuning = localSearchTuning, lpTuning = lpTuning,
             )
             FiniteEngine.BACKTRACK -> if (cores > 1) {
                 portfolioExecution(request, params, cores, values, publication, completeOnly = true,
-                    bnbTuning = bnbTuning, localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning)
-            } else executeDirect(request, params, values, publication, bnbTuning, lpEngineTuning)
-            FiniteEngine.FIXED -> executeDirect(request, params, values, publication, bnbTuning, lpEngineTuning)
+                    bnbTuning = bnbTuning, localSearchTuning = localSearchTuning, lpTuning = lpTuning)
+            } else executeDirect(request, params, values, publication, bnbTuning, lpTuning)
+            FiniteEngine.FIXED -> executeDirect(request, params, values, publication, bnbTuning, lpTuning)
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
                 request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
-                request.preparedPlan, values, publication, lpEngineTuning,
+                request.preparedPlan, values, publication, lpTuning.engine,
             )
         }
         return whole.mapComponentStats { stats ->
@@ -325,7 +325,7 @@ internal object OpenTheoryPipeline {
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution = observed(preparedSource.sourceSemantics, onAccepted) { publication ->
         val stop = params.cancellation.includingStop( params.timeout)
         if (stop() || preparedSource.decline == PreparedPlanDecline.RESOURCE) {
@@ -338,7 +338,7 @@ internal object OpenTheoryPipeline {
             val values = objective?.let { OpenSourceObjective(it, if (maximize) it.negated() else it, maximize) }
             heuristicObserved(
                 model, params, objective, engine, cores, values, publication, preparedSource, localSearchTuning,
-                backtrackTuning, lpEngineTuning,
+                backtrackTuning, lpTuning,
             )
         }
     }
@@ -354,7 +354,7 @@ internal object OpenTheoryPipeline {
         preparedSource: PreparedSourcePlan? = null,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop( params.timeout)
         if (stop()) return incompleteOpenExecution(objective, params.preparationStopReason(stop))
@@ -373,11 +373,11 @@ internal object OpenTheoryPipeline {
                     if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
             if (independent.isNotEmpty()) {
                 return checkIndependentComponents(requireNotNull(prepared.factorProjections),
-                    independent, params, objective, lpEngineTuning) { remaining, residual ->
+                    independent, params, objective, lpTuning) { remaining, residual ->
                     if (residual == null) {
                         heuristicSelected(
                             model, remaining, objective, engine, cores, values, publication, prepared,
-                            localSearchTuning, lpEngineTuning,
+                            localSearchTuning, lpTuning,
                         )
                     } else {
                         val selectedResidual = residual.problem.componentPlan(residual, cancellation = stop)
@@ -391,17 +391,17 @@ internal object OpenTheoryPipeline {
                             residualPlan.capabilities.admission(
                                 FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable
                         ) {
-                            solveIndependentFinite(residual, remaining, backtrackTuning, lpEngineTuning)
+                            solveIndependentFinite(residual, remaining, backtrackTuning, lpTuning)
                         } else {
                             heuristicSelected(residual.problem, remaining, null, engine, cores, null, publication,
-                                residualPlan, localSearchTuning, lpEngineTuning)
+                                residualPlan, localSearchTuning, lpTuning)
                         }
                     }
                 }
             }
         }
         return heuristicSelected(
-            model, params, objective, engine, cores, values, publication, prepared, localSearchTuning, lpEngineTuning,
+            model, params, objective, engine, cores, values, publication, prepared, localSearchTuning, lpTuning,
         )
     }
 
@@ -415,7 +415,7 @@ internal object OpenTheoryPipeline {
         publication: SourcePublicationObserver,
         prepared: PreparedSourcePlan,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop(params.timeout)
         if (stop()) return incompleteOpenExecution(objective, params.preparationStopReason(stop))
@@ -423,13 +423,13 @@ internal object OpenTheoryPipeline {
         if (!prepared.capabilities.admission(engine, operation).runnable) return unsupportedExecution(objective)
         return when (engine) {
             FiniteEngine.MIXED -> heuristicExecution(model, params, objective, cores, false,
-                values, publication, prepared, localSearchTuning, lpEngineTuning)
+                values, publication, prepared, localSearchTuning, lpTuning)
             FiniteEngine.LOCAL_SEARCH -> heuristicExecution(model, params, objective, cores, true,
-                values, publication, prepared, localSearchTuning, lpEngineTuning)
+                values, publication, prepared, localSearchTuning, lpTuning)
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> unsupportedExecution(objective)
             FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, adaptive = true, cores,
                 preparedSource = prepared, sourceObjective = values, publication = publication,
-                lpEngineTuning = lpEngineTuning)
+                lpEngineTuning = lpTuning.engine)
         }
     }
 
@@ -451,15 +451,15 @@ internal object OpenTheoryPipeline {
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
         bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryExecution {
         val objective = request.minimizedObjective
-        if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request, lpEngineTuning).solve(params))
+        if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request, lpTuning).solve(params))
         val context = values?.context
         val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(request.model, objective), objective,
             scope = context?.scope, condition = context?.scope?.condition)
         if (context == null) {
-            val integral = integralMinimizer(request, objective, lpEngineTuning)
+            val integral = integralMinimizer(request, objective, lpTuning)
             if (integral != null) {
                 return integral.descent(params).use { descent ->
                     OpenTheoryExecution.Optimize(requireNotNull(descent.runSlice(
@@ -476,7 +476,7 @@ internal object OpenTheoryPipeline {
             publicationInvocation = binding,
             gapTolerance = request.gapTolerance,
             bnbTuning = bnbTuning,
-            lpEngineTuning = lpEngineTuning,
+            lpTuning = lpTuning,
         ).use { descent ->
             val result = requireNotNull(descent.runSlice(
                 params.cancellation.includingStop( params.timeout), Long.MAX_VALUE, -1,
@@ -515,18 +515,18 @@ internal object OpenTheoryPipeline {
     private fun integralMinimizer(
         request: OpenTheoryRequest,
         objective: LinearObjective,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryMinimizer? {
         if (objective.realCoefficientValues.any { it != 0.0 } ||
             objective.boolWeightValues.any { it != 0L }
         ) return null
-        return minimizerFor(request, objective, lpEngineTuning).takeIf { it.decidesEveryRound }
+        return minimizerFor(request, objective, lpTuning).takeIf { it.decidesEveryRound }
     }
 
     private fun minimizerFor(
         request: OpenTheoryRequest,
         objective: LinearObjective,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): OpenTheoryMinimizer =
         OpenTheoryMinimizer(
             request.model,
@@ -537,6 +537,6 @@ internal object OpenTheoryPipeline {
             request.presolveBudget,
             request.preparedPlan.factorProjections,
             request.gapTolerance,
-            lpEngineTuning,
+            lpTuning,
         )
 }

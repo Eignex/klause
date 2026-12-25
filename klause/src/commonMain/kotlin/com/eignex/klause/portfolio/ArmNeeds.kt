@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -83,7 +84,8 @@ internal class ProblemFacts(
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
-        ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer)
+            lpTuning: LpTuning = LpTuning.DEFAULT,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer, lpTuning = lpTuning)
 
         // A model minimized by a caller's score, whose relaxation can only refute.
         fun ofScored(
@@ -91,7 +93,10 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
-        ): ProblemFacts = capture(problem, profile, lpCeiling, null, false, observer, linearObjective = false)
+            lpTuning: LpTuning = LpTuning.DEFAULT,
+        ): ProblemFacts = capture(
+            problem, profile, lpCeiling, null, false, observer, linearObjective = false, lpTuning = lpTuning,
+        )
 
         fun ofWeightedClauses(
             problem: BakedProblem,
@@ -99,7 +104,8 @@ internal class ProblemFacts(
             lpCeiling: LpConfig,
             hasSoftClauses: Boolean,
             observer: ((String, WorkerEligibility) -> Unit)?,
-        ): ProblemFacts = capture(problem, profile, lpCeiling, null, hasSoftClauses, observer)
+            lpTuning: LpTuning = LpTuning.DEFAULT,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, null, hasSoftClauses, observer, lpTuning = lpTuning)
 
         private fun capture(
             problem: BakedProblem,
@@ -109,6 +115,7 @@ internal class ProblemFacts(
             weightedClauses: Boolean,
             observer: ((String, WorkerEligibility) -> Unit)?,
             linearObjective: Boolean = true,
+            lpTuning: LpTuning = LpTuning.DEFAULT,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
@@ -149,7 +156,7 @@ internal class ProblemFacts(
                     },
                 relaxation = { emphasis ->
                     LpAutoConfig.resolve(
-                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective,
+                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective, lpTuning,
                     ).hasDefaultNumericalSettings().not()
                 },
             )

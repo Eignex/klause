@@ -65,6 +65,7 @@ internal class CumulativeRelaxation(
     // strip-length variable; the maximum extent only loosens.
     private val includeDiffn: Boolean = false,
     deferred: Boolean = false,
+    private val tuning: LpRelaxationTuning = LpRelaxationTuning.DEFAULT,
 ) {
 
     // makespanVar is proven ≥ the end of every task in startVars. Plans are node-independent: only the
@@ -159,13 +160,13 @@ internal class CumulativeRelaxation(
         }
         if (cover.isEmpty()) return emptyList()
         // Strongest coverage first, deterministic var-id tie-break.
-        val ranked = ArrayList<Pair<Int, IntArrayList>>(MAX_MAKESPAN_VARS + 1)
+        val ranked = ArrayList<Pair<Int, IntArrayList>>(tuning.maxMakespanVars + 1)
         val order = compareByDescending<Pair<Int, IntArrayList>> { it.second.size }.thenBy { it.first }
         cover.forEach { m, idxs ->
-            if (idxs.size >= MIN_MAKESPAN_COVER && problem.statesLowerBound(m)) {
+            if (idxs.size >= tuning.minMakespanCover && problem.statesLowerBound(m)) {
                 ranked.add(m to idxs)
                 ranked.sortWith(order)
-                if (ranked.size > MAX_MAKESPAN_VARS) ranked.removeAt(ranked.lastIndex)
+                if (ranked.size > tuning.maxMakespanVars) ranked.removeAt(ranked.lastIndex)
             }
             if (++constructionVisits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
         }
@@ -203,7 +204,7 @@ internal class CumulativeRelaxation(
                     // Variable durations: M ≥ startᵢ + durᵢ is not a 2-var linear link. Optional tasks:
                     // the link is conditional on presence. Both are skipped (drops energy, sound).
                     if (f.durationVars.isNotEmpty() || f.presents.isNotEmpty()) continue
-                    if (f.starts.size > MAX_CUMULATIVE_ROW_TASKS) continue
+                    if (f.starts.size > tuning.maxCumulativeRowTasks) continue
                     // Capacity ceiling and demand floor must be the model's own, not search-box endpoints.
                     val cap = declaredCapacityOf(problem, f) ?: continue
                     val res = minimumResourcesOf(problem, f) ?: continue
@@ -221,7 +222,7 @@ internal class CumulativeRelaxation(
     // A variable width is not a constant duration, so variable-size diffn is skipped.
     private fun addDiffnScheds(f: Diffn, out: ArrayList<Sched>) {
         if (f.widthVars != null || f.heightVars != null) return
-        if (f.xs.size > MAX_CUMULATIVE_ROW_TASKS) return
+        if (f.xs.size > tuning.maxCumulativeRowTasks) return
         val yExtent = perpendicularExtent(f.ys, f.heights)
         if (yExtent > 0L) out.add(Sched(f.xs, f.widths, f.heights.copyOf(), yExtent))
         val xExtent = perpendicularExtent(f.xs, f.widths)

@@ -51,6 +51,7 @@ internal fun tightenOpenIntBounds(
     realUpper: DoubleArray = emptyDoubleArray(),
     observer: LpCertificationObserver? = null,
     context: LpSolveContext = LpSolveContext.Production,
+    tuning: LpTuning = LpTuning.DEFAULT,
 ): TightenedIntBounds {
     val n = bounds.size
     // The prefilter tightens these real boxes in place, outward-rounded; the LP pass starts from them.
@@ -58,7 +59,9 @@ internal fun tightenOpenIntBounds(
     for (f in realConstraints) for (rv in f.realVars) if (rv + 1 > maxReal) maxReal = rv + 1
     val rLo = DoubleArray(maxReal) { realLower.getOrNull(it) ?: Double.NEGATIVE_INFINITY }
     val rUp = DoubleArray(maxReal) { realUpper.getOrNull(it) ?: Double.POSITIVE_INFINITY }
-    val prefiltered = fbbtTightenOpenIntBounds(bounds, constraints, cancellation, realConstraints, rLo, rUp)
+    val prefiltered = fbbtTightenOpenIntBounds(
+        bounds, constraints, cancellation, realConstraints, rLo, rUp, tuning.fbbtMaxPasses,
+    )
     if (prefiltered.refuted) return prefiltered
     val work = prefiltered.bounds
     if (work.none { it.lo == null || it.hi == null }) return prefiltered
@@ -75,16 +78,16 @@ internal fun tightenOpenIntBounds(
 
     // The full basis factorization is one uninterruptible call, superlinear in rows. A whole-row subset is
     // a pure relaxation, so neighborhood bounds stay valid on the full model.
-    if (base.m > OBBT_MAX_LP_ROWS) {
+    if (base.m > tuning.obbtMaxLpRows) {
         return TightenedIntBounds(
-            tightenByNeighborhoodProbes(base, work, col, cancellation, observer, context),
+            tightenByNeighborhoodProbes(base, work, col, cancellation, observer, context, tuning),
         )
     }
 
     var solves = 0
     LpProbeSolver(base, cancellation, observer, context).use { probes ->
         for (v in 0 until n) {
-            if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
+            if (cancellation() || solves >= tuning.obbtMaxSideSolves) break
             val cur = work[v]
             if (cur.lo != null && cur.hi != null) continue
             solves += cur.openSides
@@ -102,14 +105,15 @@ private fun tightenByNeighborhoodProbes(
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
     context: LpSolveContext,
+    tuning: LpTuning,
 ): Array<OpenIntBounds> {
     val rowIndex = base.rowIndex()
     var solves = 0
     for (v in work.indices) {
-        if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
+        if (cancellation() || solves >= tuning.obbtMaxSideSolves) break
         val cur = work[v]
         if (cur.lo != null && cur.hi != null) continue
-        val nb = base.columnNeighborhood(intArrayOf(col[v]), OBBT_NEIGHBORHOOD_ROWS, rowIndex)
+        val nb = base.columnNeighborhood(intArrayOf(col[v]), tuning.obbtNeighborhoodRows, rowIndex)
         val p = nb.colOf(col[v])
         solves += cur.openSides
         work[v] = LpProbeSolver(nb.model, cancellation, observer, context).use { probes ->
@@ -170,6 +174,7 @@ private fun fbbtTightenOpenIntBounds(
     realRows: List<Linear> = emptyList(),
     rLo: DoubleArray = emptyDoubleArray(),
     rUp: DoubleArray = emptyDoubleArray(),
+    maxPasses: Int = LpTuning.DEFAULT.fbbtMaxPasses,
 ): TightenedIntBounds {
     val n = bounds.size
     val b = MutableIntBounds(n)
@@ -199,7 +204,7 @@ private fun fbbtTightenOpenIntBounds(
         spent = cancellation()
         return spent
     }
-    while (changed && !spent && !b.crossed && pass < FBBT_MAX_PASSES) {
+    while (changed && !spent && !b.crossed && pass < maxPasses) {
         changed = false
         pass++
         for (f in rows) {

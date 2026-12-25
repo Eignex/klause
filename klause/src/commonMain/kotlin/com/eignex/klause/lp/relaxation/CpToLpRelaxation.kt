@@ -21,9 +21,11 @@ import com.eignex.klause.lp.ExactRelaxationBuilder
 import com.eignex.klause.lp.HullFlags
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.LpAuxiliaryColumn
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
 import com.eignex.klause.lp.SharedIndexChoices
+import com.eignex.klause.lp.TunedRelaxationBuilder
 import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.orNull
@@ -140,6 +142,7 @@ internal class CpToLpRelaxation(
     private val assertedRowsOnly: Boolean = false,
     // Factors whose variables keep a column even where their rows are omitted, so a node can state them later.
     private val coveredFactors: IntArray = emptyIntArray(),
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private val elementIndexes = elementIndexes?.toSet()
 
@@ -248,7 +251,11 @@ internal class CpToLpRelaxation(
     fun preparation(): Iterator<Unit> = sequence {
         if (cumulative || diffn) {
             val owner = CumulativeRelaxation(
-                builtInFamilySource, includeCumulative = cumulative, includeDiffn = diffn, deferred = true,
+                builtInFamilySource,
+                includeCumulative = cumulative,
+                includeDiffn = diffn,
+                deferred = true,
+                tuning = lpTuning.relaxation,
             )
             owner.preparation().forEach { yield(Unit) }
             cumulativeRelaxation = owner.takeIf { it.applicable }
@@ -411,7 +418,8 @@ internal class CpToLpRelaxation(
         private val cancellation: ExecutionControl = ExecutionControl.Never,
         private val region: LpEmissionRegion? = null,
         private val columnDomains: RelaxationDomains = domains,
-    ) : ExactRelaxationBuilder, SharedIndexChoices, LpBoundRowBuilder {
+    ) : ExactRelaxationBuilder, TunedRelaxationBuilder, SharedIndexChoices, LpBoundRowBuilder {
+        override val lpTuning: LpTuning get() = this@CpToLpRelaxation.lpTuning
         override val assertedRowsOnly: Boolean get() = this@CpToLpRelaxation.assertedRowsOnly
         private val builder = LpBuilder()
         val constructionSize: Long get() = builder.constructionSize
@@ -554,8 +562,9 @@ internal class CpToLpRelaxation(
             // column to the heads enumerated. Over a side the model left open that box is a search
             // restriction, so the rows would refute successors the model admits — decline instead.
             if (!problem.statesBothBounds(succ)) return
-            val arcCount = candidateArcCount(succ, selfLoops, MAX_CIRCUIT_ARCS, ::rootDomain)
-            if (arcCount == 0 || arcCount > MAX_CIRCUIT_ARCS) return
+            val maxCircuitArcs = this@CpToLpRelaxation.lpTuning.relaxation.maxCircuitArcs
+            val arcCount = candidateArcCount(succ, selfLoops, maxCircuitArcs, ::rootDomain)
+            if (arcCount == 0 || arcCount > maxCircuitArcs) return
             val tails = IntArrayList()
             val heads = IntArrayList()
             val cols = IntArrayList()
@@ -1024,20 +1033,22 @@ internal class CpToLpRelaxation(
         // representations for zero-one programming problems", SIAM J. Discrete Math. 3 (1990),
         // https://doi.org/10.1137/0403036.
         private fun buildBooleanRlt() {
+            val maxRltColumns = this@CpToLpRelaxation.lpTuning.relaxation.maxRltColumns
+            val maxRltRow = this@CpToLpRelaxation.lpTuning.relaxation.maxRltRow
             var rltColumns = 0
             for ((factorId, f) in problem.factors.withIndex()) {
                 if (projections?.usesBuiltInRelaxation(factorId) == false) continue
                 currentFactorId = factorId
                 currentEmissionRoute = 2L
-                if (rltColumns >= MAX_RLT_COLUMNS) break
+                if (rltColumns >= maxRltColumns) break
                 if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.LE) continue
                 val row = f.integerConstants ?: continue
-                if (f.vars.size < 2 || f.vars.size > MAX_RLT_ROW) continue
+                if (f.vars.size < 2 || f.vars.size > maxRltRow) continue
                 if (row.bound < 0 || f.vars.indices.any { row.coeff(it) <= 0 }) continue
                 if (f.vars.any { !problem.statesBinary(it) }) continue
                 val b = row.bound
                 for (iIdx in f.vars.indices) {
-                    if (rltColumns >= MAX_RLT_COLUMNS) break
+                    if (rltColumns >= maxRltColumns) break
                     val xi = f.vars[iIdx]
                     val xiCol = intColumn(xi)
                     val rltRow = MutableIntLongMap() // coalesces the wᵢᵢ = xᵢ term with the −b·xᵢ term

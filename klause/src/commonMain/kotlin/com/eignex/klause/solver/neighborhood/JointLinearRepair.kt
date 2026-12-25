@@ -13,11 +13,10 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.atScope
@@ -59,7 +58,7 @@ internal class JointLinearRepair(
     private val source: SourceProofContext,
     private val objective: LinearObjective?,
     private val params: TheoryParams,
-    private val guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+    guidancePolicy: SparseSourceLpPolicy? = null,
     private val boundOrdered: Boolean = false,
     private val external: () -> Sample? = { null },
     private val publicationLifetime: ExecutionControl? = null,
@@ -69,7 +68,7 @@ internal class JointLinearRepair(
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
@@ -77,7 +76,7 @@ internal class JointLinearRepair(
     private val state = OpenTheorySolveState(params)
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
-        onWork = state.smt::observeSourceLp, funding = funding)
+        onWork = state.smt::observeSourceLp, funding = funding, lpTuning = lpTuning)
     private val stages = linkedMapOf<String, Long>()
     private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
     private var proposalSequence = 0L
@@ -87,6 +86,8 @@ internal class JointLinearRepair(
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
+    private val guidancePolicy: SparseSourceLpPolicy =
+        guidancePolicy ?: SparseSourceLpPolicy(quantum = lpTuning.sourceLpWorkQuantum)
     private val authority = LinearAuthority(budget, onLpShape = { shape ->
         if (shape.sparse) observe(shape.phase?.let { "jointRepairLpPhase_$it" } ?: "jointRepairLpNoPhase")
         if (!shape.admitted) observe("jointRepairLpDeclinedAttempts")
@@ -279,7 +280,7 @@ internal class JointLinearRepair(
             }
         }
         if (rootPoint == null) {
-            funding.grant(SOURCE_LP_WORK_QUANTUM)
+            funding.grant(lpTuning.sourceLpWorkQuantum)
             if (!rootStarted) {
                 if (!state.work.theoryCheck()) return false
                 rootStarted = true
@@ -391,8 +392,9 @@ internal class JointLinearRepair(
                 boundOrdered = boundOrdered, guidance = true, funding = funding,
                 useSourceGap = false,
                 observeExternalIncumbents = observeExternalIncumbents,
-                solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
-                bnbTuning = bnbTuning)
+                solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
+                bnbTuning = bnbTuning,
+                lpTuning = lpTuning)
             val freed = model.numIntVars - pinnedIntegers
             queryFreedIntegers = freed
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())

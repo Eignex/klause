@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -238,6 +239,7 @@ internal data class BnbConfig(
     val dfsTieBreak: Boolean = false,
     val preemptOnSliceDeadline: Boolean = true,
     val tuning: BnbTuning = BnbTuning.DEFAULT,
+    val lpTuning: LpTuning = LpTuning.DEFAULT,
 )
 
 internal class BnbStats {

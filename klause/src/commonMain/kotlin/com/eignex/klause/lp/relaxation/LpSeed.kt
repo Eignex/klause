@@ -2,7 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -15,20 +15,21 @@ import kotlin.math.roundToLong
 internal fun Problem.lpSeed(
     domains: Array<IntDomain>,
     cancellation: ExecutionControl,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): Sample? {
     // Rows that read a column's declared range, a reified row's big-M among them, need one even on an open column;
     // the box stands in for it, which only bounds where the seed is looked for.
     val boxed = withIntDomains(domains)
     val relaxation = try {
-        CpToLpRelaxation(boxed, objective = null).build(BoxDomains(domains), cancellation = cancellation)
+        CpToLpRelaxation(boxed, objective = null, lpTuning = lpTuning)
+            .build(BoxDomains(domains), cancellation = cancellation)
     } catch (_: LpAssemblyCancelled) {
         return null
     } catch (_: CheckedLongOverflowException) {
         // A row the 64-bit LP cannot state over this box, which leaves the search its own starts.
         return null
     }
-    val primal = newLpSolver(relaxation.model, cancellation, tuning = lpEngineTuning).use { it.solve()?.primal }
+    val primal = newLpSolver(relaxation.model, cancellation, tuning = lpTuning.engine).use { it.solve()?.primal }
         ?: return null
     val ints = LongArray(numIntVars) { v ->
         val column = relaxation.intColOf.getOrElse(v) { -1 }

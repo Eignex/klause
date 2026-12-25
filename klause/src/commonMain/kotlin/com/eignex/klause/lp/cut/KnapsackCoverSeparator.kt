@@ -61,7 +61,9 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 xstar[i] = ctx.primalOf(col)
             }
             if (!ok) continue
-            val cover = liftedCover(factor.weights, b, xstar) { conflict.cliquePartition(factor.literals) } ?: continue
+            val cover = liftedCover(factor.weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) {
+                conflict.cliquePartition(factor.literals)
+            } ?: continue
             if (cover.activity(xstar) > cover.rhs + cutViolationTolerance(ctx.feasibilityTolerance)) {
                 val cutCols = IntArray(cover.size) { cols[cover.positions[it]] }
                 val cutCoeff = LongArray(cover.size) { cover.coefficients[it] }
@@ -87,6 +89,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         weights: LongArray,
         b: Long,
         xstar: DoubleArray,
+        maxLiftCapacity: Long,
         groups: () -> IntArray,
     ): LiftedCover? {
         val k = weights.size
@@ -126,7 +129,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 coefficients.add(1L)
             }
         }
-        if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
+        if (b <= maxLiftCapacity && coverCount < k) {
             val groupOf = groups()
             val nonCover = IntArrayList(k - coverCount)
             for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
@@ -213,7 +216,8 @@ internal class KnapsackCoverSeparator : CutSeparator {
             }
         }
         if (b < 0L) return null
-        val cover = liftedCover(weights, b, xstar) { IntArray(k) { it } } ?: return null
+        val cover = liftedCover(weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) { IntArray(k) { it } }
+            ?: return null
         var rhs = cover.rhs
         if (cover.activity(xstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.

@@ -13,17 +13,20 @@ internal fun componentReuseFundingAvailable(
     allowance: Long?,
     horizon: Long? = null,
     deadlineBounded: Boolean = false,
+    tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
 ): Boolean {
     val available = when {
         allowance == null -> horizon
         horizon == null -> allowance
         else -> minOf(allowance, horizon)
     }
-    return if (available == null) !deadlineBounded else available / 4L >= MAX_COMPONENT_PREPARATION_WORK
+    return if (available == null) !deadlineBounded else available / 4L >= tuning.maxComponentPreparationWork
 }
 
-internal fun componentReusePreparationWork(remaining: Long?): Long =
-    minOf(MAX_COMPONENT_PREPARATION_WORK, remaining?.coerceAtLeast(1L) ?: MAX_COMPONENT_PREPARATION_WORK)
+internal fun componentReusePreparationWork(
+    remaining: Long?,
+    tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+): Long = minOf(tuning.maxComponentPreparationWork, remaining?.coerceAtLeast(1L) ?: tuning.maxComponentPreparationWork)
 
 internal val LpEngine.numericalComponentAdmission: LpComponentAdmission
     get() = object : LpComponentAdmission {
@@ -32,7 +35,7 @@ internal val LpEngine.numericalComponentAdmission: LpComponentAdmission
         override val ownerMergeWork = componentReuseMergeWork()
 
         override fun inspect(columns: Int, rows: Int, entries: Int): Boolean {
-            val outcome = componentReuseInspection(columns, rows, entries) ?: return true
+            val outcome = componentReuseInspection(columns, rows, entries, boundingTuning) ?: return true
             sink.lp.observeComponentAdmission(outcome, 0, 0L)
             return false
         }
@@ -42,28 +45,36 @@ internal val LpEngine.numericalComponentAdmission: LpComponentAdmission
         }
 
         override fun accepts(shape: LpComponentShape): Boolean {
-            val outcome = componentReuseAdmission(shape)
+            val outcome = componentReuseAdmission(shape, boundingTuning)
             sink.lp.observeComponentAdmission(outcome, shape.blocks, shape.modeledBytes,
                 if (outcome == "ADMITTED") basisEntryLimit else 0L)
             return outcome == "ADMITTED"
         }
     }
 
-internal fun componentReuseInspection(columns: Int, rows: Int, entries: Int): String? = when {
-    rows.toLong() * (columns.toLong() + rows + 1L) < MIN_COMPONENT_CELLS -> "SMALL_MODEL"
-    128L * (entries.toLong() + columns + rows + 2L) + 4L * rows > MAX_COMPONENT_BYTES -> "STORAGE"
+internal fun componentReuseInspection(
+    columns: Int,
+    rows: Int,
+    entries: Int,
+    tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+): String? = when {
+    rows.toLong() * (columns.toLong() + rows + 1L) < tuning.minComponentCells -> "SMALL_MODEL"
+    128L * (entries.toLong() + columns + rows + 2L) + 4L * rows > tuning.maxComponentBytes -> "STORAGE"
     else -> null
 }
 
-internal fun componentReuseAdmission(shape: LpComponentShape): String = when {
-    shape.blocks !in 2..MAX_REUSE_COMPONENTS -> "COMPONENT_COUNT"
-    shape.monolithicCells < MIN_COMPONENT_CELLS -> "SMALL_MODEL"
-    shape.modeledBytes > MAX_COMPONENT_BYTES -> "STORAGE"
+internal fun componentReuseAdmission(
+    shape: LpComponentShape,
+    tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+): String = when {
+    shape.blocks !in 2..tuning.maxReuseComponents -> "COMPONENT_COUNT"
+    shape.monolithicCells < tuning.minComponentCells -> "SMALL_MODEL"
+    shape.modeledBytes > tuning.maxComponentBytes -> "STORAGE"
     shape.componentCells > shape.monolithicCells - shape.monolithicCells / 4L -> "DOMINANT_COMPONENT"
     else -> "ADMITTED"
 }
 
-internal class LpComponentGuidanceEvidence {
+internal class LpComponentGuidanceEvidence(private val tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT) {
     private var points = 0
     private var refutations = 0
     private var enabled: Boolean? = null
@@ -95,6 +106,7 @@ internal class LpComponentGuidanceEvidence {
         if (points == 0) return false
         val lead = refutations.toLong() - points
         val observations = points.toLong() + refutations
-        return lead <= 0L || lead * lead <= COMPONENT_REFUTATION_MARGIN * COMPONENT_REFUTATION_MARGIN * observations
+        val margin = tuning.componentRefutationMargin
+        return lead <= 0L || lead * lead <= margin * margin * observations
     }
 }

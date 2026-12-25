@@ -3,6 +3,7 @@ package com.eignex.klause.bound
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.lp.relaxation.SchedulingView
 import com.eignex.klause.lp.relaxation.energeticRhs
 import com.eignex.klause.lp.relaxation.prepareMakespanLinks
@@ -33,6 +34,7 @@ internal class StripEnergyMakespanBound(
     private val problem: Problem,
     val objectiveVar: Int,
     deferred: Boolean = false,
+    private val makespanLinkRounds: Long = LpRelaxationTuning.DEFAULT.makespanLinkRounds,
 ) {
 
     private class Strip(
@@ -235,7 +237,7 @@ internal class StripEnergyMakespanBound(
         }
         if (!scheduling) return emptyList()
         val links = prepareMakespanLinks(problem)
-        val offsets = with(links) { offsetsTo(objectiveVar) }
+        val offsets = with(links) { offsetsTo(objectiveVar, makespanLinkRounds) }
         val out = ArrayList<Strip>()
         for (view in prepareSchedulingViews(problem)) {
             cumulativeStrip(view, offsets)?.let(out::add)

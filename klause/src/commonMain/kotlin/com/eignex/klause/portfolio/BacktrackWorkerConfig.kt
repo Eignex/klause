@@ -21,6 +21,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -62,7 +63,7 @@ internal data class BacktrackWorkerConfig(
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
@@ -88,7 +89,7 @@ internal data class BacktrackWorkerConfig(
 
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
-    fun withLpEngineTuning(tuning: LpEngineTuning): BacktrackWorkerConfig = copy(lpEngineTuning = tuning)
+    fun withLpTuning(tuning: LpTuning): BacktrackWorkerConfig = copy(lpTuning = tuning)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector =
@@ -176,7 +177,7 @@ internal data class BacktrackWorkerConfig(
                 coreRefinement = coreRefinement,
                 numericalLp = numericalLp,
                 backtrackTuning = backtrackTuning,
-                lpEngineTuning = lpEngineTuning,
+                lpTuning = lpTuning,
             ) { coreParams }
             return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
@@ -253,7 +254,7 @@ internal data class BacktrackWorkerConfig(
                     { supplier().also { observedCutoff = it } }
                 })
             } else null
-        val finite = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
+        val finite = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
@@ -268,7 +269,7 @@ internal data class BacktrackWorkerConfig(
             (recipe.arm == BacktrackArm.LpDefault ||
                 recipe.arm == BacktrackArm.LpAggressive ||
                 recipe.arm == BacktrackArm.LpLbTree) &&
-            LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective).bounding
+            LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective, lpTuning).bounding
         if (useBnbEngine) {
             val bnbParams = params
             val cfg = requireNotNull(bnbLpConfig)
@@ -297,6 +298,7 @@ internal data class BacktrackWorkerConfig(
                         0.0
                     },
                     tuning = bnbTuning,
+                    lpTuning = lpTuning,
                 ),
                 backtrackTuning = backtrackTuning,
             )
@@ -325,7 +327,7 @@ internal data class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, backtrackTuning)
+        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, backtrackTuning, lpTuning)
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,
@@ -383,9 +385,10 @@ internal data class BacktrackWorkerConfig(
         }
         val solver = BacktrackSolver(
             problem,
-            LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning),
+            LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
             pools?.nativeProjection,
             backtrackTuning,
+            lpTuning,
         )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         worker = PortfolioWorker.of(

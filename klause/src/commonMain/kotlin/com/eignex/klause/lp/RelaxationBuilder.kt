@@ -164,6 +164,13 @@ interface RelaxationBuilder {
     fun bigMRow(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, global: Boolean, maxSide: Boolean)
 }
 
+internal interface TunedRelaxationBuilder : RelaxationBuilder {
+    val lpTuning: LpTuning
+}
+
+internal val RelaxationBuilder.lpTuning: LpTuning
+    get() = (this as? TunedRelaxationBuilder)?.lpTuning ?: LpTuning.DEFAULT
+
 // The LP column of a row term. `missing` leaves the caller when the builder has no column for a real term.
 internal inline fun RelaxationBuilder.termColumn(reference: Int, missing: () -> Nothing): Int = when {
     Term.isBool(reference) -> boolColumn(Lit.variable(Term.lit(reference)))

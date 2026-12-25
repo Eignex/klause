@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.RelaxationBuilder
+import com.eignex.klause.lp.lpTuning
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -35,7 +36,8 @@ internal fun RelaxationBuilder.buildCumulativeTimeIndexed(view: SchedulingView) 
         cols += lst[i] - est[i] + 1
     }
     val horizon = t1 - t0
-    if (horizon <= 0 || horizon > MAX_TI_HORIZON || cols > MAX_TI_COLS) return
+    val relaxTuning = lpTuning.relaxation
+    if (horizon <= 0 || horizon > relaxTuning.maxTiHorizon || cols > relaxTuning.maxTiCols) return
 
     // Per-task start-time columns, indexed by t − estᵢ.
     val taskCols = Array(n) { IntArray((lst[it] - est[it] + 1).toInt()) }

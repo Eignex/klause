@@ -37,7 +37,8 @@ internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, to
     var candidate = root.intDomain(objectiveVar).min
     var improved: Long? = null
     var iters = 0
-    while (iters++ < SHAVE_MAX_ITERS && !token()) {
+    val maxIters = boundingTuning.shaveMaxIters
+    while (iters++ < maxIters && !token()) {
         val s = PropagationSession(problem)
         if (s.isUnsatAtRoot) break
         val infeasible = s.implyIntAtMost(objectiveVar, candidate) is PropagationResult.Unsat ||
@@ -52,7 +53,7 @@ internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, to
 
 internal class ShavedBound(val varId: Int, val lo: Long, val hi: Long)
 
-// Same probe as shaveObjectiveLb per variable side; SHAVE_MAX_ITERS bounds the total across variables.
+// Same probe as shaveObjectiveLb per variable side; `shaveMaxIters` bounds the total across variables.
 internal fun LpEngine.shaveVariableBounds(token: ExecutionControl): List<ShavedBound> {
     if (lpRelaxer == null) return emptyList()
     val root = PropagationSession(problem, token)
@@ -60,18 +61,19 @@ internal fun LpEngine.shaveVariableBounds(token: ExecutionControl): List<ShavedB
     if (root.isUnsatAtRoot) return emptyList()
     val out = ArrayList<ShavedBound>()
     var probes = 0
+    val maxIters = boundingTuning.shaveMaxIters
     for (v in 0 until problem.numIntVars) {
-        if (probes >= SHAVE_MAX_ITERS || token()) break
+        if (probes >= maxIters || token()) break
         val d = root.intDomain(v)
         var lo = d.min
         var hi = d.max
         if (lo >= hi) continue
-        while (lo < hi && probes++ < SHAVE_MAX_ITERS && !token() &&
+        while (lo < hi && probes++ < maxIters && !token() &&
             infeasibleUnder(v, lo, atMost = true, token = token)
         ) {
             lo += 1
         }
-        while (hi > lo && probes++ < SHAVE_MAX_ITERS && !token() &&
+        while (hi > lo && probes++ < maxIters && !token() &&
             infeasibleUnder(v, hi, atMost = false, token = token)
         ) {
             hi -= 1
@@ -114,8 +116,9 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
         return problem.withFactors(kept.toTypedArray())
     }
 
+    val maxIters = boundingTuning.shaveMaxIters
     for (i in problem.factors.indices) {
-        if (probes >= SHAVE_MAX_ITERS || token()) break
+        if (probes >= maxIters || token()) break
         val f = problem.factors[i]
         when (f) {
             is Linear -> {
@@ -186,8 +189,9 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
     val out = ArrayList<Linear>()
     val probed = LongHashSet()
     var probes = 0
+    val maxIters = boundingTuning.shaveMaxIters
     for (f in problem.factors) {
-        if (probes >= SHAVE_MAX_ITERS || token()) break
+        if (probes >= maxIters || token()) break
         if (f !is Linear || !f.isPlainIntegerRow || f.op == LinearOp.EQ || f.vars.size != 2) continue
         val row = f.integerConstants ?: continue
         val c0 = row.coeff(0)
@@ -263,16 +267,18 @@ private fun LpEngine.safeMaxNoBake(coeffs: LongArray, token: ExecutionControl): 
 internal fun LpEngine.rootLpBoundsNoBake(
     token: ExecutionControl,
     minimumSpan: Long = 0L,
-    maxFruitlessColumns: Int = OBBT_MAX_VARS,
+    maxFruitlessColumns: Int? = null,
 ): List<ShavedBound> {
     if (lpRelaxer == null || token()) return emptyList()
     val n = problem.numIntVars
     val out = ArrayList<ShavedBound>()
+    val obbtMaxVars = boundingTuning.obbtMaxVars
+    val fruitlessLimit = maxFruitlessColumns ?: obbtMaxVars
     var done = 0
     var fruitless = 0
     val eqPinTol = equalityPinTolerance(solveContext.feasibilityTolerance)
     for (v in widestFirst(n, minimumSpan)) {
-        if (done >= OBBT_MAX_VARS || fruitless >= maxFruitlessColumns || token()) break
+        if (done >= obbtMaxVars || fruitless >= fruitlessLimit || token()) break
         val d = problem.rootDomainOf(v)
         if (d.min >= d.max) continue
         done++

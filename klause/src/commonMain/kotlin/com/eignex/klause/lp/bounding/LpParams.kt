@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 
@@ -21,6 +22,7 @@ class LpParams private constructor(
     /** Seed for the feasibility pump and randomized pricing; null means 0. */
     val randomSeed: Long?,
     internal val componentReuseWorkHorizon: Long?,
+    internal val tuning: LpTuning = LpTuning.DEFAULT,
 ) {
     /** Create LP runtime parameters. */
     constructor(
@@ -29,19 +31,22 @@ class LpParams private constructor(
         cancellation: ExecutionControl = ExecutionControl.Never,
         solveBudgetMillis: Long? = null,
         randomSeed: Long? = null,
-    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, null)
+    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, null, LpTuning.DEFAULT)
 
     /** Create default LP runtime parameters. */
-    constructor() : this(LpPlan(), null, ExecutionControl.Never, null, null, null)
+    constructor() : this(LpPlan(), null, ExecutionControl.Never, null, null, null, LpTuning.DEFAULT)
 
     internal fun withComponentReuseWorkHorizon(work: Long?): LpParams {
         require(work == null || work >= 0L)
-        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, work)
+        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, work, tuning)
     }
+
+    internal fun withTuning(tuning: LpTuning): LpParams =
+        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, componentReuseWorkHorizon, tuning)
 
     /** These params with [lpPlan] replaced. */
     fun copy(lpPlan: LpPlan = this.lpPlan): LpParams =
-        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, componentReuseWorkHorizon)
+        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, componentReuseWorkHorizon, tuning)
 }
 
 // Lets the engine record LP points for branching hints without depending on the search layer's `LpHints`.

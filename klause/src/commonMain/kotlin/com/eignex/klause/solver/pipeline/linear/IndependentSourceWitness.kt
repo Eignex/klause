@@ -4,7 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -33,7 +33,7 @@ internal fun solveIndependentFinite(
     projections: PreparedFactorProjections,
     params: TheoryParams,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenTheoryExecution {
     val stop = params.cancellation.includingStop(params.timeout)
     val result = try {
@@ -42,10 +42,10 @@ internal fun solveIndependentFinite(
         val solveContext = LpSolveContext.forProblem(
             projections.problem,
             projections.problem.semantics.relaxesFeasibility,
-            tuning = lpEngineTuning,
+            tuning = lpTuning.engine,
         )
         BacktrackSolver(
-            projections.problem.bake(projections, stop), solveContext, tuning = backtrackTuning,
+            projections.problem.bake(projections, stop), solveContext, tuning = backtrackTuning, lpTuning = lpTuning,
         ).solve(BacktrackParams(
             maxDecisions = params.maxDecisions,
             maxInstructions = params.maxInstructions,

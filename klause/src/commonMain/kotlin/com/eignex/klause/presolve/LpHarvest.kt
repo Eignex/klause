@@ -1,7 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LP_HARVEST_MAX_RELAXATION_COST
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -46,13 +46,14 @@ internal fun lpRootInfeasibleReporting(
     randomSeed: Long? = null,
     projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     numericalLp: Boolean = false,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): LpRootInfeasibleResult {
     val sink = SolveStatsSink(backend = "lp-root-feasibility", lpProbeRoute = LpRoute.ROOT)
     val params = LpParams(
         lpPlan = plan,
         cancellation = cancellation,
         randomSeed = randomSeed,
-    )
+    ).withTuning(lpTuning)
     val infeasible = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
         engine.rootLpInfeasibleNoBake(cancellation)
     } ?: false
@@ -77,7 +78,7 @@ private inline fun <T : Any> onRootEngine(
         objective,
         params,
         sink,
-        LpSolveContext.forProblem(problem, numericalLp),
+        LpSolveContext.forProblem(problem, numericalLp, tuning = params.tuning.engine),
         deferred = true,
         projections = projections,
         eagerSourcePreparation = eagerSourcePreparation,
@@ -106,13 +107,14 @@ internal fun lpRootBoundsReporting(
     projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     numericalLp: Boolean = false,
     maxFruitlessColumns: Int = Int.MAX_VALUE,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): LpRootBoundsResult {
     val sink = SolveStatsSink(backend = "lp-obbt", lpProbeRoute = LpRoute.ROOT)
     val params = LpParams(
         lpPlan = plan,
         cancellation = cancellation,
         randomSeed = randomSeed,
-    )
+    ).withTuning(lpTuning)
     val shaved = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
         engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
     }.orEmpty()
@@ -162,7 +164,7 @@ internal fun lpRootBoundsReporting(
  * channel to retain that incumbent, so folding it in could discard the optimum itself.
  *
  * Probes beyond root infeasibility need variable or objective shaving enabled and a relaxation within
- * `LP_HARVEST_MAX_RELAXATION_COST`; otherwise the result carries [problem] unchanged.
+ * the harvest relaxation cost cap; otherwise the result carries [problem] unchanged.
  * The report covers the harvest's own effect, isolated from the surrounding passes.
  */
 fun lpHarvestReporting(
@@ -173,6 +175,19 @@ fun lpHarvestReporting(
     cancellation: ExecutionControl = ExecutionControl.Never,
     randomSeed: Long? = null,
     numericalLp: Boolean = false,
+): LpHarvestResult = lpHarvestInternal(
+    problem, objective, plan, bakeConfig, cancellation, randomSeed, numericalLp,
+)
+
+internal fun lpHarvestInternal(
+    problem: BakedProblem,
+    objective: LinearObjective,
+    plan: LpPlan,
+    bakeConfig: BakeConfig = BakeConfig.NONE,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    randomSeed: Long? = null,
+    numericalLp: Boolean = false,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): LpHarvestResult {
     // The token must reach the simplex itself, not just the probe loops: one phase-1 on a large relaxation
     // runs far past the presolve budget, and the engine polls only the cancellation `LpParams` hands it.
@@ -182,7 +197,7 @@ fun lpHarvestReporting(
         lpPlan = plan,
         cancellation = cancellation,
         randomSeed = randomSeed,
-    )
+    ).withTuning(lpTuning)
     return onRootEngine(
         problem, objective, params, sink, numericalLp, problem.factorProjections, eagerSourcePreparation = true,
     ) { engine ->
@@ -202,7 +217,7 @@ fun lpHarvestReporting(
         // time budget.
         val size = engine.rootRelaxationSize()
         if (cancellation()) return unchanged()
-        if (size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST) {
+        if (size != null && size.cost > lpTuning.bounding.lpHarvestMaxRelaxationCost) {
             return unchanged(
                 LpHarvestReport(
                     relaxationCols = size.cols,

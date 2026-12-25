@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
@@ -24,7 +24,7 @@ internal fun checkIndependentComponents(
     components: List<IndependentOpenComponent>,
     params: TheoryParams,
     objective: LinearObjective?,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
     fallback: (TheoryParams, PreparedFactorProjections?) -> OpenTheoryExecution,
 ): OpenTheoryExecution {
     val started = TimeSource.Monotonic.markNow()
@@ -36,7 +36,7 @@ internal fun checkIndependentComponents(
     for ((index, component) in components.withIndex()) {
         if (stop()) break
         val controls = shared.shortenDeadline(1.0 / (components.size + 1 - index))
-        val result = OpenTheoryPipeline.engineFor(component.request, lpEngineTuning).solve(controls)
+        val result = OpenTheoryPipeline.engineFor(component.request, lpTuning).solve(controls)
         stats = stats.mergedWith(result.stats)
         if (result is OpenTheoryResult.Unsat) {
             stats = stats.copy(run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds))

@@ -2,7 +2,7 @@ package com.eignex.klause.lp.bounding
 
 // Cheap component solves can earn frequent consultations whose whole-source work offers little pruning.
 // A new owner or tighter cutoff reopens the observation window.
-internal class LpComponentNodeCadence {
+internal class LpComponentNodeCadence(private val tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT) {
     private var owner: Any? = null
     private var cutoff = Double.POSITIVE_INFINITY
     private var ladder: LpEffortLadder? = null
@@ -18,7 +18,13 @@ internal class LpComponentNodeCadence {
         if (currentOwner !== owner || bound < cutoff) {
             owner = currentOwner
             ladder = currentOwner?.let {
-                LpEffortLadder(LpEffort.BOUND, warmup = COMPONENT_LADDER_WINDOW, window = COMPONENT_LADDER_WINDOW)
+                LpEffortLadder(
+                    LpEffort.BOUND,
+                    warmup = tuning.componentLadderWindow,
+                    window = tuning.componentLadderWindow,
+                    reprobeBase = tuning.ladderReprobeBase,
+                    reprobeMax = tuning.ladderReprobeMax,
+                )
             }
         }
         cutoff = bound

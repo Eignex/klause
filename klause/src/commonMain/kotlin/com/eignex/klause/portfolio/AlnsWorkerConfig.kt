@@ -11,6 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpEngineTuning
@@ -46,7 +47,7 @@ internal data class AlnsWorkerConfig(
     private val numericalLp: Boolean = false,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig = copy(toleranceCheck = check)
@@ -55,7 +56,7 @@ internal data class AlnsWorkerConfig(
 
     fun withBacktrackTuning(tuning: BacktrackTuning): AlnsWorkerConfig = copy(backtrackTuning = tuning)
 
-    fun withLpEngineTuning(tuning: LpEngineTuning): AlnsWorkerConfig = copy(lpEngineTuning = tuning)
+    fun withLpTuning(tuning: LpTuning): AlnsWorkerConfig = copy(lpTuning = tuning)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
@@ -81,7 +82,7 @@ internal data class AlnsWorkerConfig(
         val meter = SharingMeter()
         val completion = if (problem.numRealVars > 0) {
             LeafRealCompletion(
-                problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpEngineTuning,
+                problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpTuning.engine,
             )
         } else null
         val destroyOperators = buildList {
@@ -106,9 +107,10 @@ internal data class AlnsWorkerConfig(
             repairOperators = BacktrackRepair.Defaults,
             backtrack = BacktrackSolver(
                 problem,
-                LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning),
+                LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
                 matchedPools?.nativeProjection,
                 backtrackTuning,
+                lpTuning,
             ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
@@ -148,9 +150,10 @@ internal data class AlnsWorkerConfig(
         }
         val repair = BacktrackSolver(
             relaxation.problem,
-            LpSolveContext.finite(false, tuning = lpEngineTuning),
+            LpSolveContext.finite(false, tuning = lpTuning.engine),
             pools?.nativeProjection,
             backtrackTuning,
+            lpTuning,
         )
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -193,9 +196,10 @@ internal data class AlnsWorkerConfig(
         }
         val repair = BacktrackSolver(
             problem,
-            LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning),
+            LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
             pools?.nativeProjection,
             backtrackTuning,
+            lpTuning,
         ).apply {
             sharedPropagationIndexes = pools?.propagationIndexes
         }

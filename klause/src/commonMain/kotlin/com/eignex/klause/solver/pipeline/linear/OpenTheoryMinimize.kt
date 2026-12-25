@@ -6,7 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactWitness
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult
@@ -79,7 +79,7 @@ internal class OpenTheoryMinimizer(
     private val presolveBudget: PresolveBudget? = null,
     private val projections: PreparedFactorProjections? = null,
     private val gapTolerance: OptimalityTolerance? = model.semantics.effective.optimalityTolerance,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private val terms: IntArray
     private val coefficients: LongArray
@@ -265,7 +265,7 @@ internal class OpenTheoryMinimizer(
                 override val accounting: WorkMeter? get() = closingStop.accounting
             }
             val closed = prepared.problem.closeOpenBounds(
-                closingCancellation, sink.lp, lpEngineTuning = lpEngineTuning,
+                closingCancellation, sink.lp, lpTuning = lpTuning,
             )
             val base = when (closed) {
                 OpenPresolveResult.Refuted -> {
@@ -313,7 +313,7 @@ internal class OpenTheoryMinimizer(
                 presolveCancellation,
                 reuseOpeningBoundAttempt,
                 declaredRoute = opened.boundedPlan.theoryPipeline,
-                lpEngineTuning = lpEngineTuning,
+                lpTuning = lpTuning,
             )
             reuseOpeningBoundAttempt = false
             return ResumableOpenTheory(engine, params, state)

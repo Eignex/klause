@@ -8,6 +8,7 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.engine.StatelessSession
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -26,8 +27,9 @@ internal class CoreGuidedSolver(
     private val continueProductive: Boolean = false,
     private val nativeWatchProjection: PropagationProblem? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) :
-    Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext, tuning = backtrackTuning),
+    Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext, tuning = backtrackTuning, lpTuning = lpTuning),
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = StatelessSession(this)
 
@@ -39,7 +41,7 @@ internal class CoreGuidedSolver(
         }
         return CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
             maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive,
-            nativeWatchProjection = nativeWatchProjection, backtrackTuning = backtrackTuning)
+            nativeWatchProjection = nativeWatchProjection, backtrackTuning = backtrackTuning, lpTuning = lpTuning)
     }
 
     override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =

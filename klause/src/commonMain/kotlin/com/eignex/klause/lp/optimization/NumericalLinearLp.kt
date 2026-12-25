@@ -8,7 +8,6 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
-import com.eignex.klause.lp.cut.DEFAULT_ROOT_CUT_ROUNDS
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
@@ -55,6 +54,7 @@ internal class NumericalLinearLp(
     private val costs: List<BigFraction>,
     private val budget: SourceLpBudget,
     private val policy: SparseSourceLpPolicy = SparseSourceLpPolicy(
+        quantum = budget.lpTuning.sourceLpWorkQuantum,
         rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
     ),
 ) : AutoCloseable {
@@ -121,12 +121,13 @@ internal class NumericalLinearLp(
         val retained = region?.takeIf { it.rows === rows } ?: return initial
         return retained.solver.separateRootCuts(
             initial = rootCutPoint(initial),
-            maxRounds = DEFAULT_ROOT_CUT_ROUNDS,
+            maxRounds = budget.lpTuning.cut.defaultRootCutRounds,
             numericalMode = true,
             feasibilityTolerance = budget.context.feasibilityTolerance,
             stop = cancellation,
             nextRowId = { nextCutRowId++ },
             onModelCutWork = { units -> budget.observe(floatWork = units) },
+            tuning = budget.lpTuning.cut,
             resolve = { round, point -> resolveRootCuts(retained, round.rows, point.basis, cancellation) },
         )
     }

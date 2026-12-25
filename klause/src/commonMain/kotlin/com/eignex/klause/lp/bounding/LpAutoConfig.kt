@@ -25,6 +25,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ElementLpChoices
 import com.eignex.klause.lp.HullFamily
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.RootBoxes
 import com.eignex.klause.lp.cut.schedulingEndpoint
 import com.eignex.klause.lp.lpHullFamily
@@ -33,9 +34,6 @@ import com.eignex.klause.lp.prepareRootBoxes
 import com.eignex.klause.lp.prepareStatesBothBounds
 import com.eignex.klause.lp.relaxation.CumulativeRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
-import com.eignex.klause.lp.relaxation.MAX_CIRCUIT_ARCS
-import com.eignex.klause.lp.relaxation.MAX_TI_COLS
-import com.eignex.klause.lp.relaxation.MAX_TI_HORIZON
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
@@ -111,15 +109,21 @@ object LpAutoConfig {
         config: LpConfig,
         base: LpPlan,
         objective: LinearObjective?,
+        tuning: LpTuning = LpTuning.DEFAULT,
     ): LpPlan {
         var result: LpPlan? = null
-        sequence<Unit> { result = prepare(problem, config, base, objective) }.forEach { }
+        sequence<Unit> { result = prepare(problem, config, base, objective, tuning = tuning) }.forEach { }
         return checkNotNull(result)
     }
 
-    internal fun admission(problem: Problem, config: LpConfig, base: LpPlan): LpAdmission {
+    internal fun admission(
+        problem: Problem,
+        config: LpConfig,
+        base: LpPlan,
+        tuning: LpTuning = LpTuning.DEFAULT,
+    ): LpAdmission {
         var result: LpAdmission? = null
-        sequence { prepare(problem, config, base) { result = it } }.forEach { }
+        sequence { prepare(problem, config, base, tuning = tuning) { result = it } }.forEach { }
         return checkNotNull(result)
     }
 
@@ -130,6 +134,7 @@ object LpAutoConfig {
         objective: LinearObjective? = null,
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
         captureAdmission: Boolean = false,
+        tuning: LpTuning = LpTuning.DEFAULT,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
         var visits = 0
@@ -226,7 +231,7 @@ object LpAutoConfig {
             }
         }
         val makespanPlans = if (scheduling) {
-            val owner = CumulativeRelaxation(problem, deferred = true)
+            val owner = CumulativeRelaxation(problem, deferred = true, tuning = tuning.relaxation)
             owner.preparation().forEach { yield(Unit) }
             owner.plans.size
         } else {
@@ -235,7 +240,9 @@ object LpAutoConfig {
         rows += makespanPlans.toLong()
         // Counted apart from the cumulative plans so Diffn gates under its own technique.
         val diffnPlans = if (diffn) {
-            val owner = CumulativeRelaxation(problem, includeCumulative = false, includeDiffn = true, deferred = true)
+            val owner = CumulativeRelaxation(
+                problem, includeCumulative = false, includeDiffn = true, deferred = true, tuning = tuning.relaxation,
+            )
             owner.preparation().forEach { yield(Unit) }
             owner.plans.size
         } else {
@@ -274,8 +281,8 @@ object LpAutoConfig {
                 // family that needs it.
                 var boxes: RootBoxes? = null
                 suspend fun SequenceScope<Unit>.rootBoxes(): RootBoxes =
-                    boxes ?: prepareRootBoxes(problem).also { boxes = it }
-                if (circuit) admit(circuitEstimate(problem))
+                    boxes ?: prepareRootBoxes(problem, tuning).also { boxes = it }
+                if (circuit) admit(circuitEstimate(problem, tuning.relaxation.maxCircuitArcs))
                 if (constArrayElement) {
                     for (estimate in elementEstimates(problem, rootBoxes())) admit(estimate)
                 }
@@ -284,7 +291,8 @@ object LpAutoConfig {
                 if (regular) admit(hullEstimate(problem, rootBoxes(), LpTechnique.REGULAR, HullFamily.REGULAR))
                 if (mdd) admit(hullEstimate(problem, rootBoxes(), LpTechnique.MDD, HullFamily.MDD))
                 if (gccCount) admit(hullEstimate(problem, rootBoxes(), LpTechnique.GCC_COUNT, HullFamily.GCC_COUNT))
-                if (scheduling) admit(timeIndexedEstimate(problem))
+                if (scheduling) admit(timeIndexedEstimate(problem, tuning.relaxation.maxTiHorizon,
+                    tuning.relaxation.maxTiCols))
             }
         }
         val selection = acceptUnderBudget(rows, baseCols, candidates, hullCap)
@@ -466,7 +474,7 @@ object LpAutoConfig {
     }
 
     // Mirrors `CpToLpRelaxation.buildArcModel`.
-    private suspend fun SequenceScope<Unit>.circuitEstimate(problem: Problem): HullEstimate? {
+    private suspend fun SequenceScope<Unit>.circuitEstimate(problem: Problem, maxCircuitArcs: Int): HullEstimate? {
         var visits = 0
         var cols = 0L
         var rows = 0L
@@ -481,9 +489,9 @@ object LpAutoConfig {
             // The build declines an open-sided successor.
             if (!prepareStatesBothBounds(problem, succ)) continue
             val arcs = prepareCandidateArcCount(
-                succ, selfLoops, MAX_CIRCUIT_ARCS, problem::rootDomainOf,
+                succ, selfLoops, maxCircuitArcs, problem::rootDomainOf,
             )
-            if (arcs == 0 || arcs > MAX_CIRCUIT_ARCS) continue
+            if (arcs == 0 || arcs > maxCircuitArcs) continue
             any = true
             cols += arcs
             rows += 3L * n // out-degree + channel + in-degree rows (upper bound)
@@ -514,7 +522,11 @@ object LpAutoConfig {
     }
 
     // Mirrors `buildCumulativeTimeIndexed`, including its horizon and column caps.
-    private suspend fun SequenceScope<Unit>.timeIndexedEstimate(problem: Problem): HullEstimate? {
+    private suspend fun SequenceScope<Unit>.timeIndexedEstimate(
+        problem: Problem,
+        maxTiHorizon: Int,
+        maxTiCols: Int,
+    ): HullEstimate? {
         var visits = 0
         var cols = 0L
         var rows = 0L
@@ -541,7 +553,7 @@ object LpAutoConfig {
                 c += dom.max - dom.min + 1
             }
             val horizon = t1 - t0
-            if (!ok || horizon <= 0 || horizon > MAX_TI_HORIZON || c > MAX_TI_COLS) {
+            if (!ok || horizon <= 0 || horizon > maxTiHorizon || c > maxTiCols) {
                 continue
             }
             any = true

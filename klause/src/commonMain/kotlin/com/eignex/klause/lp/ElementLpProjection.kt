@@ -18,7 +18,7 @@ internal fun Element.emitLpRelaxation(builder: RelaxationBuilder) {
     }
     if (!builder.hullEnabled()) return
     if (!builder.statesBothBounds(idx)) return
-    val choices = retainedChoices(builder.rootDomain(idx)) ?: return
+    val choices = retainedChoices(builder.rootDomain(idx), builder.lpTuning.maxElementChoices) ?: return
     val selCols = IntArrayList()
     val positions = IntArrayList()
     emitSelectorsAndIndexChannel(builder, choices, selCols, positions)
@@ -61,7 +61,7 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     val indexOffset = factor.indexOffset
 
     if (!boxes.statesBothBounds(idx)) return null
-    val choices = factor.retainedChoices(boxes.domain(idx)) ?: return null
+    val choices = factor.retainedChoices(boxes.domain(idx), boxes.tuning.maxElementChoices) ?: return null
     // Size big-M rows only where the build emits them: both boxes stated by the model.
     val linkable = arrIsVars && boxes.statesBothBounds(result)
     var linked = 0L
@@ -85,7 +85,7 @@ internal interface SharedIndexChoices {
     fun indexChoiceBlock(index: Int, values: LongArray): Boolean
 }
 
-private fun Element.retainedChoices(domain: IntDomain): LongArray? {
+private fun Element.retainedChoices(domain: IntDomain, maxChoices: Int): LongArray? {
     if (arr.isEmpty()) return null
     val lo = indexOffset.toLong()
     val hi = lo + arr.size - 1L
@@ -94,7 +94,7 @@ private fun Element.retainedChoices(domain: IntDomain): LongArray? {
     var value = maxOf(lo, domain.min)
     if (value !in domain) value = domain.higher(value)
     while (value <= hi) {
-        if (retained.size == MAX_ELEMENT_CHOICES) return null
+        if (retained.size >= maxChoices) return null
         retained.add(value)
         if (value == domain.max) break
         value = domain.higher(value)

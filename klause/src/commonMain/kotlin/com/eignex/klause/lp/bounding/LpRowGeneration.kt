@@ -53,6 +53,7 @@ internal class LpRowGeneration(
     private val chargeSolve: (LpSolver) -> Long,
     private val chargeWork: (Long) -> Unit,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    minBatch: Int = LpBoundingTuning.DEFAULT.minRowGenerationBatch,
 ) {
     private val violationTolerance = rowGenerationViolationTolerance(feasibilityTolerance)
     private class Attempt(val result: FloatLpResult?, val ray: DoubleArray?, val termination: LpFloatTermination?)
@@ -70,7 +71,7 @@ internal class LpRowGeneration(
 
     // A basic solution has at most n tight rows with nonbasic logicals, so one batch can hold a whole active set. Each
     // round rebuilds and rescans at full-model extent, so the batch doubles per round to keep rounds logarithmic.
-    private var batch = maxOf(MIN_ROW_GENERATION_BATCH, n)
+    private var batch = maxOf(minBatch, n)
     private var spent = 0L
     private var pivots = 0L
     private val sharedPivots: Long = if (pivotLimit > 0) pivotLimit.toLong() else Long.MAX_VALUE

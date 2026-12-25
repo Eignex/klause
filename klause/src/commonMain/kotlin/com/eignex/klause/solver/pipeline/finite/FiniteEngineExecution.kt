@@ -214,6 +214,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             )
             val handle = BacktrackSolver(
                 request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+                lpTuning = request.executionOptions.tuning.lp,
             ).resumable(request.objective, params)
             ResumableBlockSearch(
                 handle = handle,
@@ -250,6 +251,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
             val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
             val handle = BacktrackSolver(
                 request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+                lpTuning = request.executionOptions.tuning.lp,
             ).resumableSolve(params)
             ResumableBlockSolve(
                 handle = handle,
@@ -308,6 +310,7 @@ private fun executeSourceFinite(
         return executeFixedSatisfy(
             BacktrackSolver(
                 request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+                lpTuning = request.executionOptions.tuning.lp,
             ),
             controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation),
                 toleranceCheck = request.toleranceCheck), request, callbacks, start)
@@ -315,6 +318,7 @@ private fun executeSourceFinite(
     val solved = when (val controls = requireNotNull(request.sourceControls)) {
         is SourceFiniteControls.Backtrack -> BacktrackSolver(
             request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            lpTuning = request.executionOptions.tuning.lp,
         ).solve(
             controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
                 toleranceCheck = request.toleranceCheck,
@@ -386,6 +390,7 @@ private fun executeSourceLinearMinimum(
     return when (controls) {
         is SourceFiniteControls.Backtrack -> BacktrackSolver(
             request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+            lpTuning = request.executionOptions.tuning.lp,
         ).minimize(
             objective, controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
                 toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
@@ -419,6 +424,7 @@ private fun executeSourceWeightedMinimum(
             )
             val solver = BacktrackSolver(
                 relaxation.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+                lpTuning = request.executionOptions.tuning.lp,
             )
             solver.openImprovements(relaxation.objective, params).use { relaxation.sourceMinimum(it, stop) }
         }
@@ -454,6 +460,7 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
         relaxation?.problem ?: request.problem,
         request.lpSolveContext,
         tuning = request.executionOptions.tuning.backtrack,
+        lpTuning = request.executionOptions.tuning.lp,
     )
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
@@ -739,7 +746,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         bnbTuning = request.executionOptions.tuning.bnb,
         localSearchTuning = request.executionOptions.tuning.localSearch,
         backtrackTuning = request.executionOptions.tuning.backtrack,
-        lpEngineTuning = request.executionOptions.tuning.lpEngine,
+        lpTuning = request.executionOptions.tuning.lp,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }
@@ -761,6 +768,7 @@ private fun executePortfolio(
         executeFixedSatisfy(
             BacktrackSolver(
                 request.problem, request.lpSolveContext, tuning = request.executionOptions.tuning.backtrack,
+                lpTuning = request.executionOptions.tuning.lp,
             ),
             params,
             request, callbacks, TimeSource.Monotonic.markNow(),

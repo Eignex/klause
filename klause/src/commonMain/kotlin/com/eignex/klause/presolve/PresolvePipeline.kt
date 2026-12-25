@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
 import com.eignex.klause.lp.bounding.presolveComponentProof
@@ -160,6 +161,7 @@ object PresolvePipeline {
         sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
         numericalLp: Boolean = false,
         captureSourceSignature: Boolean = true,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): PresolveOutcome {
         val problem = prepared.source
         val sourceProblem = prepared.problem
@@ -203,7 +205,7 @@ object PresolvePipeline {
                 lpRootInfeasibleReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
                     randomSeed, projections = sourceProjections,
-                    numericalLp = numericalLp,
+                    numericalLp = numericalLp, lpTuning = lpTuning,
                 ).also { if (it.infeasible) observation.preparationRefuted() }
             } else {
                 observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
@@ -243,6 +245,7 @@ object PresolvePipeline {
                     } else {
                         Int.MAX_VALUE
                     },
+                    lpTuning = lpTuning,
                 ).also { result ->
                     if (result.problem !== sourceProblem) observation?.outcome = PresolveInvocationOutcome.CHANGED
                 }
@@ -281,14 +284,14 @@ object PresolvePipeline {
             val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
-                root.admitsPresolveComponentProof(token)
+                root.admitsPresolveComponentProof(token, lpTuning.bounding)
             ) {
                 val grant = presolveBudget.remaining() / tuning.preProbingLpBudgetDivisor
                 if (grant > 0L) {
                     val stats = LpStatsSink(LpRoute.ROOT)
                     componentProofStats = stats
                     val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
-                    componentRefuted = presolveComponentProof(root, proofToken, randomSeed, stats)
+                    componentRefuted = presolveComponentProof(root, proofToken, randomSeed, stats, lpTuning)
                 }
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
@@ -362,7 +365,7 @@ object PresolvePipeline {
                             result.problem.baked is PropagationResult.Unsat
                     },
                 ) {
-                    lpHarvestReporting(
+                    lpHarvestInternal(
                         pre.problem,
                         currentObjective ?: LinearObjective(),
                         it.copy(sourcePreparation = sourcePreparation),
@@ -370,6 +373,7 @@ object PresolvePipeline {
                         cancellation,
                         randomSeed,
                         numericalLp = numericalLp,
+                        lpTuning = lpTuning,
                     ).also { result ->
                         presolveBudget?.activeInvocation?.let { invocation ->
                             invocation.narrowedColumns = result.report.boundsShaved

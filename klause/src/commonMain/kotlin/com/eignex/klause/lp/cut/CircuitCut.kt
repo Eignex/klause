@@ -28,15 +28,22 @@ internal class CircuitSeparator : CutSeparator {
     private val queue = IntArrayDeque()
 
     override fun separate(ctx: CutContext): List<Cut> {
+        val maxCircuitCuts = ctx.tuning.maxCircuitCuts
+        if (maxCircuitCuts <= 0) return emptyList()
         val cuts = ArrayList<Cut>()
         for (model in ctx.relaxation.circuitArcs) {
-            separateModel(model, ctx, cuts)
-            if (cuts.size >= MAX_CIRCUIT_CUTS) break
+            separateModel(model, ctx, cuts, maxCircuitCuts)
+            if (cuts.size >= maxCircuitCuts) break
         }
         return cuts
     }
 
-    private fun separateModel(model: CircuitArcModel, ctx: CutContext, cuts: MutableList<Cut>) {
+    private fun separateModel(
+        model: CircuitArcModel,
+        ctx: CutContext,
+        cuts: MutableList<Cut>,
+        maxCircuitCuts: Int,
+    ) {
         val n = model.n
         if (n < 3) return
         val flowTolerance = circuitFlowTolerance(ctx.feasibilityTolerance)
@@ -84,7 +91,7 @@ internal class CircuitSeparator : CutSeparator {
             cuts.add(
                 Cut(SparseLongRow.take(cols.toIntArray(), LongArray(cols.size) { 1L }), Relation.GE, 1L, global = true),
             )
-            if (cuts.size >= MAX_CIRCUIT_CUTS) return
+            if (cuts.size >= maxCircuitCuts) return
         }
     }
 

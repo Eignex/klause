@@ -20,12 +20,12 @@ internal enum class LpEffort {
 // loses pruning, not solutions.
 internal class LpEffortLadder(
     private val top: LpEffort,
-    private val warmup: Int = LADDER_WARMUP,
-    private val window: Int = LADDER_WINDOW,
+    private val warmup: Int = LpBoundingTuning.DEFAULT.ladderWarmup,
+    private val window: Int = LpBoundingTuning.DEFAULT.ladderWindow,
     private val minWindowPrunes: Int = 1,
-    private val cutCostWeight: Int = LADDER_CUT_COST_WEIGHT,
-    private val reprobeBase: Int = LADDER_REPROBE_BASE,
-    private val reprobeMax: Int = LADDER_REPROBE_MAX,
+    private val cutCostWeight: Int = LpBoundingTuning.DEFAULT.ladderCutCostWeight,
+    private val reprobeBase: Int = LpBoundingTuning.DEFAULT.ladderReprobeBase,
+    private val reprobeMax: Int = LpBoundingTuning.DEFAULT.ladderReprobeMax,
 ) {
     private val rungs = LpEffort.entries
     private var ceiling = top

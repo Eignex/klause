@@ -76,6 +76,7 @@ internal class ResumableScoredMinimize(
         }, remainingLpWork = slice::remainingLpWork),
         scored = rules,
         tuning = solver.tuning,
+        lpTuning = solver.lpTuning,
     )
 
     private val externalShared = params.objectiveBoundSupplier != null || params.sharedIncumbents != null

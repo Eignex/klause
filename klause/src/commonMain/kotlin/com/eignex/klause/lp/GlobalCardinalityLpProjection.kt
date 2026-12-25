@@ -16,7 +16,7 @@ internal fun GlobalCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.statesBothBounds(xs)) return
     var cells = 0L
     for (x in xs) cells += builder.rootDomain(x).values.size.toLong()
-    if (cells == 0L || cells > MAX_GCC_CELLS) return
+    if (cells == 0L || cells > builder.lpTuning.maxGccCells) return
     val selByCover = Array(coverGroups.values.size) { IntArrayList() }
     for ((position, x) in xs.withIndex()) {
         if (!builder.emitOneHotValues(
@@ -43,6 +43,6 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: GlobalCardinality
     val cover = factor.cover
 
     if (countVars == null || presents.isNotEmpty()) return null
-    val cells = prepareValueCells(boxes, xs, MAX_GCC_CELLS) ?: return null
+    val cells = prepareValueCells(boxes, xs, boxes.tuning.maxGccCells) ?: return null
     return LpSizeEstimate(cols = cells, rows = 2L * xs.size + cover.size)
 }

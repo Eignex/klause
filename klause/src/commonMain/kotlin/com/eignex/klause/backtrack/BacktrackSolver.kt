@@ -11,6 +11,7 @@ import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.engine.terminationReason
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -58,6 +59,7 @@ class BacktrackSolver internal constructor(
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem? = null,
     internal val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    internal val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
@@ -68,7 +70,7 @@ class BacktrackSolver internal constructor(
 
     internal fun withTuning(tuning: BacktrackTuning): BacktrackSolver {
         if (tuning == this.tuning) return this
-        return BacktrackSolver(problem, lpSolveContext, nativeProjection, tuning).also {
+        return BacktrackSolver(problem, lpSolveContext, nativeProjection, tuning, lpTuning).also {
             it.sharedPropagationIndexes = sharedPropagationIndexes
             it.sharedRootLpPoint = sharedRootLpPoint
         }
@@ -269,7 +271,7 @@ class BacktrackSolver internal constructor(
         val sink = SolveStatsSink(backend = "backtrack")
         sink.start()
         return CpSatisfactionTraversal(
-            problem, params, sink, lpSolveContext, singleModel = true, tuning = tuning,
+            problem, params, sink, lpSolveContext, singleModel = true, tuning = tuning, lpTuning = lpTuning,
         ).use { traversal ->
             val outcome = checkNotNull(traversal.next()) { "an unsliced traversal never pauses" }
             verdictOf(outcome, params.assumptions, sink)
@@ -335,7 +337,9 @@ class BacktrackSolver internal constructor(
     }
 
     private fun solveOnce(params: BacktrackParams): SolveResult =
-        CpSatisfactionTraversal(problem, params, null, lpSolveContext, tuning = tuning).use { traversal ->
+        CpSatisfactionTraversal(
+            problem, params, null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
+        ).use { traversal ->
             when (val outcome = checkNotNull(traversal.next()) { "an unsliced traversal never pauses" }) {
                 is SearchOutcome.Found -> SolveResult.Sat(outcome.sample)
 
@@ -424,8 +428,9 @@ class BacktrackSolver internal constructor(
         return PullSearchStream(
             pull = {
                 val cursor = traversal
-                    ?: CpSatisfactionTraversal(problem, params, null, lpSolveContext, tuning = tuning)
-                        .also { traversal = it }
+                    ?: CpSatisfactionTraversal(
+                        problem, params, null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
+                    ).also { traversal = it }
                 var outcome = checkNotNull(cursor.next())
                 while (outcome is SearchOutcome.Found &&
                     !farEnough(outcome.sample, window, params.minHammingDistance)

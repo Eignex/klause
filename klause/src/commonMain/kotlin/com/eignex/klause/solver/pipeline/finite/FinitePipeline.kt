@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.presolve.PresolveBudget
@@ -74,6 +75,7 @@ internal class FinitePipelineRequest(
     // Whether reconstruction must reach every source solution, as a caller's score over the source requires. Presolve
     // then keeps only the reductions that hold for any score.
     val solutionCoverage: Boolean = false,
+    val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     val componentPlan: ComponentPlan = requireNotNull(preparedPlan.execution.finiteLinear) {
         "finite preparation requires a finite/linear source plan"
@@ -189,6 +191,7 @@ internal object FinitePipeline {
             request.sourcePreparation,
             request.numericalLp,
             captureSourceSignature = false,
+            lpTuning = request.lpTuning,
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         var unsupportedModelPlan: PreparedSourcePlan? = null

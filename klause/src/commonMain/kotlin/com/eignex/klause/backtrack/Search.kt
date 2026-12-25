@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
@@ -168,6 +169,7 @@ internal class CpSatisfactionTraversal(
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     scored: ScoredModelRules? = null,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : AutoCloseable {
     private val resources = SearchInvocationResources()
     private val lpResources = ArrayList<LpSearchResource>()
@@ -285,7 +287,9 @@ internal class CpSatisfactionTraversal(
                 cp.session.withholdsExports = true
                 cp.modelNogood = { model, sample -> scored.nogood(model, cp.session, sample) }
             }
-            completion = BacktrackCompletion.of(problem, cp, params, sink, solveContext, propagationCancellation, slice)
+            completion = BacktrackCompletion.of(
+                problem, cp, params, sink, solveContext, propagationCancellation, slice, lpTuning,
+            )
             completion.lpResource?.let {
                 resources.own(it)
                 lpResources.add(it)
@@ -295,7 +299,7 @@ internal class CpSatisfactionTraversal(
             val lp = if (!pureContinuousLeaf &&
                 (params.lpConfig != null || !params.lpPlan.hasDefaultNumericalSettings())
             ) {
-                LpFeasibilityComponent(problem, cp, params, sink, solveContext).also {
+                LpFeasibilityComponent(problem, cp, params, sink, solveContext, lpTuning).also {
                     resources.own(it)
                     lpResources.add(it)
                     rootLp = it
