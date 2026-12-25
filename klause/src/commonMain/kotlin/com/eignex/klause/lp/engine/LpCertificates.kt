@@ -759,7 +759,7 @@ internal fun exactLpStateKey(model: LpModel): ByteArray? {
     }
     if (size > MAX_EXACT_STATE_KEY_VALUES) return null
     val captured = LpCapturedModel.captureOrNull(model) ?: return null
-    return LpCapture(LP_CAPTURE_VERSION, LpReplaySettings("exact-counter", 0L), captured, emptyList()).encode()
+    return CaptureWriter().apply { model(captured) }.toByteArray()
 }
 
 internal fun exactLpStateKey(model: ExactLpModel): ByteArray? {

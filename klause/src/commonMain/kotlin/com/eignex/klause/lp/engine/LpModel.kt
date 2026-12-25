@@ -136,7 +136,7 @@ internal class LpModel(
     }
 
     // Same structure with fresh structural bounds in source coordinates; updates only the bound vectors in O(n),
-    // leaving `rhs`, `objConstant` and `loShift` intact. Capture replay uses this copy to import source authority.
+    // leaving `rhs`, `objConstant` and `loShift` intact.
     fun rebind(lo: LongArray, hi: LongArray): LpModel {
         require(exactState == null) { "exact state bounds require the bound trail" }
         require(lo.size == n && hi.size == n) { "rebind expects $n bounds, got ${lo.size}/${hi.size}" }

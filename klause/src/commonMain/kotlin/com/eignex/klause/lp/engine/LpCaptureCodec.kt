@@ -132,64 +132,6 @@ internal class CaptureWriter(
         if (value != null) write(value)
     }
 
-    fun basis(value: LpCapturedBasis?) = nullable(value) {
-        ints(it.basicVars)
-        ints(it.statuses)
-    }
-
-    fun event(value: LpReplayEvent) {
-        int(eventId(value))
-        int(value.eventVersion)
-        when (value) {
-            is LpReplayEvent.Solve -> basis(value.warm)
-
-            is LpReplayEvent.SolvePrimal -> basis(value.warm)
-
-            is LpReplayEvent.Rebind -> {
-                longs(value.lo)
-                longs(value.hi)
-                nullable(value.cancellationPollLimit) { int(it) }
-            }
-
-            is LpReplayEvent.ResolveBounds -> Unit
-
-            is LpReplayEvent.ResolveGated -> bools(value.enforced)
-
-            is LpReplayEvent.BoundWrite -> {
-                int(value.column)
-                bool(value.upperSide)
-                long(value.value)
-                bool(value.strict)
-                int(value.sourceLiteral)
-            }
-
-            is LpReplayEvent.Push -> int(value.level)
-
-            is LpReplayEvent.Pop -> int(value.level)
-
-            is LpReplayEvent.RowActivation -> {
-                int(value.row)
-                bool(value.active)
-            }
-
-            is LpReplayEvent.RowsAppended -> model(value.successor)
-
-            is LpReplayEvent.ObjectiveSwap -> {
-                longs(value.cost)
-                nullable(value.doubleCostBits) { longs(it) }
-                long(value.objConstant)
-                nullable(value.doubleObjConstantBits) { long(it) }
-            }
-
-            is LpReplayEvent.Epoch -> {
-                long(value.epoch)
-                long(value.matrixRevision)
-                long(value.boundRevision)
-                long(value.objectiveRevision)
-            }
-        }
-    }
-
     private fun byte(value: Int) {
         ensure(1)
         data[size++] = value.toByte()
@@ -243,12 +185,6 @@ internal class CaptureReader(private val data: ByteArray) {
         return LongArray(size) { long() }
     }
 
-    fun bools(): BooleanArray {
-        val size = count()
-        requireItems(size, 1)
-        return BooleanArray(size) { bool() }
-    }
-
     fun collectionCount(): Int = count().also { requireItems(it, 1) }
 
     fun settings(): LpReplaySettings = LpReplaySettings(
@@ -262,88 +198,6 @@ internal class CaptureReader(private val data: ByteArray) {
         int(),
         bool(),
     )
-
-    fun model(): LpCapturedModel {
-        val n = int()
-        val m = int()
-        val colPtr = ints()
-        val rowIdx = ints()
-        val colVal = longs()
-        val rhs = longs()
-        val cost = longs()
-        val lower = longs()
-        val hasLower = bools()
-        val upper = longs()
-        val hasUpper = bools()
-        val loShift = longs()
-        val objConstant = long()
-        val sense = senseFromWireCode(int())
-        val tag = ints()
-        val rowGlobal = bools()
-        val rowStrict = bools()
-        val premiseCount = count()
-        requireItems(premiseCount, 1)
-        val premises = Array<LpCapturedPremises?>(premiseCount) {
-            if (bool()) LpCapturedPremises(ints(), bools(), longs(), ints()) else null
-        }
-        val flippedRhs = longs()
-        val continuous = bools()
-        val authority = numericAuthorityFromWireCode(int())
-        val dv = if (bool()) {
-            val dColPtr = ints()
-            val dRowIdx = ints()
-            val dColVal = longs()
-            val dRhs = longs()
-            val dCost = longs()
-            val dLower = longs()
-            val dHasLower = bools()
-            val dUpper = longs()
-            val dHasUpper = bools()
-            val dObjConstant = long()
-            val dLoShift = longs()
-            val dInexact = bool()
-            LpCapturedDoubleView(
-                dColPtr, dRowIdx, dColVal, dRhs, dCost, dUpper, dHasUpper, dObjConstant, dLoShift, dInexact,
-                lazyOf(exactShifts()), dLower, dHasLower,
-            )
-        } else {
-            null
-        }
-        return LpCapturedModel(
-            n, m, colPtr, rowIdx, colVal, rhs, cost, upper, hasUpper, loShift, objConstant, sense, tag,
-            rowGlobal, rowStrict, premises, flippedRhs, continuous, authority, dv, lower, hasLower,
-        )
-    }
-
-    fun events(): List<LpReplayEvent> {
-        val size = count()
-        requireItems(size, 2 * Int.SIZE_BYTES)
-        return List(size) {
-            val id = int()
-            val version = int()
-            require(version == LP_EVENT_VERSION) { "unsupported LP event version $version at event $it" }
-            when (id) {
-                1 -> LpReplayEvent.Solve(basis(), version)
-                2 -> LpReplayEvent.SolvePrimal(basis(), version)
-                3 -> LpReplayEvent.Rebind(longs(), longs(), nullableInt(), version)
-                4 -> LpReplayEvent.ResolveBounds(version)
-                5 -> LpReplayEvent.ResolveGated(bools(), version)
-                6 -> LpReplayEvent.BoundWrite(int(), bool(), long(), bool(), int(), version)
-                7 -> LpReplayEvent.Push(int(), version)
-                8 -> LpReplayEvent.Pop(int(), version)
-                9 -> LpReplayEvent.RowActivation(int(), bool(), version)
-                10 -> LpReplayEvent.RowsAppended(model(), version)
-                11 -> LpReplayEvent.ObjectiveSwap(longs(), nullableLongs(), long(), nullableLong(), version)
-                12 -> LpReplayEvent.Epoch(long(), long(), long(), long(), version)
-                else -> error("unknown LP event type $id at event $it")
-            }
-        }
-    }
-
-    private fun basis(): LpCapturedBasis? = if (bool()) LpCapturedBasis(ints(), ints()) else null
-    private fun nullableInt(): Int? = if (bool()) int() else null
-    private fun nullableLong(): Long? = if (bool()) long() else null
-    private fun nullableLongs(): LongArray? = if (bool()) longs() else null
 
     private fun count(): Int {
         val value = int()
@@ -378,9 +232,6 @@ internal class CaptureReader(private val data: ByteArray) {
 private fun solverKindFromWireCode(code: Int): LpReplaySolverKind =
     LpReplaySolverKind.entries.firstOrNull { it.wireCode == code } ?: error("unknown solver kind $code")
 
-private fun numericAuthorityFromWireCode(code: Int): LpNumericAuthority =
-    LpNumericAuthority.entries.firstOrNull { it.wireCode == code } ?: error("unknown numeric authority $code")
-
 private fun senseWireCode(sense: Sense): Int = when (sense) {
     Sense.MINIMIZE -> 1
     Sense.MAXIMIZE -> 2
@@ -392,7 +243,7 @@ private fun senseFromWireCode(code: Int): Sense = when (code) {
     else -> error("unknown objective sense $code")
 }
 
-internal fun capturedStatusWireCode(status: VarStatus): Int = when (status) {
+private fun capturedStatusWireCode(status: VarStatus): Int = when (status) {
     VarStatus.BASIC -> 1
     VarStatus.AT_LOWER -> 2
     VarStatus.AT_UPPER -> 3
@@ -400,28 +251,13 @@ internal fun capturedStatusWireCode(status: VarStatus): Int = when (status) {
     VarStatus.FREE -> 5
 }
 
-internal fun capturedStatusFromWireCode(code: Int): VarStatus = when (code) {
+private fun capturedStatusFromWireCode(code: Int): VarStatus = when (code) {
     1 -> VarStatus.BASIC
     2 -> VarStatus.AT_LOWER
     3 -> VarStatus.AT_UPPER
     4 -> VarStatus.FIXED
     5 -> VarStatus.FREE
     else -> error("unknown variable status $code")
-}
-
-private fun eventId(event: LpReplayEvent): Int = when (event) {
-    is LpReplayEvent.Solve -> 1
-    is LpReplayEvent.SolvePrimal -> 2
-    is LpReplayEvent.Rebind -> 3
-    is LpReplayEvent.ResolveBounds -> 4
-    is LpReplayEvent.ResolveGated -> 5
-    is LpReplayEvent.BoundWrite -> 6
-    is LpReplayEvent.Push -> 7
-    is LpReplayEvent.Pop -> 8
-    is LpReplayEvent.RowActivation -> 9
-    is LpReplayEvent.RowsAppended -> 10
-    is LpReplayEvent.ObjectiveSwap -> 11
-    is LpReplayEvent.Epoch -> 12
 }
 
 internal fun CaptureWriter.exactState(state: LpExactState) {
@@ -488,15 +324,6 @@ private fun CaptureWriter.exactShifts(shifts: LpExactShifts) {
     shifts.upper.forEach { fraction(it) }
     ints(shifts.lowerColumns)
     shifts.lower.forEach { fraction(it) }
-}
-
-private fun CaptureReader.exactShifts(): LpExactShifts {
-    val rows = ints()
-    val rhs = List(rows.size) { fraction() }
-    val columns = ints()
-    val upper = List(columns.size) { fraction() }
-    val lowerColumns = ints()
-    return LpExactShifts(rows, rhs, columns, upper, lowerColumns, List(lowerColumns.size) { fraction() })
 }
 
 private fun CaptureWriter.fraction(value: BigFraction) {

@@ -2,9 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 
-internal const val LP_CAPTURE_VERSION: Int = 2
-internal const val LP_EVENT_VERSION: Int = 1
-
 // A double view preserves the IEEE bits presented to the engine; it does not reconstruct source decimal or
 // rational input.
 internal enum class LpNumericAuthority(val wireCode: Int) {
@@ -18,9 +15,8 @@ internal enum class LpReplaySolverKind(val wireCode: Int) {
     PERSISTENT(3),
 }
 
-// A replay creates exactly one engine; persistent events reuse its basis and factors, while a portable warm start
-// holds only basis columns and statuses. `cancellationPollLimit` is the initial deterministic token, zero meaning
-// never cancel; a rebind replaces it only when that event carries an explicit override.
+// A replay creates exactly one engine, whose basis and factors its events reuse. `cancellationPollLimit` is the
+// deterministic token, zero meaning never cancel.
 internal class LpReplaySettings(
     val label: String,
     val seed: Long,
@@ -42,17 +38,10 @@ internal class LpCapturedPremises(
     fun matches(premises: LpRowPremises): Boolean = vars.contentEquals(premises.vars) &&
         isUpper.contentEquals(premises.isUpper) && thresholds.contentEquals(premises.thresholds) &&
         boolLits.contentEquals(premises.boolLits)
-
-    fun copy(): LpCapturedPremises = LpCapturedPremises(
-        vars.copyOf(),
-        isUpper.copyOf(),
-        thresholds.copyOf(),
-        boolLits.copyOf(),
-    )
 }
 
 // The CSC is independent of the Long placeholder CSC because a real-only coefficient can be absent from the integer
-// view; both keep ascending rows. Exact values of shifted entries that rounded travel with the bits, so a replayed
+// view; both keep ascending rows. Exact values of shifted entries that rounded travel with the bits, so a restored
 // view certifies what its source did.
 internal class LpCapturedDoubleView(
     val colPtr: IntArray,
@@ -68,23 +57,7 @@ internal class LpCapturedDoubleView(
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
     val lowerBits: LongArray = LongArray(upperBits.size),
     val hasLower: BooleanArray = BooleanArray(upperBits.size) { true },
-) {
-    fun copy(): LpCapturedDoubleView = LpCapturedDoubleView(
-        colPtr.copyOf(),
-        rowIdx.copyOf(),
-        colValBits.copyOf(),
-        rhsBits.copyOf(),
-        costBits.copyOf(),
-        upperBits.copyOf(),
-        hasUpper.copyOf(),
-        objConstantBits,
-        loShiftBits.copyOf(),
-        inexactCoefficients,
-        shifts,
-        lowerBits.copyOf(),
-        hasLower.copyOf(),
-    )
-}
+)
 
 internal class LpCapturedModel(
     val n: Int,
@@ -138,31 +111,6 @@ internal class LpCapturedModel(
                 val after = model.rowPremises[row]
                 if (before == null) after == null else after != null && before.matches(after)
             }
-
-    fun copy(): LpCapturedModel = LpCapturedModel(
-        n,
-        m,
-        colPtr.copyOf(),
-        rowIdx.copyOf(),
-        colVal.copyOf(),
-        rhs.copyOf(),
-        cost.copyOf(),
-        upper.copyOf(),
-        hasUpper.copyOf(),
-        loShift.copyOf(),
-        objConstant,
-        sense,
-        tag.copyOf(),
-        rowGlobal.copyOf(),
-        rowStrict.copyOf(),
-        Array(rowPremises.size) { rowPremises[it]?.copy() },
-        flippedRhs.copyOf(),
-        colContinuous.copyOf(),
-        numericAuthority,
-        doubleView?.copy(),
-        lower.copyOf(),
-        hasLower.copyOf(),
-    )
 
     fun toModel(): LpModel {
         validate()
@@ -266,20 +214,14 @@ internal class LpCapturedModel(
     }
 
     companion object {
-        fun capture(model: ExactLpModel): LpCapturedModel = capture(
-            requireNotNull(model.toIntegerModel()) { "exact model is outside capture v1 authority" },
-        )
-
         fun captureOrNull(model: LpModel): LpCapturedModel? {
             if (model.rowPremises.size != model.m) return null
             return try {
-                capture(model).also { it.validate() }
+                snapshot(model).also { it.validate() }
             } catch (_: IllegalArgumentException) {
                 null
             }
         }
-
-        fun capture(model: LpModel): LpCapturedModel = snapshot(model).also { it.validate() }
 
         // Integer coefficients admit a Lagrangian over continuous columns without a replayable Long lattice.
         fun snapshotIntegerAuthority(model: LpModel): LpCapturedModel {
@@ -380,160 +322,6 @@ private fun LpCapturedDoubleView.validate(n: Int, m: Int, numVars: Int) {
     }
 }
 
-internal class LpCapturedBasis(val basicVars: IntArray, val statuses: IntArray) {
-    fun copy(): LpCapturedBasis = LpCapturedBasis(basicVars.copyOf(), statuses.copyOf())
-
-    fun toBasis(hasUpper: BooleanArray, rows: Int): Basis {
-        val numVars = hasUpper.size
-        require(basicVars.size == rows) { "warm basis has ${basicVars.size} rows, expected $rows" }
-        require(statuses.size == numVars) { "warm status count ${statuses.size}, expected $numVars" }
-        require(basicVars.all { it in 0 until numVars }) { "warm basis column outside 0 until $numVars" }
-        val basicSeen = BooleanArray(numVars)
-        for (column in basicVars) {
-            require(!basicSeen[column]) { "warm basis repeats column $column" }
-            basicSeen[column] = true
-        }
-        val decoded = Array(numVars) { i ->
-            capturedStatusFromWireCode(statuses[i])
-        }
-        require(basicVars.all { decoded[it] == VarStatus.BASIC }) { "warm basic column is not BASIC" }
-        require(decoded.count { it == VarStatus.BASIC } == rows) { "warm status vector has the wrong basis size" }
-        require(decoded.indices.all { decoded[it] != VarStatus.AT_UPPER || hasUpper[it] }) {
-            "warm basis seats an unbounded column at its upper bound"
-        }
-        return Basis(basicVars.copyOf(), decoded)
-    }
-
-    companion object {
-        fun capture(basis: Basis): LpCapturedBasis {
-            require(basis.captureEligible) { "basis declaration is outside capture v1 statuses" }
-            return LpCapturedBasis(
-                basis.basicVars.copyOf(),
-                IntArray(basis.status.size) { capturedStatusWireCode(basis.status[it]) },
-            )
-        }
-    }
-}
-
-internal sealed class LpReplayEvent(open val eventVersion: Int) {
-    class Solve(val warm: LpCapturedBasis? = null, override val eventVersion: Int = LP_EVENT_VERSION) :
-        LpReplayEvent(eventVersion)
-
-    class SolvePrimal(val warm: LpCapturedBasis? = null, override val eventVersion: Int = LP_EVENT_VERSION) :
-        LpReplayEvent(eventVersion)
-
-    class Rebind(
-        val lo: LongArray,
-        val hi: LongArray,
-        // Null preserves the lifetime token and its consumed poll count.
-        val cancellationPollLimit: Int? = null,
-        override val eventVersion: Int = LP_EVENT_VERSION,
-    ) : LpReplayEvent(eventVersion)
-
-    class ResolveBounds(override val eventVersion: Int = LP_EVENT_VERSION) : LpReplayEvent(eventVersion)
-
-    class ResolveGated(val enforced: BooleanArray, override val eventVersion: Int = LP_EVENT_VERSION) :
-        LpReplayEvent(eventVersion)
-
-    class BoundWrite(
-        val column: Int,
-        val upperSide: Boolean,
-        val value: Long,
-        val strict: Boolean,
-        val sourceLiteral: Int,
-        override val eventVersion: Int = LP_EVENT_VERSION,
-    ) : LpReplayEvent(eventVersion)
-
-    class Push(val level: Int, override val eventVersion: Int = LP_EVENT_VERSION) : LpReplayEvent(eventVersion)
-    class Pop(val level: Int, override val eventVersion: Int = LP_EVENT_VERSION) : LpReplayEvent(eventVersion)
-
-    class RowActivation(val row: Int, val active: Boolean, override val eventVersion: Int = LP_EVENT_VERSION) :
-        LpReplayEvent(eventVersion)
-
-    class RowsAppended(val successor: LpCapturedModel, override val eventVersion: Int = LP_EVENT_VERSION) :
-        LpReplayEvent(eventVersion)
-
-    class ObjectiveSwap(
-        val cost: LongArray,
-        val doubleCostBits: LongArray?,
-        val objConstant: Long,
-        val doubleObjConstantBits: Long?,
-        override val eventVersion: Int = LP_EVENT_VERSION,
-    ) : LpReplayEvent(eventVersion)
-
-    class Epoch(
-        val epoch: Long,
-        val matrixRevision: Long,
-        val boundRevision: Long,
-        val objectiveRevision: Long,
-        override val eventVersion: Int = LP_EVENT_VERSION,
-    ) : LpReplayEvent(eventVersion)
-}
-
-internal class LpCapture internal constructor(
-    val version: Int,
-    val settings: LpReplaySettings,
-    val model: LpCapturedModel,
-    val events: List<LpReplayEvent>,
-) {
-    // Every nested array was copied by `capture`, so later mutations cannot alter these bytes.
-    fun encode(): ByteArray {
-        validateFormat()
-        val out = CaptureWriter()
-        out.bytes(CAPTURE_MAGIC)
-        out.int(version)
-        out.settings(settings)
-        out.model(model)
-        out.int(events.size)
-        events.forEach(out::event)
-        return out.toByteArray()
-    }
-
-    fun validateFormat() {
-        require(version == LP_CAPTURE_VERSION) { "unsupported LP capture version $version" }
-        require(settings.label.isNotEmpty()) { "capture label is empty" }
-        require(settings.cancellationPollLimit >= 0) { "negative cancellation poll limit" }
-        require(settings.pivotLimit >= 0 && settings.workLimit >= 0L) { "negative solve budget" }
-        require(settings.refactorUpdateLimit > 0) { "non-positive refactor update limit" }
-        model.validate()
-        events.forEachIndexed { index, event ->
-            require(event.eventVersion == LP_EVENT_VERSION) {
-                "unsupported LP event version ${event.eventVersion} at event $index"
-            }
-            validateEventShape(event, model, index)
-        }
-    }
-
-    companion object {
-        // Callers record only events exposed by their engine seam. The capture holds no factorization snapshot or
-        // other solver-private cache.
-        fun capture(model: ExactLpModel, settings: LpReplaySettings, events: List<LpReplayEvent>): LpCapture = capture(
-            requireNotNull(model.toIntegerModel()) { "exact model is outside capture v1 authority" },
-            settings,
-            events,
-        )
-
-        fun capture(model: LpModel, settings: LpReplaySettings, events: List<LpReplayEvent>): LpCapture = LpCapture(
-            LP_CAPTURE_VERSION,
-            settings.copy(),
-            LpCapturedModel.capture(model),
-            events.map(LpReplayEvent::copyForCapture),
-        ).also { it.validateFormat() }
-
-        // Validates the whole capture first, so malformed input never partially executes an event prefix.
-        fun decode(bytes: ByteArray): LpCapture {
-            val input = CaptureReader(bytes)
-            require(input.bytes(CAPTURE_MAGIC.size).contentEquals(CAPTURE_MAGIC)) { "invalid LP capture magic" }
-            val version = input.int()
-            require(version == LP_CAPTURE_VERSION) { "unsupported LP capture version $version" }
-            val capture = LpCapture(version, input.settings(), input.model(), input.events())
-            require(input.exhausted()) { "trailing bytes after LP capture" }
-            capture.validateFormat()
-            return capture
-        }
-    }
-}
-
 private fun LpReplaySettings.copy(): LpReplaySettings = LpReplaySettings(
     label,
     seed,
@@ -545,101 +333,6 @@ private fun LpReplaySettings.copy(): LpReplaySettings = LpReplaySettings(
     refactorUpdateLimit,
     trackDegeneracy,
 )
-
-private fun LpReplayEvent.copyForCapture(): LpReplayEvent = when (this) {
-    is LpReplayEvent.Solve -> LpReplayEvent.Solve(warm?.copy(), eventVersion)
-
-    is LpReplayEvent.SolvePrimal -> LpReplayEvent.SolvePrimal(warm?.copy(), eventVersion)
-
-    is LpReplayEvent.Rebind -> LpReplayEvent.Rebind(lo.copyOf(), hi.copyOf(), cancellationPollLimit, eventVersion)
-
-    is LpReplayEvent.ResolveBounds -> LpReplayEvent.ResolveBounds(eventVersion)
-
-    is LpReplayEvent.ResolveGated -> LpReplayEvent.ResolveGated(enforced.copyOf(), eventVersion)
-
-    is LpReplayEvent.BoundWrite -> LpReplayEvent.BoundWrite(
-        column,
-        upperSide,
-        value,
-        strict,
-        sourceLiteral,
-        eventVersion,
-    )
-
-    is LpReplayEvent.Push -> LpReplayEvent.Push(level, eventVersion)
-
-    is LpReplayEvent.Pop -> LpReplayEvent.Pop(level, eventVersion)
-
-    is LpReplayEvent.RowActivation -> LpReplayEvent.RowActivation(row, active, eventVersion)
-
-    is LpReplayEvent.RowsAppended -> LpReplayEvent.RowsAppended(successor.copy(), eventVersion)
-
-    is LpReplayEvent.ObjectiveSwap -> LpReplayEvent.ObjectiveSwap(
-        cost.copyOf(),
-        doubleCostBits?.copyOf(),
-        objConstant,
-        doubleObjConstantBits,
-        eventVersion,
-    )
-
-    is LpReplayEvent.Epoch -> LpReplayEvent.Epoch(
-        epoch,
-        matrixRevision,
-        boundRevision,
-        objectiveRevision,
-        eventVersion,
-    )
-}
-
-private fun validateEventShape(event: LpReplayEvent, model: LpCapturedModel, index: Int) {
-    val numVars = model.cost.size
-    when (event) {
-        is LpReplayEvent.Solve -> event.warm?.toBasis(model.hasUpper, model.m)
-
-        is LpReplayEvent.SolvePrimal -> event.warm?.toBasis(model.hasUpper, model.m)
-
-        is LpReplayEvent.Rebind -> {
-            require(
-                event.lo.size == model.n && event.hi.size == model.n,
-            ) { "event $index rebind arity differs from ${model.n}" }
-            require(
-                event.lo.indices.all { event.lo[it] <= event.hi[it] },
-            ) { "event $index contains an empty rebind bound" }
-            require(event.cancellationPollLimit == null || event.cancellationPollLimit >= 0) {
-                "event $index has a negative cancellation poll limit"
-            }
-        }
-
-        is LpReplayEvent.ResolveGated -> require(event.enforced.size == model.m) {
-            "event $index gate count differs from ${model.m}"
-        }
-
-        is LpReplayEvent.BoundWrite -> require(event.column in 0 until numVars) {
-            "event $index bound column is outside the model"
-        }
-
-        is LpReplayEvent.Push -> require(event.level >= 0) { "event $index has a negative push level" }
-
-        is LpReplayEvent.Pop -> require(event.level >= 0) { "event $index has a negative pop level" }
-
-        is LpReplayEvent.RowActivation -> require(event.row in 0 until model.m) {
-            "event $index row is outside the model"
-        }
-
-        is LpReplayEvent.RowsAppended -> event.successor.validate()
-
-        is LpReplayEvent.ObjectiveSwap -> {
-            require(event.cost.size == numVars) { "event $index objective arity differs from the model" }
-            require(event.doubleCostBits == null || event.doubleCostBits.size == numVars) {
-                "event $index double objective arity differs from the model"
-            }
-        }
-
-        is LpReplayEvent.Epoch, is LpReplayEvent.ResolveBounds -> Unit
-    }
-}
-
-private val CAPTURE_MAGIC: ByteArray = byteArrayOf(0x4b, 0x4c, 0x50, 0x43, 0x41, 0x50, 0x54, 0x52)
 
 private fun requireStrictlyAscendingRows(colPtr: IntArray, rowIdx: IntArray, label: String) {
     for (column in 0 until colPtr.lastIndex) {

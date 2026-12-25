@@ -9,7 +9,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -246,29 +245,65 @@ class LpCaptureTest {
     }
 
     @Test
-    fun `integer model capture should reject exact projection and round trip native status`() {
+    fun `integer model capture should reject exact projection`() {
         val model = exactModel(listOf(exactColumn()))
         val working = assertNotNull(LpExactState(model).toWorkingModel())
 
-        assertFailsWith<IllegalArgumentException> { LpCapturedModel.capture(working) }
         assertNull(LpCapturedModel.captureOrNull(working))
-        val freeBasis = Basis(intArrayOf(), arrayOf(VarStatus.FREE))
-        val fixedBasis = Basis(intArrayOf(), arrayOf(VarStatus.FIXED))
-        assertEquals(
-            VarStatus.FREE,
-            LpCapturedBasis.capture(freeBasis).toBasis(booleanArrayOf(false), 0).status.single(),
-        )
-        assertEquals(
-            VarStatus.FIXED,
-            LpCapturedBasis.capture(fixedBasis).toBasis(booleanArrayOf(true), 0).status.single(),
-        )
     }
 
     @Test
     fun `capture should round trip every authoritative model field losslessly`() {
+        val model = mixedAuthorityModel()
+
+        val captured = assertNotNull(LpCapturedModel.captureOrNull(model))
+        val restored = captured.toModel()
+
+        assertEquals(LpNumericAuthority.IEEE754_BITS_SOURCE_RATIONAL_ABSENT, captured.numericAuthority)
+        assertModelEquals(model, restored)
+        assertContentEquals(intArrayOf(8, 3), assertNotNull(restored.rowPremises[0]).vars)
+        assertNull(restored.rowPremises[1])
+    }
+
+    @Test
+    fun `a model state key should distinguish every authoritative field`() {
+        val edits = listOf<(LpModel) -> Unit>(
+            { it.csc.rowIdx[2] = 0 },
+            { it.csc.colVal[0]-- },
+            { it.rhs[0]-- },
+            { it.cost[0]-- },
+            { it.lower[0]-- },
+            { it.hasLower[0] = true },
+            { it.upper[0]-- },
+            { it.hasUpper[0] = false },
+            { it.loShift[0]-- },
+            { it.tag[0]-- },
+            { it.rowGlobal[0] = true },
+            { it.rowStrict[0] = false },
+            { it.flippedRhs[0]-- },
+            { it.colContinuous[0] = false },
+            { assertNotNull(it.rowPremises[0]).thresholds[0]-- },
+            { assertNotNull(it.rowPremises[0]).boolLits[0]-- },
+            { assertNotNull(it.doubleView).colVal[0] = 1.0 },
+            { assertNotNull(it.doubleView).rhs[0] = 1.0 },
+            { assertNotNull(it.doubleView).cost[0] = 0.0 },
+            { assertNotNull(it.doubleView).lower[1] = 0.0 },
+            { assertNotNull(it.doubleView).upper[1] = 0.0 },
+            { assertNotNull(it.doubleView).loShift[0] = 0.0 },
+        )
+        val key = assertNotNull(exactLpStateKey(mixedAuthorityModel()))
+
+        assertContentEquals(key, exactLpStateKey(mixedAuthorityModel()))
+        for ((index, edit) in edits.withIndex()) {
+            val edited = assertNotNull(exactLpStateKey(mixedAuthorityModel().also(edit)), "edit $index")
+            assertFalse(key.contentEquals(edited), "edit $index")
+        }
+    }
+
+    private fun mixedAuthorityModel(): LpModel {
         val large = (1L shl 53) + 19L
         val nanBits = 0x7ff8000000000042L
-        val model = LpModel(
+        return LpModel(
             n = 2,
             m = 2,
             csc = Csc(intArrayOf(0, 2, 3), intArrayOf(0, 1, 1), longArrayOf(large, -7L, 11L)),
@@ -309,83 +344,6 @@ class LpCaptureTest {
                 hasLower = booleanArrayOf(false, true, true, true),
             ),
         )
-        val settings = LpReplaySettings(
-            "lossless",
-            large,
-            LpReplaySolverKind.TABLEAU,
-            componentSplit = false,
-            cancellationPollLimit = 3,
-            pivotLimit = 17,
-            workLimit = large + 7L,
-            refactorUpdateLimit = 61,
-            trackDegeneracy = true,
-        )
-
-        val capture = LpCapture.capture(
-            model,
-            settings,
-            listOf(
-                LpReplayEvent.Solve(),
-                LpReplayEvent.ObjectiveSwap(
-                    longArrayOf(1L, 2L, 0L, 0L),
-                    longArrayOf(nanBits, (-0.0).toRawBits(), 0L, Double.POSITIVE_INFINITY.toRawBits()),
-                    large + 8L,
-                    nanBits,
-                ),
-            ),
-        )
-
-        val decoded = LpCapture.decode(capture.encode())
-        val restored = decoded.model.toModel()
-
-        assertContentEquals(capture.encode(), decoded.encode())
-        assertEquals(LpNumericAuthority.IEEE754_BITS_SOURCE_RATIONAL_ABSENT, decoded.model.numericAuthority)
-        assertModelEquals(model, restored)
-        assertContentEquals(intArrayOf(8, 3), assertNotNull(restored.rowPremises[0]).vars)
-        assertNull(restored.rowPremises[1])
-    }
-
-    @Test
-    fun `capture decoding should reject unknown versions and malformed bytes`() {
-        val capture = LpCapture.capture(
-            LpBuilder().build(Sense.MINIMIZE),
-            LpReplaySettings("versions", 0L),
-            listOf(LpReplayEvent.Solve()),
-        )
-        val unknownCapture = capture.encode().also { bytes ->
-            bytes[8] = 0
-            bytes[9] = 0
-            bytes[10] = 0
-            bytes[11] = 99
-        }
-        val truncated = capture.encode().copyOf(capture.encode().size - 1)
-        val unknownEvent = capture.encode().also { bytes ->
-            val eventOffset = bytes.size - 9
-            bytes[eventOffset] = 0
-            bytes[eventOffset + 1] = 0
-            bytes[eventOffset + 2] = 0
-            bytes[eventOffset + 3] = 99
-        }
-        val unknownSolverKind = capture.encode().also { bytes ->
-            val solverKindOffset = 8 + 4 + 4 + "versions".encodeToByteArray().size + 8
-            bytes[solverKindOffset] = 0
-            bytes[solverKindOffset + 1] = 0
-            bytes[solverKindOffset + 2] = 0
-            bytes[solverKindOffset + 3] = 99
-        }
-
-        assertFailsWith<IllegalArgumentException> { LpCapture.decode(unknownCapture) }
-        assertFailsWith<IllegalArgumentException> { LpCapture.decode(truncated) }
-        assertFails { LpCapture.decode(unknownEvent) }
-        assertFails { LpCapture.decode(unknownSolverKind) }
-        assertFailsWith<IllegalArgumentException> {
-            LpCapture(
-                LP_CAPTURE_VERSION,
-                capture.settings,
-                capture.model,
-                listOf(LpReplayEvent.Solve(eventVersion = LP_EVENT_VERSION + 1)),
-            ).validateFormat()
-        }
     }
 
     private fun persistentReplay(name: String): LpReplaySettings =

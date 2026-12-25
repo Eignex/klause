@@ -29,15 +29,11 @@ import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
-import com.eignex.klause.lp.engine.LpCapture
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpReplay
-import com.eignex.klause.lp.engine.LpReplayEvent
-import com.eignex.klause.lp.engine.LpReplaySettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
@@ -49,6 +45,8 @@ import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
+import com.eignex.klause.lp.engine.certifyLpResult
+import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.engine.singleRealRowLp
 import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.engine.solveAndCertify
@@ -297,17 +295,14 @@ class LpDeclineDisciplineTest {
         val model = builder.build(Sense.MINIMIZE)
         val harness = harness()
 
-        val capture = LpCapture.capture(
-            model,
-            LpReplaySettings("component-decline", 570L),
-            listOf(LpReplayEvent.Solve()),
-        )
-        val declined = LpReplay.replay(capture, context = harness.context).steps.single()
+        val declined = newLpSolver(model, factory = harness.factory).use {
+            certifyLpResult(model, it, it.solve(), policy = harness.policy)
+        }
 
-        val accepted = LpReplay.replay(capture).steps.single()
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, accepted.productionVerdict)
+        val accepted = newLpSolver(model).use { certifyLpResult(model, it, it.solve()) }
+        assertEquals(LpVerdict.ATTAINED_OPTIMUM, accepted.verdict)
         assertEquals(3L, accepted.integerObjectiveLowerBound)
-        assertEquals(LpVerdict.INDETERMINATE, declined.productionVerdict)
+        assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
         assertNull(declined.integerObjectiveLowerBound)
         assertEquals(2, harness.factory.calls.count { it == DeclineCall.GENERAL })
         assertEquals(1, harness.factory.calls.count { it == DeclineCall.COMPONENT })
