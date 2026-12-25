@@ -42,11 +42,11 @@ class LpSolveReferenceTest {
             val released = assertNotNull(solver.resolveGated(booleanArrayOf(false)))
             assertTrue(released.optimal)
             assertTrue(released.objective == 0.0)
-            assertIs<LpReferenceResult.Feasible>(LpReferenceAdapter().solve(infeasible, booleanArrayOf(false)))
+            assertIs<LpReferenceResult.Feasible>(LpReferenceAdapter.solve(infeasible, booleanArrayOf(false)))
 
             assertNull(solver.resolveGated(booleanArrayOf(true)))
             assertNotNull(solver.infeasibleRay)
-            assertIs<LpReferenceResult.Infeasible>(LpReferenceAdapter().solve(infeasible, booleanArrayOf(true)))
+            assertIs<LpReferenceResult.Infeasible>(LpReferenceAdapter.solve(infeasible, booleanArrayOf(true)))
         }
     }
 
@@ -108,9 +108,8 @@ class LpSolveReferenceTest {
     }.also { assertAgrees(model, it) }
 
     private fun assertAgrees(model: LpModel, result: CertifiedLpResult) {
-        val adapter = LpReferenceAdapter()
-        when (val reference = adapter.solve(model)) {
-            is LpReferenceResult.Declined -> fail("the reference declined with ${reference.reason}")
+        when (val reference = LpReferenceAdapter.solve(model)) {
+            LpReferenceResult.Declined -> fail("the reference declined")
 
             LpReferenceResult.Infeasible -> {
                 assertNull(result.exactPrimal)
@@ -120,13 +119,13 @@ class LpSolveReferenceTest {
             is LpReferenceResult.Feasible -> {
                 assertTrue(result.verdict != LpVerdict.INFEASIBLE && result.verdict != LpVerdict.UNBOUNDED)
                 val expected = assertIs<LpReferenceObjective.Bound>(reference.objective)
-                result.exactPrimal?.let { assertEquals(true, adapter.acceptsExact(model, it)) }
+                result.exactPrimal?.let { assertEquals(true, LpReferenceAdapter.acceptsExact(model, it)) }
                 result.lowerBound?.let { assertTrue(it <= expected.lower) }
                 if (result.verdict == LpVerdict.ATTAINED_OPTIMUM) {
                     val point = assertNotNull(result.exactPrimal)
                     assertTrue(expected.attained)
                     assertEquals(expected.lower, result.lowerBound)
-                    assertEquals(expected.lower, adapter.exactObjective(model, point))
+                    assertEquals(expected.lower, LpReferenceAdapter.exactObjective(model, point))
                 }
             }
         }
