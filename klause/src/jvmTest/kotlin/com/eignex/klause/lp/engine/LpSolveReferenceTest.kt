@@ -65,19 +65,13 @@ class LpSolveReferenceTest {
     @Test
     fun `rebound open columns should validate against the rebound finite box`() {
         for (lowerOpen in listOf(false, true)) {
-            val model = LpBuilder().apply {
-                val x = addFreeVar(
-                    if (lowerOpen) null else 0L,
-                    if (lowerOpen) 0L else null,
-                    cost = if (lowerOpen) 1L else -1L,
-                )
+            fun model(lower: Long?, upper: Long?) = LpBuilder().apply {
+                val x = addFreeVar(lower, upper, cost = if (lowerOpen) 1L else -1L)
                 val relation = if (lowerOpen) Relation.GE else Relation.LE
                 addRow(intArrayOf(x), longArrayOf(1L), relation, if (lowerOpen) -5L else 5L)
             }.build(Sense.MINIMIZE)
-            val rebound = model.rebind(
-                longArrayOf(if (lowerOpen) -3L else 0L),
-                longArrayOf(if (lowerOpen) 0L else 3L),
-            )
+            val open = if (lowerOpen) model(null, 0L) else model(0L, null)
+            val rebound = if (lowerOpen) model(-3L, 0L) else model(0L, 3L)
             val state = LpExactState(
                 assertNotNull(rebound.authoritativeModel()),
                 boundRevision = 1L,
@@ -85,7 +79,7 @@ class LpSolveReferenceTest {
                 rowRevision = 1L,
             )
 
-            val result = newPersistentLpSolver(model.authorityWorkingModel()).use { solver ->
+            val result = newPersistentLpSolver(open.authorityWorkingModel()).use { solver ->
                 assertTrue(solver.adopt(state))
                 certifyLpResult(assertNotNull(state.toWorkingModel()), solver, solver.resolveBounds())
             }

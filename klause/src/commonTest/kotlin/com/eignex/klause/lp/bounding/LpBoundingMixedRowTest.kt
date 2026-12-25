@@ -338,7 +338,6 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `noncanonical legacy node fallback should keep source hints and close displaced owners`() {
-        val model = noncanonicalModel()
         val closes = ArrayList<Int>()
         LpEngine(
             Problem(0, 0, emptyArray(), emptyArray()),
@@ -348,7 +347,7 @@ class LpBoundingMixedRowTest {
             LpSolveContext(closeCountingFactory(closes)),
         ).use { engine ->
             for (lower in listOf(0L, 5L, 1L, 0L)) {
-                val next = model.rebind(longArrayOf(lower), longArrayOf(10L))
+                val next = noncanonicalModel(lower)
                 assertNull(next.authoritativeModel())
 
                 val result = assertNotNull(engine.solveNode(next, null, ExecutionControl.Never))
@@ -375,7 +374,7 @@ class LpBoundingMixedRowTest {
             assertNotNull(engine.solveNode(model, null, ExecutionControl.Never)?.second)
 
             val failure = assertFailsWith<IllegalStateException> {
-                engine.solveNode(model.rebind(longArrayOf(5L), longArrayOf(10L)), null, ExecutionControl.Never)
+                engine.solveNode(noncanonicalModel(5L), null, ExecutionControl.Never)
             }
 
             assertSame(failures[0], failure)
@@ -504,8 +503,8 @@ private fun strictPrecheckPrunes(problem: Problem, session: PropagationSession, 
     }
 }
 
-private fun noncanonicalModel(): LpModel = LpBuilder().apply {
-    addVar(0L, 10L, cost = 1L)
+private fun noncanonicalModel(lower: Long = 0L): LpModel = LpBuilder().apply {
+    addVar(lower, 10L, cost = 1L)
     addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 3L)
     addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 4L)
 }.build(Sense.MINIMIZE).also {

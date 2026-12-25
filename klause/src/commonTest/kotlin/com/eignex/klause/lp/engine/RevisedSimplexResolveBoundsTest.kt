@@ -63,20 +63,19 @@ class RevisedSimplexResolveBoundsTest {
         repeat(58) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 10L + it) }
     }.build(Sense.MINIMIZE).let { assertNotNull(it.authoritativeModel()) }
 
-    private fun base(): LpModel = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 3L) {
-        addVar(0L, 10L, cost = 1L)
+    private fun base(lower: Long = 0L): LpModel = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 3L) {
+        addVar(lower, 10L, cost = 1L)
         addVar(0L, 10L, cost = 2L)
     }
 
     @Test
     fun `a bound-only revision should re-solve without rebuilding the factorization`() {
-        val model = base()
-        val initial = model.authorityState()
+        val initial = base().authorityState()
         val simplex = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(simplex.solve(null))
 
         val next = LpExactState(
-            assertNotNull(model.rebind(longArrayOf(2L, 0L), longArrayOf(10L, 10L)).authoritativeModel()),
+            assertNotNull(base(lower = 2L).authoritativeModel()),
             boundRevision = 1L,
         )
         assertTrue(simplex.adopt(next, ExecutionControl.Never))
