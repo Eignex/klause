@@ -27,8 +27,6 @@ internal class MonotoneClausePrimal private constructor(
     private val variables: List<Int>,
     private val factors: Array<out Factor>,
     private var literalWork: Long,
-    private val activeBudgetMillis: Long,
-    private var activeMillis: Long,
 ) : AutoCloseable {
     private var occurrenceSlots: MutableIntIntMap? = null
     private var occurrenceStarts: IntArray? = null
@@ -45,22 +43,16 @@ internal class MonotoneClausePrimal private constructor(
     private var projection: ClausePrimalProjection? = null
     private var completedWork = 0L
     private var trial: Assumptions? = null
-    private var pure: List<Int> = emptyList()
     private var trialSample: Sample? = null
     private var bestValue = Double.POSITIVE_INFINITY
-    private var activeStart: TimeSource.Monotonic.ValueTimeMark? = null
     private val phaseToken = object : ExecutionControl() {
         override val workScheduled: Boolean get() = lifetime.workScheduled()
-        override fun isCancelled(): Boolean = lifetime() || params.nodeBudget?.allowance?.exhausted() == true ||
-            (!lifetime.workScheduled() &&
-                activeMillis + (activeStart?.elapsedNow()?.inWholeMilliseconds ?: 0L) >= activeBudgetMillis)
+        override fun isCancelled(): Boolean = lifetime() || params.nodeBudget?.allowance?.exhausted() == true
         override fun deadline() = lifetime.deadline()
     }
     private var closed = false
-    private var polishing: Sample? = null
-    private var polishingVariables: List<Int> = emptyList()
+    private var polishing: BooleanArray? = null
     private var polishingIndex = 0
-    private var polishingPureCount = 0
 
     var trials: Long = 0L
         private set
@@ -84,130 +76,148 @@ internal class MonotoneClausePrimal private constructor(
         get() = closed || (polishing == null && (index == variables.size || phaseToken()))
 
     fun advance(
-        sliceMillis: Long = solver.tuning.clausePrimalDefaultCallMillis,
+        sliceMillis: Long = Long.MAX_VALUE,
         sliceNodes: Long = -1L,
     ): Sample? {
-        val start = TimeSource.Monotonic.markNow()
-        activeStart = start
-        try {
-            return advanceBody(sliceMillis, sliceNodes)
-        } finally {
-            activeMillis += start.elapsedNow().inWholeMilliseconds
-            activeStart = null
+        if (lifetime()) return null
+        val startWork = work
+        val start = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
+            null
+        } else {
+            TimeSource.Monotonic.markNow()
+        }
+        val slice = SliceWindow(startWork, sliceNodes, start, sliceMillis)
+        if (polishing != null) {
+            finishPolishing(slice)?.let { return it }
+            if (polishing != null) return null
+        }
+        if (params.cancellation() || isDone || slice.exhausted()) return null
+        while (!isDone && !params.cancellation() && !slice.exhausted()) {
+            val walker = walk
+            if (walker != null && walking) {
+                val stepped = stepWalk(walker, slice)
+                if (stepped != null) return stepped
+                if (polishing != null || walkTrial) return null
+                continue
+            }
+            val stepped = stepRepair(slice)
+            if (stepped != null) return stepped
+            if (polishing != null || trial != null) return null
+        }
+        return null
+    }
+
+    private inner class SliceWindow(
+        private val startWork: Long,
+        private val sliceNodes: Long,
+        private val start: TimeSource.Monotonic.ValueTimeMark?,
+        private val sliceMillis: Long,
+    ) {
+        fun remainingNodes(): Long = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
+
+        fun remainingMillis(): Long = if (start == null) {
+            Long.MAX_VALUE
+        } else {
+            (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
+        }
+
+        fun exhausted(): Boolean = (sliceNodes >= 0L && work - startWork >= sliceNodes) ||
+            (start != null && start.elapsedNow().inWholeMilliseconds >= sliceMillis)
+
+        fun walkCancellation(): ExecutionControl = if (start == null) {
+            params.cancellation or phaseToken
+        } else {
+            params.cancellation or phaseToken or ExecutionControl.after(remainingMillis().milliseconds)
         }
     }
 
-    private fun advanceBody(sliceMillis: Long, sliceNodes: Long): Sample? {
-        if (lifetime()) return null
-        if (polishing != null) {
-            finishPolishing()?.let { return it }
-            if (polishing != null) return null
+    private fun stepWalk(walker: ClausePrimalWalk, slice: SliceWindow): Sample? {
+        if (walkIndex == variables.size) {
+            walking = false
+            return null
         }
-        if (params.cancellation() || isDone) return null
-        val startWork = work
-        val start = TimeSource.Monotonic.markNow()
-        while (!isDone && !params.cancellation()) {
-            val walker = walk
-            if (walker != null && walking) {
-                if (walkIndex == variables.size) {
-                    walking = false
-                    continue
-                }
-                if (!walkTrial) {
-                    trials++
-                    walker.begin(variables[walkIndex], phaseToken)
-                    walkTrial = true
-                }
-                val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
-                val cancellation = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
-                    params.cancellation or phaseToken
-                } else {
-                    val millis = (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
-                    params.cancellation or phaseToken or ExecutionControl.after(millis.milliseconds)
-                }
-                val outcome = walker.advance(cancellation, nodes) ?: return null
-                walkTrial = false
-                walkIndex++
-                if (!outcome) {
-                    incomplete++
-                    continue
-                }
-                models++
-                val sample = walker.sample()
-                accepted = withVariables(params.assumptions) { variable -> sample.boolValue(variable) }
-                preparePolishing(sample, emptyList())
-                finishPolishing()?.let { return it }
-                if (polishing != null) return null
-                continue
+        if (!walkTrial) {
+            trials++
+            walker.begin(variables[walkIndex], phaseToken)
+            walkTrial = true
+            if (slice.exhausted()) return null
+        }
+        val outcome = walker.advance(slice.walkCancellation(), slice.remainingNodes()) ?: return null
+        walkTrial = false
+        walkIndex++
+        if (!outcome) {
+            incomplete++
+            return null
+        }
+        models++
+        val sample = walker.sample()
+        literalWork += sortedVariables.size
+        accepted = withVariables(params.assumptions) { variable -> sample.boolValue(variable) }
+        preparePolishing(sample)
+        return finishPolishing(slice)
+    }
+
+    private fun stepRepair(slice: SliceWindow): Sample? {
+        if (!bootstrap && accepted.boolValueOrNull(variables[index]) == false) {
+            index++
+            return null
+        }
+        if (trial == null) {
+            trials++
+            val next = if (bootstrap) accepted else accepted.withBool(variables[index], false)
+            literalWork += accepted.numBools
+            retireRepair()
+            val scope = if (bootstrap) purePins(next) else next
+            val prepared = ClausePrimalProjection.prepare(
+                solver.problem, scope, params.nativeSat, phaseToken,
+            ) { literalWork += it }
+            val reduced = prepared.projection
+            if (reduced == null) {
+                if (prepared.infeasible) infeasible++ else incomplete++
+                if (bootstrap) close() else index++
+                return null
             }
-            if (!bootstrap && accepted.boolValueOrNull(variables[index]) == false) {
-                index++
-                continue
-            }
-            if (trial == null) {
-                trials++
-                val next = if (bootstrap) accepted else accepted.withBool(variables[index], false)
-                retireRepair()
-                val scope = if (bootstrap) purePins(next).first else next
-                val prepared = ClausePrimalProjection.prepare(
-                    solver.problem, scope, params.nativeSat, phaseToken,
-                ) { literalWork += it }
-                val reduced = prepared.projection
-                if (reduced == null) {
-                    if (prepared.infeasible) infeasible++ else incomplete++
-                    if (bootstrap) {
-                        close()
-                        return null
-                    }
-                    index++
-                    continue
-                }
-                projection = reduced
-                pure = emptyList()
-                openRepair(
-                    BacktrackSolver(reduced.problem, solver.lpSolveContext, tuning = solver.tuning),
-                    Assumptions.None,
-                ) ?: return null
-                trial = next
-            }
-            val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
-            val millis = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
-                Long.MAX_VALUE
-            } else {
-                (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
-            }
-            val search = checkNotNull(repair)
-            val terminal = search.runSlice(phaseToken, millis, nodes) { trialSample = it.sample }
-            if (terminal == null && trialSample == null) return null
-            if (!bootstrap) index++
-            val completedTrial = checkNotNull(trial)
-            trial = null
-            val raw = trialSample ?: (terminal as? MinimizeResult.WithSample)?.sample
-            val sample = raw?.let { projection?.lift(it) ?: it }
-            trialSample = null
-            if (sample == null) {
-                if (bootstrap) {
-                    close()
-                    return null
-                }
-                if (terminal is MinimizeResult.Infeasible) infeasible++ else incomplete++
-                continue
-            }
-            models++
+            projection = reduced
+            openRepair(
+                BacktrackSolver(reduced.problem, solver.lpSolveContext, tuning = solver.tuning),
+                Assumptions.None,
+            ) ?: return null
+            trial = next
+            if (slice.exhausted()) return null
+        }
+        val search = checkNotNull(repair)
+        val terminal = search.runSlice(phaseToken, slice.remainingMillis(), slice.remainingNodes()) {
+            trialSample = it.sample
+        }
+        if (terminal == null && trialSample == null) return null
+        if (!bootstrap) index++
+        val completedTrial = checkNotNull(trial)
+        trial = null
+        val raw = trialSample ?: (terminal as? MinimizeResult.WithSample)?.sample
+        val sample = raw?.let { projection?.lift(it) ?: it }
+        trialSample = null
+        if (sample == null) {
             if (bootstrap) {
-                bootstrap = false
-                walk = ClausePrimalWalk(
-                    sample, factors, objective.boolWeightValues.indices.filter { objective.boolWeightValues[it] > 0L },
-                    params.assumptions, params.randomSeed, params.nodeBudget, phaseToken,
-                )
-                continue
+                close()
+            } else if (terminal is MinimizeResult.Infeasible) {
+                infeasible++
+            } else {
+                incomplete++
             }
-            accepted = completedTrial
-            preparePolishing(sample, pure)
-            finishPolishing()?.let { return it }
-            if (polishing != null) return null
+            return null
         }
-        return null
+        models++
+        if (bootstrap) {
+            bootstrap = false
+            walk = ClausePrimalWalk(
+                sample, factors, variables,
+                params.assumptions, params.randomSeed, params.nodeBudget, phaseToken,
+            )
+            return null
+        }
+        accepted = completedTrial
+        preparePolishing(sample)
+        return finishPolishing(slice)
     }
 
     private fun openRepair(model: BacktrackSolver, assumptions: Assumptions): ResumableMinimize? = try {
@@ -236,12 +246,9 @@ internal class MonotoneClausePrimal private constructor(
         projection = null
     }
 
-    private fun preparePolishing(sample: Sample, pureVariables: List<Int>) {
-        polishing = Sample(sample.bools, sample.ints)
-        polishingVariables = pureVariables + variables
+    private fun preparePolishing(sample: Sample) {
+        polishing = sample.bools
         polishingIndex = 0
-        polishingPureCount = pureVariables.size
-        clearOccurrences()
     }
 
     private fun clearOccurrences() {
@@ -258,7 +265,7 @@ internal class MonotoneClausePrimal private constructor(
             intValues = emptyLongArray(),
         ))
 
-    private fun purePins(trial: Assumptions): Pair<Assumptions, List<Int>> {
+    private fun purePins(trial: Assumptions): Assumptions {
         val pins = ByteArray(solver.problem.numBoolVars)
         trial.forEachBool { variable, value ->
             if (variable in pins.indices) pins[variable] = if (value) 2 else 1
@@ -277,13 +284,11 @@ internal class MonotoneClausePrimal private constructor(
             }
             if (!added) break
         }
-        if (pure.size == 0) return trial to emptyList()
+        if (pure.size == 0) return trial
         val pureKeys = pure.toIntArray()
         pureKeys.sort()
         val pureBoolValues = BooleanArray(pureKeys.size) { pins[pureKeys[it]].toInt() == 2 }
-        val pureList = ArrayList<Int>(pure.size)
-        for (i in 0 until pure.size) pureList.add(pure[i])
-        return trial.mergedWith(Assumptions(pureKeys, pureBoolValues, emptyIntArray(), emptyLongArray())) to pureList
+        return trial.mergedWith(Assumptions(pureKeys, pureBoolValues, emptyIntArray(), emptyLongArray()))
     }
 
     private fun residualPolarity(pins: ByteArray): IntArray? {
@@ -316,6 +321,7 @@ internal class MonotoneClausePrimal private constructor(
         for (clauseIndex in factors.indices) {
             if (lifetime()) return false
             val clause = factors[clauseIndex] as Clause
+            literalWork += clause.literals.size
             for (literal in clause.literals) {
                 val slot = slots.getOrDefault(Lit.variable(literal), -1)
                 if (slot >= 0 && seenClause[slot] != clauseIndex) {
@@ -329,9 +335,9 @@ internal class MonotoneClausePrimal private constructor(
 
     private fun ensureOccurrences(): Boolean {
         if (occurrenceStarts != null) return true
-        val slots = MutableIntIntMap(polishingVariables.size)
+        val slots = MutableIntIntMap(variables.size)
         var uniqueCount = 0
-        for (variable in polishingVariables) {
+        for (variable in variables) {
             if (slots.getOrDefault(variable, -1) < 0) slots.put(variable, uniqueCount++)
         }
         val counts = IntArray(uniqueCount)
@@ -360,20 +366,17 @@ internal class MonotoneClausePrimal private constructor(
         return true
     }
 
-    private fun finishPolishing(): Sample? {
-        val candidate = checkNotNull(polishing)
+    private fun finishPolishing(slice: SliceWindow): Sample? {
+        val values = checkNotNull(polishing)
+        if (lifetime() || slice.exhausted()) return null
         if (!ensureOccurrences()) return null
         val slots = checkNotNull(occurrenceSlots)
         val starts = checkNotNull(occurrenceStarts)
         val clauseIndices = checkNotNull(occurrenceClauses)
-        val values = candidate.bools
-        val budget = if (lifetime.workScheduled()) lifetime
-        else lifetime or ExecutionControl.after(solver.tuning.clausePrimalPolishingBudgetMillis.milliseconds)
-        while (polishingIndex < polishingVariables.size) {
-            if (budget()) return null
-            val pureVariable = polishingIndex < polishingPureCount
-            val variable = polishingVariables[polishingIndex++]
-            if (!pureVariable && !values[variable]) continue
+        while (polishingIndex < variables.size) {
+            if (lifetime() || slice.exhausted()) return null
+            val variable = variables[polishingIndex++]
+            if (!values[variable]) continue
             // Every reader needs another satisfied literal before removing this
             // variable's contribution. Polishing must preserve feasibility without
             // asking a repair search to certify the changed point.
@@ -397,10 +400,10 @@ internal class MonotoneClausePrimal private constructor(
                     }
                 }
             }
-            if (canFlip) values[variable] = !values[variable]
+            if (canFlip) values[variable] = false
         }
         polishing = null
-        clearOccurrences()
+        val candidate = Sample.fromOwned(values, emptyLongArray())
         val value = objective.evaluate(candidate)
         return if (value < bestValue) {
             bestValue = value
@@ -428,19 +431,19 @@ internal class MonotoneClausePrimal private constructor(
             objective: LinearObjective,
             params: BacktrackParams,
             lifetime: ExecutionControl,
-            activeBudgetMillis: Long = solver.tuning.clausePrimalActiveMillis,
         ): MonotoneClausePrimal? {
-            val start = TimeSource.Monotonic.markNow()
             val problem = solver.problem
             if (problem.numIntVars != 0 || problem.numRealVars != 0 ||
                 objective.intCoefficientValues.any { it != 0L }
             ) return null
             val costVariables = ArrayList<Int>()
-            val maxCostVariables = solver.tuning.clausePrimalMaxCostVariables
+            var literalWork = 0L
             for ((variable, weight) in objective.boolWeightValues.withIndex()) {
-                if (weight < 0L || (weight > 0L && costVariables.size == maxCostVariables)) return null
+                if (variable and 4095 == 4095 && lifetime()) return null
+                if (weight < 0L) return null
                 if (weight > 0L) costVariables.add(variable)
             }
+            literalWork += objective.boolWeightValues.size
             if (costVariables.isEmpty()) return null
             costVariables.sortWith(compareByDescending<Int> { objective.boolWeightValues[it] }.thenByDescending { it })
             val rootImplied = problem.rootDeductions as? PropagationResult.Implied
@@ -450,11 +453,8 @@ internal class MonotoneClausePrimal private constructor(
             ) return null
             val variables = costVariables.filter { rootImplied?.boolValueOrNull(it) == null }
             if (variables.isEmpty()) return null
-            var literalWork = 0L
             for (factor in problem.factors) {
-                if (lifetime() || (!lifetime.workScheduled() &&
-                        start.elapsedNow().inWholeMilliseconds >= activeBudgetMillis)
-                ) return null
+                if (lifetime()) return null
                 val clause = factor as? Clause ?: return null
                 for (literal in clause.literals) {
                     literalWork++
@@ -470,7 +470,6 @@ internal class MonotoneClausePrimal private constructor(
             return MonotoneClausePrimal(
                 solver, objective, scopedParams, lifetime, variables,
                 problem.factors, literalWork,
-                activeBudgetMillis, start.elapsedNow().inWholeMilliseconds,
             )
         }
     }

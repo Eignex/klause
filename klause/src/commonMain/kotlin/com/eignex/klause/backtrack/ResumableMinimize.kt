@@ -159,9 +159,9 @@ internal class ResumableMinimize(
     }
     private val hasPreparation = preparationBudget != null
     override val canReseed: Boolean
-        get() = !preparationPending && clausePrimal?.isDone != false && !rootPaused && !realLeaf.pending &&
+        get() = !preparationPending && !clausePrimalPaused && !rootPaused && !realLeaf.pending &&
             (!::run.isInitialized || !(run.learnedPropagationPending || traversal.restartImports.pending))
-    override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
+    override val canContinuePreparation: Boolean get() = clausePrimalPaused
     private var initialCandidate = initialCandidate
     private var initialPoolVersion = 0L
     private var replaced = false
@@ -206,6 +206,7 @@ internal class ResumableMinimize(
 
     private var clausePrimal: MonotoneClausePrimal? = null
     private var clausePrimalStarted = false
+    private var clausePrimalPaused = false
 
     // The slice allowance includes LP and propagation work, so costly nodes consume more of a slice; atomic
     // overspend remains as debt against later slices.
@@ -217,16 +218,17 @@ internal class ResumableMinimize(
     private val lpWork: Long
         get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) +
             sink.lp.standaloneWork + realLeaf.work
+    private val propagationWork: () -> Long = {
+        (if (::cp.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
+            (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
+    }
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
                 (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
         },
         { lpWork },
-        {
-            (if (::cp.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
-                (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
-        },
+        propagationWork,
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
     )
@@ -988,44 +990,72 @@ internal class ResumableMinimize(
         }
     }
 
-    // Steps the clause primal beside the root work and the traversal until it is done. Returns Paused when the slice
-    // ends inside it, else null.
-    private fun advanceClausePrimal(): StepEvent? {
+    private fun nonPrimalWork(): Long {
+        val search = sink.search.searchWork + (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
+        return saturatedAdd(
+            saturatedAdd(search, lpWork / LP_WORK_PER_NODE),
+            propagationWork() / PROPAGATION_WORK_PER_NODE,
+        )
+    }
+
+    private fun clausePrimalAllowance(): Long {
+        val tuning = solver.tuning
+        val earned = saturatedAdd(tuning.clausePrimalInitialWork, nonPrimalWork() / tuning.clausePrimalWorkDivisor)
+        val spent = clausePrimal?.work ?: 0L
+        return (earned - spent).coerceAtLeast(0L)
+    }
+
+    private fun ensureClausePrimal(): MonotoneClausePrimal? {
         if (!clausePrimalStarted) {
+            if (clausePrimalAllowance() <= 0L) return null
             clausePrimalStarted = true
             if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
-                val remaining = runDeadline()?.let {
-                    (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
-                } ?: params.solveBudgetMillis
-                val activeBudget = remaining?.let {
-                    minOf(
-                        it / solver.tuning.clausePrimalTimeDivisor,
-                        solver.tuning.clausePrimalActiveMillis,
-                    ).coerceAtLeast(0L)
-                } ?: solver.tuning.clausePrimalActiveMillis
                 clausePrimal = MonotoneClausePrimal.create(
-                    solver, objective, params, runEndToken(), activeBudget,
+                    solver, objective, params, runEndToken(),
                 )?.also { resources.own(it) }
                 if (clausePrimal != null) sink.search.clausalPrimalStarts++
             }
         }
-        clausePrimal?.let { primal ->
-            val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
-                (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-            } ?: Long.MAX_VALUE
-            val proposal = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
-            sink.search.clausalPrimalTrials = primal.trials
-            sink.search.clausalPrimalModels = primal.models
-            sink.search.clausalPrimalProposals = primal.proposals
-            sink.search.clausalPrimalRejected = primal.rejected
-            sink.search.clausalPrimalInfeasible = primal.infeasible
-            sink.search.clausalPrimalIncomplete = primal.incomplete
-            if (proposal != null && guideBy(proposal)) sink.search.clausalPrimalAccepted++
-            if (!primal.isDone && pausable && sliceCancelled()) return StepEvent.Paused
-            if (primal.isDone) primal.close()
-        }
-        return null
+        return clausePrimal?.takeUnless { it.isDone }
     }
+
+    private fun stepClausePrimal(): Boolean {
+        clausePrimalPaused = false
+        val primal = ensureClausePrimal() ?: return false
+        val allowance = clausePrimalAllowance()
+        if (allowance <= 0L) return false
+        val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+        } ?: Long.MAX_VALUE
+        val sliceNodes = if (pausable) slice.remainingNodes() else -1L
+        val nodes = if (sliceNodes < 0L) allowance else minOf(allowance, sliceNodes)
+        val proposal = primal.advance(millis, nodes)
+        sink.search.clausalPrimalTrials = primal.trials
+        sink.search.clausalPrimalModels = primal.models
+        sink.search.clausalPrimalProposals = primal.proposals
+        sink.search.clausalPrimalRejected = primal.rejected
+        sink.search.clausalPrimalInfeasible = primal.infeasible
+        sink.search.clausalPrimalIncomplete = primal.incomplete
+        if (proposal != null) {
+            val cutoff = minOf(bestObj, externalCutoff())
+            if (objective.evaluate(proposal) < cutoff && guideBy(proposal)) {
+                sink.search.clausalPrimalAccepted++
+            }
+        }
+        if (primal.isDone) {
+            primal.close()
+            return false
+        }
+        if (pausable && sliceCancelled()) {
+            clausePrimalPaused = clausePrimalAllowance() > 0L
+            return true
+        }
+        return false
+    }
+
+    // Steps the clause primal beside the root work and the traversal until its earned work or the slice ends.
+    // Returns Paused when the slice ends inside it, else null.
+    private fun advanceClausePrimal(): StepEvent? = if (stepClausePrimal()) StepEvent.Paused else null
 
     // Runs what is left of the root work. Returns the event that ends this step, or null when the traversal may go on.
     private fun advanceRoot(): StepEvent? {
@@ -2053,6 +2083,10 @@ internal class ResumableMinimize(
             pooledIncumbents?.poll()?.let {
                 val replay = replayPooledIncumbent && incumbents.current() == null
                 brancher.importPooledSolution(it.assignment, replay = replay)
+            }
+            if (stepClausePrimal()) return SearchRunDisposition.Pause
+            if (solveCancelled()) {
+                return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
             }
             return capContinuation(context, cursor, heap, operation)
         }

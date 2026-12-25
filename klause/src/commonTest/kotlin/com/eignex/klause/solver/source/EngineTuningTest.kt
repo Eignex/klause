@@ -157,7 +157,8 @@ class EngineTuningTest {
             listOf(
                 "backtrack.learned-first-reduction-conflicts=500",
                 "backtrack.root-literal-limit=4096",
-                "backtrack.clause-primal-max-cost-variables=32",
+                "backtrack.clause-primal-initial-work=1024",
+                "backtrack.clause-primal-work-divisor=4",
                 "backtrack.lp-branch-min-score=1e-6",
                 "backtrack.lp-branch-scan-cap=2048",
                 "backtrack.lb-tree-budget=128",
@@ -170,7 +171,8 @@ class EngineTuningTest {
         val expected = BacktrackTuning.DEFAULT.copy(
             learnedFirstReductionConflicts = 500L,
             rootLiteralLimit = 4096,
-            clausePrimalMaxCostVariables = 32,
+            clausePrimalInitialWork = 1024L,
+            clausePrimalWorkDivisor = 4L,
             lpBranchMinScore = 1e-6,
             lpBranchScanCap = 2048,
             lbTreeBudget = 128L,
@@ -342,7 +344,7 @@ class EngineTuningTest {
             "backtrack.learned-cap-admission-divisor=0",
             "backtrack.learned-idle-retired-per-mille=1001",
             "backtrack.root-literal-limit=0",
-            "backtrack.clause-primal-time-divisor=0",
+            "backtrack.clause-primal-work-divisor=0",
             "backtrack.lp-branch-min-score=-1e-9",
             "backtrack.root-crash-work-limit=0",
             "backtrack.checked-history-work-share=0",

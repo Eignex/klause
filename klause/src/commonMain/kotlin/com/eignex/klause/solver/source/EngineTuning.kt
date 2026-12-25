@@ -388,17 +388,8 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("parity-max-attach-bytes", min = 0L) { t, v -> t.copy(parityMaxAttachBytes = v) },
         intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
         longTuningField("lp-verify-budget-millis", min = 0L) { t, v -> t.copy(lpVerifyBudgetMillis = v) },
-        longTuningField("clause-primal-time-divisor", min = 1L) { t, v -> t.copy(clausePrimalTimeDivisor = v) },
-        longTuningField("clause-primal-active-millis", min = 0L) { t, v -> t.copy(clausePrimalActiveMillis = v) },
-        longTuningField("clause-primal-default-call-millis", min = 0L) { t, v ->
-            t.copy(clausePrimalDefaultCallMillis = v)
-        },
-        longTuningField("clause-primal-polishing-budget-millis", min = 0L) { t, v ->
-            t.copy(clausePrimalPolishingBudgetMillis = v)
-        },
-        intTuningField("clause-primal-max-cost-variables", min = 0) { t, v ->
-            t.copy(clausePrimalMaxCostVariables = v)
-        },
+        longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
+        longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
         doubleTuningField("lp-branch-min-score", min = 0.0) { t, v -> t.copy(lpBranchMinScore = v) },
         intTuningField("lp-branch-scan-cap", min = 0) { t, v -> t.copy(lpBranchScanCap = v) },
         longTuningField("lb-tree-budget", min = 0L) { t, v -> t.copy(lbTreeBudget = v) },
