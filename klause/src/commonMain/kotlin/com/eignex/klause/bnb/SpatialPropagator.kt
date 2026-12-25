@@ -541,6 +541,8 @@ internal object SpatialPropagator {
     ): SpatialPropagationResult {
         val maxSteps = tuning.spatialMaxExactPropagationSteps
         val minExactImprovement = tuning.spatialMinExactImprovement
+        val maxExactBoundBits = tuning.spatialExactBoundMaxBits
+        val exactRoundingBits = tuning.spatialExactRoundingBits
         val n = graph.numColumns
         val inQueue = BooleanArray(n)
         val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
@@ -632,7 +634,7 @@ internal object SpatialPropagator {
                         continue
                     }
                 }
-                val fwd = roundExactBoxOutward(rawFwd, arithmetic)
+                val fwd = roundExactBoxOutward(rawFwd, arithmetic, maxExactBoundBits, exactRoundingBits)
                 val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
                 if (!narrow(op.result, nextRes, opIdx)) {
                     return premiseLog.conflict(op.result, false, stop) { addOperator(opIdx, op) }
@@ -675,7 +677,7 @@ internal object SpatialPropagator {
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
-                    val roundedArg = roundExactBoxOutward(bwd[k], arithmetic)
+                    val roundedArg = roundExactBoxOutward(bwd[k], arithmetic, maxExactBoundBits, exactRoundingBits)
                     val nextArg = tightenDiscreteExact(
                         graph.columns[argCol].kind,
                         boxes[argCol].intersect(roundedArg),
@@ -858,10 +860,15 @@ internal object SpatialPropagator {
         return abs(nextD - oldD) > minExactImprovement * maxOf(1.0, abs(oldD))
     }
 
-    private fun roundExactBoxOutward(box: ExactBox, arithmetic: TranscendentalArithmetic): ExactBox {
+    private fun roundExactBoxOutward(
+        box: ExactBox,
+        arithmetic: TranscendentalArithmetic,
+        maxBoundBits: Int,
+        roundingBits: Int,
+    ): ExactBox {
         if (box.isEmpty || box.isPoint) return box
-        val lo = box.lower?.let { roundOutwardIfWide(it, upper = false, arithmetic) }
-        val hi = box.upper?.let { roundOutwardIfWide(it, upper = true, arithmetic) }
+        val lo = box.lower?.let { roundOutwardIfWide(it, upper = false, arithmetic, maxBoundBits, roundingBits) }
+        val hi = box.upper?.let { roundOutwardIfWide(it, upper = true, arithmetic, maxBoundBits, roundingBits) }
         return if (lo === box.lower && hi === box.upper) box else ExactBox(lo, hi)
     }
 
@@ -869,9 +876,11 @@ internal object SpatialPropagator {
         value: BigFraction,
         upper: Boolean,
         arithmetic: TranscendentalArithmetic,
+        maxBoundBits: Int,
+        roundingBits: Int,
     ): BigFraction {
-        if (value.maxBitLength() <= 64) return value
-        val scale = BigFraction.ofLong(1L shl 32)
+        if (value.maxBitLength() <= maxBoundBits) return value
+        val scale = BigFraction.ofLong(1L shl roundingBits)
         val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
         val ceiled = scaled.ceil()
         return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)

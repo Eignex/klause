@@ -34,3 +34,61 @@ internal fun reducedCostFixingSafety(feasibilityTolerance: Double = SIMPLEX_FEAS
 // central-difference slope width (~cbrt(UNIT_ROUNDOFF), balancing O(h²) truncation against O(u/h) rounding).
 internal const val POLISH_SETTLED: Double = 1e-15
 internal const val POLISH_SLOPE_WIDTH: Double = 1e-6
+
+// Numerical minimum box width floor for spatial branching: 1e-3x feasibility tolerance, floored at 1e-12,
+// scaled by box magnitude. Boxes at or below this width are not split further and become UnresolvedLeaf when
+// no other splittable column remains.
+internal const val SPATIAL_MIN_BOX_WIDTH_TOL_FACTOR: Double = 1e-3
+internal const val SPATIAL_MIN_BOX_WIDTH_FLOOR: Double = 1e-12
+
+internal fun spatialMinBoxWidthTolerance(feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance * SPATIAL_MIN_BOX_WIDTH_TOL_FACTOR, SPATIAL_MIN_BOX_WIDTH_FLOOR)
+
+// Strict-boundary interior margin for spatial point polish and strict-boundary nudging: follows feasibility
+// tolerance with a 1e-9 floor so points on strict faces are still pushed strictly inside.
+internal const val SPATIAL_STRICT_BOUNDARY_MARGIN_FLOOR: Double = 1e-9
+
+internal fun spatialStrictBoundaryMargin(feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance, SPATIAL_STRICT_BOUNDARY_MARGIN_FLOOR)
+
+// Numerical nonlinear-operator violation tolerance floor: follows feasibility tolerance with a 1e-9 floor;
+// violations within this scaled margin do not trigger a spatial split.
+internal const val SPATIAL_VIOLATION_TOLERANCE_FLOOR: Double = 1e-9
+
+internal fun spatialViolationTolerance(feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance, SPATIAL_VIOLATION_TOLERANCE_FLOOR)
+
+// Narrow-band centering width threshold: bounded real boxes narrower than this share of their magnitude are
+// centered at their midpoint as an early primal candidate; wider boxes keep the LP primal coordinate.
+internal const val SPATIAL_NARROW_BAND_TOL_FACTOR: Double = 4.0
+internal const val SPATIAL_NARROW_BAND_FLOOR: Double = 1e-6
+
+internal fun spatialNarrowBandTolerance(feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance * SPATIAL_NARROW_BAND_TOL_FACTOR, SPATIAL_NARROW_BAND_FLOOR)
+
+// Relative objective match margin for preferring a narrow-band centered candidate ahead of the raw LP point;
+// larger differences defer the centered point until after the LP point is tested.
+internal const val SPATIAL_CENTERED_OBJECTIVE_TOL: Double = 1e-12
+
+// Numerical tangent-cut separation tolerance: tangent cuts with violation at or below this share of the cut's
+// scale are skipped.
+internal const val SPATIAL_TANGENT_VIOLATION_TOL_FACTOR: Double = 0.5
+internal const val SPATIAL_TANGENT_VIOLATION_FLOOR: Double = 1e-8
+
+internal fun spatialTangentViolationTolerance(feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance * SPATIAL_TANGENT_VIOLATION_TOL_FACTOR, SPATIAL_TANGENT_VIOLATION_FLOOR)
+
+// Outward widening floor around zero for float OBBT bounds, where a single binary64 ulp is too small to absorb
+// dual rounding noise; larger bounds widen by one ulp outward.
+internal const val SPATIAL_OBBT_ZERO_WIDENING: Double = 1e-12
+
+// Cap on numerical FBBT bounds pushed to the node LP: base scale, multiplier over original finite bounds, and
+// absolute ceiling; larger tightened bounds stay in the FBBT boxes without being sent to the LP.
+internal const val SPATIAL_FBBT_LP_BOUND_BASE: Double = 1e10
+internal const val SPATIAL_FBBT_LP_BOUND_SCALE: Double = 100.0
+internal const val SPATIAL_FBBT_LP_BOUND_CAP: Double = 1e100
+
+// Open-box spatial split selection: minimum clearance from a finite endpoint before adopting an LP coordinate,
+// and clamp magnitude for the adopted pivot; points outside these fall back to a fixed finite split point.
+internal const val SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN: Double = 1e-3
+internal const val SPATIAL_OPEN_SPLIT_MAX_PIVOT: Double = 1e6

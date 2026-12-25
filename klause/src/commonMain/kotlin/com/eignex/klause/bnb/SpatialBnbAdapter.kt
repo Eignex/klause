@@ -100,6 +100,10 @@ internal data class SpatialBnbConfig(
     val satisfactionOnly: Boolean = false,
     // The source has no real variables, so fixing every discrete column leaves one point to check.
     val discreteSource: Boolean = false,
+    // Per-node spatial caps: exceeding maxTangentRoundsPerNode stops tangent separation and continues to primal
+    // checking and branching; exceeding maxObbtColumnsPerNode stops OBBT probing on open nonlinear columns and
+    // falls back to open-box splits; exceeding obbtIterationLimit leaves that OBBT direction open; exactTerms
+    // sets the Taylor truncation order for exact transcendental enclosures (producing wider sound enclosures).
     val maxTangentRoundsPerNode: Int = 3,
     val maxObbtColumnsPerNode: Int = 8,
     val obbtIterationLimit: Int = 250,
@@ -110,7 +114,7 @@ internal data class SpatialBnbConfig(
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
         val scale = maxOf(1.0, abs(lo), abs(hi))
-        val tolFloor = if (numericalMode) maxOf(feasibilityTolerance * 1e-3, 1e-12) * scale else 0.0
+        val tolFloor = if (numericalMode) spatialMinBoxWidthTolerance(feasibilityTolerance) * scale else 0.0
         val ulpFloor = 4.0 * scale.ulp
         return maxOf(tolFloor, ulpFloor)
     }
@@ -154,8 +158,10 @@ internal class SpatialBnbAdapter(
     }
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val maxLpBits = config.tuning.spatialMaxLpBits
+    private val exactCutAnchorMaxBits = config.tuning.spatialExactCutAnchorMaxBits
+    private val exactRoundingBits = config.tuning.spatialExactRoundingBits
     private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
-        SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9), config.tuning)
+        SpatialPointPolish(graph, spatialStrictBoundaryMargin(config.feasibilityTolerance), config.tuning)
     }
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
     private val hasAnyToleranceSlack: Boolean =
@@ -164,12 +170,12 @@ internal class SpatialBnbAdapter(
             ((config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0) &&
                 graph.ops.any { it.readsSlack })
     private val maxFbbtLpBound: Double = run {
-        var maxOrig = 1e10
+        var maxOrig = SPATIAL_FBBT_LP_BOUND_BASE
         for (col in graph.columns) {
             if (col.lower.isFinite()) maxOrig = maxOf(maxOrig, abs(col.lower))
             if (col.upper.isFinite()) maxOrig = maxOf(maxOrig, abs(col.upper))
         }
-        (maxOrig * 100.0).coerceAtMost(1e100)
+        (maxOrig * SPATIAL_FBBT_LP_BOUND_SCALE).coerceAtMost(SPATIAL_FBBT_LP_BOUND_CAP)
     }
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
 
@@ -884,7 +890,7 @@ internal class SpatialBnbAdapter(
     private fun nudgeOffStrictBoundaries(primal: DoubleArray): DoubleArray? {
         var changed = false
         val out = primal.copyOf()
-        val tol = maxOf(1e-9, config.feasibilityTolerance)
+        val tol = spatialStrictBoundaryMargin(config.feasibilityTolerance)
         for (col in 0 until graph.numColumns) {
             if (graph.columns[col].kind != BnbColumnKind.REAL) continue
             val box = nodeBoxes[col]
@@ -1036,7 +1042,7 @@ internal class SpatialBnbAdapter(
 
     private fun buildNarrowBandCenteredPoint(primal: DoubleArray): DoubleArray? {
         if (!numericalMode) return null
-        val bandTol = maxOf(config.feasibilityTolerance * 4.0, 1e-6)
+        val bandTol = spatialNarrowBandTolerance(config.feasibilityTolerance)
         var changed = false
         val out = primal.copyOf(graph.numColumns)
         for (c in 0 until graph.numColumns) {
@@ -1059,7 +1065,8 @@ internal class SpatialBnbAdapter(
         val obj = graph.objective ?: return true
         val cVal = obj.evaluateNumerical(centered)
         val pVal = obj.evaluateNumerical(primal)
-        return cVal.isFinite() && pVal.isFinite() && cVal <= pVal + 1e-12 * maxOf(1.0, abs(pVal))
+        return cVal.isFinite() && pVal.isFinite() &&
+            cVal <= pVal + SPATIAL_CENTERED_OBJECTIVE_TOL * maxOf(1.0, abs(pVal))
     }
 
     private fun roundDiscreteAndRepair(primal: DoubleArray, stop: ExecutionControl): DoubleArray? {
@@ -1099,7 +1106,7 @@ internal class SpatialBnbAdapter(
     )
 
     private fun violationTolerance(scale: Double): Double =
-        if (numericalMode) maxOf(config.feasibilityTolerance, 1e-9) * maxOf(1.0, scale) else 0.0
+        if (numericalMode) spatialViolationTolerance(config.feasibilityTolerance) * maxOf(1.0, scale) else 0.0
 
     private fun findWorstNonlinearViolation(primal: DoubleArray, stop: ExecutionControl): OpViolation? {
         if (primal.size < graph.numColumns) return null
@@ -1244,12 +1251,20 @@ internal class SpatialBnbAdapter(
     private fun chooseOpenSplitPoint(box: RealBox, lpPoint: Double): Double? {
         val lo = box.lower
         val hi = box.upper
-        val loMargin = if (lo.isFinite()) maxOf(1e-3, 1e-3 * abs(lo)) else 0.0
-        val hiMargin = if (hi.isFinite()) maxOf(1e-3, 1e-3 * abs(hi)) else 0.0
+        val loMargin = if (lo.isFinite()) {
+            maxOf(SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN, SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN * abs(lo))
+        } else {
+            0.0
+        }
+        val hiMargin = if (hi.isFinite()) {
+            maxOf(SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN, SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN * abs(hi))
+        } else {
+            0.0
+        }
         val lpInterior = lpPoint.isFinite() &&
             (!lo.isFinite() || lpPoint >= lo + loMargin) &&
             (!hi.isFinite() || lpPoint <= hi - hiMargin)
-        val near = lpPoint.coerceIn(-1e6, 1e6)
+        val near = lpPoint.coerceIn(-SPATIAL_OPEN_SPLIT_MAX_PIVOT, SPATIAL_OPEN_SPLIT_MAX_PIVOT)
         val candidate = when {
             lpInterior && near > lo && near < hi -> near
             !lo.isFinite() && !hi.isFinite() -> 0.0
@@ -1334,7 +1349,7 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): List<BnbLocalRow> {
         val rows = ArrayList<BnbLocalRow>()
-        val tol = if (numericalMode) maxOf(config.feasibilityTolerance * 0.5, 1e-8) else 0.0
+        val tol = if (numericalMode) spatialTangentViolationTolerance(config.feasibilityTolerance) else 0.0
         if (numericalMode) {
             for (op in graph.ops) {
                 if (stop()) break
@@ -1586,8 +1601,8 @@ internal class SpatialBnbAdapter(
         box: ExactBox,
         arithmetic: TranscendentalArithmetic,
     ): BigFraction {
-        if (value.maxBitLength() <= 32) return value
-        val scale = BigFraction.ofLong(1L shl 32)
+        if (value.maxBitLength() <= exactCutAnchorMaxBits) return value
+        val scale = BigFraction.ofLong(1L shl exactRoundingBits)
         val scaled = arithmetic.multiply(value.negated(), scale)
         val rounded = arithmetic.divide(scaled.ceil().negated(), scale)
         return when {
@@ -1627,9 +1642,13 @@ internal class SpatialBnbAdapter(
                     if (bound != null && bound.isFinite()) {
                         val widened = if (maximize) {
                             val v = -bound
-                            if (abs(v) < 1e-12) 1e-12 else v.nextUp()
+                            if (abs(v) < SPATIAL_OBBT_ZERO_WIDENING) SPATIAL_OBBT_ZERO_WIDENING else v.nextUp()
                         } else {
-                            if (abs(bound) < 1e-12) -1e-12 else bound.nextDown()
+                            if (abs(bound) < SPATIAL_OBBT_ZERO_WIDENING) {
+                                -SPATIAL_OBBT_ZERO_WIDENING
+                            } else {
+                                bound.nextDown()
+                            }
                         }
                         return false to widened
                     }

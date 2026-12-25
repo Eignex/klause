@@ -25,6 +25,10 @@ internal class CompactFrontierRefutations(
 ) {
     private val maxEntries = tuning.frontierRefutationMaxEntries
     private val maxWork = tuning.frontierRefutationMaxWork
+    private val maxVerifySteps = tuning.frontierRefutationMaxVerifySteps
+    private val maxVerifyPolls = tuning.frontierRefutationMaxVerifyPolls
+    private val compactMaxDepth = tuning.compactRefutationMaxDepth
+    private val compactMaxVisited = tuning.compactRefutationMaxVisited
     private class Entry(
         val bounds: CompactRefutation.Bounds,
         val proof: SourceEvidence,
@@ -75,7 +79,13 @@ internal class CompactFrontierRefutations(
         val before = work
         val beforeVerification = verification
         try {
-            val refutation = compactRefutation(source, evidence, ::pay) ?: return null
+            val refutation = compactRefutation(
+                source,
+                evidence,
+                ::pay,
+                maxDepth = compactMaxDepth,
+                maxVisited = compactMaxVisited,
+            ) ?: return null
             lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Constructed)
             val first = refutation.bounds.first.key
             val second = refutation.bounds.second.key
@@ -207,7 +217,7 @@ internal class CompactFrontierRefutations(
             materialized++
             if (!pay(1L, 128L)) return null
             val context = source.view(proof.scope, checker = null)
-            val checked = SourceEvidenceVerifier(context, maximumSteps = 4096).verify(
+            val checked = SourceEvidenceVerifier(context, maximumSteps = maxVerifySteps).verify(
                 proof.copy(derivation = refutation.derivation.conflict), checkingControl())
             return proof.takeIf { checked == SourceEvidenceCheck.Checked && !stop() }
         } finally {
@@ -216,7 +226,7 @@ internal class CompactFrontierRefutations(
     }
 
     private fun checkingControl(): ExecutionControl {
-        val maxPolls = minOf(4096L, funding.availableWork / 8L)
+        val maxPolls = minOf(maxVerifyPolls, funding.availableWork / 8L)
         var polls = 0L
         return ExecutionControl { ++polls > maxPolls || !pay(1L) }
     }

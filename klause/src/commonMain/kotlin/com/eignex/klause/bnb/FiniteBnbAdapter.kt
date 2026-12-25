@@ -122,6 +122,8 @@ internal class FiniteBnbAdapter(
     private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS, feasibilityTolerance = feasibilityTolerance)
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
+    private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
+    private val roundingCadence: Long = tuning.roundingHeuristicCadence
     private var roundingAttempts = 0L
     private var rootCutsApplied = false
     private var leftRoot = false
@@ -698,7 +700,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
-        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % tuning.roundingHeuristicCadence == 0L))) {
+        if (!stop() && (node.depth <= roundingFullDepth || roundingAttempts++ % roundingCadence == 0L)) {
             val rounded = tryRoundingHeuristic(result.primal, stop)
             if (rounded != null) {
                 return rounded
