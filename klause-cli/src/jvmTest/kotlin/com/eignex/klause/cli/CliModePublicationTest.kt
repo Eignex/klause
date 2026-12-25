@@ -1,55 +1,42 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.SourceOptions
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.exactSourceStatement
-import com.eignex.klause.cli.driver.linearStatement
 import com.eignex.klause.cli.driver.polynomialAssignment
 import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.MiniZincOutput
+import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.mode.renderOpenTheoryModel
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.stats.RunClock
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceInequality
-import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourcePremise
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
-import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -66,39 +53,45 @@ import kotlin.time.TestTimeSource
 class CliModePublicationTest {
     private val clock = RunClock(TestTimeSource())
 
-    private val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-
     @Test
-    fun `a linear gap completion should print optimal while retaining its proved bound`() {
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val scope = SourceScope(SourceRevision("linear-gap-output", "exact-affine"),
-            objective = SourceObjective("gap", ObjectiveSense.MINIMIZE))
-        val context = SourceProofContext(scope, setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE),
-            semantics = SourceSemantics(SourceFormat.IR,
-                feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-                optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
-        val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(sourceCuts = false))
-        var retained: LinearOptimizationResult? = null
-        val output = object : RecordingOutput(SmtLibOutput()) {
-            override fun onLinearResult(result: LinearOptimizationResult) {
-                retained = result
-            }
-        }
-
-        val bound = assertIs<SourceClaim.Bound>(assertNotNull(result.bound).claim)
-        val answer = SourceAnswer.Optimal(
-            OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent)),
-            SourceValue.Rational(assertNotNull(result.value)),
-            SourceBound(bound.value, bound.strict),
+    fun `an MPS envelope gap completion should report optimal while retaining its proved bound`() {
+        val source = sourceFile(
+            ".mps",
+            """
+            ROWS
+             N COST
+             G R
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             x COST 1 R 2
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS R 1
+            BOUNDS
+             PL B x
+            ENDATA
+            """.trimIndent(),
         )
+        val context = RunContext(
+            CliOptions(
+                engine = "fixed", parallel = 1, presolve = "off",
+                semanticOverrides = SemanticOverrides(
+                    feasibilityTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10))),
+                    optimalityTolerance = OptimalityTolerance(SemanticRational.ONE),
+                ),
+                sourceOptions = SourceOptions(linearToleranceEnvelope = true),
+            ),
+        )
+        val output = RecordingOutput(SmtLibOutput())
 
-        reportResult(linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output), clock)
+        SolveCore.solve(MpsMode.newSession().load(source.absolutePath, context), context, output)
 
-        assertTrue(result.gapClosed)
+        val optimum = assertIs<SourceAnswer.Optimal>(assertNotNull(output.sourceResult).answer)
         assertEquals(Verdict.OPTIMAL, output.verdict)
-        assertSame(result.bound, assertNotNull(retained).bound)
+        assertEquals(
+            SourceValue.Rational(BigFraction.of(bigIntOf(9), bigIntOf(20))),
+            assertNotNull(optimum.gapBound).value,
+        )
     }
 
     @Test
@@ -223,29 +216,7 @@ class CliModePublicationTest {
     }
 
     @Test
-    fun `public linear callbacks should publish source improvements before cancellation`() {
-        val a = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 1)
-        val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val scope = SourceScope(
-            SourceRevision("cli-linear-improvements", "exact-affine"),
-            objective = SourceObjective("7 minus Boolean weights", ObjectiveSense.MINIMIZE),
-        )
-        val context = SourceProofContext(
-            scope,
-            setOf(a, b, x),
-            mapOf(
-                "equal-upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(3)), BigFraction.ONE)),
-                "equal-lower" to SourcePremise(
-                    SourceInequality(
-                        mapOf(x to BigFraction.ofLong(-3)),
-                        BigFraction.MINUS_ONE,
-                    ),
-                ),
-            ),
-            mapOf(a to BigFraction.ofLong(-2), b to BigFraction.MINUS_ONE),
-            BigFraction.ofLong(7),
-        )
+    fun `linear callbacks should publish source improvements before cancellation`() {
         val protocol = SmtLibOutput()
         val values = mutableListOf<BigFraction>()
         var returned = false
@@ -257,46 +228,29 @@ class CliModePublicationTest {
             }
         }
         val publication = ArithmeticPublication(output)
-        val render: (OpenTheoryAssignment) -> String = {
-            renderOpenTheoryModel(
-                emptyMap(),
-                mapOf("a" to 0, "b" to 1),
-                mapOf("x" to 0),
-                it,
-            )
-        }
-        lateinit var result: LinearOptimizationResult
+        val solvable = openSource(
+            "(declare-const a Bool) (declare-const b Bool) (declare-const x Real) (assert (= (* 3 x) 1)) " +
+                "(minimize (- 7 (+ (ite a 2 0) (ite b 1 0))))",
+        )
+        val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        lateinit var execution: SourceExecutionResult
 
         val text = captureStdout {
             output.begin(optimize = true, maximize = false)
-            result = OpenTheoryPipeline.optimizeLinear(
-                context,
-                TheoryParams(
-                    cancellation = ExecutionControl { values.size == 2 },
-                ),
-            ) { sample, value ->
-                publication.publish(render(OpenTheoryAssignment.Sampled(sample)), SourceValue.Rational(value))
-            }
+            execution = solvable.executePublishing(publication, ExecutionControl { values.size == 2 })
             returned = true
-            val answer = SourceAnswer.Incumbent(
-                OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent)),
-                SourceValue.Rational(assertNotNull(result.value)),
-            )
-            reportResult(linearStatement(result, answer, render), output, publication, clock)
+            reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
         }
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
-        assertEquals(TerminationReason.Cancelled, result.reason)
+        assertEquals(TerminationReason.Cancelled, execution.reason)
         assertEquals(2, text.lines().count { it.startsWith("; objective=") })
         assertTrue("; optimizationStatus=best-found" in text.lines(), text)
     }
 
     @Test
     fun `linear nonattainment metadata should not republish its feasible witness`() {
-        val source = sourceFile(".smt2", "(declare-const x Real) (assert (> x 0)) (minimize x)")
-        val solvable = SmtLibMode.newSession().load(
-            source.absolutePath, RunContext(CliOptions(engine = "cp", presolve = "off")),
-        )
+        val solvable = openSource("(declare-const x Real) (assert (> x 0)) (minimize x)")
         val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
@@ -304,14 +258,7 @@ class CliModePublicationTest {
 
         val progress = captureStdout {
             output.begin(optimize = true, maximize = false)
-            execution = SourceSetup.execute(
-                SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
-                SourceExecutionCallbacks(onLinearIncumbent = { accepted ->
-                    publication.publish(accepted.value, accepted.version) {
-                        rendering.render(OpenTheoryAssignment.Sampled(accepted.sample))
-                    }
-                }),
-            )
+            execution = solvable.executePublishing(publication)
         }
         val terminal = captureStdout {
             reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
@@ -328,19 +275,14 @@ class CliModePublicationTest {
 
     @Test
     fun `a published incumbent should be reported after the stop interrupts rendering`() {
-        val nonnegative = SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO)
-        val result = OpenTheoryPipeline.optimizeLinear(minimizedX("cli-linear-stopped", nonnegative))
-        val receipt = SourceIncumbentPublication(
-            1L, assertNotNull(result.incumbent), SourceValue.Rational(assertNotNull(result.value)),
-        )
         val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
-        publication.publish("x=0", receipt.value, receipt.version)
-        val answer = SourceAnswer.Optimal(OpenTheoryAssignment.Sampled(receipt.sample), receipt.value)
+        val solvable = openSource("(declare-const x Real) (assert (>= x 0)) (minimize x)")
 
         captureStdout {
+            val execution = solvable.executePublishing(publication)
             reportResult(
-                linearStatement(result, answer, { throw CancellationException("deadline") }, receipt),
+                exactSourceStatement(execution) { throw CancellationException("deadline") },
                 output, publication, clock,
             )
         }
@@ -350,37 +292,33 @@ class CliModePublicationTest {
 
     @Test
     fun `a proof whose point stayed unpublished should be unknown without a reason`() {
-        val nonnegative = SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO)
-        val result = OpenTheoryPipeline.optimizeLinear(minimizedX("cli-linear-withheld", nonnegative))
-        val answer = SourceAnswer.Optimal(
-            OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent)),
-            SourceValue.Rational(assertNotNull(result.value)),
+        val solvable = openSource("(declare-const x Real) (assert (>= x 0)) (minimize x)")
+        val execution = SourceSetup.execute(
+            SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
         )
         val output = RecordingOutput(SmtLibOutput())
 
         reportResult(
-            linearStatement(result, answer, { throw CancellationException("interrupted") }),
+            exactSourceStatement(execution) { throw CancellationException("interrupted") },
             output, ArithmeticPublication(output), clock,
         )
 
+        assertIs<SourceAnswer.Optimal>(execution.answer)
         assertEquals(Verdict.UNKNOWN, output.verdict)
         assertNull(assertNotNull(output.verdictContext).terminationReason)
     }
 
     @Test
     fun `cancelled linear admission should print unknown without an assignment`() {
-        val context = minimizedX("cli-linear-cancelled")
-        val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(cancellation = ExecutionControl { true }))
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
+        val solvable = openSource("(declare-const x Real) (minimize x)")
 
         val text = captureStdout {
             output.begin(optimize = true, maximize = false)
+            val execution = solvable.executePublishing(publication, ExecutionControl { true })
             reportResult(
-                linearStatement(
-                    result, SourceAnswer.Undecided(), { error("no source witness") }, reason = result.reason,
-                ),
-                output, publication, clock,
+                exactSourceStatement(execution) { error("no source witness") }, output, publication, clock,
             )
         }
 
@@ -390,26 +328,18 @@ class CliModePublicationTest {
 
     @Test
     fun `linear unbounded completion should retain the emitted witness without a duplicate objective`() {
-        val context = minimizedX("cli-linear-ray")
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
-        val render: (OpenTheoryAssignment) -> String = {
-            renderOpenTheoryModel(emptyMap(), emptyMap(), mapOf("x" to 0), it)
-        }
-        lateinit var result: LinearOptimizationResult
+        val solvable = openSource("(declare-const x Real) (minimize x)")
+        val rendering = assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        lateinit var execution: SourceExecutionResult
 
         val progress = captureStdout {
             output.begin(optimize = true, maximize = false)
-            result = OpenTheoryPipeline.optimizeLinear(context) { sample, value ->
-                publication.publish(render(OpenTheoryAssignment.Sampled(sample)), SourceValue.Rational(value))
-            }
+            execution = solvable.executePublishing(publication)
         }
-        val ray = assertIs<SourceClaim.Ray>(assertNotNull(result.terminal).claim)
-        val answer = SourceAnswer.Unbounded(
-            OpenTheoryAssignment.Sampled(ray.sample), SourceValue.Rational(assertNotNull(result.value)),
-        )
         val terminal = captureStdout {
-            reportResult(linearStatement(result, answer, render), output, publication, clock)
+            reportResult(exactSourceStatement(execution, rendering.render), output, publication, clock)
         }
 
         assertTrue("define-fun x" in progress, progress)
@@ -521,14 +451,22 @@ class CliModePublicationTest {
         }
     }
 
-    // Minimizes x under the given bounds.
-    private fun minimizedX(revision: String, vararg bounds: SourceInequality) = SourceProofContext(
-        SourceScope(
-            SourceRevision(revision, "exact-affine"),
-            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
-        ),
-        setOf(x),
-        bounds.withIndex().associate { (index, bound) -> "bound$index" to SourcePremise(bound) },
-        mapOf(x to BigFraction.ONE),
+    private fun openSource(text: String): Solvable = SmtLibMode.newSession().load(
+        sourceFile(".smt2", text).absolutePath, RunContext(CliOptions(engine = "cp", parallel = 1, presolve = "off")),
     )
+
+    private fun Solvable.executePublishing(
+        publication: ArithmeticPublication,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): SourceExecutionResult {
+        val rendering = assertIs<SourceRendering.ExactSource>(this.rendering)
+        return SourceSetup.execute(
+            SourceExecutionRequest(rendering.invocation, ExecutionOptions(), cancellation = cancellation),
+            SourceExecutionCallbacks(onLinearIncumbent = { accepted ->
+                publication.publish(accepted.value, accepted.version) {
+                    rendering.render(OpenTheoryAssignment.Sampled(accepted.sample))
+                }
+            }),
+        )
+    }
 }

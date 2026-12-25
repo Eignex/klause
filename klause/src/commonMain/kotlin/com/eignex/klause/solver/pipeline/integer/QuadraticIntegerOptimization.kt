@@ -83,11 +83,9 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toLongExact
 
-/**
- * Optimize a quadratic objective over exact open integer and real source coordinates.
- * Shared search splits at arbitrary-precision integer thresholds; heuristic neighborhoods supply incumbents only.
- */
-fun OpenTheoryPipeline.minimize(
+// Optimize a quadratic objective over exact open integer and real source coordinates.
+// Shared search splits at arbitrary-precision integer thresholds; heuristic neighborhoods supply incumbents only.
+internal fun OpenTheoryPipeline.minimize(
     request: NonlinearIntegerTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: NonlinearIntegerTheoryParams = NonlinearIntegerTheoryParams(),
@@ -95,8 +93,7 @@ fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
 ): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, 1)
 
-/** Optimize a native integer quadratic source using explicit parallel lanes. */
-fun OpenTheoryPipeline.minimize(
+internal fun OpenTheoryPipeline.minimize(
     request: NonlinearIntegerTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: NonlinearIntegerTheoryParams,
@@ -105,8 +102,8 @@ fun OpenTheoryPipeline.minimize(
     cores: Int,
 ): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, cores, null)
 
-/** Observe verified exact native integer incumbents in invocation publication order. */
-fun OpenTheoryPipeline.minimize(
+// Observe verified exact native integer incumbents in invocation publication order.
+internal fun OpenTheoryPipeline.minimize(
     request: NonlinearIntegerTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: NonlinearIntegerTheoryParams,

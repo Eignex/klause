@@ -15,9 +15,6 @@ class NonlinearIntegerTheoryRequest internal constructor(
     internal constructor(problem: NonlinearIntegerProblem) : this(problem, problem.prepareExecutionPlan())
 }
 
-/** Select sound incomplete integer search with exact continuous completion. */
-fun NonlinearIntegerProblem.pipelineRequest(): NonlinearIntegerTheoryRequest = NonlinearIntegerTheoryRequest(this)
-
 /** Invocation controls for integer candidate search and exact source neighborhoods. */
 data class NonlinearIntegerTheoryParams(
     /** Polynomial resource controls and call-scoped source assumptions. */

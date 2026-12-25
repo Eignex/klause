@@ -79,7 +79,7 @@ internal fun exactSourceStatement(
 
 // A limit or a ray can be proved from a base point that was never accepted as an incumbent, so the last point comes
 // from the linear result and not from the answer.
-internal fun linearStatement(
+private fun linearStatement(
     linear: LinearOptimizationResult,
     answer: SourceAnswer,
     render: (OpenTheoryAssignment) -> String,

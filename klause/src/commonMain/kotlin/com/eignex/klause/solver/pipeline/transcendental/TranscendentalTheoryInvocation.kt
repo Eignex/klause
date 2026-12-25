@@ -16,18 +16,15 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.stats.SolveStats
 
-/**
- * Execute one original exact source. Heuristic neighborhood failures never supply a global refutation;
- * incomplete traversal over unrestricted coordinates retains UNKNOWN.
- */
-fun OpenTheoryPipeline.execute(
+// Execute one original exact source. Heuristic neighborhood failures never supply a global refutation;
+// incomplete traversal over unrestricted coordinates retains UNKNOWN.
+internal fun OpenTheoryPipeline.execute(
     request: TranscendentalTheoryRequest,
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
 ): TranscendentalTheoryExecution = execute(request, params, engine, 1)
 
-/** Execute retained source workers with explicit parallel lanes; FIXED retains its single worker. */
-fun OpenTheoryPipeline.execute(
+internal fun OpenTheoryPipeline.execute(
     request: TranscendentalTheoryRequest,
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,

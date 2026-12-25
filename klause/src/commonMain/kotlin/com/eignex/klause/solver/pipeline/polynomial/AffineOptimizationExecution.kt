@@ -12,12 +12,10 @@ import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 
-/**
- * Optimize an affine source objective with exact rational or algebraic results.
- * The quadratic source executor preserves attainment, strict limits and objective direction.
- * [minimize] rejects continuous objective costs; this entry point accepts them.
- */
-fun OpenTheoryPipeline.optimize(
+// Optimize an affine source objective with exact rational or algebraic results.
+// The quadratic source executor preserves attainment, strict limits and objective direction.
+// minimize rejects continuous objective costs; this entry point accepts them.
+internal fun OpenTheoryPipeline.optimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
@@ -25,8 +23,7 @@ fun OpenTheoryPipeline.optimize(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
 ): QuadraticOptimizationExecution = optimize(request, objective, params, engine, sense, 1)
 
-/** Optimize an affine source objective with explicit parallel lanes. */
-fun OpenTheoryPipeline.optimize(
+internal fun OpenTheoryPipeline.optimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams,
@@ -37,8 +34,8 @@ fun OpenTheoryPipeline.optimize(
     request.affineOperation(objective, sense), objective.toQuadraticObjectiveSpec(), params, engine, sense, cores,
 )
 
-/** Observe exact affine source incumbents through the quadratic publication contract. */
-fun OpenTheoryPipeline.optimize(
+// Observe exact affine source incumbents through the quadratic publication contract.
+internal fun OpenTheoryPipeline.optimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams,
