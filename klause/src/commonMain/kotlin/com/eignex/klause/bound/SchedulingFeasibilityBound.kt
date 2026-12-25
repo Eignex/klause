@@ -17,18 +17,4 @@ internal interface SchedulingFeasibilityBound {
         cancellation: ExecutionControl = ExecutionControl.Never,
         workBudget: Long = Long.MAX_VALUE,
     ): SchedulingCheckResult
-
-    fun isInfeasible(
-        session: PropagationSession,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        workBudget: Long = Long.MAX_VALUE,
-    ): Boolean = check(session, cancellation, workBudget).infeasible
-
-    fun explain(
-        session: PropagationSession,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        workBudget: Long = Long.MAX_VALUE,
-    ): IntArray? = check(session, cancellation, workBudget).let {
-        if (it.infeasible) it.explanation?.invoke() else null
-    }
 }

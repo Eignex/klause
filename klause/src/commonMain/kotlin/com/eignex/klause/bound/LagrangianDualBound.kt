@@ -19,22 +19,6 @@ internal interface LagrangianDualBound {
         cancellation: ExecutionControl = ExecutionControl.Never,
         workBudget: Long = Long.MAX_VALUE,
     ): LagrangianOutcome
-
-    fun computeBound(
-        session: PropagationSession,
-        incumbent: Double,
-        startMultipliers: LongArray,
-        iterations: Int,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        workBudget: Long = Long.MAX_VALUE,
-    ): LagrangianResult? = evaluateBound(
-        session = session,
-        incumbent = incumbent,
-        startMultipliers = startMultipliers,
-        iterations = iterations,
-        cancellation = cancellation,
-        workBudget = workBudget,
-    ).result
 }
 
 internal class LagrangianOutcome(

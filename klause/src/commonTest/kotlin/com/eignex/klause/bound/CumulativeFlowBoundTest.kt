@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import kotlin.test.Test
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CumulativeFlowBoundTest {
@@ -25,13 +24,13 @@ class CumulativeFlowBoundTest {
         val factor = Cumulative(intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 1, 2), longArrayOf(1, 1, 1, 0), 1)
         val problem = Problem(0, starts.size, starts, arrayOf<Factor>(factor))
 
-        assertFalse(CumulativeFlowBound(problem).isInfeasible(PropagationSession(problem)))
+        assertFalse(CumulativeFlowBound(problem).check(PropagationSession(problem)).infeasible)
     }
 
     @Test
     fun `flow bound should not flag a feasible cumulative`() {
         val p = problem(2, 5, longArrayOf(2, 2), longArrayOf(1, 1), capacity = 2)
-        assertTrue(!CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
+        assertTrue(!CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
     }
 
     @Test
@@ -40,16 +39,7 @@ class CumulativeFlowBoundTest {
             Array(2) { IntDomain(-(1L shl 62), 1L shl 62) },
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2),
         )
-        assertFalse(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
-    }
-
-    @Test
-    fun `flow bound supplies no conflict for an unrepresentable interval width`() {
-        val p = intProblem(
-            Array(2) { IntDomain(-(1L shl 62), 1L shl 62) },
-            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2),
-        )
-        assertNull(CumulativeFlowBound(p).explain(PropagationSession(p)))
+        assertFalse(CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
     }
 
     @Test
@@ -59,13 +49,13 @@ class CumulativeFlowBoundTest {
             arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
             Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1),
         )
-        assertTrue(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
+        assertTrue(CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
     }
 
     @Test
     fun `flow bound should explain over-subscription with a well-formed nogood`() {
         val p = problem(3, 3, longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), capacity = 1)
-        val clause = CumulativeFlowBound(p).explain(PropagationSession(p))
+        val clause = CumulativeFlowBound(p).check(PropagationSession(p)).explanation?.invoke()
         assertTrue(clause != null && clause.isNotEmpty())
         assertTrue(clause.all { it >= 0 })
     }
@@ -80,7 +70,7 @@ class CumulativeFlowBoundTest {
             resources = LongArray(n) { 1L },
             capacity = 299L,
         )
-        assertTrue(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
+        assertTrue(CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
     }
 
     @Test
