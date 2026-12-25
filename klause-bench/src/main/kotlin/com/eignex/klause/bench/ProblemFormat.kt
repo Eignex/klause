@@ -25,13 +25,11 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 
@@ -230,7 +228,7 @@ internal object MpsFormat : ProblemFormat {
 }
 
 private fun Problem.requireFiniteBenchModel(file: File): Problem {
-    check(sourceRoute() == ProblemPipeline.FINITE_CP) {
+    check(hasFiniteIntegerRanges()) {
         "${file.name}: in-process benchmarks require finite integer bounds; use the CLI theory route for open models"
     }
     return bake()

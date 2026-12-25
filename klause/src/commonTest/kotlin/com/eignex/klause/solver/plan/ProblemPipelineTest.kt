@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.solver.source.prepareSource
@@ -35,26 +34,17 @@ import kotlin.test.assertTrue
 class ProblemPipelineTest {
 
     @Test
-    fun `public route overloads should retain canonical pure real ownership`() {
+    fun `setup should route a pure real source to the exact real theory`() {
         val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-        val expected = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
 
-        val routes = listOf(
-            source.pipelineRoute(),
-            source.pipelineRoute(onLpStats = {}),
-            source.pipelineRoute(FactorProjectionProviders.Default),
-            source.pipelineRoute(ExecutionControl.Never, ExecutionControl.Never),
-        )
+        val selected = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute())
 
-        for (route in routes) {
-            val selected = assertIs<SourceProblemRoute.OpenTheory>(route)
-            assertEquals(assertIs<SourceProblemRoute.OpenTheory>(expected.route).request.route, selected.request.route)
-            assertSame(source, selected.preparedPlan.originalSource)
-        }
+        assertEquals(ProblemPipeline.EXACT_LRA, selected.request.route)
+        assertSame(source, selected.preparedPlan.originalSource)
     }
 
     @Test
-    fun `public route should retain exact ownership for wide source objectives`() {
+    fun `setup should route a wide source objective to the exact integer theory`() {
         val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
             arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
         val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
@@ -68,22 +58,15 @@ class ProblemPipelineTest {
     }
 
     @Test
-    fun `public route defaults should retain baked source providers`() {
+    fun `setup should keep the providers of a baked finite source`() {
         val providers = FactorProjectionProviders()
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)),
             arrayOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 2))).bake(providers)
 
-        val routes = listOf(
-            source.pipelineRoute(),
-            source.pipelineRoute(onLpStats = {}),
-            source.pipelineRoute(ExecutionControl.Never, ExecutionControl.Never),
-        )
+        val selected = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
 
-        for (route in routes) {
-            val selected = assertIs<SourceProblemRoute.Finite>(route)
-            assertSame(providers, selected.preparedPlan.factorProjections?.providers)
-            assertSame(source, selected.preparedPlan.originalSource)
-        }
+        assertSame(providers, selected.preparedPlan.factorProjections?.providers)
+        assertSame(source, selected.preparedPlan.originalSource)
     }
 
     private fun withNValueOverOpenColumn() = Problem(0, boundsUpTo(5, null), arrayOf(NValue(0, intArrayOf(1))))
