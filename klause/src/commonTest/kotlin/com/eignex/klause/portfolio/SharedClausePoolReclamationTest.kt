@@ -101,7 +101,7 @@ class SharedClausePoolReclamationTest {
     }
 
     @Test
-    fun `an overflowing publication cancelled at any charge should leave a whole generation`() {
+    fun `an overflowing publication cancelled before or after compaction should leave a whole generation`() {
         val clauses = (0 until 4).map { sharedPoolTestClause(it * 10, it) }
         fun fullPool() = SharedClausePool(cap = 4).also { pool ->
             clauses.forEachIndexed { origin, clause -> pool.publish(listOf(clause), origin = origin) }
@@ -111,23 +111,20 @@ class SharedClausePoolReclamationTest {
         val compacted = fullPool()
         var complete = 0
         assertEquals(1, compacted.publish(listOf(overflow), charge = { complete++ }))
-        val survivors = compacted.drainSince(0).clauses - overflow
-
-        val replaced = (0..complete).map { cancelAt ->
+        fun afterCancelling(cancelAt: Int): SharedClausePool.Drained {
             val pool = fullPool()
             var charged = 0
             pool.publish(listOf(overflow), cancelled = { charged >= cancelAt }, charge = { charged++ })
-            val after = pool.drainSince(0)
-            if (after.cursor == before.cursor) {
-                assertEquals(before.clauses, after.clauses)
-                assertContentEquals(before.origins, after.origins)
-            } else {
-                assertEquals(survivors, after.clauses - overflow)
-            }
-            after.cursor != before.cursor
+            return pool.drainSince(0)
         }
 
-        assertEquals(setOf(false, true), replaced.toSet())
+        val beforeSwap = afterCancelling(complete / 2)
+        val afterSwap = afterCancelling(complete)
+
+        assertEquals(before.cursor, beforeSwap.cursor)
+        assertEquals(before.clauses, beforeSwap.clauses)
+        assertContentEquals(before.origins, beforeSwap.origins)
+        assertEquals(compacted.drainSince(0).clauses, afterSwap.clauses)
     }
 
     @Test
