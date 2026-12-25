@@ -12,7 +12,3 @@ internal const val NONLINEAR_NEIGHBORHOOD_CANDIDATES: Long = 16L
 
 // Bounds one neighborhood traversal, so an undecidable one yields to the next move.
 internal const val QUADRATIC_NEIGHBORHOOD_DECISIONS: Long = 1024L
-
-// Work budget for child-node spatial-LP envelope tightening (exact FBBT + one LP feasibility check); exceeding returns
-// any bounds already tightened and leaves exact feasibility to CAD.
-internal const val CHILD_ENVELOPE_WORK: Long = 8_192L

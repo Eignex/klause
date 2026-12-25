@@ -284,38 +284,21 @@ internal fun checkExactPolynomialRegionInfeasible(
     }
 }
 
-@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+@Suppress("ReturnCount")
 internal fun queryExactPolynomialBounds(
     atoms: List<PolynomialAtom>,
     variables: Int,
     queryVars: Set<Int>,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
-    integerColumns: Set<Int> = emptySet(),
-    probeLpBounds: Boolean = true,
-    requireProducts: Boolean = true,
 ): PolynomialLpBounds {
-    val graph = when (val built = buildExactPolynomialGraph(
-        atoms, variables, arithmetic, integerColumns = integerColumns, requireProducts = requireProducts,
-    )) {
+    val graph = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         ExactPolynomialGraphBuild.Infeasible -> {
             work.envelopeRefutations++
             return PolynomialLpBounds(infeasible = true)
         }
         ExactPolynomialGraphBuild.Unsupported -> return PolynomialLpBounds()
         is ExactPolynomialGraphBuild.Ready -> built.graph
-    }
-    if (!requireProducts && graph.linearRows.isEmpty() && graph.ops.isEmpty()) {
-        val lower = HashMap<Int, BigFraction>()
-        val upper = HashMap<Int, BigFraction>()
-        for (variable in queryVars) {
-            require(variable in 0 until variables)
-            arithmetic.step()
-            val col = graph.columns[variable]
-            col.exactLower?.let { lower[variable] = it }
-            col.exactUpper?.let { upper[variable] = it }
-        }
-        return PolynomialLpBounds(lower, upper)
     }
     val adapter = openRefuter(graph, work) ?: run {
         if (work()) arithmetic.checkpoint()
@@ -340,24 +323,7 @@ internal fun queryExactPolynomialBounds(
         }
         val lower = HashMap<Int, BigFraction>()
         val upper = HashMap<Int, BigFraction>()
-        for (variable in queryVars) {
-            require(variable in 0 until variables)
-            arithmetic.step()
-            val box = it.currentExactBox(variable)
-            box.lower?.let { lo -> lower[variable] = lo }
-            box.upper?.let { hi -> upper[variable] = hi }
-        }
         var queriesBefore = it.lpQueries
-        if (!probeLpBounds) {
-            val res = it.solveNodeLp(root, null, work)
-            work.envelopeQueries += it.lpQueries - queriesBefore
-            if (res is BnbNodeLpResult.Infeasible && res.exactCertified) {
-                work.envelopeRefutations++
-                return@use PolynomialLpBounds(infeasible = true)
-            }
-            if (work()) arithmetic.checkpoint()
-            return@use PolynomialLpBounds(lower, upper)
-        }
         for (variable in queryVars) {
             require(variable in 0 until variables)
             for (isUpper in listOf(false, true)) {
@@ -370,16 +336,177 @@ internal fun queryExactPolynomialBounds(
                     return@use PolynomialLpBounds(infeasible = true)
                 }
                 if (bound != null) {
+                    if (isUpper) upper[variable] = bound else lower[variable] = bound
+                }
+            }
+        }
+        if (work()) arithmetic.checkpoint()
+        PolynomialLpBounds(lower, upper)
+    }
+}
+
+// Resumable exact spatial-LP node tightener (exact FBBT + either one LP feasibility check or root OBBT probes).
+// Retains its live SpatialBnbAdapter across cooperative slice pauses so unfinished deductions are never discarded.
+@Suppress("LongParameterList")
+internal class ExactPolynomialTighteningCursor(
+    private val normalized: PolynomialFormula,
+    private val condition: PolynomialCondition,
+    private val boolCount: Int,
+    private val variables: Int,
+    private val queryVars: Set<Int>,
+    private val integerColumns: Set<Int>,
+    private val probeLpBounds: Boolean,
+    private val requireProducts: Boolean,
+    private val arithmetic: PolynomialArithmetic,
+    private val work: QfNraWork,
+    private val maxProbeWork: Long? = null,
+) : AutoCloseable {
+    private var adapter: SpatialBnbAdapter? = null
+    private var closed = false
+    private var done = false
+
+    val stats: QfNraStats get() = work.snapshot()
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private var cursor: Iterator<PolynomialLpBounds?>? = sequence<PolynomialLpBounds?> {
+        val conditioned = normalized.conjoinCondition(condition, boolCount, variables, arithmetic)
+        val atoms = conditioned.forcedAtoms(arithmetic)
+        if (atoms == null) {
+            work.envelopeRefutations++
+            yield(PolynomialLpBounds(infeasible = true))
+            return@sequence
+        }
+        yield(null)
+        val graph = when (val built = buildExactPolynomialGraph(
+            atoms, variables, arithmetic, integerColumns = integerColumns, requireProducts = requireProducts,
+        )) {
+            ExactPolynomialGraphBuild.Infeasible -> {
+                work.envelopeRefutations++
+                yield(PolynomialLpBounds(infeasible = true))
+                return@sequence
+            }
+            ExactPolynomialGraphBuild.Unsupported -> {
+                yield(PolynomialLpBounds())
+                return@sequence
+            }
+            is ExactPolynomialGraphBuild.Ready -> built.graph
+        }
+        if (!requireProducts && graph.linearRows.isEmpty() && graph.ops.isEmpty()) {
+            val lower = HashMap<Int, BigFraction>()
+            val upper = HashMap<Int, BigFraction>()
+            for (variable in queryVars) {
+                require(variable in 0 until variables)
+                arithmetic.step()
+                val col = graph.columns[variable]
+                col.exactLower?.let { lower[variable] = it }
+                col.exactUpper?.let { upper[variable] = it }
+            }
+            yield(PolynomialLpBounds(lower, upper))
+            return@sequence
+        }
+        yield(null)
+        val opened = openRefuter(graph, work)
+        if (opened == null) {
+            if (work()) arithmetic.checkpoint()
+            yield(PolynomialLpBounds())
+            return@sequence
+        }
+        adapter = opened
+        val root = exactRootNode()
+        when (opened.syncToNode(root, work)) {
+            is BnbPropagationOutcome.Infeasible -> {
+                work.envelopeRefutations++
+                yield(PolynomialLpBounds(infeasible = true))
+                return@sequence
+            }
+            BnbPropagationOutcome.Paused -> {
+                arithmetic.checkpoint()
+                yield(PolynomialLpBounds())
+                return@sequence
+            }
+            is BnbPropagationOutcome.Indeterminate -> {
+                if (work()) arithmetic.checkpoint()
+                yield(PolynomialLpBounds())
+                return@sequence
+            }
+            is BnbPropagationOutcome.Consistent -> Unit
+        }
+        val lower = HashMap<Int, BigFraction>()
+        val upper = HashMap<Int, BigFraction>()
+        for (variable in queryVars) {
+            require(variable in 0 until variables)
+            arithmetic.step()
+            val box = opened.currentExactBox(variable)
+            box.lower?.let { lo -> lower[variable] = lo }
+            box.upper?.let { hi -> upper[variable] = hi }
+        }
+        yield(null)
+        var queriesBefore = opened.lpQueries
+        if (!probeLpBounds) {
+            val res = opened.solveNodeLp(root, null, work)
+            work.envelopeQueries += opened.lpQueries - queriesBefore
+            if (res is BnbNodeLpResult.Infeasible && res.exactCertified) {
+                work.envelopeRefutations++
+                yield(PolynomialLpBounds(infeasible = true))
+                return@sequence
+            }
+            if (work()) arithmetic.checkpoint()
+            yield(PolynomialLpBounds(lower, upper))
+            return@sequence
+        }
+        val probeStart = work.spentWork
+        for (variable in queryVars) {
+            require(variable in 0 until variables)
+            for (isUpper in listOf(false, true)) {
+                if (maxProbeWork != null && work.spentWork - probeStart >= maxProbeWork) {
+                    yield(PolynomialLpBounds(lower, upper))
+                    return@sequence
+                }
+                val (inf, bound) = opened.probeExactBound(variable, isUpper, work)
+                work.envelopeQueries += opened.lpQueries - queriesBefore
+                queriesBefore = opened.lpQueries
+                arithmetic.step()
+                if (inf) {
+                    work.envelopeRefutations++
+                    yield(PolynomialLpBounds(infeasible = true))
+                    return@sequence
+                }
+                if (bound != null) {
                     if (isUpper) {
                         if (upper[variable]?.let { prev -> bound < prev } != false) upper[variable] = bound
                     } else {
                         if (lower[variable]?.let { prev -> bound > prev } != false) lower[variable] = bound
                     }
                 }
+                yield(null)
             }
         }
         if (work()) arithmetic.checkpoint()
-        PolynomialLpBounds(lower, upper)
+        yield(PolynomialLpBounds(lower, upper))
+    }.iterator()
+
+    fun next(): PolynomialLpBounds? {
+        check(!closed) { "polynomial tightening cursor is closed" }
+        if (done) return PolynomialLpBounds()
+        val iter = cursor ?: return PolynomialLpBounds()
+        val step = try {
+            iter.next()
+        } catch (_: PolynomialResourceLimit) {
+            PolynomialLpBounds()
+        }
+        if (step != null) {
+            done = true
+            close()
+        }
+        return step
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        adapter?.close()
+        adapter = null
+        cursor = null
     }
 }
 

@@ -142,7 +142,7 @@ class NonlinearIntegerCongruenceTest {
     }
 
     @Test
-    fun `congruence refutation should honor cooperative cancellation and local work limits`() {
+    fun `congruence refutation should yield cooperatively and honor cancellation`() {
         val problem = integerProblem(
             "(declare-const x Int) (declare-const y Int) (assert (= (- (* x x) (* 4 y)) 2))",
         )
@@ -150,9 +150,15 @@ class NonlinearIntegerCongruenceTest {
         val atoms = requireNotNull(formula.forcedAtoms(PolynomialArithmetic()))
         val ints = problem.integerCoordinates.toSet()
 
-        assertFalse(
-            refuteIntegerCongruences(atoms, ints, PolynomialCondition(), PolynomialArithmetic(), workLimit = 1L),
-        )
+        val cursor = prepareIntegerCongruenceRefutation(atoms, ints, PolynomialCondition(), PolynomialArithmetic())
+        var pauses = 0
+        var verdict: Boolean? = null
+        while (verdict == null) {
+            verdict = cursor.next()
+            if (verdict == null) pauses++
+        }
+        assertTrue(pauses > 0)
+        assertTrue(verdict)
 
         var polls = 0
         val cancelled = PolynomialArithmetic(ExecutionControl { ++polls >= 3 })
