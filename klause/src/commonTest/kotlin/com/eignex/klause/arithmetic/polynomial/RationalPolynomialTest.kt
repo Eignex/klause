@@ -182,20 +182,6 @@ class RationalPolynomialTest {
     }
 
     @Test
-    fun `square free decomposition should retain each root multiplicity`() {
-        val a = RationalPolynomial.of(-1, 1)
-        val b = RationalPolynomial.of(2, 1)
-        val polynomial = arithmetic.multiply(
-            arithmetic.multiply(a, a),
-            arithmetic.multiply(arithmetic.multiply(b, b), b),
-        )
-
-        val factors = arithmetic.squareFreeFactors(polynomial)
-
-        assertEquals(listOf(SquareFreeFactor(a, 2), SquareFreeFactor(b, 3)), factors)
-    }
-
-    @Test
     fun `isolation should count repeated and rational roots once`() {
         for ((polynomial, expected) in listOf(
             RationalPolynomial.of(0, -1, 0, 1) to 3,

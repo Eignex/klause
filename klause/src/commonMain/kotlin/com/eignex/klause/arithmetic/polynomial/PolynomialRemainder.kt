@@ -2,12 +2,6 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.awaitResult
 
-internal fun preparePolynomialRemainder(
-    polynomial: Polynomial,
-    divisors: List<Polynomial>,
-    arithmetic: PolynomialArithmetic,
-): Iterator<Polynomial?> = PolynomialRemainder(divisors, arithmetic).prepare(polynomial)
-
 internal class PolynomialRemainder(divisors: List<Polynomial>, private val arithmetic: PolynomialArithmetic) {
     private val generators = HashMap<Int?, MutableList<RemainderDivisor>>()
 
