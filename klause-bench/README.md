@@ -430,7 +430,10 @@ family credits must not be summed as independent benefit.
 Inside `bench.request.parameters`, a CLI setting is `param.NAME`. A lab `configs`
 override targets an adapter parameter with its own `param.` prefix, so overriding
 that setting uses `param.param.NAME`. Retain the actual CLI command as the consumed
-configuration; a problem-level case identity can be shared by several arms.
+configuration; a problem-level case identity can be shared by several arms. Planning
+accepts a `NAME` that is a solver option (`klause params` lists them), one of the source
+policy flags named above or a `multiplier-` setting of the root multiplier suite, and
+checks the value of a solver option.
 
 Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
 configuration to compare tiers on the same installed distribution. The adapter

@@ -1,11 +1,13 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.MZN_RANDOM_SEED
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.lab.bench.BenchResources
 
@@ -73,6 +75,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             }
             require(key.removePrefix("param.").matches(Regex("[A-Za-z][A-Za-z0-9_.-]*")) && value.isNotBlank())
             require(value.none(Char::isISOControl))
+            checkSolverParameter(key.removePrefix("param."), value)
         }
         val tunePairs = parameters.filterKeys { it.startsWith("tune.") }.toSortedMap().map { (key, value) ->
             val spec = key.removePrefix("tune.")
@@ -127,6 +130,21 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         internal fun passedThrough(key: String): Boolean =
             key.startsWith("param.") || key.startsWith("tune.") || key in PASSED_THROUGH
 
+        // The three kinds of `param.*` key. A misspelled one would otherwise fail in every case instead of here.
+        private fun checkSolverParameter(name: String, value: String) {
+            val option = ExecutionOption.entries.firstOrNull { it.id == name }
+            if (option == null) {
+                require(name in SolverInvocation.sourcePolicyFlags || name.startsWith(ROOT_MULTIPLIER_PREFIX)) {
+                    "Unknown solver parameter: param.$name"
+                }
+                return
+            }
+            // `auto` leaves the choice to the solver, so an option that offers it has no value to parse.
+            if (value.equals("auto", ignoreCase = true) && "auto" in option.valueType.split('|')) return
+            val failure = runCatching { option.parse(value) }.exceptionOrNull()
+            require(failure == null) { "Invalid solver parameter: ${failure?.message}" }
+        }
+
         internal fun runtimeTags(
             os: String = System.getProperty("os.name"),
             arch: String = System.getProperty("os.arch"),
@@ -144,6 +162,8 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             return setOf("platform:$platform", "arch:$architecture")
         }
 
+        // Settings that `RootMultiplierAdapter` reads itself.
+        private const val ROOT_MULTIPLIER_PREFIX = "multiplier-"
         private const val DEFAULT_HEAP_MIB = 2560L
         private const val MIN_HEAP_MIB = 512L
         private const val HEADROOM_MIB = 512L
