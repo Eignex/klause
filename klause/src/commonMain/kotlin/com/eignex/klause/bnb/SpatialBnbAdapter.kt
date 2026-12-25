@@ -267,7 +267,7 @@ internal class SpatialBnbAdapter(
         driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
 
         // 3. Populate current node boxes and build premise log from path decisions.
-        val premiseLog = SpatialPremiseLog(graph.numColumns, graph)
+        val premiseLog = SpatialPremiseLog(graph.numColumns)
         loadCurrentBoxes(cp, node, premiseLog)
 
         // 4. Run FBBT over linear rows, live-activated guarded rows, and unified NonlinearFunctionTable operators.
