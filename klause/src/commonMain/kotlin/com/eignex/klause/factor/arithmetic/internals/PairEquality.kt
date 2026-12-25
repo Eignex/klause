@@ -68,6 +68,7 @@ private class PairWitness(
     var scanDy: IntDomain? = null,
     var scanNextX: Long = 0L,
     var mirrorDir: Int = 0,
+    var mirrorBySrcHoles: Boolean = false,
     var mirrorSrc: IntDomain? = null,
     var mirrorDst: IntDomain? = null,
     var mirrorNext: Long = 0L,
@@ -332,16 +333,19 @@ internal class PairEquality(
         return true
     }
 
+    @Suppress("LongParameterList")
     private fun saveMirrorCursor(
         state: PropagationState,
         factorId: Int,
         dir: Int,
+        bySrcHoles: Boolean,
         srcDom: IntDomain,
         dstDom: IntDomain,
         next: Long,
     ) {
         getOrCreateWitness(state, factorId, witnessOf(state, factorId))?.let {
             it.mirrorDir = dir
+            it.mirrorBySrcHoles = bySrcHoles
             it.mirrorSrc = srcDom
             it.mirrorDst = dstDom
             it.mirrorNext = next
@@ -396,7 +400,8 @@ internal class PairEquality(
                     }
                     return state.excludeIntValue(dst, dstVal, reason)
                 }
-                if (dSrc.holeCount <= dDst.valueCount) {
+                val bySrcHoles = if (resuming) cached.mirrorBySrcHoles else dSrc.holeCount <= dDst.valueCount
+                if (bySrcHoles) {
                     val startSrc = if (resuming && cached.mirrorNext > loSrc) cached.mirrorNext else loSrc
                     if (startSrc <= hiSrc) {
                         var nextSrc = startSrc
@@ -410,7 +415,7 @@ internal class PairEquality(
                                 if (dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) ok = false
                             }
                         } catch (stop: FinitePropagationInterrupted) {
-                            saveMirrorCursor(state, factorId, dir, dSrc, state.intDomains[dst], nextSrc)
+                            saveMirrorCursor(state, factorId, dir, true, dSrc, state.intDomains[dst], nextSrc)
                             throw stop
                         }
                         clearMirrorCursor(state, factorId)
@@ -435,7 +440,7 @@ internal class PairEquality(
                             cy = dstVal + 1L
                         }
                     } catch (stop: FinitePropagationInterrupted) {
-                        saveMirrorCursor(state, factorId, dir, dSrc, state.intDomains[dst], cy)
+                        saveMirrorCursor(state, factorId, dir, false, dSrc, state.intDomains[dst], cy)
                         throw stop
                     }
                     clearMirrorCursor(state, factorId)

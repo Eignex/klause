@@ -413,4 +413,33 @@ class ImpliedLinearPropagatorTest {
         assertTrue(Lit.make(state.atomVarEq(0, 2L), true) in explained)
         assertFalse(Lit.make(state.atomVarEq(0, 3L), true) in explained)
     }
+
+    @Test
+    fun `resuming offset hole mirroring should preserve scan strategy after destination shrinks`() {
+        val xSurvivors = LongArray(301) { if (it == 0) 10_000L else 10_700L + it }
+        val problem = intProblem(
+            arrayOf(intDomainFromSurvivors(xSurvivors), IntDomain(0L, 1_000L)),
+            Linear.implied(Lit.make(0, true), longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, 10_000L),
+            numBoolVars = 1,
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        assertTrue(state.pinBool(0, true))
+        val prep = state.beginRootFixpoint()
+        while (prep.hasNext()) prep.next()
+        var slices = 0
+        while (state.rootFixpointPending && slices < 16) {
+            var polls = 0
+            // 6 polls ≈ 384 steps > 301 exclusions, so dDst.valueCount drops below dSrc.holeCount mid-mirror.
+            assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 6 }))
+            slices++
+        }
+
+        assertTrue(slices > 1)
+        assertFalse(state.rootFixpointPending)
+        assertEquals(301L, state.intDomains[1].valueCount)
+        assertTrue(0L in state.intDomains[1])
+        assertFalse(1L in state.intDomains[1])
+        assertFalse(700L in state.intDomains[1])
+        assertTrue(701L in state.intDomains[1])
+    }
 }
