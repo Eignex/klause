@@ -765,6 +765,29 @@ class PolynomialBooleanRegionsTest {
         assertTrue(regions.isEmpty())
     }
 
+    @Test
+    fun `exhausted Boolean heap does not rescan Boolean leaves during numeric decisions`() {
+        val boolPairs = 120
+        val atomPairs = 120
+        val boolDecls = (0 until boolPairs).joinToString(" ") {
+            "(declare-const b${it}_0 Bool) (declare-const b${it}_1 Bool)"
+        }
+        val realDecls = (0 until atomPairs).joinToString(" ") { "(declare-const x$it Real)" }
+        val boolClauses = (0 until boolPairs).joinToString(" ") { "(or b${it}_0 b${it}_1)" }
+        val atomClauses = (0 until atomPairs).joinToString(" ") { "(or (> x$it 0) (< x$it 0))" }
+        val source = SmtLibPolynomial.parse("$boolDecls $realDecls (assert (and $boolClauses $atomClauses))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = ExecutionControl({ spent >= 25_000L }, meter)
+
+        val first = formula.booleanRegions(PolynomialArithmetic(cancellation), arithmeticPruning = false)
+            .asSequence().filterNotNull().first()
+
+        assertEquals(boolPairs, first.bools.size)
+        assertEquals(atomPairs, first.atoms.size)
+    }
+
     // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.
     private fun disjointPairs(length: Int): SmtLibPolynomialProblem {
         val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }

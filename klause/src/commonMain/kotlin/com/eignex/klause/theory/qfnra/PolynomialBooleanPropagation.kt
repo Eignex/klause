@@ -620,20 +620,13 @@ internal class PolynomialBooleanPropagation(
 
     private fun ensureAtomHeap(): IndexedMaxHeap = atomHeap ?: buildHeap(atomLeaves.size).also { atomHeap = it }
 
+    // Every unassigned leaf stays in its heap because backtrackTo restores any leaf popped off the trail.
     private fun pickUnassignedFrom(leaves: IntArrayList, heap: IndexedMaxHeap): Int? {
         while (heap.size > 0) {
             arithmetic.step()
             val leafIdx = heap.extractMax()
             val node = leaves[leafIdx]
             if (values[node] == UNASSIGNED) return node
-        }
-        for (i in 0 until leaves.size) {
-            arithmetic.step()
-            val node = leaves[i]
-            if (values[node] == UNASSIGNED) {
-                if (!heap.contains(i)) heap.restore(i)
-                return node
-            }
         }
         return null
     }
