@@ -465,11 +465,11 @@ private class NonlinearIntegerBnbAdapter(
         }
     }
 
-    private fun fixedVariables(condition: PolynomialCondition): Map<Int, BigFraction> = condition.lower.filter {
-        (id, value) ->
-        arithmetic.step()
-        condition.upper[id] == value
-    }
+    private fun fixedVariables(condition: PolynomialCondition): Map<Int, BigFraction> =
+        condition.lower.filter { (id, value) ->
+            arithmetic.step()
+            condition.upper[id] == value
+        }
 
     private fun unfixedIntegerCoords(condition: PolynomialCondition): Set<Int> {
         val unfixed = LinkedHashSet<Int>(source.integerCoordinates.size)
