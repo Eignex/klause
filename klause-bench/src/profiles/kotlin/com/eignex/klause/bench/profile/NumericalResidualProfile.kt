@@ -247,7 +247,8 @@ internal object NumericalResidualProfile {
             val basisFactory: (Any) -> Any = { matrix ->
                 val type = Class.forName(BASIS + "KotlinBasisSolver")
                 val constructor = type.constructors.single {
-                    it.parameterCount == 10 && it.parameterTypes.last().simpleName == "DefaultConstructorMarker"
+                    it.parameterTypes.first().isInstance(matrix) &&
+                        it.parameterTypes.last().simpleName == "DefaultConstructorMarker"
                 }
                 val backend = measured("basis-setup") {
                     constructor.newInstance(matrix, null, 0, 0.0, 0.0, false, 6, 0.5, 62, null)
