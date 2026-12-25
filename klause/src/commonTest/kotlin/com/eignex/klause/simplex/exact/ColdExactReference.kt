@@ -36,60 +36,25 @@ internal class BigRationalTableauRow(
 )
 
 internal class ExactRationalFeasibilityModel(
-    override val n: Int,
-    rows: List<ExactRationalInequality>,
-    structuralUpper: List<BigFraction?> = List(n) { null },
-) : ExactSimplexModel {
-    override val m: Int = rows.size
-    override val numVars: Int = n + m
-    override val rhs: LongArray = LongArray(m)
-    override val lower: LongArray = LongArray(numVars)
-    override val hasLower: BooleanArray = BooleanArray(numVars) { true }
-    override val upper: LongArray = LongArray(numVars)
-    override val hasUpper: BooleanArray = BooleanArray(numVars)
-    override val rowStrict: BooleanArray = BooleanArray(m) { rows[it].strict }
-    override val doubleView: ExactSimplexDoubleView? = null
-
-    override val bigView: ExactSimplexBigView
+    val n: Int,
+    val rows: List<ExactRationalInequality>,
+    val structuralUpper: List<BigFraction?>,
+) {
+    val m: Int = rows.size
+    val numVars: Int = n + m
 
     init {
         require(structuralUpper.size == n) { "exact structural upper bounds differ from variable count" }
-        val counts = IntArray(n)
         for (row in rows) {
             for (column in row.columns) {
                 require(column in 0 until n) { "exact row column $column is outside 0 until $n" }
-                counts[column]++
             }
         }
-        val colPtr = IntArray(n + 1)
-        for (column in 0 until n) colPtr[column + 1] = colPtr[column] + counts[column]
-        val next = colPtr.copyOf()
-        val rowIdx = IntArray(colPtr[n])
-        val colVal = MutableList(colPtr[n]) { BigFraction.ZERO }
-        for ((rowIndex, row) in rows.withIndex()) {
-            for (entry in row.columns.indices) {
-                val at = next[row.columns[entry]]++
-                rowIdx[at] = rowIndex
-                colVal[at] = row.coefficients[entry]
-            }
-        }
-        bigView = ExactSimplexBigView(
-            colPtr,
-            rowIdx,
-            colVal,
-            rows.map(ExactRationalInequality::rhs),
-            List(numVars) { BigFraction.ZERO },
-            structuralUpper + List(m) { null },
-        )
     }
-
-    override fun forEachExactColumn(j: Int, action: (row: Int, value: Long) -> Unit) = Unit
-
-    override fun loShiftD(j: Int): Double = 0.0
 }
 
 internal fun bigRationalOutcome(
-    model: ExactSimplexModel,
+    model: ExactRationalFeasibilityModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
     maxPivots: Int = defaultRationalPivotCap(model),
 ): BigRationalOutcome {
@@ -99,7 +64,7 @@ internal fun bigRationalOutcome(
             List(model.n) { BigFraction.ZERO },
         )
     }
-    val state = buildState(model) ?: return BigRationalOutcome(RationalFeasibility.UNKNOWN)
+    val state = buildState(model)
     var pivots = 0
     while (true) {
         if (cancellation.isCancelled() || pivots >= maxPivots) {
@@ -128,13 +93,13 @@ internal fun bigRationalOutcome(
 }
 
 internal fun bigRationalMinimum(
-    model: ExactSimplexModel,
+    model: ExactRationalFeasibilityModel,
     costs: List<BigFraction>,
     cancellation: ExecutionControl = ExecutionControl.Never,
     maxPivots: Int = Int.MAX_VALUE,
 ): BigRationalOptimizationOutcome {
     require(costs.size == model.n) { "exact objective has ${costs.size} columns, expected ${model.n}" }
-    val state = buildState(model) ?: return BigRationalOptimizationOutcome(RationalFeasibility.UNKNOWN)
+    val state = buildState(model)
     var pivots = 0
     while (true) {
         if (cancellation.isCancelled() || pivots >= maxPivots) {
@@ -173,86 +138,26 @@ internal fun bigRationalMinimum(
     }
 }
 
-private fun buildState(model: ExactSimplexModel): SimplexState? {
+private fun buildState(model: ExactRationalFeasibilityModel): SimplexState {
     val m = model.m
-    val dv = model.doubleView
-    val bv = model.bigView
     val tab = SparseTableau(m, model.numVars)
-    val counts = IntArray(m)
-    if (bv != null) {
-        for (j in 0 until model.n) for (p in bv.colPtr[j] until bv.colPtr[j + 1]) counts[bv.rowIdx[p]]++
-    } else if (dv != null) {
-        for (j in 0 until model.n) for (p in dv.colPtr[j] until dv.colPtr[j + 1]) counts[dv.rowIdx[p]]++
-    } else {
-        for (j in 0 until model.n) model.forEachExactColumn(j) { i, _ -> counts[i]++ }
+    for ((i, row) in model.rows.withIndex()) {
+        tab.reserveRow(i, row.columns.size + 1)
+        for (k in row.columns.indices) tab.append(i, row.columns[k], row.coefficients[k])
+        tab.append(i, model.n + i, BigFraction.ONE)
     }
-    for (i in 0 until m) tab.reserveRow(i, counts[i] + 1)
-    if (bv != null) {
-        for (j in 0 until model.n) {
-            for (p in bv.colPtr[j] until bv.colPtr[j + 1]) {
-                tab.append(bv.rowIdx[p], j, bv.colVal[p])
-            }
-        }
-    } else if (dv != null) {
-        for (j in 0 until model.n) {
-            for (p in dv.colPtr[j] until dv.colPtr[j + 1]) {
-                tab.append(dv.rowIdx[p], j, BigFraction.ofDouble(dv.colVal[p]) ?: return null)
-            }
-        }
-    } else {
-        for (j in 0 until model.n) model.forEachExactColumn(j) { i, a -> tab.append(i, j, BigFraction.ofLong(a)) }
-    }
-    for (i in 0 until m) tab.append(i, model.n + i, BigFraction.ONE)
     // A strict row `a·x < b` becomes `a·x ≤ b − δ`; only the rhs carries a delta part.
-    val rhsA = MutableList(m) { BigFraction.ZERO }
-    val rhsD = MutableList(m) { BigFraction.ZERO }
-    for (i in 0 until m) {
-        rhsA[i] = when {
-            bv != null -> bv.rhs[i]
-            dv != null -> BigFraction.ofDouble(dv.rhs[i]) ?: return null
-            else -> BigFraction.ofLong(model.rhs[i])
-        }
-        if (model.rowStrict[i]) rhsD[i] = BigFraction.MINUS_ONE
-    }
-    val uppers = MutableList<BigFraction?>(model.numVars) { null }
-    for (j in 0 until model.numVars) {
-        if (bv != null) {
-            val lower = bv.lower[j]
-            if (lower == null || !lower.isZero) return null
-            uppers[j] = bv.upper[j]
-            continue
-        }
-        val hasLo = dv?.hasLower?.get(j) ?: model.hasLower[j]
-        if (!hasLo) return null
-        val lo = if (dv != null) {
-            BigFraction.ofDouble(dv.lower[j]) ?: return null
-        } else {
-            BigFraction.ofLong(model.lower[j])
-        }
-        if (!lo.isZero) {
-            for (r in tab.columnRows(j)) {
-                val c = tab.get(r, j)
-                if (!c.isZero) rhsA[r] = rhsA[r] - c * lo
-            }
-        }
-        val hasHi = dv?.hasUpper?.get(j) ?: model.hasUpper[j]
-        if (!hasHi) continue
-        val hi = if (dv != null) {
-            BigFraction.ofDouble(dv.upper[j]) ?: return null
-        } else {
-            BigFraction.ofLong(model.upper[j])
-        }
-        uppers[j] = if (lo.isZero) hi else hi - lo
-    }
-    return SimplexState(model, tab, rhsA, rhsD, uppers)
+    val rhsA = model.rows.mapTo(ArrayList()) { it.rhs }
+    val rhsD = model.rows.mapTo(ArrayList()) { if (it.strict) BigFraction.MINUS_ONE else BigFraction.ZERO }
+    return SimplexState(model, tab, rhsA, rhsD, model.structuralUpper + List(m) { null })
 }
 
 private class SimplexState(
-    val model: ExactSimplexModel,
+    val model: ExactRationalFeasibilityModel,
     val tab: SparseTableau,
     val rhsA: MutableList<BigFraction>,
     val rhsD: MutableList<BigFraction>,
-    val uppers: MutableList<BigFraction?>,
+    val uppers: List<BigFraction?>,
 ) {
     val basis = IntArray(model.m) { model.n + it }
     val inBasisRow = IntArray(model.numVars) { -1 }
@@ -322,9 +227,7 @@ private class SimplexState(
     fun refutation(row: Int): RationalOutcome? {
         val leaving = basis[row]
         for (bound in blockingBounds(row)) {
-            if (bound.column >= model.n) continue
-            val hasSide = if (bound.upper) model.hasUpper else model.hasLower
-            if (!hasSide[bound.column]) return RationalOutcome(RationalFeasibility.UNKNOWN)
+            if (bound.column < model.n && bound.upper) return RationalOutcome(RationalFeasibility.UNKNOWN)
         }
         val certRows = ArrayList<Int>()
         if (leaving >= model.n) certRows.add(leaving - model.n)
@@ -693,4 +596,4 @@ private fun bigWitnessDelta(st: SimplexState): BigFraction {
     return delta * BigFraction.of(1L, 2L)
 }
 
-internal fun defaultRationalPivotCap(model: ExactSimplexModel): Int = 200 + 20 * (model.m + model.n)
+internal fun defaultRationalPivotCap(model: ExactRationalFeasibilityModel): Int = 200 + 20 * (model.m + model.n)

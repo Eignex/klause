@@ -12,47 +12,6 @@ internal class BigRationalConflict(
 
 internal data class ExactSimplexBound(val column: Int, val upper: Boolean)
 
-internal interface ExactSimplexModel {
-    val n: Int
-    val m: Int
-    val numVars: Int
-    val rhs: LongArray
-    val lower: LongArray
-    val hasLower: BooleanArray
-    val upper: LongArray
-    val hasUpper: BooleanArray
-    val rowStrict: BooleanArray
-    val doubleView: ExactSimplexDoubleView?
-
-    // For coefficients or bounds that fit neither the compact integer columns nor the double view.
-    val bigView: ExactSimplexBigView?
-        get() = null
-
-    fun forEachExactColumn(j: Int, action: (row: Int, value: Long) -> Unit)
-
-    fun loShiftD(j: Int): Double
-}
-
-internal interface ExactSimplexDoubleView {
-    val colPtr: IntArray
-    val rowIdx: IntArray
-    val colVal: DoubleArray
-    val rhs: DoubleArray
-    val lower: DoubleArray
-    val hasLower: BooleanArray
-    val upper: DoubleArray
-    val hasUpper: BooleanArray
-}
-
-internal class ExactSimplexBigView(
-    val colPtr: IntArray,
-    val rowIdx: IntArray,
-    val colVal: List<BigFraction>,
-    val rhs: List<BigFraction>,
-    val lower: List<BigFraction?>,
-    val upper: List<BigFraction?>,
-)
-
 internal class ExactRationalInequality(
     val columns: IntArray,
     val coefficients: List<BigFraction>,

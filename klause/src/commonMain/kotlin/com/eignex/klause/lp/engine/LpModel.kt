@@ -1,7 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.exact.ExactSimplexDoubleView
-import com.eignex.klause.simplex.exact.ExactSimplexModel
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortByIntKey
@@ -49,30 +47,30 @@ internal enum class Sense { MINIMIZE, MAXIMIZE }
 // slack [0, 0], and the width of a ranged row bounds its slack above. `loShift` holds per-column coordinate origins
 // (0 for builder-built models; non-zero only for recentered exact models).
 internal class LpModel(
-    override val n: Int,
-    override val m: Int,
+    val n: Int,
+    val m: Int,
     // Slack columns are implicit unit vectors and never stored.
     val csc: Csc,
-    override val rhs: LongArray,
+    val rhs: LongArray,
     // Minimization sense, length n + m.
     val cost: LongArray,
     // Meaningful only where `hasUpper` is true.
-    override val upper: LongArray,
-    override val hasUpper: BooleanArray,
+    val upper: LongArray,
+    val hasUpper: BooleanArray,
     val loShift: LongArray,
     // The true objective is c·x' + objConstant.
     val objConstant: Long,
     val sense: Sense,
     val tag: IntArray,
     // Meaningful only where `hasLower` is true.
-    override val lower: LongArray = LongArray(n + m),
-    override val hasLower: BooleanArray = BooleanArray(n + m) { true },
+    val lower: LongArray = LongArray(n + m),
+    val hasLower: BooleanArray = BooleanArray(n + m) { true },
     // True when row i holds at every integer solution of the problem, not only inside the current node's box.
     // Learned artifacts cite only bound atoms and keep rows implicit, so they are valid only when every row their dual
     // certificate leans on is global.
     val rowGlobal: BooleanArray = BooleanArray(m) { true },
     // Strict over the reals. The float simplex ignores it, a sound relaxation; the exact deciders enforce it.
-    override val rowStrict: BooleanArray = BooleanArray(m),
+    val rowStrict: BooleanArray = BooleanArray(m),
     // Citation fallback for non-global rows; null when validity is not expressible as bound atoms, and a certificate
     // leaning on such a row is withheld. Always null where `rowGlobal` is true.
     val rowPremises: Array<LpRowPremises?> = arrayOfNulls(m),
@@ -81,10 +79,10 @@ internal class LpModel(
     // LP-only real columns, absent from CP search.
     val colContinuous: BooleanArray = BooleanArray(n),
     // Present when real data is; the engine then solves it instead of the Long fields.
-    override val doubleView: LpDoubleView? = null,
+    val doubleView: LpDoubleView? = null,
     val exactState: LpExactState? = null,
-) : ExactSimplexModel {
-    override val numVars: Int get() = n + m
+) {
+    val numVars: Int get() = n + m
 
     // The 128-bit integer certification declines on such a model.
     val hasContinuous: Boolean get() = exactState != null || doubleView != null
@@ -123,7 +121,7 @@ internal class LpModel(
         value / scale + constant
     } ?: value
 
-    override fun loShiftD(j: Int): Double = doubleView?.loShift?.get(j) ?: loShift[j].toDouble()
+    fun loShiftD(j: Int): Double = doubleView?.loShift?.get(j) ?: loShift[j].toDouble()
 
     val objConstantD: Double get() = doubleView?.objConstant ?: objConstant.toDouble()
 
@@ -238,10 +236,6 @@ internal class LpModel(
     inline fun forEachInColumn(j: Int, action: (row: Int, value: Long) -> Unit) {
         for (k in csc.colPtr[j] until csc.colPtr[j + 1]) action(csc.rowIdx[k], csc.colVal[k])
     }
-
-    override fun forEachExactColumn(j: Int, action: (row: Int, value: Long) -> Unit) {
-        for (k in csc.colPtr[j] until csc.colPtr[j + 1]) action(csc.rowIdx[k], csc.colVal[k])
-    }
 }
 
 // Row indices ascend within a column; slack columns are implicit.
@@ -254,13 +248,13 @@ internal class Csc(
 
 // Built when any real column or row is present, after the same normalizations as the Long core.
 internal class LpDoubleView(
-    override val colPtr: IntArray,
-    override val rowIdx: IntArray,
-    override val colVal: DoubleArray,
-    override val rhs: DoubleArray,
+    val colPtr: IntArray,
+    val rowIdx: IntArray,
+    val colVal: DoubleArray,
+    val rhs: DoubleArray,
     val cost: DoubleArray,
-    override val upper: DoubleArray,
-    override val hasUpper: BooleanArray,
+    val upper: DoubleArray,
+    val hasUpper: BooleanArray,
     // Mutable because `LpModel.withRowObjective` replaces it along with a copied `cost`.
     var objConstant: Double,
     val loShift: DoubleArray,
@@ -271,9 +265,9 @@ internal class LpDoubleView(
     // `exactUpper`.
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
     val rowMajor: LpDoubleRows? = null,
-    override val lower: DoubleArray = DoubleArray(upper.size),
-    override val hasLower: BooleanArray = BooleanArray(upper.size) { true },
-) : ExactSimplexDoubleView {
+    val lower: DoubleArray = DoubleArray(upper.size),
+    val hasLower: BooleanArray = BooleanArray(upper.size) { true },
+) {
     fun exactRhs(i: Int): BigFraction = shifts.value.rhs(i) ?: exactDouble(rhs[i])
 
     fun exactLower(j: Int): BigFraction = shifts.value.lower(j) ?: exactDouble(lower[j])
