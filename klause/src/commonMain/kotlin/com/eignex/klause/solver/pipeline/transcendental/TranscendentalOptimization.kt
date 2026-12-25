@@ -17,6 +17,7 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -119,6 +120,7 @@ internal fun optimizeTranscendental(
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): TranscendentalOptimizationExecution {
     val plan = request.preparedPlan
     val semantics = request.problem.semantics
@@ -152,6 +154,7 @@ internal fun optimizeTranscendental(
             bnbTuning = bnbTuning,
             localSearchTuning = localSearchTuning,
             backtrackTuning = backtrackTuning,
+            lpEngineTuning = lpEngineTuning,
         ).use { worker ->
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))

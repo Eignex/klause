@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.backtrack.TraversalSlice
 import com.eignex.klause.backtrack.searchWork
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -21,6 +22,7 @@ internal class QuadraticTraversalCursor(
     private val sink: SolveStatsSink,
     private val nativeWork: () -> Long,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
 ) : AutoCloseable {
     private val lifetime = params.cancellation
@@ -42,7 +44,7 @@ internal class QuadraticTraversalCursor(
         params.copy(cancellation = cancelledWhen({
             listOfNotNull(global.deadline(), slice.deadline).minOrNull()
         }) { global() || slice.expired() }),
-        sink, LpSolveContext.Production,
+        sink, LpSolveContext.Production.copy(tuning = lpEngineTuning),
         propagationCancellation = ExecutionControl { global() },
         slice = TraversalSlice(pauses = { !global() }, beforeBranch = {
             slice.charge()

@@ -64,7 +64,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
                 route.request, params, engine, request.cores, invocation.arithmetic, bnbTuning,
-                request.tuning.localSearch, request.tuning.backtrack,
+                request.tuning.localSearch, request.tuning.backtrack, lpEngineTuning,
             )
             SourceExecutionResult(
                 invocation, result.result.sourceAnswer(),
@@ -80,6 +80,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
                 request.cores,
                 callbacks.onQuadraticIncumbent,
                 bnbTuning,
+                lpEngineTuning,
             )
             SourceExecutionResult(invocation, result.result.sourceAnswer(invocation), NativeEvidence.Quadratic(result))
         }

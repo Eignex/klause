@@ -286,7 +286,8 @@ internal class OpenTheoryMinimizer(
 
                 override val accounting: WorkMeter? get() = closingStop.accounting
             }
-            val base = when (val closed = prepared.problem.closeOpenBounds(closingCancellation, sink.lp)) {
+            val closed = prepared.problem.closeOpenBounds(closingCancellation, sink.lp, lpEngineTuning)
+            val base = when (closed) {
                 OpenPresolveResult.Refuted -> {
                     prepared.elapsed = mark.elapsedNow()
                     sink.presolve = prepared.stats

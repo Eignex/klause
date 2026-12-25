@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -32,6 +33,7 @@ internal class NonlinearIntegerPortfolio(
     private val cores: Int,
     private val engine: FiniteEngine = FiniteEngine.MIXED,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     fun execute(): PolynomialTheoryExecution {
         val plan = request.preparedPlan
@@ -56,7 +58,9 @@ internal class NonlinearIntegerPortfolio(
                     maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
                     maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = slot.nodeBudget,
                 )
-                val worker = NonlinearIntegerInvocation(request, controls, strategy.engine, binding, bnbTuning)
+                val worker = NonlinearIntegerInvocation(
+                    request, controls, strategy.engine, binding, bnbTuning, lpEngineTuning,
+                )
                 workers += worker
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
                 worker.worker(strategy, slot)

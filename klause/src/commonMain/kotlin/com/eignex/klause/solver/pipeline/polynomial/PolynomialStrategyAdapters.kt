@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -41,6 +42,7 @@ internal class PolynomialStrategyAdapters(
     private val parallelism: Int,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     fun solve(engine: FiniteEngine): SolveResult = if (usesPortfolio(engine)) {
         portfolio(engine).use { it.solve(cancellation) }
@@ -76,6 +78,7 @@ internal class PolynomialStrategyAdapters(
                 scope.workerCancellation(slot),
                 localSearchTuning,
                 backtrackTuning,
+                lpEngineTuning,
             )
             action(worker)
         }
@@ -137,7 +140,7 @@ internal class PolynomialStrategyAdapters(
                 val controls = workerParams(slot)
                 NonlinearRealWorkerAdapter.Polynomial(
                     model, scope.worker(slot), controls, workerBinding,
-                    scope.workerCancellation(slot), localSearchTuning, backtrackTuning,
+                    scope.workerCancellation(slot), localSearchTuning, backtrackTuning, lpEngineTuning,
                 ).worker(strategy, objective, slot)
             }
         }

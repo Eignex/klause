@@ -138,14 +138,16 @@ internal fun executePolynomialRoute(
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
-            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning, backtrackTuning,
+            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
+            bnbTuning, backtrackTuning, lpEngineTuning,
         )
         affine != null -> OpenTheoryPipeline.optimize(
-            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning, backtrackTuning,
+            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
+            bnbTuning, backtrackTuning, lpEngineTuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
             executePolynomialWithBlocks(
-                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning,
+                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpEngineTuning,
             ),
             source?.stats,
         )

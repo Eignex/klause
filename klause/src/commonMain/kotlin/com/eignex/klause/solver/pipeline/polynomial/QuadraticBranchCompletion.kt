@@ -8,6 +8,7 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
@@ -46,6 +47,7 @@ internal class QuadraticBranchCompletion(
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private val arithmetic = PolynomialArithmetic(native.polynomial, limits)
@@ -88,6 +90,7 @@ internal class QuadraticBranchCompletion(
             native, token(native.polynomial), token(native.numerical),
             { step -> conditionedPointFixings(proposed.bools, step) },
             bnbTuning = bnbTuning,
+            lpEngineTuning = lpEngineTuning,
         ) { result, searched, algebraic ->
             when (result) {
                 is QuadraticRelaxationResult.Minimum -> {

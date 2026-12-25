@@ -25,6 +25,7 @@ import com.eignex.klause.bnb.toOutwardLowerDouble
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -323,12 +324,18 @@ private fun openRefuter(
     graph: SpatialExpressionGraph,
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): SpatialBnbAdapter? =
     SpatialBnbAdapter.open(
         graph = graph,
-        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true, tuning = bnbTuning),
+        config = SpatialBnbConfig(
+            numericalMode = false,
+            satisfactionOnly = true,
+            tuning = bnbTuning,
+            lpEngineTuning = lpEngineTuning,
+        ),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-        solveContext = LpSolveContext.Production,
+        solveContext = LpSolveContext.Production.copy(tuning = lpEngineTuning),
         exactArithmetic = TranscendentalArithmetic(work),
         stop = work,
     )
@@ -339,7 +346,10 @@ internal fun checkExactPolynomialRegionInfeasible(
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-): Boolean = checkExactPolynomialRegionInfeasibleCore(atoms, variables, arithmetic, work, bnbTuning) != null
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+): Boolean = checkExactPolynomialRegionInfeasibleCore(
+    atoms, variables, arithmetic, work, bnbTuning, lpEngineTuning,
+) != null
 
 // Returns a sound subset of input atom indices proving infeasibility, or null when not refuted.
 internal fun checkExactPolynomialRegionInfeasibleCore(
@@ -348,6 +358,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): IntArray? {
     val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         is ExactPolynomialGraphBuild.Infeasible -> return built.coreAtoms ?: IntArray(atoms.size) { it }
@@ -356,7 +367,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     }
     val graph = ready.graph
     val provenance = ready.provenance
-    val adapter = openRefuter(graph, work, bnbTuning) ?: return null
+    val adapter = openRefuter(graph, work, bnbTuning, lpEngineTuning) ?: return null
     return adapter.use {
         val root = exactRootNode()
         when (val synced = it.syncToNode(root, work)) {
@@ -535,6 +546,7 @@ internal fun queryExactPolynomialBounds(
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): PolynomialLpBounds {
     val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         is ExactPolynomialGraphBuild.Infeasible -> {
@@ -546,7 +558,7 @@ internal fun queryExactPolynomialBounds(
     }
     val graph = ready.graph
     val provenance = ready.provenance
-    val adapter = openRefuter(graph, work, bnbTuning) ?: run {
+    val adapter = openRefuter(graph, work, bnbTuning, lpEngineTuning) ?: run {
         if (work()) arithmetic.checkpoint()
         return PolynomialLpBounds()
     }
@@ -619,6 +631,7 @@ internal class ExactPolynomialTighteningCursor(
     private val work: QfNraWork,
     private val maxProbeWork: Long? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : AutoCloseable {
     private var adapter: SpatialBnbAdapter? = null
     private var closed = false
@@ -668,7 +681,7 @@ internal class ExactPolynomialTighteningCursor(
             return@sequence
         }
         yield(null)
-        val opened = openRefuter(graph, work, bnbTuning)
+        val opened = openRefuter(graph, work, bnbTuning, lpEngineTuning)
         if (opened == null) {
             if (work()) arithmetic.checkpoint()
             yield(PolynomialLpBounds())

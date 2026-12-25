@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
@@ -51,6 +52,7 @@ internal class QuadraticSourceRelaxation(
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private var operation: ExecutionControl = ExecutionControl.Never
@@ -107,6 +109,7 @@ internal class QuadraticSourceRelaxation(
             }
         },
         bnbTuning = bnbTuning,
+        lpEngineTuning = lpEngineTuning,
     ) { result, _, _ -> result }
 }
 
@@ -124,6 +127,7 @@ internal fun <R : Any> boundQuadraticCondition(
     numerical: ExecutionControl,
     pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
 ): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
     sequence {
@@ -165,7 +169,10 @@ internal fun <R : Any> boundQuadraticCondition(
             } else {
                 val image = preparePolynomialObjectiveImage(
                     formula, objective, boolCount, numericCount,
-                    QfNraParams(polynomial, polynomialLimits = limits, bnbTuning = bnbTuning), condition,
+                    QfNraParams(
+                        polynomial, polynomialLimits = limits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+                    ),
+                    condition,
                 )
                 val outcome = resumeOwned(image, own)
                 native.observe(outcome.stats)
