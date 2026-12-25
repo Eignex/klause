@@ -43,8 +43,6 @@ internal class SelectorPortfolio(
 
     val current: Arm get() = arms[currentArm]
 
-    val currentArmIndex: Int get() = currentArm
-
     val variableSelector: VariableSelector = object : VariableSelector {
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
