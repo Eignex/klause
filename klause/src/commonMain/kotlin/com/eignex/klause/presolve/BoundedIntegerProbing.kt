@@ -25,7 +25,7 @@ internal object BoundedIntegerProbing {
             return base
         }
         val budget = cancellation.presolveBudget() ?: return base
-        val token = cancellation or budget.slice(minOf(tuning.integerProbeMaxWork, budget.remaining() / 8))
+        val token = cancellation or budget.slice(budget.remaining() / tuning.integerProbeBudgetDivisor)
         if (token()) return base
         if (!budget.admitsRootConstruction(problem, token)) {
             token.interruptPresolveInvocation()

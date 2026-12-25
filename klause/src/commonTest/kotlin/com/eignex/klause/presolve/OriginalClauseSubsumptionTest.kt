@@ -36,11 +36,11 @@ class OriginalClauseSubsumptionTest {
     private fun simplify(
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
-        limits: OriginalClauseSubsumption.Limits = OriginalClauseSubsumption.Limits(),
+        state: ClauseSubsumptionState = ClauseSubsumptionState(),
     ): SimplifyRun {
         val matrix = PresolveMatrixCodec.load(problem, control = control, foldSingleVar = false)
             ?: return SimplifyRun(problem, changed = false, infeasible = false, interrupted = true)
-        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, matrix.newCursor(), control, limits)
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, matrix.newCursor(), control, state)
         if (result.infeasible || matrix.infeasible) {
             return SimplifyRun(problem, changed = result.changed, infeasible = true, interrupted = result.interrupted)
         }
@@ -118,10 +118,21 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `clauses outside the width envelope should remain untouched`() {
-        val problem = Problem(9, 0, emptyArray(), listOf(clause(0, 2), Clause(IntArray(9) { 2 * it })))
+    fun `wide clauses beyond eight literals should be subsumed and self-subsumed when funded`() {
+        val subsumedProblem = Problem(10, 0, emptyArray(), listOf(clause(0, 2), Clause(IntArray(10) { 2 * it })))
+        val subsumedRun = simplify(subsumedProblem)
+        assertTrue(subsumedRun.changed)
+        assertEquals(1, subsumedRun.problem.factors.size)
 
-        assertFalse(simplify(problem).changed)
+        val premise = Clause(IntArray(9) { 2 * it })
+        val target = Clause(intArrayOf(1) + IntArray(9) { 2 * (it + 1) })
+        val strengthenProblem = Problem(10, 0, emptyArray(), listOf(premise, target))
+        val strengthenRun = simplify(strengthenProblem)
+        assertTrue(strengthenRun.changed)
+        val reducedTarget = strengthenRun.problem.factors.filterIsInstance<Clause>().single {
+            it.literals.size == 9 && 1 !in it.literals && 18 in it.literals
+        }
+        assertEquals((1..9).map { 2 * it }.toSet(), reducedTarget.literals.toSet())
     }
 
     @Test
@@ -150,19 +161,29 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `dense unsuccessful scans should obey the candidate cap`() {
-        val problem = Problem(66, 0, emptyArray(), List(64) { clause(0, 2 * (it + 1), 2 * (it + 2)) })
-        val budget = PresolveBudget(Long.MAX_VALUE)
+    fun `interrupted subsumption should resume across slices instead of restarting from index zero`() {
+        val filler = List(64) { clause(0, 2 * (it + 1), 2 * (it + 2)) }
+        val trailing = listOf(clause(2 * 66, 2 * 67), clause(2 * 66, 2 * 67, 2 * 68))
+        val problem = Problem(69, 0, emptyArray(), filler + trailing)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
 
-        val run = simplify(
-            problem,
-            budget.orSpent(ExecutionControl.Never),
-            OriginalClauseSubsumption.Limits(candidates = 32),
+        val firstBudget = PresolveBudget(320L)
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), state,
         )
+        assertFalse(first.changed)
+        assertTrue(first.interrupted)
+        assertTrue(matrix.isLive(filler.size + 1))
 
-        assertFalse(run.changed)
-        assertTrue(run.interrupted)
-        assertTrue(budget.spent() in 1L..1000L)
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix, cursor, secondBudget.orSpent(ExecutionControl.Never), state,
+        )
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertFalse(matrix.isLive(filler.size + 1))
     }
 
     @Test

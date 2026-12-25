@@ -152,7 +152,7 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `resolvent width should be capped even when literal volume shrinks`() {
+    fun `wide resolvents beyond 64 literals should be eliminated when funded and volume shrinks`() {
         for (width in listOf(64, 65)) {
             val clauses = listOf(
                 Clause(intArrayOf(pos(0)) + (1..32).map(::pos)),
@@ -163,13 +163,11 @@ class BoundedVariableEliminationTest {
 
             val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..width).toSet())
 
-            assertEquals(width > 64, !result.changed)
-            if (width == 64) {
-                assertFalse(matrix.isLive(0))
-                assertFalse(matrix.isLive(1))
-                val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-                assertEquals(64, (reduced.factors.single() as Clause).literals.size)
-            }
+            assertTrue(result.changed)
+            assertFalse(matrix.isLive(0))
+            assertFalse(matrix.isLive(1))
+            val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+            assertEquals(width, (reduced.factors.single() as Clause).literals.size)
         }
     }
 
@@ -202,18 +200,28 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `resolution work should be capped despite duplicate resolvents and a bounded pair count`() {
+    fun `high product pivots should eliminate when funded and stop cleanly under tight budget`() {
         val positive = Clause(intArrayOf(pos(0)) + (1..32).map(::pos))
         val negative = Clause(intArrayOf(neg(0)) + (33..64).map(::pos))
         val problem = Problem(65, 0, emptyArray(), List(32) { positive } + List(32) { negative })
-        val matrix = unseededMatrix(problem)
-        var charged = 0L
-        val meter = ExecutionControl(accounting = WorkMeter { charged += it })
 
-        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..64).toSet(), meter)
+        val tightMatrix = unseededMatrix(problem)
+        val tightBudget = PresolveBudget(5_000L)
+        val stopped = BoundedVariableElimination.eliminateOnMatrix(
+            tightMatrix, tightMatrix.newCursor(), (1..64).toSet(), tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(stopped.changed)
+        assertTrue(stopped.interrupted)
 
-        assertFalse(result.changed)
-        assertTrue(charged >= 655_360L)
+        val fundedMatrix = unseededMatrix(problem)
+        val funded = BoundedVariableElimination.eliminateOnMatrix(
+            fundedMatrix, fundedMatrix.newCursor(), (1..64).toSet(),
+        )
+        assertTrue(funded.changed)
+        assertFalse(funded.interrupted)
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(fundedMatrix))
+        assertEquals(1, reduced.factors.size)
+        assertEquals(64, (reduced.factors.single() as Clause).literals.size)
     }
 
     @Test

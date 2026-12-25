@@ -127,28 +127,43 @@ internal fun domainSeed(d: IntDomain): RefineKey {
 internal fun objectiveSeed(space: Long, v: Int): RefineKey =
     RefineKey(longArrayOf(space, SEED_OBJECTIVE, v.toLong()))
 
-internal class SymmetryIncidence(val problem: Problem) {
-    val ints = Array(problem.numIntVars) { IntArrayList() }
-    val bools = Array(problem.numBoolVars) { IntArrayList() }
-    val arcs: Int
-
-    // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
-    val intVisits = LongArray(problem.numIntVars)
-    val boolVisits = LongArray(problem.numBoolVars)
-
-    init {
-        problem.factors.forEachIndexed { fi, factor ->
-            val weight = factor.structuralKeyWeight.toLong()
-            for (v in factor.intVars.distinct()) {
-                ints[v].add(fi)
-                intVisits[v] += weight
+internal class SymmetryIncidence private constructor(
+    val problem: Problem,
+    val ints: Array<IntArrayList>,
+    val bools: Array<IntArrayList>,
+    val intVisits: LongArray,
+    val boolVisits: LongArray,
+    val arcs: Int,
+) {
+    companion object {
+        fun build(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): SymmetryIncidence? {
+            val ints = Array(problem.numIntVars) { IntArrayList() }
+            val bools = Array(problem.numBoolVars) { IntArrayList() }
+            // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
+            val intVisits = LongArray(problem.numIntVars)
+            val boolVisits = LongArray(problem.numBoolVars)
+            var arcs = 0
+            for (fi in problem.factors.indices) {
+                if ((fi and 63) == 0 && cancellation()) return null
+                val factor = problem.factors[fi]
+                val weight = factor.structuralKeyWeight.toLong()
+                var factorArcs = 0L
+                for (v in factor.intVars.distinct()) {
+                    ints[v].add(fi)
+                    intVisits[v] += weight
+                    factorArcs++
+                }
+                for (v in factor.boolVars.distinct()) {
+                    bools[v].add(fi)
+                    boolVisits[v] += weight
+                    factorArcs++
+                }
+                arcs += factorArcs.toInt()
+                cancellation.charge(1L + factorArcs)
             }
-            for (v in factor.boolVars.distinct()) {
-                bools[v].add(fi)
-                boolVisits[v] += weight
-            }
+            if (cancellation()) return null
+            return SymmetryIncidence(problem, ints, bools, intVisits, boolVisits, arcs)
         }
-        arcs = ints.sumOf { it.size } + bools.sumOf { it.size }
     }
 }
 
@@ -160,9 +175,8 @@ internal fun equitablePartition(
     problem: Problem,
     seedInt: Array<RefineKey>,
     seedBool: Array<RefineKey>,
-    budget: IntArray? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    incidence: SymmetryIncidence = SymmetryIncidence(problem),
+    incidence: SymmetryIncidence = checkNotNull(SymmetryIncidence.build(problem)),
     keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
 ): Pair<IntArray, IntArray> {
     require(incidence.problem === problem)
@@ -178,12 +192,8 @@ internal fun equitablePartition(
     // The remap reads these arrays, so loading a round's colours into them re-aims it in place.
     val mapping = VarRemap.borrowed(boolMap, intMap)
     repeat(nInt + nBool + 1) {
-        // Callers treat a spent budget as a stop, so the partial colouring returned here is never mistaken
-        // for a discrete one.
-        if ((budget != null && budget[0] <= 0) || cancellation()) return intColour to boolColour
-        // A discrete partition is already equitable; the search budget still pays the round that confirms it.
+        if (cancellation()) return intColour to boolColour
         if (numColours == nInt + nBool) {
-            if (budget != null) budget[0] -= incidence.arcs + nInt + nBool
             cancellation.charge(nInt.toLong() + nBool)
             return intColour to boolColour
         }
@@ -192,31 +202,32 @@ internal fun equitablePartition(
         val cellSize = IntArray(numColours)
         for (c in intColour) cellSize[c]++
         for (c in boolColour) cellSize[c]++
-        var visits = 0L
-        val sigInt = Array(nInt) { v ->
+        val sigInt = arrayOfNulls<RefineKey>(nInt)
+        for (v in 0 until nInt) {
             val colour = intColour[v]
             if (cellSize[colour] == 1) {
-                settledSignature(SPACE_INT, colour)
+                sigInt[v] = settledSignature(SPACE_INT, colour)
+                cancellation.charge(1L)
             } else {
-                visits += incidence.intVisits[v]
-                portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, colour)
+                cancellation.charge(1L + keyWorkWeight * incidence.intVisits[v])
+                if (cancellation()) return intColour to boolColour
+                sigInt[v] = portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, colour)
             }
         }
-        val sigBool = Array(nBool) { v ->
+        val sigBool = arrayOfNulls<RefineKey>(nBool)
+        for (v in 0 until nBool) {
             val colour = boolColour[v]
             if (cellSize[colour] == 1) {
-                settledSignature(SPACE_BOOL, colour)
+                sigBool[v] = settledSignature(SPACE_BOOL, colour)
+                cancellation.charge(1L)
             } else {
-                visits += incidence.boolVisits[v]
-                portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, colour)
+                cancellation.charge(1L + keyWorkWeight * incidence.boolVisits[v])
+                if (cancellation()) return intColour to boolColour
+                sigBool[v] = portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, colour)
             }
         }
-        // The search budget counts whole rounds over every arc and variable, so it stops the generator search at
-        // the same round whichever colours have settled. The phase meter takes the rehashing actually done,
-        // which grows with factor arity rather than arc count.
-        if (budget != null) budget[0] -= incidence.arcs + nInt + nBool
-        cancellation.charge(keyWorkWeight * visits + nInt + nBool)
-        val next = assignColours(sigInt, sigBool, intColour, boolColour)
+        if (cancellation()) return intColour to boolColour
+        val next = assignColours(Array(nInt) { sigInt[it]!! }, Array(nBool) { sigBool[it]!! }, intColour, boolColour)
         if (next == numColours) return intColour to boolColour
         numColours = next
     }

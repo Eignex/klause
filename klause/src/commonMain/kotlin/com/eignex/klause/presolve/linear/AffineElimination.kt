@@ -24,7 +24,6 @@ internal class AffineMatrixOptions(
     val objective: LinearObjective? = null,
     val isFinite: Boolean = false,
     val capWide: Boolean = false,
-    val maxFactors: Int? = null,
 )
 
 internal object AffineSingletons {
@@ -39,13 +38,8 @@ internal object AffineSingletons {
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         val tuning = matrix.tuning
-        val maxFactors = options.maxFactors ?: tuning.affineDefaultMaxFactors
         val columns = matrix.columns
         if (matrix.numIntVars == 0) {
-            matrix.syncCursor(cursor)
-            return MatrixPassResult.UNCHANGED
-        }
-        if (matrix.liveSlotCount > maxFactors) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
@@ -104,7 +98,6 @@ internal object AffineSingletons {
             val subs = ArrayList<AffineSub>()
             val pivots = PivotScan(state, eliminated, objVars, options.capWide, pivotable, scan)
             val queue = AffinePivotQueue(pivots)
-            var fillIn = 0L
             while (!scan.poll() && !matrix.infeasible) {
                 val cand = queue.next() ?: break
                 if (domainBoundsOverflow(columns, cand)) {
@@ -127,7 +120,6 @@ internal object AffineSingletons {
                 }
                 val foldCost = state.degreeOf(cand.x).toLong() * cand.termVars.size
                 scan.charge(tuning.affineWorkWeight * (1L + foldCost))
-                fillIn += foldCost
                 if (cand.isAlias) state.alias(cand, scan) else state.fold(cand, scan)
                 replacement?.invoke()
                 if (partnerDomain != null && !matrix.infeasible) {
@@ -135,7 +127,6 @@ internal object AffineSingletons {
                 }
                 eliminated[cand.x] = true
                 subs.add(AffineSub(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs))
-                if (fillIn > tuning.affineFillInBudget) break
             }
 
             // Residue-class doubletons: finite mode only, because partner domain holes cannot be represented

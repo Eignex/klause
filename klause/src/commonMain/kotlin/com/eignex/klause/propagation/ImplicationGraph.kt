@@ -19,17 +19,23 @@ internal fun Problem.propagatedImplicationGraph(
     return Array(adjacency.size) { adjacency[it]?.toIntArray() ?: emptyIntArray() }
 }
 
+// Returns -1 when all candidates completed, or the next uncompleted Boolean variable id on cancellation.
 internal fun Problem.forEachPropagatedImplication(
-    maxCandidates: Int,
+    maxCandidates: Int = Int.MAX_VALUE,
     cancellation: ExecutionControl,
+    startVar: Int = 0,
+    wrap: Boolean = true,
     addEdge: (Int, Int) -> Unit,
-) {
-    sweepBooleanProbes(freeBooleanProbeCandidates(maxCandidates, cancellation), cancellation, { variable, positive ->
+): Int {
+    val candidates = freeBooleanProbeCandidates(maxCandidates, cancellation, startVar, wrap)
+    if (cancellation()) return startVar.coerceIn(0, numBoolVars)
+    val completed = sweepBooleanProbes(candidates, cancellation, { variable, positive ->
         positive.recordImplications(variable, value = true, cancellation, addEdge)
         true
     }) { variable, _, negative ->
         negative.recordImplications(variable, value = false, cancellation, addEdge)
     }
+    return if (completed < candidates.size) candidates[completed] else if (cancellation()) numBoolVars else -1
 }
 
 private fun PropagationResult.recordImplications(

@@ -71,12 +71,12 @@ class MatrixBooleanPassesTest {
         OriginalClauseSubsumption.simplifyOnMatrix(matrix, subsumeCursor, token)
         AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token)
         ImplicationGraph.reduceOnMatrix(
-            matrix, implCursor, isFinite = false, maxCandidates = 64, protectedBools, control = token,
+            matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
         )
         BoundedVariableElimination.eliminateOnMatrix(matrix, bveCursor, protectedBools, token)
         BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token)
-        Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, maxCandidates = 64, control = token)
-        Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, maxCandidates = 64, control = token)
+        Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
+        Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, control = token)
         SymmetryBreaking.breakOnMatrix(
             matrix, symCursor, isFinite = true, objectiveIntVars = protectedInts, objectiveBoolVars = protectedBools,
             control = token,
@@ -100,7 +100,7 @@ class MatrixBooleanPassesTest {
         assertZeroWork("amo-2") { AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token) }
         assertZeroWork("impl-2") {
             ImplicationGraph.reduceOnMatrix(
-                matrix, implCursor, isFinite = false, maxCandidates = 64, protectedBools, control = token,
+                matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
             )
         }
         assertZeroWork("bve-2") {
@@ -108,10 +108,10 @@ class MatrixBooleanPassesTest {
         }
         assertZeroWork("bce-2") { BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token) }
         assertZeroWork("probe-open-2") {
-            Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, maxCandidates = 64, control = token)
+            Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
         }
         assertZeroWork("probe-2") {
-            Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, maxCandidates = 64, control = token)
+            Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, control = token)
         }
         assertZeroWork("sym-2") {
             SymmetryBreaking.breakOnMatrix(
@@ -214,7 +214,7 @@ class MatrixBooleanPassesTest {
 
         assertTrue(ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor()).changed)
         assertTrue(
-            ImplicationGraph.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = false, maxCandidates = 64).changed,
+            ImplicationGraph.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = false).changed,
         )
         assertTrue(BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor()).changed)
         BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor())
@@ -291,7 +291,7 @@ class MatrixBooleanPassesTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val exactMatrix = assertNotNull(PresolveMatrixCodec.load(exactProblem, foldSingleVar = false))
-        val exactRes = Probing.probeIntervalOnMatrix(exactMatrix, exactMatrix.newCursor(), maxCandidates = 64)
+        val exactRes = Probing.probeIntervalOnMatrix(exactMatrix, exactMatrix.newCursor())
 
         assertTrue(exactRes.changed)
         assertFalse(exactRes.infeasible)
@@ -310,7 +310,7 @@ class MatrixBooleanPassesTest {
             semantics = mpsSemantics.resolve(),
         )
         val numMatrix = assertNotNull(PresolveMatrixCodec.load(numProblem, foldSingleVar = false))
-        val numRes = Probing.probeIntervalOnMatrix(numMatrix, numMatrix.newCursor(), maxCandidates = 64)
+        val numRes = Probing.probeIntervalOnMatrix(numMatrix, numMatrix.newCursor())
 
         assertTrue(numRes.changed)
         assertFalse(numRes.infeasible)

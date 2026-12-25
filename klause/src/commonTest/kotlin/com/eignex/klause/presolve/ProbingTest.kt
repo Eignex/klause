@@ -17,26 +17,24 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ProbingTest {
-    private val cap = 1024
-
     private fun probed(problem: Problem): Problem =
         Presolver.run(problem.bake(), PresolveConfig.parse("off,+probe").withEffort(maxRounds = 1)).problem
 
     private fun probeSource(
         problem: Problem,
-        maxCandidates: Int = cap,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: ProbeResumeState = ProbeResumeState(),
     ): Pair<PresolveMatrix, MatrixPassResult> {
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), maxCandidates, control)
+        val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control, resume)
         return matrix to result
     }
 
-    private fun assertStopsWithinStride(problem: Problem, maxCandidates: Int, vararg allowances: Long) {
+    private fun assertStopsWithinStride(problem: Problem, vararg allowances: Long) {
         for (allowance in allowances) {
             val budget = PresolveBudget(allowance)
 
-            val (_, result) = probeSource(problem, maxCandidates, budget.orSpent(ExecutionControl.Never))
+            val (_, result) = probeSource(problem, budget.orSpent(ExecutionControl.Never))
 
             assertFalse(result.changed, "allowance=$allowance")
             assertFalse(result.infeasible)
@@ -102,7 +100,7 @@ class ProbingTest {
     }
 
     @Test
-    fun `unused columns should not consume the candidate cap`() {
+    fun `unused columns should not block probing of later failed literals`() {
         val problem = boolProblem(
             3,
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
@@ -111,7 +109,7 @@ class ProbingTest {
         assertTrue(Lit.make(1, false) in unitLiterals(probed(problem)))
         val baked = problem.bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
-        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, 1, ExecutionControl.Never)
+        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, ExecutionControl.Never)
         assertEquals(setOf(Lit.make(1, false)), pinnedUnits(matrix))
     }
 
@@ -211,7 +209,7 @@ class ProbingTest {
     }
 
     @Test
-    fun `root fixed columns should not consume the candidate cap or emit redundant units`() {
+    fun `root fixed columns should not emit redundant units`() {
         val problem = boolProblem(
             4,
             Clause(intArrayOf(Lit.make(0, true))),
@@ -221,7 +219,7 @@ class ProbingTest {
         ).bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
-        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, 1, ExecutionControl.Never)
+        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, ExecutionControl.Never)
 
         assertEquals(setOf(Lit.make(2, true)), pinnedUnits(matrix))
     }
@@ -233,7 +231,7 @@ class ProbingTest {
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         val result = Probing.probeFiniteOnMatrix(
-            matrix, matrix.newCursor(), problem, 4, budget.orSpent(ExecutionControl.Never),
+            matrix, matrix.newCursor(), problem, budget.orSpent(ExecutionControl.Never),
         )
 
         assertFalse(result.changed)
@@ -241,16 +239,59 @@ class ProbingTest {
     }
 
     @Test
-    fun `the candidate cap should stop before a later live failed literal`() {
-        val problem = boolProblem(
-            4,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
-        ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+    fun `source probing should reach failed literals beyond 2048 free booleans`() {
+        val target = 2060
+        val clauses = listOf(
+            Clause(IntArray(target) { Lit.make(it, true) }),
+            Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, true))),
+            Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, false))),
+        )
+        val problem = Problem(target + 2, 0, emptyArray(), clauses)
 
-        assertFalse(Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, 1, ExecutionControl.Never).changed)
+        val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val sourceRes = Probing.probeIntervalOnMatrix(sourceMatrix, sourceMatrix.newCursor())
+        assertTrue(sourceRes.changed)
+        assertTrue(Lit.make(target, false) in pinnedUnits(sourceMatrix))
+    }
+
+    @Test
+    fun `finite probing should reach failed literals beyond 2048 free booleans`() {
+        val target = 2060
+        val clauses = listOf(
+            Clause(IntArray(target) { Lit.make(it, true) }),
+            Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, true))),
+            Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, false))),
+        )
+        val baked = Problem(target + 2, 0, emptyArray(), clauses).bake()
+        val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val finiteRes = Probing.probeFiniteOnMatrix(finiteMatrix, finiteMatrix.newCursor(), baked)
+        assertTrue(finiteRes.changed)
+        assertTrue(Lit.make(target, false) in pinnedUnits(finiteMatrix))
+    }
+
+    @Test
+    fun `interrupted probing should resume at the next unprobed boolean`() {
+        val clauses = (0 until 20 step 2).map { v ->
+            Clause(intArrayOf(Lit.make(v, true), Lit.make(v + 1, true)))
+        } + listOf(
+            Clause(intArrayOf(Lit.make(20, false), Lit.make(21, true))),
+            Clause(intArrayOf(Lit.make(20, false), Lit.make(21, false))),
+        )
+        val problem = Problem(22, 0, emptyArray(), clauses)
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val firstBudget = PresolveBudget(3500L)
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
+        assertTrue(first.interrupted)
+        assertFalse(Lit.make(20, false) in pinnedUnits(matrix))
+
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never), resume)
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertTrue(Lit.make(20, false) in pinnedUnits(matrix))
     }
 
     @Test
@@ -260,7 +301,7 @@ class ProbingTest {
             List(8) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
         )
 
-        assertStopsWithinStride(problem, cap, 1L, 81L, 201L, 331L, 451L, 581L, 721L)
+        assertStopsWithinStride(problem, 1L, 81L, 201L, 331L, 451L, 581L, 721L)
     }
 
     @Test
@@ -272,7 +313,7 @@ class ProbingTest {
         )
         val budget = PresolveBudget(170L)
 
-        val (matrix, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
+        val (matrix, result) = probeSource(problem, budget.orSpent(ExecutionControl.Never))
 
         assertTrue(result.changed)
         assertFalse(result.infeasible)
@@ -291,7 +332,7 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
         )
 
-        assertStopsWithinStride(problem, 1, 451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)
+        assertStopsWithinStride(problem, 451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)
     }
 
     @Test
@@ -311,7 +352,7 @@ class ProbingTest {
             override val accounting: WorkMeter get() = meter
         }
 
-        val (_, result) = probeSource(problem, cap, token)
+        val (_, result) = probeSource(problem, token)
 
         assertFalse(result.changed)
         assertFalse(result.infeasible)
@@ -329,7 +370,7 @@ class ProbingTest {
         var polls = 0
         val token = ExecutionControl { ++polls == 3 }
 
-        val (_, result) = probeSource(problem, cap, token)
+        val (_, result) = probeSource(problem, token)
 
         assertEquals(3, polls)
         assertFalse(result.changed)
@@ -344,7 +385,7 @@ class ProbingTest {
             listOf(Linear(IntArray(16) { 1 }, IntArray(16) { it }, LinearOp.LE, 16)),
         )
 
-        assertStopsWithinStride(problem, cap, 181L, 701L, 851L)
+        assertStopsWithinStride(problem, 181L, 701L, 851L)
     }
 
     @Test
@@ -354,6 +395,6 @@ class ProbingTest {
             List(128) { Clause(intArrayOf(Lit.make(0, false), Lit.make(it + 1, true))) },
         )
 
-        assertStopsWithinStride(problem, 1, 21801L, 22441L, 23081L)
+        assertStopsWithinStride(problem, 21801L, 22441L, 23081L)
     }
 }

@@ -267,4 +267,27 @@ class XorUnitsTest {
 
         assertFalse(res.infeasible)
     }
+
+    @Test
+    fun `xor elimination beyond old four-million work cap should refute when funded and stop on tight budget`() {
+        val n = 650
+        val xors = (0 until n - 1).map { i ->
+            Xor(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true)), 0)
+        } + listOf(
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(n - 1, true)), 1),
+        )
+        val problem = Problem(n, 0, emptyArray(), xors)
+
+        val fundedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val funded = XorUnits.deriveOnMatrix(fundedMatrix, fundedMatrix.newCursor())
+        assertTrue(funded.infeasible)
+
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tight = PresolveBudget(5_000L)
+        val interrupted = XorUnits.deriveOnMatrix(
+            tightMatrix, tightMatrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(interrupted.interrupted)
+        assertFalse(interrupted.infeasible)
+    }
 }

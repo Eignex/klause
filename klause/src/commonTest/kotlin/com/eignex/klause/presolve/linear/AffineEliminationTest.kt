@@ -349,4 +349,27 @@ class AffineEliminationTest {
 
         assertTrue(res.passesFired.isEmpty())
     }
+
+    @Test
+    fun `affine elimination should fold beyond old fill-in cap when funded by presolve budget`() {
+        // 500 independent 3-variable equalities each with 2 target readers yield > 2000 nonzeros of fill-in.
+        val blocks = 450
+        val n = blocks * 4
+        val factors = ArrayList<Factor>(blocks * 3)
+        for (b in 0 until blocks) {
+            val base = b * 4
+            factors.add(
+                Linear(intArrayOf(1, -1, -1, -1), intArrayOf(base, base + 1, base + 2, base + 3), LinearOp.EQ, 0),
+            )
+            factors.add(Linear(intArrayOf(1, 1), intArrayOf(base, base + 1), LinearOp.LE, 5))
+            factors.add(Linear(intArrayOf(1, 1), intArrayOf(base, base + 2), LinearOp.LE, 5))
+            factors.add(Linear(intArrayOf(1, 1), intArrayOf(base, base + 3), LinearOp.LE, 5))
+        }
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 4) }, factors)
+
+        val res = Presolver.runSource(problem, affineOnce)
+
+        assertTrue(res.passesFired.isNotEmpty())
+        assertTrue(res.problem.factors.none { it is Linear && it.op == LinearOp.EQ })
+    }
 }

@@ -34,16 +34,50 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
+// Resumable Boolean candidate offset carried across interrupted probing rounds on one PresolveMatrix.
+internal class ProbeResumeState {
+    var nextBoolVar: Int = 0
+    var slotLogAtStop: Int = -1
+    var boolLogAtStop: Int = -1
+    var intLogAtStop: Int = -1
+    var realLogAtStop: Int = -1
+
+    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
+        slotLogAtStop == matrix.changeLog.slotLogSize &&
+            boolLogAtStop == matrix.changeLog.boolColLogSize &&
+            intLogAtStop == matrix.changeLog.intColLogSize &&
+            realLogAtStop == matrix.changeLog.realColLogSize
+
+    fun recordStop(matrix: PresolveMatrix, nextVar: Int) {
+        nextBoolVar = if (matrix.numBoolVars > 0) nextVar.coerceIn(0, matrix.numBoolVars) else 0
+        slotLogAtStop = matrix.changeLog.slotLogSize
+        boolLogAtStop = matrix.changeLog.boolColLogSize
+        intLogAtStop = matrix.changeLog.intColLogSize
+        realLogAtStop = matrix.changeLog.realColLogSize
+    }
+
+    fun clear() {
+        nextBoolVar = 0
+        slotLogAtStop = -1
+        boolLogAtStop = -1
+        intLogAtStop = -1
+        realLogAtStop = -1
+    }
+}
+
 internal object Probing {
 
     // The result when there is nothing to probe or no budget to do it with, null when probing should run.
     private fun withoutProbing(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
+        resume: ProbeResumeState,
         control: ExecutionControl,
     ): MatrixPassResult? {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
+        if (resume.nextBoolVar == 0 &&
+            matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
+        ) {
             return MatrixPassResult.UNCHANGED
         }
         return if (control()) MatrixPassResult.INTERRUPTED else null
@@ -54,26 +88,45 @@ internal object Probing {
     fun probeIntervalOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
-        maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: ProbeResumeState = ProbeResumeState(),
     ): MatrixPassResult {
-        withoutProbing(matrix, cursor, control)?.let { return it }
+        withoutProbing(matrix, cursor, resume, control)?.let { return it }
         val probe = MatrixIntervalProbe(matrix, control)
         if (!probe.hasRows) {
-            if (!probe.stopped) matrix.syncCursor(cursor)
+            if (!probe.stopped) {
+                resume.clear()
+                matrix.syncCursor(cursor)
+            }
             return MatrixPassResult(changed = false, interrupted = probe.stopped)
         }
-        if (!probe.propagateRoot() || !probe.probeAll(maxCandidates)) {
+        if (!probe.propagateRoot()) {
             matrix.markInfeasible()
+            resume.clear()
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.REFUTED
+        }
+        val startVar = resume.nextBoolVar.coerceIn(0, matrix.numBoolVars)
+        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix)
+        val nextVar = probe.probeAll(startVar, wrap)
+        if (nextVar < 0) {
+            matrix.markInfeasible()
+            resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.REFUTED
         }
         val changed = probe.commitToMatrix(matrix, control)
-        if (!probe.stopped && !control()) matrix.syncCursor(cursor)
+        val interrupted = probe.stopped || control()
+        if (!interrupted) {
+            resume.clear()
+            matrix.syncCursor(cursor)
+        } else {
+            resume.recordStop(matrix, if (nextVar >= matrix.numBoolVars) 0 else nextVar)
+        }
         return MatrixPassResult(
             changed = changed,
             infeasible = matrix.infeasible,
-            interrupted = probe.stopped || control(),
+            interrupted = interrupted,
         )
     }
 
@@ -84,21 +137,24 @@ internal object Probing {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         problem: BakedProblem,
-        maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: ProbeResumeState = ProbeResumeState(),
+        realResume: ProbeResumeState = ProbeResumeState(),
     ): MatrixPassResult {
-        withoutProbing(matrix, cursor, control)?.let { return it }
+        withoutProbing(matrix, cursor, resume, control)?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
-            return probeIntervalOnMatrix(matrix, cursor, maxCandidates, control)
+            return probeIntervalOnMatrix(matrix, cursor, control, resume)
         }
 
         var changed = false
+        var stoppedNextVar: Int? = null
         val budget = control.presolveBudget()
         if (hasLiveUnfixedBool(matrix) && !control()) {
             val probeProblem = when (val view = buildLocalProbeProblem(problem, matrix, control)) {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> {
+                    resume.clear()
                     matrix.syncCursor(cursor)
                     return MatrixPassResult.REFUTED
                 }
@@ -106,8 +162,13 @@ internal object Probing {
                     return MatrixPassResult.INTERRUPTED
                 }
             }
-            val candidates = probeProblem.freeBooleanProbeCandidates(maxCandidates, control)
-            if (candidates.isNotEmpty() && !control()) {
+            val startVar = resume.nextBoolVar.coerceIn(0, matrix.numBoolVars)
+            val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix)
+            val candidates = probeProblem.freeBooleanProbeCandidates(
+                cancellation = control, startVar = startVar, wrap = wrap,
+            )
+            if (control()) return MatrixPassResult.INTERRUPTED
+            if (candidates.isNotEmpty()) {
                 val admitted = budget == null || budget.admitsRootConstruction(probeProblem, control)
                 if (!admitted) {
                     budget.activeInvocation?.interrupted = true
@@ -115,7 +176,7 @@ internal object Probing {
                 }
                 val domains = probeProblem.rootIntDomains()
                 var domainsChanged = false
-                probeProblem.sweepBooleanProbes(candidates, control, { v, tryTrue ->
+                val completed = probeProblem.sweepBooleanProbes(candidates, control, { v, tryTrue ->
                     val failed = tryTrue is PropagationResult.Unsat
                     if (failed) {
                         if (matrix.pinBool(v, false, control)) changed = true
@@ -133,7 +194,11 @@ internal object Probing {
                         ) || domainsChanged
                     }
                 }
+                if (completed < candidates.size) {
+                    stoppedNextVar = candidates[completed]
+                }
                 if (matrix.infeasible) {
+                    resume.clear()
                     matrix.syncCursor(cursor)
                     return MatrixPassResult.REFUTED
                 }
@@ -141,6 +206,7 @@ internal object Probing {
                     for (v in domains.indices) {
                         if (matrix.restrictIntDomain(v, domains[v], control)) changed = true
                         if (matrix.infeasible) {
+                            resume.clear()
                             matrix.syncCursor(cursor)
                             return MatrixPassResult.REFUTED
                         }
@@ -148,17 +214,24 @@ internal object Probing {
                 }
             }
         }
-        if (matrix.numRealVars > 0 && !matrix.infeasible && !control()) {
-            val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), maxCandidates, control)
+        if (stoppedNextVar == null && matrix.numRealVars > 0 && !matrix.infeasible && !control()) {
+            val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), control, realResume)
             if (realRes.infeasible) {
+                resume.clear()
+                realResume.clear()
                 matrix.syncCursor(cursor)
                 return MatrixPassResult.REFUTED
             }
             if (realRes.changed) changed = true
             if (realRes.interrupted) return MatrixPassResult(changed = changed, interrupted = true)
         }
-        val interrupted = control()
-        if (!interrupted) matrix.syncCursor(cursor)
+        val interrupted = stoppedNextVar != null || control()
+        if (!interrupted) {
+            resume.clear()
+            matrix.syncCursor(cursor)
+        } else {
+            resume.recordStop(matrix, stoppedNextVar ?: resume.nextBoolVar)
+        }
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
@@ -912,14 +985,15 @@ private class MatrixIntervalProbe(
     private fun propagate(): Boolean {
         var visits = 0L
         val cap = probeSourceVisitsPerRow * (1L + entryKind.size)
-        while (!crossed && !stopped && queue.isNotEmpty()) {
+        var fixpointCapped = false
+        while (!crossed && !stopped && !fixpointCapped && queue.isNotEmpty()) {
             val col = queue.removeFirst()
             queued[col] = false
             for (k in incidenceStart[col] until incidenceStart[col + 1]) {
                 if (!visit()) break
                 visits++
                 if (visits > cap) {
-                    stopped = true
+                    fixpointCapped = true
                     break
                 }
                 process(incidence[k])
@@ -955,19 +1029,35 @@ private class MatrixIntervalProbe(
     private val pendingReal = IntArrayList()
     private val pendingRealValue = ArrayList<Double>()
 
-    fun probeAll(maxCandidates: Int): Boolean {
-        if (checkStop()) return true
-        var probed = 0
-        var b = 0
-        while (b < numBools && probed < maxCandidates && !stopped) {
-            if (checkStop() || !visit()) break
-            val col = numInts + b++
-            if (fixed(col) || incidenceStart[col] == incidenceStart[col + 1]) continue
-            probed++
-            if (!probe(col)) return false
-            checkStop()
+    // Returns -1 on refutation, `numBools` when all candidates complete, or the next unprobed variable index on stop.
+    fun probeAll(startVar: Int, wrap: Boolean): Int {
+        if (checkStop()) return startVar
+        val start = startVar.coerceIn(0, numBools)
+        var b = start
+        while (b < numBools && !stopped) {
+            if (checkStop() || !visit()) return b
+            val col = numInts + b
+            if (!fixed(col) && incidenceStart[col] != incidenceStart[col + 1]) {
+                if (!probe(col)) return -1
+                if (checkStop() || stopped) return b + 1
+            }
+            b++
         }
-        return true
+        if (stopped) return b
+        if (wrap && start > 0) {
+            var w = 0
+            while (w < start && !stopped) {
+                if (checkStop() || !visit()) return w
+                val col = numInts + w
+                if (!fixed(col) && incidenceStart[col] != incidenceStart[col + 1]) {
+                    if (!probe(col)) return -1
+                    if (checkStop() || stopped) return w + 1
+                }
+                w++
+            }
+            if (stopped) return w
+        }
+        return numBools
     }
 
     @Suppress("ReturnCount")

@@ -147,4 +147,21 @@ class BoundedIntegerProbingTest {
             assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
         }
     }
+
+    @Test
+    fun `integer probe work slice should scale with presolve budget instead of a fixed work ceiling`() {
+        val budget = PresolveBudget(8_000_000L)
+        budget.tuning = PresolveTuning.DEFAULT.copy(integerProbeBudgetDivisor = 2L)
+        val source = intProblem(
+            Array(2) { IntDomain(0, 2) },
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 0, 2, 1, 0, 1, 2, 2, 0, 2, 1, 2, 2)),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+
+        val result = RootBaker.reseedBounded(source, BakeConfig())
+
+        assertEquals(List(2) { listOf(0L, 2L) }, (0..1).map { v ->
+            (0L..2L).filter { it in result.rootIntDomain(v) }
+        })
+    }
 }

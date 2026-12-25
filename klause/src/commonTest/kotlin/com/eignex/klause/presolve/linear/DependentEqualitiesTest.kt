@@ -24,6 +24,7 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
@@ -424,11 +425,66 @@ class DependentEqualitiesTest {
     }
 
     @Test
-    fun `a row exceeding the bit limit should remain outside the premise block`() {
+    fun `wide-bit exact equalities should be funded from presolve budget instead of dropped by a fixed bit limit`() {
         val scale = BigFraction.of(bigIntOf(1) shl 4096, BIG_ONE)
         val factor = exact(intArrayOf(Term.ofRealVar(0)), listOf(scale), scale)
+        val problem = realProblem(listOf(factor, factor))
 
-        assertTrue(dropped(realProblem(listOf(factor, factor))).isEmpty)
+        assertEquals(listOf(1), dropped(problem).droppedIndices.toList())
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tight = PresolveBudget(100L)
+        val interrupted = DependentEqualities.dropImpliedOnMatrix(
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(interrupted.interrupted)
+        assertFalse(interrupted.changed)
+    }
+
+    @Test
+    fun `exact equalities wider than 4096 terms should drop duplicates when funded`() {
+        val width = 4200
+        val coeffs = IntArray(width) { 1 }
+        val vars = IntArray(width) { it }
+        val row = eq(coeffs, vars, 1)
+        val p = Problem(0, width, Array(width) { IntDomain(0, 10) }, listOf(row, row))
+
+        assertEquals(listOf(1), dropped(p).droppedIndices.toList())
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val tight = PresolveBudget(500L)
+        val interrupted = DependentEqualities.dropImpliedOnMatrix(
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(interrupted.interrupted)
+        assertFalse(interrupted.changed)
+    }
+
+    @Test
+    fun `numerical equalities wider than 4096 terms should drop duplicates under positive tolerance`() {
+        val width = 4200
+        val vars = IntArray(width) { it }
+        val coeffs = DoubleArray(width) { 1.0 }
+        val row = realEq(vars, coeffs, 1.5)
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(row, row),
+            numRealVars = width,
+            realLower = DoubleArray(width) { 0.0 },
+            realUpper = DoubleArray(width) { 10.0 },
+        ).withSourceSemantics(tolerantSemantics(SourceFormat.IR, absolute = 1_000_000L))
+
+        assertEquals(listOf(1), dropped(p).droppedIndices.toList())
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val tight = PresolveBudget(500L)
+        val interrupted = DependentEqualities.dropImpliedOnMatrix(
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(interrupted.interrupted)
+        assertFalse(interrupted.changed)
     }
 
     @Test

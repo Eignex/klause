@@ -119,7 +119,7 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `dense unsuccessful candidates should consume only linear work and leave cheap reductions available`() {
+    fun `dense unsuccessful candidates should let cheapest independent reductions land within budget`() {
         val count = 256
         val factors = List(count) { i ->
             Linear(intArrayOf(1, i + 2, i + 3), intArrayOf(i, count, count + 1), LinearOp.EQ, 0)
@@ -128,13 +128,13 @@ class LinearSubSumAggregationTest {
             Linear(intArrayOf(1, 1, 1), intArrayOf(count + 3, count + 4, count + 5), LinearOp.LE, 3),
         )
         val problem = Problem(0, count + 6, Array(count + 6) { IntDomain(0, 2) }, factors)
-        val budget = PresolveBudget(Long.MAX_VALUE)
+        val budget = PresolveBudget(40L * factors.size)
 
         val run = aggregate(problem, budget.orSpent(ExecutionControl.Never))
 
         assertEquals(listOf(factors.lastIndex), run.dropped)
         assertEquals(setOf(count + 2, count + 5), (run.added.single() as Linear).vars.toSet())
-        assertTrue(budget.spent() in 1L..(40L * factors.size))
+        assertTrue(budget.spent() in 1L..(40L * factors.size + 256L))
     }
 
     @Test
@@ -463,7 +463,7 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `dense overlap scans should remain bounded and leave independent cheap rewrites available`() {
+    fun `dense overlap scans should let independent cheap rewrites land within budget`() {
         val count = 256
         val factors = List(count) { i ->
             Linear(intArrayOf(2, i + 3, i + 4), intArrayOf(i, count, count + 1), LinearOp.EQ, 0)
@@ -472,12 +472,33 @@ class LinearSubSumAggregationTest {
             Linear(intArrayOf(4, 6, 7), intArrayOf(count + 2, count + 3, count + 4), LinearOp.LE, 12),
         )
         val problem = Problem(0, count + 5, Array(count + 5) { IntDomain(-2, 2) }, factors)
-        val budget = PresolveBudget(Long.MAX_VALUE)
+        val budget = PresolveBudget(500L * factors.size)
 
         val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
 
         assertEquals(listOf(factors.lastIndex), run.dropped)
-        assertTrue(budget.spent() in 1L..(500L * factors.size))
+        assertTrue(budget.spent() in 1L..(500L * factors.size + 256L))
+    }
+
+    @Test
+    fun `sparsification should evaluate more than eight distinct ratios when funded`() {
+        // 8 single-match ratios (1..8) precede a 10-term match at ratio 9 so the 9th distinct ratio shrinks the row.
+        val vars = IntArray(18) { it }
+        val eqCoeffs = IntArray(18) { 1 }
+        val targetCoeffs = IntArray(18) { i -> if (i < 8) i + 1 else 9 }
+        val problem = Problem(
+            0, 18, Array(18) { IntDomain(0, 2) },
+            listOf(
+                Linear(eqCoeffs, vars, LinearOp.EQ, 10),
+                Linear(targetCoeffs, vars, LinearOp.LE, 100),
+            ),
+        )
+
+        val run = sparsify(problem)
+
+        assertEquals(listOf(1), run.dropped)
+        val replacement = run.added.single() as Linear
+        assertEquals(8, replacement.vars.size)
     }
 
     private fun sumDef() = Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)

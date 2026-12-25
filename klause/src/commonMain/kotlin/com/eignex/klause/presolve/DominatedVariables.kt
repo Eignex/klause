@@ -26,9 +26,12 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
+        coverResume: CoverDominanceResumeState = CoverDominanceResumeState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) return MatrixPassResult.UNCHANGED
+        if (coverResume.nextBoolVar == 0 && matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
+            return MatrixPassResult.UNCHANGED
+        }
         if (control()) return MatrixPassResult.INTERRUPTED
 
         val safety = ScanMeter(control).use { scan -> scanSafetyOnMatrix(matrix, scan, control) }
@@ -65,7 +68,7 @@ internal object DominatedVariables {
             if (matrix.infeasible) return MatrixPassResult.REFUTED
         }
 
-        val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control)
+        val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control, coverResume)
         if (coverResult.changed) changed = true
         if (matrix.infeasible) return MatrixPassResult.REFUTED
         val interrupted = coverResult.interrupted

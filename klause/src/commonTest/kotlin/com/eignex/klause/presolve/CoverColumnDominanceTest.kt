@@ -267,21 +267,34 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `unaffordable broad candidate scans should stop at a linear work ceiling`() {
-        val width = 128
+    fun `broad candidate scans should be bounded by presolve budget and resume across slices`() {
+        val width = 48
         val factors = (0 until width).map { row ->
             Clause((0 until width).filter { it != row }.map { Lit.make(it, true) }.toIntArray())
-        }
-        val problem = Problem(width, 0, emptyArray(), factors)
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val costs = (0 until width).associateWith { it.toLong() + 1L }
+        } + listOf(
+            Clause(intArrayOf(Lit.make(width, true), Lit.make(width + 1, true))),
+            Clause(intArrayOf(Lit.make(width + 1, true), Lit.make(width + 2, true))),
+        )
+        val problem = Problem(width + 3, 0, emptyArray(), factors)
+        val costs = (0 until width).associateWith { it.toLong() + 1L } +
+            mapOf(width to 5L, width + 1 to 1L, width + 2 to 1L)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val resume = CoverDominanceResumeState()
 
-        val pins = pins(problem, costs, budget.orSpent(ExecutionControl.Never))
+        val firstBudget = PresolveBudget(6_000L)
+        val first = CoverColumnDominance.pinOnMatrix(
+            matrix, costs, firstBudget.orSpent(ExecutionControl.Never), resume,
+        )
+        assertTrue(first.interrupted)
+        assertTrue(firstBudget.spent() in 6_000L..6_200L)
 
-        assertTrue(pins.isEmpty())
-        val indexEntries = 1L + width + width + 2L * width * (width - 1)
-        assertTrue(budget.spent() <= 17L * indexEntries)
-        assertFalse(budget.spent() == 0L)
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = CoverColumnDominance.pinOnMatrix(
+            matrix, costs, secondBudget.orSpent(ExecutionControl.Never), resume,
+        )
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertEquals(false, matrix.columns.boolValueOrNull(width))
     }
 
     @Test

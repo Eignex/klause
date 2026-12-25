@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.linear.AffineRealTables
 import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -12,6 +13,8 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -123,7 +126,8 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `exhausted optional capture supplies no partial table equation`() {
-        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 1)
+        val budget = PresolveBudget(1L)
+        val capture = AffineRealTables(budget.orSpent(ExecutionControl.Never))
         capture.declarations(listOf(0, 1))
         capture.equality(4, 0, BIG_ONE, BIG_ZERO)
         capture.implication(intArrayOf(0, 4), trueLiteral = -1)
@@ -150,7 +154,8 @@ class SmtLibAffineRealTablesTest {
     @Test
     fun `containing cancellation is observed after an optional capture decline`() {
         var cancelled = false
-        val capture = AffineRealTables(ExecutionControl { cancelled }, entryLimit = 0)
+        val budget = PresolveBudget(0L)
+        val capture = AffineRealTables(budget.orSpent(ExecutionControl { cancelled }))
         capture.declarations(listOf(0, 1))
         cancelled = true
 
@@ -159,7 +164,8 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a completed table survives exhaustion while a later table is still being prepared`() {
-        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 20_000)
+        val budget = PresolveBudget(20_000L)
+        val capture = AffineRealTables(budget.orSpent(ExecutionControl.Never))
         capture.declarations((0 until 8).toList())
         capture.countTable(result = 8)
         capture.binaryChannels(variables = 8, firstEquality = 400)
@@ -181,7 +187,8 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a small capture allowance still completes a unit coefficient table`() {
-        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 512)
+        val budget = PresolveBudget(512L)
+        val capture = AffineRealTables(budget.orSpent(ExecutionControl.Never))
         capture.declarations(listOf(0, 1))
         capture.binaryChannels(variables = 2, firstEquality = 100)
         capture.countTable(result = 2)
@@ -192,6 +199,33 @@ class SmtLibAffineRealTablesTest {
         assertEquals(3, row.size)
         assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { constants.exactCoeff(it).toString() })
         assertEquals("0", constants.exactBound.toString())
+    }
+
+    @Test
+    fun `affine tables with more than eight inputs and wide exact coefficients succeed when funded`() {
+        val inputs = 9
+        val capture = AffineRealTables(ExecutionControl.Never)
+        capture.declarations((0 until inputs).toList())
+        capture.binaryChannels(variables = inputs, firstEquality = 100)
+        val bigStep = BIG_ONE shl 1100
+        for (sum in 0..inputs) {
+            capture.equality(400 + 2 * sum, inputs, BIG_ONE, bigStep * bigIntOf(sum.toLong()))
+        }
+        for (assignment in 0 until (1 shl inputs)) {
+            val cube = (0 until inputs).map { variable ->
+                2 * variable + if ((assignment and (1 shl variable)) == 0) 1 else 0
+            }
+            capture.conjunction(1000 + 2 * assignment, cube, trueLiteral = -1)
+            capture.implication(intArrayOf(1000 + 2 * assignment, 400 + 2 * assignment.countOneBits()), -1)
+        }
+
+        val row = capture.infer().filterIsInstance<Linear>().single()
+        val constants = checkNotNull(row.integralConstants)
+
+        assertEquals(inputs + 1, row.size)
+        assertEquals("0", constants.exactBound.toString())
+        assertEquals(BIG_ONE, constants.exactCoeff(inputs))
+        assertEquals(-bigStep, constants.exactCoeff(0))
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -21,25 +22,42 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
+// Resumable candidate index retained across interrupted sub-sum / sparsify rounds on an unchanged matrix.
+internal class LinearSubSumResumeState {
+    var nextIndex: Int = 0
+    var slotLogAtStop: Int = -1
+    var intLogAtStop: Int = -1
+
+    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
+        slotLogAtStop == matrix.changeLog.slotLogSize && intLogAtStop == matrix.changeLog.intColLogSize
+
+    fun recordStop(matrix: PresolveMatrix, index: Int) {
+        nextIndex = index
+        slotLogAtStop = matrix.changeLog.slotLogSize
+        intLogAtStop = matrix.changeLog.intColLogSize
+    }
+
+    fun clear() {
+        nextIndex = 0
+        slotLogAtStop = -1
+        intLogAtStop = -1
+    }
+}
+
 // The contracting counterpart of `AffineSingletons`: given a definition y = B + sum(A_j * x_j), a row containing
 // the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
 // The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {
 
-    private class Work(
-        private val cancellation: ExecutionControl,
-        private val maxScanWork: Long,
-        private val defaultWorkPerTerm: Long,
-    ) {
+    private class Work(private val cancellation: ExecutionControl) {
         var visits = 0L
             private set
-        private var limit = Long.MAX_VALUE
         var stopped = false
             private set
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= limit || ((visits and SUB_SUM_CANCEL_POLL_MASK) == 0L && cancellation())) {
+            if ((visits and SUB_SUM_CANCEL_POLL_MASK) == 0L && cancellation()) {
                 stopped = true
                 return false
             }
@@ -47,12 +65,6 @@ internal object LinearSubSumAggregation {
             cancellation.charge(1L)
             return true
         }
-
-        fun boundScan(terms: Long, workPerTerm: Long = defaultWorkPerTerm) {
-            limit = visits + minOf(maxScanWork, workPerTerm * terms)
-        }
-
-        fun canScan(estimate: Long): Boolean = estimate <= limit - visits
     }
 
     // y = b + sum(form(x_j) * x_j); defSlot keeps the equality from being rewritten against itself.
@@ -70,32 +82,51 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: LinearSubSumResumeState = LinearSubSumResumeState(),
     ): MatrixPassResult {
-        unvisited(matrix, cursor, minimumIntVars = 3, control)?.let { return it }
+        unvisited(matrix, cursor, minimumIntVars = 3, resume, control)?.let { return it }
 
-        val tuning = matrix.tuning
-        val work = Work(control, tuning.subSumMaxScanWork, tuning.subSumScanWorkPerTerm)
+        val work = Work(control)
         val definitions = collectMatrixDefinitions(matrix, work)
         if (work.stopped) return MatrixPassResult.INTERRUPTED
         if (definitions.isEmpty()) {
+            resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
 
         val occ = matrix.occurrences
-        work.boundScan(maxOf(1L, matrix.liveTermCount))
+        // Order definitions cheapest-first so dense blocks cannot starve independent cheap reductions.
+        val anchors = IntArray(definitions.size) { -1 }
+        val estimates = LongArray(definitions.size) { Long.MAX_VALUE }
+        for (i in definitions.indices) {
+            if (!work.visit()) return MatrixPassResult.INTERRUPTED
+            val def = definitions[i]
+            val anchorVar = rarestPartnerVar(def, occ, work) ?: continue
+            val anchorDegree = occ.intDegree(anchorVar)
+            if (anchorDegree <= 1) continue
+            anchors[i] = anchorVar
+            estimates[i] = anchorDegree.toLong() * (3L + 2L * (def.form.size + 1L) + def.form.size)
+        }
+        val order = argsortBy(definitions.size) { a, b ->
+            val cmp = estimates[a].compareTo(estimates[b])
+            if (cmp != 0) cmp else definitions[a].defSlot.compareTo(definitions[b].defSlot)
+        }
+        val startIdx = if (resume.unchangedSinceStop(matrix)) resume.nextIndex.coerceIn(0, order.size) else 0
 
         var changed = false
         val rewritten = IntHashSet()
         val retainedDefinitions = IntHashSet()
-        for (def in definitions) {
+        var pos = startIdx
+        while (pos < order.size) {
             if (!work.visit()) break
-            if (def.defSlot in rewritten) continue
-            val anchorVar = rarestPartnerVar(def, occ, work) ?: continue
-            val anchorDegree = occ.intDegree(anchorVar)
-            if (anchorDegree <= 1) continue
-            val estimate = anchorDegree.toLong() * (3L + 2L * (def.form.size + 1L) + def.form.size)
-            if (!work.canScan(estimate)) continue
+            val idx = order[pos]
+            val def = definitions[idx]
+            val anchorVar = anchors[idx]
+            if (anchorVar < 0 || def.defSlot in rewritten) {
+                pos++
+                continue
+            }
             val candidates = matrix.liveIntSlots(anchorVar, ExecutionControl.Never)
             for (targetSlot in candidates) {
                 if (!work.visit()) break
@@ -112,9 +143,15 @@ internal object LinearSubSumAggregation {
                 changed = true
             }
             if (work.stopped) break
+            pos++
         }
         val interrupted = work.stopped
-        if (!interrupted) matrix.syncCursor(cursor)
+        if (!interrupted) {
+            resume.clear()
+            matrix.syncCursor(cursor)
+        } else {
+            resume.recordStop(matrix, pos)
+        }
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
@@ -124,21 +161,19 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: LinearSubSumResumeState = LinearSubSumResumeState(),
     ): MatrixPassResult {
-        unvisited(matrix, cursor, minimumIntVars = 1, control)?.let { return it }
+        unvisited(matrix, cursor, minimumIntVars = 1, resume, control)?.let { return it }
 
-        val tuning = matrix.tuning
-        val maxSparseWidth = tuning.subSumMaxSparseWidth
-        val maxRatios = tuning.subSumMaxRatios
-        val maxScale = tuning.subSumMaxScale
-        val work = Work(control, tuning.subSumMaxScanWork, tuning.subSumScanWorkPerTerm)
+        val maxScale = matrix.tuning.subSumMaxScale
+        val work = Work(control)
         val equalities = IntArrayList()
         val equalityMagnitudes = LongArrayList()
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             if (!work.visit()) return MatrixPassResult.INTERRUPTED
             val row = matrix.rowOrNull(slot) ?: continue
-            if (!isSparsifiableEquality(row, maxSparseWidth, matrix.columns)) continue
+            if (!isSparsifiableEquality(row, matrix.columns)) continue
             val longRow = row as MatrixRow.LongRow
             PresolveMatrix.recordRowVisit(control, 1L)
             val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
@@ -147,25 +182,55 @@ internal object LinearSubSumAggregation {
             equalityMagnitudes.add(mag)
         }
         if (equalities.isEmpty()) {
+            resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
 
         val occ = matrix.occurrences
-        work.boundScan(maxOf(1L, matrix.liveTermCount), tuning.subSumSparseWorkPerTerm)
+        // Order equalities cheapest-first so dense blocks cannot starve independent cheap sparsifications.
+        val estimates = LongArray(equalities.size) { Long.MAX_VALUE }
+        for (e in 0 until equalities.size) {
+            if (!work.visit()) return MatrixPassResult.INTERRUPTED
+            val eqRow = matrix.rowOrNull(equalities[e]) as? MatrixRow.LongRow ?: continue
+            var est = 0L
+            for (term in 0 until eqRow.size) {
+                if (!work.visit()) return MatrixPassResult.INTERRUPTED
+                val deg = occ.intDegree(Term.intVar(eqRow.refs[term])).toLong()
+                est += deg * (1L + 2L * eqRow.size)
+            }
+            estimates[e] = est
+        }
+        val order = argsortBy(equalities.size) { a, b ->
+            val cmp = estimates[a].compareTo(estimates[b])
+            if (cmp != 0) cmp else equalities[a].compareTo(equalities[b])
+        }
+        val startIdx = if (resume.unchangedSinceStop(matrix)) resume.nextIndex.coerceIn(0, order.size) else 0
 
         var changed = false
         val rewritten = IntHashSet()
         val retained = IntHashSet()
-        for (e in 0 until equalities.size) {
+        var pos = startIdx
+        while (pos < order.size) {
             if (!work.visit() || matrix.infeasible) break
+            val e = order[pos]
             val premiseSlot = equalities[e]
-            if (premiseSlot in rewritten) continue
-            val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow ?: continue
+            if (premiseSlot in rewritten) {
+                pos++
+                continue
+            }
+            val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow
+            if (eqRow == null) {
+                pos++
+                continue
+            }
             val eqMag = equalityMagnitudes[e]
             val pivots = MutableIntLongMap(eqRow.size)
-            val estimate = sparseMatrixScanEstimate(eqRow, occ, pivots, maxRatios, work) ?: break
-            if (!work.canScan(estimate)) continue
+            for (term in 0 until eqRow.size) {
+                if (!work.visit()) break
+                pivots.put(Term.intVar(eqRow.refs[term]), eqRow.coeffs[term])
+            }
+            if (work.stopped) break
             val seen = IntHashSet()
             for (term in 0 until eqRow.size) {
                 if (!work.visit() || matrix.infeasible) break
@@ -179,7 +244,7 @@ internal object LinearSubSumAggregation {
                         continue
                     }
                     val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isSparsifiableTarget(targetRow, maxSparseWidth, matrix.columns) ||
+                    if (!isSparsifiableTarget(targetRow, matrix.columns) ||
                         eqRow.size > targetRow.size + 1
                     ) {
                         continue
@@ -188,7 +253,7 @@ internal object LinearSubSumAggregation {
                     val targetLong = targetRow as MatrixRow.LongRow
                     val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
                     val replacement = sparsifyMatrixRow(
-                        targetLong, targetMag, eqRow, eqMag, pivots, maxScale, maxRatios, work,
+                        targetLong, targetMag, eqRow, eqMag, pivots, maxScale, work,
                     ) ?: continue
                     val foldEmpty = replacement.size == 0
                     matrix.replaceRow(
@@ -199,9 +264,16 @@ internal object LinearSubSumAggregation {
                     changed = true
                 }
             }
+            if (work.stopped) break
+            pos++
         }
         val interrupted = work.stopped
-        if (!interrupted) matrix.syncCursor(cursor)
+        if (!interrupted) {
+            resume.clear()
+            matrix.syncCursor(cursor)
+        } else {
+            resume.recordStop(matrix, pos)
+        }
         return MatrixPassResult(
             changed = changed || matrix.infeasible,
             infeasible = matrix.infeasible,
@@ -213,10 +285,16 @@ internal object LinearSubSumAggregation {
 
     // The result of a pass with nothing to do, or null when the matrix has rows to look at.
     private fun unvisited(
-        matrix: PresolveMatrix, cursor: MatrixChangeCursor, minimumIntVars: Int, control: ExecutionControl,
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        minimumIntVars: Int,
+        resume: LinearSubSumResumeState,
+        control: ExecutionControl,
     ): MatrixPassResult? {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) return MatrixPassResult.UNCHANGED
+        if (resume.nextIndex == 0 && matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) {
+            return MatrixPassResult.UNCHANGED
+        }
         return if (control()) MatrixPassResult.INTERRUPTED else null
     }
 
@@ -228,10 +306,9 @@ internal object LinearSubSumAggregation {
             !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
     }
 
-    private fun isSparsifiableTarget(row: MatrixRow?, maxSparseWidth: Int, columns: MatrixColumns): Boolean {
+    private fun isSparsifiableTarget(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (!isExactIntMatrixRow(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
-        if (longRow.size > maxSparseWidth) return false
         if ((longRow.hasLower || longRow.excluded) &&
             longRow.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD
         ) return false
@@ -239,8 +316,8 @@ internal object LinearSubSumAggregation {
         return true
     }
 
-    private fun isSparsifiableEquality(row: MatrixRow?, maxSparseWidth: Int, columns: MatrixColumns): Boolean {
-        if (!isSparsifiableTarget(row, maxSparseWidth, columns)) return false
+    private fun isSparsifiableEquality(row: MatrixRow?, columns: MatrixColumns): Boolean {
+        if (!isSparsifiableTarget(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
         return !longRow.excluded && longRow.hasLower && longRow.hasUpper && longRow.lower == longRow.upper
     }
@@ -395,24 +472,6 @@ internal object LinearSubSumAggregation {
         null
     }
 
-    private fun sparseMatrixScanEstimate(
-        eqRow: MatrixRow.LongRow,
-        occ: com.eignex.klause.presolve.MatrixOccurrenceIndex,
-        pivots: MutableIntLongMap,
-        maxRatios: Int,
-        work: Work,
-    ): Long? {
-        var estimate = 0L
-        for (term in 0 until eqRow.size) {
-            if (!work.visit()) return null
-            val variable = Term.intVar(eqRow.refs[term])
-            pivots.put(variable, eqRow.coeffs[term])
-            val deg = occ.intDegree(variable).toLong()
-            estimate += (maxRatios + 2L) * deg * (1L + 2L * eqRow.size)
-        }
-        return estimate
-    }
-
     @Suppress("LongParameterList")
     private fun sparsifyMatrixRow(
         target: MatrixRow.LongRow,
@@ -421,10 +480,9 @@ internal object LinearSubSumAggregation {
         equalityMag: Long,
         pivots: MutableIntLongMap,
         maxScale: Long,
-        maxRatios: Int,
         work: Work,
     ): MatrixRow? {
-        val ratios = LinkedHashSet<Pair<Long, Long>>()
+        val ratioCounts = LinkedHashMap<Pair<Long, Long>, Int>()
         for (term in 0 until target.size) {
             if (!work.visit()) return null
             val variable = Term.intVar(target.refs[term])
@@ -441,10 +499,16 @@ internal object LinearSubSumAggregation {
             val scale = abs(pivot) / a
             if (scale > maxScale) continue
             val multiplier = (coefficient / a) * if (pivot < 0L) -1L else 1L
-            ratios.add(scale to multiplier)
-            if (ratios.size == maxRatios) break
+            val key = scale to multiplier
+            ratioCounts[key] = (ratioCounts[key] ?: 0) + 1
         }
-        for ((scale, multiplier) in ratios) {
+        if (ratioCounts.isEmpty()) return null
+        val ordered = if (ratioCounts.size == 1) {
+            ratioCounts.keys
+        } else {
+            ratioCounts.entries.sortedByDescending { it.value }.map { it.key }
+        }
+        for ((scale, multiplier) in ordered) {
             if (!work.visit()) return null
             subtractMatrixEquality(
                 target, targetMag, equality, equalityMag, scale, multiplier, maxScale, work,
