@@ -27,10 +27,8 @@ import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.reserveWork
+import com.eignex.klause.util.countingAdmitted
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicReference
@@ -45,24 +43,7 @@ internal fun LpRelaxation.authoritativeWithTemplates(
     val templates = preparationTemplates ?: return model.authoritativeModel()
     var reused = 0
     var work = 0L
-    val token = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = cancellation()
-        override fun deadline() = cancellation.deadline()
-        override val accounting = WorkMeter { units ->
-            work += units
-            cancellation.charge(units)
-        }
-        override val admission get() = cancellation.admission?.let { parent ->
-            object : ArithmeticWorkSource {
-                override val quotaOwner get() = parent.quotaOwner
-                override val quotaRemaining get() = parent.quotaRemaining
-                override val quotaAvailable get() = parent.quotaAvailable
-                override val metered get() = parent.metered
-                override val exhausted get() = parent.exhausted
-                override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), parent) { work += it }
-            }
-        }
-    }
+    val token = cancellation.countingAdmitted { work += it }
     fun prepared(index: Int): LpIntegerBoundTemplate? = if (index < model.n && colVarId[index] >= 0 &&
         !colIsBool[index] && colRealId[index] < 0
     ) templates.bound(colVarId[index]) else null

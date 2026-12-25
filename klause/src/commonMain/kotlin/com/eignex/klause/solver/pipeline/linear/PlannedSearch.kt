@@ -24,10 +24,8 @@ import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
-import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.reserveWork
+import com.eignex.klause.util.countingAdmitted
 
 /** Components and session built from a [ComponentPlan]. */
 class PlannedSearch internal constructor(
@@ -134,27 +132,7 @@ internal class PreparedSearchComponents(
     fun prepareSource(stop: ExecutionControl): Boolean {
         if (sourcePrepared) return true
         if (plan.theoryPipeline == ProblemPipeline.EXACT_LRA || plan.theoryPipeline == ProblemPipeline.EXACT_LIRA) {
-            val meter = WorkMeter { units ->
-                preparationWork += units
-                stop.charge(units)
-            }
-            val preparationStop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = stop()
-                override fun deadline() = stop.deadline()
-                override val accounting: WorkMeter get() = meter
-                override val admission get() = stop.admission?.let { parent ->
-                    object : ArithmeticWorkSource {
-                        override val quotaOwner get() = parent.quotaOwner
-                        override val quotaRemaining get() = parent.quotaRemaining
-                        override val quotaAvailable get() = parent.quotaAvailable
-                        override val metered get() = parent.metered
-                        override val exhausted get() = parent.exhausted
-                        override fun reserve(maximum: Int) = reserveWork(maximum, emptyList(), parent) {
-                            preparationWork += it
-                        }
-                    }
-                }
-            }
+            val preparationStop = stop.countingAdmitted { preparationWork += it }
             exactSource = prepareExactLiraSource(fragment, preparationStop) ?: return false
         }
         sourcePrepared = true
