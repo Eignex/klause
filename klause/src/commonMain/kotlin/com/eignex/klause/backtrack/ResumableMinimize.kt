@@ -203,7 +203,6 @@ internal class ResumableMinimize(
 
     private var clausePrimal: MonotoneClausePrimal? = null
     private var clausePrimalStarted = false
-    private var clausePrimalCandidate: Sample? = null
 
     // The slice allowance includes LP and propagation work, so costly nodes consume more of a slice; atomic
     // overspend remains as debt against later slices.
@@ -681,7 +680,6 @@ internal class ResumableMinimize(
         check(!closed) { "search is closed" }
         if (pause.isCancelled()) return null
         globalToken = (baseCancellation.lifetimeCancellation() or global).bindStopControl()
-        if (!(run.learnedPropagationPending || traversal.restartImports.pending)) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
@@ -971,9 +969,7 @@ internal class ResumableMinimize(
             check(!closed) { "search is closed" }
             if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
             if (rootIndeterminate) return terminal(terminalUndecided())
-            if (realLeaf.pending) return traversalEvent()
-            if (run.learnedPropagationPending || traversal.restartImports.pending) {
-                if (treeBudgetExhausted) return terminal(terminalBudget())
+            if (realLeaf.pending || run.learnedPropagationPending || traversal.restartImports.pending) {
                 return traversalEvent()
             }
             if (!clausePrimalStarted) {
@@ -992,19 +988,17 @@ internal class ResumableMinimize(
                 }
             }
             clausePrimal?.let { primal ->
-                if (clausePrimalCandidate == null) {
-                    val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
-                        (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-                    } ?: Long.MAX_VALUE
-                    clausePrimalCandidate = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
-                    sink.search.clausalPrimalTrials = primal.trials
-                    sink.search.clausalPrimalModels = primal.models
-                    sink.search.clausalPrimalProposals = primal.proposals
-                    sink.search.clausalPrimalRejected = primal.rejected
-                    sink.search.clausalPrimalInfeasible = primal.infeasible
-                    sink.search.clausalPrimalIncomplete = primal.incomplete
-                }
-                guideByClausePrimalCandidate()
+                val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+                    (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+                } ?: Long.MAX_VALUE
+                val proposal = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
+                sink.search.clausalPrimalTrials = primal.trials
+                sink.search.clausalPrimalModels = primal.models
+                sink.search.clausalPrimalProposals = primal.proposals
+                sink.search.clausalPrimalRejected = primal.rejected
+                sink.search.clausalPrimalInfeasible = primal.infeasible
+                sink.search.clausalPrimalIncomplete = primal.incomplete
+                if (proposal != null && guideBy(proposal)) sink.search.clausalPrimalAccepted++
                 if (!primal.isDone && pausable && sliceCancelled()) return StepEvent.Paused
                 if (primal.isDone) primal.close()
             }
@@ -1323,12 +1317,6 @@ internal class ResumableMinimize(
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
         return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
-    }
-
-    private fun guideByClausePrimalCandidate() {
-        val proposal = clausePrimalCandidate ?: return
-        clausePrimalCandidate = null
-        if (guideBy(proposal)) sink.search.clausalPrimalAccepted++
     }
 
     // A point this arm did not reach through its own propagation only steers the next branches.
