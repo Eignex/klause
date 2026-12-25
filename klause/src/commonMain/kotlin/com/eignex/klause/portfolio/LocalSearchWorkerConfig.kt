@@ -30,7 +30,6 @@ internal data class LocalSearchWorkerConfig(
     val nodeBudget: NodeBudget? = null,
     private val reportResiduals: Boolean = false,
     private val reportPhaseTimes: Boolean = false,
-    private val numericalCompletion: Boolean = false,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val numericalLp: Boolean = false,
 ) : WorkerConfig {
@@ -38,8 +37,6 @@ internal data class LocalSearchWorkerConfig(
     fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig = copy(toleranceCheck = check)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
-
-    fun withNumericalCompletion(): LocalSearchWorkerConfig = copy(numericalCompletion = true)
 
     override fun withNumericalLp(): LocalSearchWorkerConfig = copy(numericalLp = true)
 

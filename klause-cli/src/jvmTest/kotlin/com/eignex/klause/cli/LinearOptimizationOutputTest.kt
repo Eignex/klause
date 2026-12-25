@@ -86,6 +86,5 @@ class LinearOptimizationOutputTest(
         assertEquals(expected, output.verdict?.name)
         assertSame(result, retained)
         assertEquals(exhausted, assertNotNull(output.verdictContext).budgetExhausted)
-        assertEquals(result.reason, assertNotNull(output.verdictContext).terminationReason)
     }
 }

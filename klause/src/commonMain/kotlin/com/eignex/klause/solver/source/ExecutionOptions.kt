@@ -4,12 +4,14 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.AxisEdits
 import com.eignex.klause.localsearch.strategy.AxisToken
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_POOL
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_SELECTORS
+import com.eignex.klause.solver.source.ExecutionOptionScope.CALLER
 import com.eignex.klause.solver.source.ExecutionOptionScope.COMPANION_STRATEGY
 import com.eignex.klause.solver.source.ExecutionOptionScope.LOCAL_SEARCH
 import com.eignex.klause.solver.source.ExecutionOptionScope.NONLINEAR_INTEGER
@@ -28,8 +30,8 @@ class ExecutionOption<T> private constructor(
     /** Parameter key accepted by `--param <key>=<value>`. */
     val id: String,
     private val kind: ValueKind,
-    /** Logical group for CLI help and discovery (e.g. `general`, `presolve`, `backtrack`, `lp`). */
-    val category: String,
+    /** Group this parameter is listed under in help. */
+    val category: ExecutionOptionCategory,
     /** Concise description of what this parameter controls. */
     val description: String,
     /** Human-readable default value shown in CLI parameter listings. */
@@ -62,6 +64,13 @@ class ExecutionOption<T> private constructor(
         }
         return ExecutionSetting(this, entry)
     }
+
+    /**
+     * Decode [text] as a `--param` value of this option, for the settings an application reads itself. An allowance
+     * accepts `unlimited` but not `auto`, which stands for no value. Throws [PipelineConfigException] for text the
+     * option does not accept, or [IllegalArgumentException] for a malformed axis list.
+     */
+    fun parse(text: String): T = decode(EngineParams(id, text))
 
     @Suppress("UNCHECKED_CAST")
     internal fun decode(params: EngineParams): T = when (kind) {
@@ -109,6 +118,12 @@ class ExecutionOption<T> private constructor(
                     "got `$raw`",
             )
         }
+
+        ValueKind.LP_PRICING -> when (val raw = params.value.lowercase()) {
+            "min-bound-support" -> LpZeroObjectivePricing.MIN_BOUND_SUPPORT
+            "largest-pivot" -> LpZeroObjectivePricing.LARGEST_PIVOT
+            else -> pipelineConfigError("engine param `$id` expects min-bound-support | largest-pivot, got `$raw`")
+        }
     } as T
 
     private fun positiveLong(value: Long): Long {
@@ -131,6 +146,7 @@ class ExecutionOption<T> private constructor(
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
         OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
+        LP_PRICING("min-bound-support|largest-pivot"),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
@@ -140,58 +156,58 @@ class ExecutionOption<T> private constructor(
         // Every option registers here as it is constructed, so this initializes before the first declaration.
         private val declared = linkedMapOf<String, ExecutionOption<*>>()
 
-        private const val CAT_GENERAL = "general"
-        private const val CAT_PRESOLVE = "presolve"
-        private const val CAT_PORTFOLIO = "portfolio"
-        private const val CAT_BACKTRACK = "backtrack"
-        private const val CAT_LP = "lp"
-        private const val CAT_LOCAL_SEARCH = "local-search"
-        private const val CAT_ARITHMETIC = "arithmetic"
+        private val CAT_GENERAL = ExecutionOptionCategory.GENERAL
+        private val CAT_PRESOLVE = ExecutionOptionCategory.PRESOLVE
+        private val CAT_PORTFOLIO = ExecutionOptionCategory.PORTFOLIO
+        private val CAT_BACKTRACK = ExecutionOptionCategory.BACKTRACK
+        private val CAT_LP = ExecutionOptionCategory.LP
+        private val CAT_LOCAL_SEARCH = ExecutionOptionCategory.LOCAL_SEARCH
+        private val CAT_ARITHMETIC = ExecutionOptionCategory.ARITHMETIC
 
         private fun bool(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Boolean>(id, ValueKind.BOOLEAN, category, description, default, scope, *more)
 
         private fun int(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Int>(id, ValueKind.INT, category, description, default, scope, *more)
 
         private fun long(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Long>(id, ValueKind.LONG, category, description, default, scope, *more)
 
         private fun positive(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Long>(id, ValueKind.POSITIVE_LONG, category, description, default, scope, *more)
 
         private fun double(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Double>(id, ValueKind.DOUBLE, category, description, default, scope, *more)
 
         private fun string(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<String>(id, ValueKind.STRING, category, description, default, scope, *more)
 
         private fun allowance(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<Long?>(id, ValueKind.ALLOWANCE, category, description, default, scope, *more)
 
         private fun axis(
-            id: String, category: String, description: String, default: String,
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
             scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
         ) =
             ExecutionOption<List<AxisToken>>(id, ValueKind.SCALAR_AXIS, category, description, default, scope, *more)
@@ -939,10 +955,41 @@ class ExecutionOption<T> private constructor(
             BACKTRACK_POOL,
         )
 
-        /** All registered execution options in declaration order. */
-        val entries: List<ExecutionOption<*>> get() = byId.values.toList()
+        /**
+         * Whether a solve may prove bounds of open integers while it selects a route. The application that calls the
+         * library owns this key: `klause` reads it, and every library route refuses it as unknown.
+         */
+        val openBoundProof: ExecutionOption<Boolean> = bool(
+            "open-bound-proof", CAT_GENERAL,
+            "Include open-model bound-proof routing when proving optimality.", "true",
+            CALLER,
+        )
 
-        internal val byId: Map<String, ExecutionOption<*>> get() = declared
+        /**
+         * Work shared by routing and source preparation; null means unlimited. The application that calls the library
+         * owns this key and passes the allowance on as a budget: every library route refuses it as unknown.
+         */
+        val presolveWorkLimit: ExecutionOption<Long?> = allowance(
+            "presolve-work-limit", CAT_PRESOLVE, "Shared presolve work allowance.", "auto",
+            CALLER,
+        )
+
+        /**
+         * Entering-column policy of zero-objective LP solves. The application that calls the library owns this key and
+         * passes the policy on with its request: every library route refuses it as unknown.
+         */
+        val lpPricing: ExecutionOption<LpZeroObjectivePricing> = ExecutionOption(
+            "lp-pricing", ValueKind.LP_PRICING, CAT_LP,
+            "Zero-objective LP entering variable pricing policy.", "min-bound-support",
+            CALLER,
+        )
+
+        /** All registered execution options in declaration order, with those only the calling application reads. */
+        val entries: List<ExecutionOption<*>> get() = declared.values.toList()
+
+        // The options a library route accepts. The caller's are left out, so a route that is given one refuses it like
+        // an unregistered key instead of ignoring it.
+        internal val byId: Map<String, ExecutionOption<*>> = declared.filterValues { CALLER !in it.scopes }
     }
 }
 
@@ -960,7 +1007,6 @@ class ExecutionOptions private constructor(
     private val values: Map<String, OptionValue>,
     private val malformed: String?,
     internal val originalPairs: List<String>,
-    internal val numericalCompletion: Boolean,
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
     internal val tuningOverrides: List<String> = emptyList(),
 ) {
@@ -969,12 +1015,7 @@ class ExecutionOptions private constructor(
         captureSettings(settings),
         null,
         emptyList(),
-        false,
     )
-
-    /** Restrict finite workers to numerical continuous completion without changing tuning or allowances. */
-    fun withNumericalCompletion(): ExecutionOptions =
-        ExecutionOptions(values, malformed, originalPairs, true, tuning, tuningOverrides)
 
     /**
      * Layer internal engine tuning overrides (`<engine>.<key>=<value>`). Strictly validated once when attached
@@ -984,7 +1025,7 @@ class ExecutionOptions private constructor(
         if (overrides.isEmpty()) return this
         val combined = tuningOverrides + overrides
         val parsed = EngineTuning.parse(combined)
-        return ExecutionOptions(values, malformed, originalPairs, numericalCompletion, parsed, combined)
+        return ExecutionOptions(values, malformed, originalPairs, parsed, combined)
     }
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
@@ -1008,7 +1049,6 @@ class ExecutionOptions private constructor(
             values - keys,
             malformed,
             originalPairs.filter { it.substringBefore('=') !in keys },
-            numericalCompletion,
             tuning,
             tuningOverrides,
         )
@@ -1029,7 +1069,6 @@ class ExecutionOptions private constructor(
             values + other.values,
             other.malformed ?: malformed,
             originalPairs + other.originalPairs,
-            numericalCompletion || other.numericalCompletion,
             mergedTuning,
             mergedOverrides,
         )
@@ -1052,7 +1091,6 @@ class ExecutionOptions private constructor(
                         emptyMap(),
                         "malformed engine param `$pair`; expected key=value",
                         captured,
-                        false,
                     )
                 }
                 val key = pair.take(eq)
@@ -1084,7 +1122,7 @@ class ExecutionOptions private constructor(
                     }
                 }
             }
-            return ExecutionOptions(values, null, captured, false)
+            return ExecutionOptions(values, null, captured)
         }
 
         private fun captureSettings(settings: Array<out ExecutionSetting<*>>): Map<String, OptionValue> {

@@ -948,6 +948,26 @@ final enum class com.eignex.klause.solver.search/SearchStopCause : kotlin/Enum<c
     final fun values(): kotlin/Array<com.eignex.klause.solver.search/SearchStopCause> // com.eignex.klause.solver.search/SearchStopCause.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.solver.source/ExecutionOptionCategory : kotlin/Enum<com.eignex.klause.solver.source/ExecutionOptionCategory> { // com.eignex.klause.solver.source/ExecutionOptionCategory|null[0]
+    enum entry ARITHMETIC // com.eignex.klause.solver.source/ExecutionOptionCategory.ARITHMETIC|null[0]
+    enum entry BACKTRACK // com.eignex.klause.solver.source/ExecutionOptionCategory.BACKTRACK|null[0]
+    enum entry GENERAL // com.eignex.klause.solver.source/ExecutionOptionCategory.GENERAL|null[0]
+    enum entry LOCAL_SEARCH // com.eignex.klause.solver.source/ExecutionOptionCategory.LOCAL_SEARCH|null[0]
+    enum entry LP // com.eignex.klause.solver.source/ExecutionOptionCategory.LP|null[0]
+    enum entry PORTFOLIO // com.eignex.klause.solver.source/ExecutionOptionCategory.PORTFOLIO|null[0]
+    enum entry PRESOLVE // com.eignex.klause.solver.source/ExecutionOptionCategory.PRESOLVE|null[0]
+
+    final val entries // com.eignex.klause.solver.source/ExecutionOptionCategory.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/ExecutionOptionCategory> // com.eignex.klause.solver.source/ExecutionOptionCategory.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val heading // com.eignex.klause.solver.source/ExecutionOptionCategory.heading|{}heading[0]
+        final fun <get-heading>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOptionCategory.heading.<get-heading>|<get-heading>(){}[0]
+    final val id // com.eignex.klause.solver.source/ExecutionOptionCategory.id|{}id[0]
+        final fun <get-id>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOptionCategory.id.<get-id>|<get-id>(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.source/ExecutionOptionCategory // com.eignex.klause.solver.source/ExecutionOptionCategory.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.source/ExecutionOptionCategory> // com.eignex.klause.solver.source/ExecutionOptionCategory.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.solver.source/PolynomialRouteForm : kotlin/Enum<com.eignex.klause.solver.source/PolynomialRouteForm> { // com.eignex.klause.solver.source/PolynomialRouteForm|null[0]
     enum entry ATTACHED_FORMULA // com.eignex.klause.solver.source/PolynomialRouteForm.ATTACHED_FORMULA|null[0]
     enum entry EXACT_OBJECTIVE // com.eignex.klause.solver.source/PolynomialRouteForm.EXACT_OBJECTIVE|null[0]
@@ -6504,7 +6524,7 @@ final class <#A: kotlin/Any?> com.eignex.klause.ir/BoundsOverride { // com.eigne
 
 final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { // com.eignex.klause.solver.source/ExecutionOption|null[0]
     final val category // com.eignex.klause.solver.source/ExecutionOption.category|{}category[0]
-        final fun <get-category>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.category.<get-category>|<get-category>(){}[0]
+        final fun <get-category>(): com.eignex.klause.solver.source/ExecutionOptionCategory // com.eignex.klause.solver.source/ExecutionOption.category.<get-category>|<get-category>(){}[0]
     final val defaultValue // com.eignex.klause.solver.source/ExecutionOption.defaultValue|{}defaultValue[0]
         final fun <get-defaultValue>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.defaultValue.<get-defaultValue>|<get-defaultValue>(){}[0]
     final val description // com.eignex.klause.solver.source/ExecutionOption.description|{}description[0]
@@ -6515,6 +6535,7 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
         final fun <get-valueType>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.valueType.<get-valueType>|<get-valueType>(){}[0]
 
     final fun invoke(#A): com.eignex.klause.solver.source/ExecutionSetting<#A> // com.eignex.klause.solver.source/ExecutionOption.invoke|invoke(1:0){}[0]
+    final fun parse(kotlin/String): #A // com.eignex.klause.solver.source/ExecutionOption.parse|parse(kotlin.String){}[0]
 
     final object Companion { // com.eignex.klause.solver.source/ExecutionOption.Companion|null[0]
         final val acceptance // com.eignex.klause.solver.source/ExecutionOption.Companion.acceptance|{}acceptance[0]
@@ -6613,6 +6634,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-lpComponentSplit>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.lpComponentSplit.<get-lpComponentSplit>|<get-lpComponentSplit>(){}[0]
         final val lpDirectionalAdvice // com.eignex.klause.solver.source/ExecutionOption.Companion.lpDirectionalAdvice|{}lpDirectionalAdvice[0]
             final fun <get-lpDirectionalAdvice>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.lpDirectionalAdvice.<get-lpDirectionalAdvice>|<get-lpDirectionalAdvice>(){}[0]
+        final val lpPricing // com.eignex.klause.solver.source/ExecutionOption.Companion.lpPricing|{}lpPricing[0]
+            final fun <get-lpPricing>(): com.eignex.klause.solver.source/ExecutionOption<com.eignex.klause.lp.engine/LpZeroObjectivePricing> // com.eignex.klause.solver.source/ExecutionOption.Companion.lpPricing.<get-lpPricing>|<get-lpPricing>(){}[0]
         final val lpRootCuts // com.eignex.klause.solver.source/ExecutionOption.Companion.lpRootCuts|{}lpRootCuts[0]
             final fun <get-lpRootCuts>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.lpRootCuts.<get-lpRootCuts>|<get-lpRootCuts>(){}[0]
         final val lsPhaseTimes // com.eignex.klause.solver.source/ExecutionOption.Companion.lsPhaseTimes|{}lsPhaseTimes[0]
@@ -6651,6 +6674,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-objectiveGuidance>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/String> // com.eignex.klause.solver.source/ExecutionOption.Companion.objectiveGuidance.<get-objectiveGuidance>|<get-objectiveGuidance>(){}[0]
         final val objectiveGuidedValues // com.eignex.klause.solver.source/ExecutionOption.Companion.objectiveGuidedValues|{}objectiveGuidedValues[0]
             final fun <get-objectiveGuidedValues>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.objectiveGuidedValues.<get-objectiveGuidedValues>|<get-objectiveGuidedValues>(){}[0]
+        final val openBoundProof // com.eignex.klause.solver.source/ExecutionOption.Companion.openBoundProof|{}openBoundProof[0]
+            final fun <get-openBoundProof>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.openBoundProof.<get-openBoundProof>|<get-openBoundProof>(){}[0]
         final val openBranching // com.eignex.klause.solver.source/ExecutionOption.Companion.openBranching|{}openBranching[0]
             final fun <get-openBranching>(): com.eignex.klause.solver.source/ExecutionOption<com.eignex.klause.solver.open/OpenBranching> // com.eignex.klause.solver.source/ExecutionOption.Companion.openBranching.<get-openBranching>|<get-openBranching>(){}[0]
         final val openLinearIncremental // com.eignex.klause.solver.source/ExecutionOption.Companion.openLinearIncremental|{}openLinearIncremental[0]
@@ -6677,6 +6702,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-presolveProbePerVar>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Int> // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveProbePerVar.<get-presolveProbePerVar>|<get-presolveProbePerVar>(){}[0]
         final val presolveProbeTotal // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveProbeTotal|{}presolveProbeTotal[0]
             final fun <get-presolveProbeTotal>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Int> // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveProbeTotal.<get-presolveProbeTotal>|<get-presolveProbeTotal>(){}[0]
+        final val presolveWorkLimit // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveWorkLimit|{}presolveWorkLimit[0]
+            final fun <get-presolveWorkLimit>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Long?> // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveWorkLimit.<get-presolveWorkLimit>|<get-presolveWorkLimit>(){}[0]
         final val rephaseInterval // com.eignex.klause.solver.source/ExecutionOption.Companion.rephaseInterval|{}rephaseInterval[0]
             final fun <get-rephaseInterval>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Long> // com.eignex.klause.solver.source/ExecutionOption.Companion.rephaseInterval.<get-rephaseInterval>|<get-rephaseInterval>(){}[0]
         final val reproducible // com.eignex.klause.solver.source/ExecutionOption.Companion.reproducible|{}reproducible[0]
@@ -16680,7 +16707,6 @@ final class com.eignex.klause.solver.source/ExecutionOptions { // com.eignex.kla
     final val explicitArms // com.eignex.klause.solver.source/ExecutionOptions.explicitArms|{}explicitArms[0]
         final fun <get-explicitArms>(): kotlin/Boolean // com.eignex.klause.solver.source/ExecutionOptions.explicitArms.<get-explicitArms>|<get-explicitArms>(){}[0]
 
-    final fun withNumericalCompletion(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withNumericalCompletion|withNumericalCompletion(){}[0]
     final fun withTuning(kotlin.collections/List<kotlin/String>): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withTuning|withTuning(kotlin.collections.List<kotlin.String>){}[0]
 
     final object Companion { // com.eignex.klause.solver.source/ExecutionOptions.Companion|null[0]

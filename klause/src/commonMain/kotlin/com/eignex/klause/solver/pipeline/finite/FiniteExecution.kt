@@ -84,10 +84,7 @@ internal fun FinitePipeline.solve(
     val validation = request.shape.sourceInvocation?.source?.takeIf { it.witnessValidators.isNotEmpty() }?.let {
         SourceWitnessPublication(it, containingStop)
     }
-    val publicationCallbacks = if (validation == null) callbacks else FiniteSolveCallbacks(
-        { sample -> if (validation.accept(sample)) callbacks.onSample(sample) },
-        { improvement -> if (validation.accept(improvement.sample)) callbacks.onImprovement(improvement) },
-    )
+    val publicationCallbacks = validation?.callbacks(callbacks) ?: callbacks
     val stop = validation?.let { containingStop or it.stop } ?: containingStop
     val nominalOperands = request.engine.isWitnessOnly && request.shape.finiteProblem.hasNominalFloatOperands()
     fun result(
@@ -171,7 +168,6 @@ internal fun FinitePipeline.solve(
     }
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
-    val finiteOptions = request.executionOptions
     val permitsToleranceOptimum = invocation == null || invocation.arithmetic == SourceArithmetic.NUMERICAL
     val checkLinearSource: ((Sample, ExecutionControl) -> Boolean)? = linearSource?.let {
         { sample, checking ->
@@ -231,11 +227,7 @@ internal fun FinitePipeline.solve(
             scorer = scorer,
             searchHints = searchHints,
             cores = request.cores,
-            // A source that accepts points within its slack completes numerically in every worker; exact
-            // completion in the incomplete workers would refuse the points the complete ones publish.
-            executionOptions = if (linearSource == null &&
-                (invocation == null || !sourceCheck.permitsToleranceOptimum())
-            ) finiteOptions else finiteOptions.withNumericalCompletion(),
+            executionOptions = request.executionOptions,
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpConfig = request.lpConfig,
@@ -311,7 +303,12 @@ internal fun FinitePipeline.solve(
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
     ).also { result ->
-        result.bestScore = (execution as? FiniteExecutionResult.Completed)?.bestScore
+        // A withheld result keeps the last published point, which need not be the one the engine scored.
+        val kept = (result.outcome as? FiniteSolveOutcome.Completed)?.bestSample.takeIf { validation?.failed == true }
+        result.bestScore = if (kept == null) (execution as? FiniteExecutionResult.Completed)?.bestScore
+        else request.shape.callerObjective?.let {
+            sourceScorer(it, mapping = null, frame = invocation?.request?.scoreFrame).evaluate(kept)
+        }
         val mapping = preparation.sourceMapping
         if (!nominalOperands &&
             (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))

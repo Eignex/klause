@@ -169,12 +169,10 @@ class EngineTuningTest {
     fun `execution options should preserve tuning across derived copies and stay out of public options`() {
         val base = ExecutionOptions.parse(listOf("seed=7")).withTuning(listOf("bnb.default-pseudocost=3.0"))
 
-        val numerical = base.withNumericalCompletion()
         val stripped = base.without(ExecutionOption.seed)
         val mergedLeft = base.overriddenBy(ExecutionOptions(ExecutionOption.arms(4)))
         val mergedRight = ExecutionOptions(ExecutionOption.arms(4)).overriddenBy(base)
 
-        assertEquals(3.0, numerical.tuning.bnb.defaultPseudocost)
         assertEquals(3.0, stripped.tuning.bnb.defaultPseudocost)
         assertEquals(3.0, mergedLeft.tuning.bnb.defaultPseudocost)
         assertEquals(3.0, mergedRight.tuning.bnb.defaultPseudocost)

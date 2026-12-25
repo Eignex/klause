@@ -45,3 +45,7 @@ internal const val QFNRA_CDCL_GLUE_LBD: Int = 2
 // clauses and raises the cap by QFNRA_CDCL_LEARNED_LIMIT_GROWTH so progress is never blocked.
 internal const val QFNRA_CDCL_INITIAL_LEARNED_LIMIT: Int = 2000
 internal const val QFNRA_CDCL_LEARNED_LIMIT_GROWTH: Int = 500
+
+// Maximum entries retained in a ProjectionSubresultantCache shared across B&B nodes; once full, existing root
+// entries stay cached and further results are computed without inserting.
+internal const val MAX_SHARED_SUBRESULTANT_ENTRIES: Int = 16_384

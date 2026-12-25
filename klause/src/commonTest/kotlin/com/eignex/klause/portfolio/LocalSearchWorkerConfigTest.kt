@@ -69,8 +69,8 @@ class LocalSearchWorkerConfigTest : RuntimeInitializedTest() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val check: (Sample) -> Boolean = { it.exactReals != null }
         val workers = listOf(
-            LocalSearchWorkerConfig.byLabel("cbls/fixed").withNumericalCompletion().withToleranceCheck(check),
-            AlnsWorkerConfig(numericalCompletion = true).withToleranceCheck(check),
+            LocalSearchWorkerConfig.byLabel("cbls/fixed").withToleranceCheck(check),
+            AlnsWorkerConfig().withToleranceCheck(check),
         )
 
         for (config in workers) {

@@ -125,12 +125,15 @@ internal fun solveQfNra(
     }
 }
 
+@Suppress("LongParameterList")
 internal class QfNraQuery(
     formula: PolynomialRealFormula,
     private val boolCount: Int,
     private val realCount: Int,
     params: QfNraParams,
     condition: PolynomialCondition,
+    sharedSubresultantCache: ProjectionSubresultantCache? = null,
+    preparedRoot: PreparedPolynomialRoot? = null,
     private val collectConflictCore: Boolean = false,
 ) : AutoCloseable {
     private val work = QfNraWork(params)
@@ -150,29 +153,83 @@ internal class QfNraQuery(
     private var envelopeSpent = 0L
     private var firstAdvance = true
     private var acceptingWitness = false
-    private val subresultantCache = ProjectionSubresultantCache()
+    private val ownsSubresultantCache = sharedSubresultantCache == null
+    private val subresultantCache = sharedSubresultantCache ?: ProjectionSubresultantCache()
+    private class QueryBase(
+        val normalized: PolynomialFormula,
+        val rootReduction: PolynomialFormulaReduction?,
+        val searchBase: PolynomialFormula,
+        val searchFixed: Map<Int, BigFraction>,
+        val recordRootStages: Boolean,
+    )
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun prepareQueryBase(
+        formula: PolynomialRealFormula,
+        condition: PolynomialCondition,
+        fixed: Map<Int, BigFraction>,
+        preparedRoot: PreparedPolynomialRoot?,
+    ): QueryBase {
+        if (preparedRoot == null) {
+            val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
+            conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
+            val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
+            return QueryBase(normalized, null, normalized, fixed, recordRootStages = false)
+        }
+        val delta = condition.deltaFrom(preparedRoot.rootCondition, arithmetic::step)
+        val normalized = if (delta.isEmpty) {
+            preparedRoot.normalized
+        } else {
+            preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic)
+        }
+        val savedReduction = preparedRoot.reduction
+        if (savedReduction == null) {
+            val searchBase = if (delta.isEmpty) {
+                preparedRoot.normalized
+            } else {
+                preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
+            }
+            return QueryBase(normalized, null, searchBase, fixed, recordRootStages = delta.isEmpty)
+        }
+        val eliminated = savedReduction.eliminatedVariables
+        val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
+        val reduced = if (delta.isEmpty) {
+            savedReduction.formula
+        } else {
+            try {
+                savedReduction.formula.conjoinCondition(
+                    delta, boolCount, realCount, arithmetic, filteredFixed,
+                ) { savedReduction.substituteForward(it, arithmetic) }
+            } catch (_: PolynomialResourceLimit) {
+                null
+            }
+        }
+        return if (reduced != null) {
+            QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
+        } else {
+            val fallback = preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
+            QueryBase(normalized, null, fallback, fixed, recordRootStages = false)
+        }
+    }
+
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
         val algebraic = AlgebraicArithmetic(arithmetic)
         try {
             arithmetic.step()
-            if (collectConflictCore && !condition.isEmpty) {
-                for ((col, lo) in condition.lower) {
-                    arithmetic.step()
-                    val hi = condition.upper[col]
-                    if (hi != null && lo > hi) {
-                        yield(QfNraResult.Unsatisfiable(
-                            work.snapshot(),
-                            PolynomialConflictCore(lower = setOf(col), upper = setOf(col)),
-                        ))
+            val fixed = LinkedHashMap<Int, BigFraction>()
+            for ((id, value) in condition.lower) {
+                arithmetic.step()
+                val upper = condition.upper[id]
+                if (upper != null) {
+                    if (value > upper) {
+                        val core = if (collectConflictCore) {
+                            PolynomialConflictCore(lower = setOf(id), upper = setOf(id))
+                        } else null
+                        yield(QfNraResult.Unsatisfiable(work.snapshot(), core))
                         return@sequence
                     }
+                    if (upper == value) fixed[id] = value
                 }
-            }
-            val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
-            conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-            val fixed = condition.lower.filter { (id, value) ->
-                arithmetic.step()
-                condition.upper[id] == value
             }
             suspend fun SequenceScope<QfNraResult?>.finalizeOutcome(outcome: QfNraResult): QfNraResult {
                 if (outcome !is QfNraResult.Unsatisfiable || !collectConflictCore) return outcome
@@ -180,12 +237,17 @@ internal class QfNraQuery(
                 val extracted = awaitResult(extractConflictCore(formula, condition, fixed, algebraic)).core
                 return outcome.copy(stats = work.snapshot(), conflictCore = extracted)
             }
-            val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
-            val mandatory = normalized.forcedAtoms(arithmetic)
+            val queryBase = prepareQueryBase(formula, condition, fixed, preparedRoot)
+            val normalized = queryBase.normalized
+            val rootReduction = queryBase.rootReduction
+            val searchBase = queryBase.searchBase
+            val searchFixed = queryBase.searchFixed
+            val recordRootStages = queryBase.recordRootStages
+            val mandatory = searchBase.forcedAtoms(arithmetic)
             envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning) }
             yield(null)
             work.equationalSections = 0
-            val preparingFormula = PolynomialFormulaReduction.stages(normalized, realCount, arithmetic) {
+            val preparingFormula = PolynomialFormulaReduction.stages(searchBase, realCount, arithmetic) {
                 val sections = checkNotNull(work.equationalSections)
                 work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
             }
@@ -197,7 +259,7 @@ internal class QfNraQuery(
             var declined: QfNraResult.Unknown? = null
             while (true) {
                 if (!acceptingWitness && probeCompleted && envelopePruning != null && envelopeAllowance() > 0L) {
-                    val envelope = advanceEnvelopes(normalized, fixed, algebraic,
+                    val envelope = advanceEnvelopes(normalized, rootReduction, searchFixed, algebraic,
                         envelopeAllowance())
                     if (envelope != null) {
                         yield(finalizeOutcome(envelope))
@@ -220,6 +282,11 @@ internal class QfNraQuery(
                     if (stage != null) {
                         progress.committed(stage, work.spentWork)
                         reduction = stage
+                        if (recordRootStages && preparedRoot != null &&
+                            (stage.eliminatedCount > 0 || stage.requiresOriginalCheck)
+                        ) {
+                            preparedRoot.recordReduction(stage)
+                        }
                         if (stage.inconsistent) {
                             arithmetic.step()
                             yield(finalizeOutcome(QfNraResult.Unsatisfiable(work.snapshot())))
@@ -228,7 +295,7 @@ internal class QfNraQuery(
                         if ((searching == null && (!startedSearch || stage.formula !== searched.formula)) ||
                             (stage.finished && stage.formula !== searched.formula)
                         ) {
-                            searching = search(normalized, stage, fixed, algebraic)
+                            searching = search(normalized, stage, rootReduction, searchFixed, algebraic)
                             searched = stage
                             declined = null
                             progress.started(stage)
@@ -249,7 +316,7 @@ internal class QfNraQuery(
                         declined = completed
                         searching = null
                         if (reduction.formula !== searched.formula) {
-                            searching = search(normalized, reduction, fixed, algebraic)
+                            searching = search(normalized, reduction, rootReduction, searchFixed, algebraic)
                             searched = reduction
                             declined = null
                             progress.started(reduction)
@@ -276,8 +343,10 @@ internal class QfNraQuery(
 
     private fun envelopeAllowance(): Long = (work.spentWork - envelopeSpent - envelopeSpent).coerceAtLeast(0L)
 
+    @Suppress("LongParameterList")
     private suspend fun SequenceScope<QfNraResult?>.advanceEnvelopes(
         normalized: PolynomialFormula,
+        rootReduction: PolynomialFormulaReduction?,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
         allowance: Long,
@@ -286,7 +355,13 @@ internal class QfNraQuery(
         val start = work.spentWork
         return try {
             fun check(point: List<BigFraction>): QfNraAssignment? {
-                val coordinates = (0 until realCount).associateWith { algebraic.rational(fixed[it] ?: point[it]) }
+                val baseCoords = (0 until realCount).associateWith { algebraic.rational(fixed[it] ?: point[it]) }
+                val coordinates = if (rootReduction != null && rootReduction.requiresOriginalCheck) {
+                    val iter = rootReduction.prepareReconstruction(baseCoords, arithmetic, algebraic)
+                    var reconstructed: Map<Int, AlgebraicReal>? = null
+                    while (reconstructed == null) reconstructed = iter.next()
+                    reconstructed
+                } else baseCoords
                 return checkSample(normalized, coordinates, boolCount, arithmetic, algebraic)
             }
             when (val step = pruning.advance(allowance)) {
@@ -299,9 +374,12 @@ internal class QfNraQuery(
                 is PolynomialLpStep.Proposal -> {
                     val centering = (allowance - (work.spentWork - start)).coerceAtLeast(0L)
                     val accepted = acceptWitness {
-                        val coordinates = (0 until realCount).associateWith {
+                        val baseCoords = (0 until realCount).associateWith {
                             algebraic.rational(fixed[it] ?: step.point[it])
                         }
+                        val coordinates = if (rootReduction != null && rootReduction.requiresOriginalCheck) {
+                            awaitResult(rootReduction.prepareReconstruction(baseCoords, arithmetic, algebraic))
+                        } else baseCoords
                         awaitResult(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
                             .assignment
                     } ?: return null
@@ -322,14 +400,16 @@ internal class QfNraQuery(
     override fun close() {
         envelopePruning?.close()
         envelopePruning = null
-        subresultantCache.clear()
+        if (ownsSubresultantCache) subresultantCache.clear()
         preparation = null
         acceptingWitness = false
     }
 
+    @Suppress("LongParameterList")
     private fun search(
         normalized: PolynomialFormula,
         formulaReduction: PolynomialFormulaReduction,
+        rootReduction: PolynomialFormulaReduction?,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
     ): Iterator<QfNraResult?> = sequence<QfNraResult?> {
@@ -351,17 +431,16 @@ internal class QfNraQuery(
         probeCompleted = true
         if (refuted || witness != null) {
             val checked = witness?.let {
-                if (!formulaReduction.requiresOriginalCheck) it else acceptWitness {
-                    restoreSourceWitness(it, normalized, formulaReduction, algebraic)
+                if (!formulaReduction.requiresOriginalCheck && rootReduction?.requiresOriginalCheck != true) {
+                    it
+                } else acceptWitness {
+                    restoreSourceWitness(it, normalized, formulaReduction, rootReduction, algebraic)
                 }
             }
             arithmetic.step()
             yield(
                 if (refuted) {
-                    QfNraResult.Unsatisfiable(
-                        work.snapshot(),
-                        if (collectConflictCore) PolynomialConflictCore.EMPTY else null,
-                    )
+                    QfNraResult.Unsatisfiable(work.snapshot())
                 } else {
                     QfNraResult.Satisfiable(checkNotNull(checked), work.snapshot())
                 },
@@ -387,7 +466,7 @@ internal class QfNraQuery(
                     val checked = acceptWitness {
                         val assignment = checkNotNull(awaitResult(prepareSampleCheck(reducedFormula, point,
                             boolCount, arithmetic, algebraic, region)).assignment)
-                        restoreSourceWitness(assignment, normalized, formulaReduction, algebraic)
+                        restoreSourceWitness(assignment, normalized, formulaReduction, rootReduction, algebraic)
                     }
                     checked
                 },
@@ -895,14 +974,27 @@ internal class QfNraQuery(
         class Refuted(val coreAtomIds: IntArray) : RegionComponentOutcome
     }
 
+    @Suppress("LongParameterList")
     private suspend fun SequenceScope<QfNraResult?>.restoreSourceWitness(
         assignment: QfNraAssignment,
         normalized: PolynomialFormula,
         reduction: PolynomialFormulaReduction,
+        rootReduction: PolynomialFormulaReduction?,
         algebraic: AlgebraicArithmetic,
     ): QfNraAssignment {
-        if (!reduction.requiresOriginalCheck) return assignment
-        val point = awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
+        val needsNode = reduction.requiresOriginalCheck
+        val needsRoot = rootReduction != null && rootReduction.requiresOriginalCheck
+        if (!needsNode && !needsRoot) return assignment
+        var point: Map<Int, AlgebraicReal> = (0 until assignment.realCount).associateWith {
+            arithmetic.step()
+            assignment.realValue(it)
+        }
+        if (needsNode) {
+            point = awaitResult(reduction.prepareReconstruction(point, arithmetic, algebraic))
+        }
+        if (needsRoot) {
+            point = awaitResult(checkNotNull(rootReduction).prepareReconstruction(point, arithmetic, algebraic))
+        }
         val checked = awaitResult(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic))
         return checkNotNull(checked.assignment)
     }

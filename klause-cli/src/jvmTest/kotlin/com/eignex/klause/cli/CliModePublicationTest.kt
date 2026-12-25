@@ -347,6 +347,25 @@ class CliModePublicationTest {
     }
 
     @Test
+    fun `a proof whose point stayed unpublished should be unknown without a reason`() {
+        val nonnegative = SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO)
+        val result = OpenTheoryPipeline.optimizeLinear(minimizedX("cli-linear-withheld", nonnegative))
+        val answer = SourceAnswer.Optimal(
+            OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent)),
+            SourceValue.Rational(assertNotNull(result.value)),
+        )
+        val output = RecordingOutput(SmtLibOutput())
+
+        reportResult(
+            linearStatement(result, answer, { throw CancellationException("interrupted") }),
+            output, ArithmeticPublication(output), started,
+        )
+
+        assertEquals(Verdict.UNKNOWN, output.verdict)
+        assertNull(assertNotNull(output.verdictContext).terminationReason)
+    }
+
+    @Test
     fun `cancelled linear admission should print unknown without an assignment`() {
         val context = minimizedX("cli-linear-cancelled")
         val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(cancellation = ExecutionControl { true }))
@@ -356,7 +375,9 @@ class CliModePublicationTest {
         val text = captureStdout {
             output.begin(optimize = true, maximize = false)
             reportResult(
-                linearStatement(result, SourceAnswer.Undecided(), { error("no source witness") }),
+                linearStatement(
+                    result, SourceAnswer.Undecided(), { error("no source witness") }, reason = result.reason,
+                ),
                 output, publication, started,
             )
         }
