@@ -136,10 +136,7 @@ private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdi
 
         is SourceAnswer.Limit -> if (claims) feasible else streamed
 
-        is SourceAnswer.Satisfied, is SourceAnswer.Incumbent -> streamed
-
-        is SourceAnswer.Undecided ->
-            if (published == null && kind.forgetsStreamedPoints) Verdict.UNKNOWN else streamed
+        is SourceAnswer.Satisfied, is SourceAnswer.Incumbent, is SourceAnswer.Undecided -> streamed
 
         SourceAnswer.Prepared, is SourceAnswer.Scored -> error("a source run ended without a source answer")
     }
