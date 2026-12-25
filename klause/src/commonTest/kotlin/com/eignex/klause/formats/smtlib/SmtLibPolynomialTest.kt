@@ -11,8 +11,6 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.io.CharSource
-import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -23,19 +21,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibPolynomialTest {
-    @Test
-    fun `pre cancelled lowering should not read its source`() {
-        val source = object : CharSource {
-            private var closed = false
-            override fun close() {
-                closed = true
-            }
-            override fun next(): String? = if (closed) null else error("cancelled source must not be read")
-        }
-
-        assertFailsWith<PolynomialSourceInterrupted> { SmtLibPolynomial.parse(source, ExecutionControl { true }) }
-    }
-
     @Test
     fun `coefficient work exhaustion should interrupt without publishing a formula`() {
         var charged = 0L
@@ -285,14 +270,12 @@ class SmtLibPolynomialTest {
         var charged = 0L
         var limited = false
         val cancellation = ExecutionControl(Cancellation { limited && charged >= 1 }, WorkMeter { charged += it })
-        val compiler = SmtLibPolynomialCompiler(cancellation)
+        val compiler = SmtLibPolynomialCompiler(cancellation, smtLibSemantics.resolve(), emptySet())
         val reader = SExprReader(
-            StringCharSource(
-                "(declare-const x Real) (define-fun f ((y Real)) Real (* x y)) " +
-                    "(assert (let ((x 7)) (= (f (+ 1 1)) 14)))",
-            ),
+            "(declare-const x Real) (define-fun f ((y Real)) Real (* x y)) " +
+                "(assert (let ((x 7)) (= (f (+ 1 1)) 14)))",
         )
-        while (true) compiler.command(reader.readCommandOrNull() ?: break)
+        reader.readAll().forEach { compiler.accept(scalarCommand(it)) }
         charged = 0
         limited = true
 
@@ -377,15 +360,12 @@ class SmtLibPolynomialTest {
     @Test
     fun `unsupported polynomial constructs should decline explicitly`() {
         val cases = listOf(
-            "(declare-const x Int)",
             "(declare-const x Real) (assert (= (/ 1 x) 2))",
             "(assert (= (/ 1 0) 2))",
             "(declare-const x Real) (assert (= (^ x (- 1)) 2))",
             "(declare-const x Real) (assert (= (^ x 0.5) 2))",
             "(declare-const x Real) (declare-const n Real) (assert (= (^ x n) 2))",
             "(declare-const x Real) (define-fun f ((n Real)) Real (^ x n)) (assert (= (f 0.5) 2))",
-            "(declare-const x Real) (assert (= (^ x 2147483648) 2))",
-            "(declare-const x Real) (assert (= (sin x) 0))",
             "(assert (forall ((x Real)) (= x x)))",
             "(declare-const x Real) (assert (= (to_int x) 1))",
             "(declare-const x Real) (minimize (* x x x))",
@@ -437,7 +417,6 @@ class SmtLibPolynomialTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const r Real) (declare-const y Int) " +
                 "(assert (= (* (to_real x) r (to_real y)) 6))",
-            allowIntegers = true,
         )
 
         assertEquals(mapOf("x" to 0, "y" to 2), parsed.intVarNames)
@@ -451,7 +430,6 @@ class SmtLibPolynomialTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Int) (define-fun square ((y Int)) Int (* x y)) " +
                 "(assert (let ((x 99)) (= (square 2) 6)))",
-            allowIntegers = true,
         )
 
         val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
@@ -463,7 +441,6 @@ class SmtLibPolynomialTest {
     fun `wide fixed exponents should retain a logarithmic exact source graph`() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const n Int) (assert (= (^ n 2147483648) 1))",
-            allowIntegers = true,
         )
         var expression = assertIs<PolynomialRealFormula.Atom>(parsed.formula).left
 
@@ -482,7 +459,6 @@ class SmtLibPolynomialTest {
 
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Int) (assert (= $expression 0))",
-            allowIntegers = true,
         )
 
         assertEquals(mapOf("x" to 0), parsed.intVarNames)
@@ -494,7 +470,6 @@ class SmtLibPolynomialTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const p Bool) " +
                 "(assert (= p (= (* x x) 4))) (check-sat-assuming (p))",
-            allowIntegers = true,
         )
 
         assertEquals(mapOf("p" to 0), parsed.boolVarNames)
@@ -511,7 +486,7 @@ class SmtLibPolynomialTest {
         )
 
         for (source in sources) {
-            assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source, allowIntegers = true) }
+            assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source) }
         }
     }
 
@@ -525,7 +500,7 @@ class SmtLibPolynomialTest {
         )
 
         for (source in sources) {
-            assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source, allowIntegers = true) }
+            assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source) }
         }
     }
 }

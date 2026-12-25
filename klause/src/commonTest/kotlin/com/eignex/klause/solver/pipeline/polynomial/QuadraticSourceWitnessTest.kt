@@ -126,7 +126,6 @@ class QuadraticSourceWitnessTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const n Int) (declare-const x Real) " +
                 "(assert (= n 9223372036854775808)) (assert (= (* x x) 2))",
-            allowIntegers = true,
         ).integerSource()
         val request = source.pipelineRequest()
         val objective = coordinate(integerVariable())
@@ -144,7 +143,6 @@ class QuadraticSourceWitnessTest {
 
     private fun squareEqualToInteger() = SmtLibPolynomial.parse(
         "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
-        allowIntegers = true,
     ).integerSource()
 
     private fun coordinate(variable: QuadraticVariable) =

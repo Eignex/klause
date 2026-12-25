@@ -16,7 +16,6 @@ class NonlinearSourceCheckTest {
     fun `original source checking should reject wrapped integer product witnesses`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const n Int) (assert (= (* n n) 10000000000000000000000000000000000000000))",
-            allowIntegers = true,
         )
         val arithmetic = PolynomialArithmetic()
         val algebraic = AlgebraicArithmetic(arithmetic)
@@ -41,7 +40,6 @@ class NonlinearSourceCheckTest {
     fun `original source checking should retain Boolean correlation with integer powers`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const n Int) (declare-const p Bool) (assert (= p (= (^ n 2) 4)))",
-            allowIntegers = true,
         )
         val arithmetic = PolynomialArithmetic()
         val integer = AlgebraicArithmetic(arithmetic).rational(BigFraction.ofLong(2))

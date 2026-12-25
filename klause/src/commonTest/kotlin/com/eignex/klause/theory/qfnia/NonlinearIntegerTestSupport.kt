@@ -6,4 +6,4 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.defaultIrSemantics
 
 internal fun integerProblem(text: String): NonlinearIntegerProblem =
-    SmtLibPolynomial.parse(text, allowIntegers = true).integerSource(defaultIrSemantics)
+    SmtLibPolynomial.parse(text).integerSource(defaultIrSemantics)

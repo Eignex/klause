@@ -450,7 +450,7 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     private fun integerModel(script: String): NonlinearIntegerProblem =
-        SmtLibPolynomial.parse(script, allowIntegers = true).integerSource()
+        SmtLibPolynomial.parse(script).integerSource()
 
     private fun assuming(assumptions: Assumptions) = NonlinearIntegerTheoryParams(
         polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),

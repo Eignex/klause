@@ -13,8 +13,6 @@ import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.io.CharSource
-import com.eignex.util.io.StringCharSource
 
 internal class SmtLibPolynomialProblem(
     private val capturedFormula: PolynomialRealFormula,
@@ -70,34 +68,6 @@ internal fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemant
         realVarNames, boolVarNames, semantics)
 }
 
-internal object SmtLibPolynomial {
-    fun parse(
-        text: String,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        allowIntegers: Boolean = false,
-        allowFunctions: Boolean = false,
-        semantics: EffectiveSourceSemantics = smtLibSemantics.resolve(),
-    ): SmtLibPolynomialProblem =
-        parse(StringCharSource(text), cancellation, allowIntegers, allowFunctions, semantics)
-
-    fun parse(
-        source: CharSource,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        allowIntegers: Boolean = false,
-        allowFunctions: Boolean = false,
-        semantics: EffectiveSourceSemantics = smtLibSemantics.resolve(),
-    ): SmtLibPolynomialProblem {
-        cancellation.polynomialSourceCheckpoint()
-        val reader = SExprReader(PolynomialSourceInput(source, cancellation))
-        val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers, allowFunctions, semantics)
-        while (true) {
-            cancellation.polynomialSourceCheckpoint()
-            compiler.command(reader.readCommandOrNull() ?: break)
-        }
-        return compiler.build()
-    }
-}
-
 internal fun captureSmtFormula(
     commands: List<SmtScalarCommand>,
     cancellation: ExecutionControl,
@@ -105,8 +75,7 @@ internal fun captureSmtFormula(
     semanticDeclarations: Set<String>,
     objectiveOnly: Boolean = false,
 ): SmtLibPolynomialProblem {
-    val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers = true,
-        allowFunctions = true, semantics = semantics, semanticDeclarations = semanticDeclarations)
+    val compiler = SmtLibPolynomialCompiler(cancellation, semantics, semanticDeclarations)
     for (command in commands) {
         cancellation.polynomialSourceCheckpoint(1)
         if (objectiveOnly && (command is SmtScalarCommand.Assertion || command is SmtScalarCommand.Control)) continue
@@ -116,11 +85,9 @@ internal fun captureSmtFormula(
 }
 
 internal class SmtLibPolynomialCompiler(
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
-    private val allowIntegers: Boolean = false,
-    private val allowFunctions: Boolean = false,
-    private val semantics: EffectiveSourceSemantics = smtLibSemantics.resolve(),
-    private val semanticDeclarations: Set<String>? = null,
+    private val cancellation: ExecutionControl,
+    private val semantics: EffectiveSourceSemantics,
+    private val semanticDeclarations: Set<String>,
 ) {
     private var functionSyntax = false
     private val bindings = PolynomialBindings()
@@ -134,8 +101,6 @@ internal class SmtLibPolynomialCompiler(
     private var exited = false
     private var objective: Pair<SExpr, PolynomialEnvironment>? = null
     private var objectiveSense = ObjectiveSense.MINIMIZE
-
-    fun command(expression: SExpr) = accept(scalarCommand(expression))
 
     fun accept(command: SmtScalarCommand) {
         cancellation.polynomialSourceCheckpoint()
@@ -164,7 +129,7 @@ internal class SmtLibPolynomialCompiler(
     }
 
     private fun observeFunctions(term: SExpr) {
-        if (allowFunctions && !functionSyntax) functionSyntax = term.hasFunctionSyntax(cancellation)
+        if (!functionSyntax) functionSyntax = term.hasFunctionSyntax(cancellation)
     }
 
     private fun control(head: String, command: SExpr.SList) {
@@ -209,12 +174,10 @@ internal class SmtLibPolynomialCompiler(
             }
         var lowering = PolynomialRealLowering(numericCount, captureConditional)
         if (functionSyntax) functions = FunctionSourceLowering(lowering, numericCount, boolNames.size, cancellation)
-        var evaluator = SmtLibPolynomialEvaluator(
-            lowering, allowWidePowers = allowIntegers, cancellation = cancellation, functions = functions,
-        )
+        var evaluator = SmtLibPolynomialEvaluator(lowering, cancellation = cancellation, functions = functions)
         val declarationBounds = smtPolynomialDeclarationBounds(
-            semantics, intNames.filterKeys { semanticDeclarations == null || it in semanticDeclarations }.values,
-            realNames.filterKeys { semanticDeclarations == null || it in semanticDeclarations }.values, cancellation,
+            semantics, intNames.filterKeys { it in semanticDeclarations }.values,
+            realNames.filterKeys { it in semanticDeclarations }.values, cancellation,
         )
         var formulas = assertions.map { (expression, environment) ->
             evaluator.evaluate(expression, environment).boolean()
@@ -240,9 +203,7 @@ internal class SmtLibPolynomialCompiler(
             functions = null
             conditionals.clear()
             lowering = PolynomialRealLowering(numericCount, captureConditional)
-            evaluator = SmtLibPolynomialEvaluator(
-                lowering, allowWidePowers = allowIntegers, cancellation = cancellation,
-            )
+            evaluator = SmtLibPolynomialEvaluator(lowering, cancellation = cancellation)
             formulas = assertions.map { (expression, environment) ->
                 evaluator.evaluate(expression, environment).boolean()
             } + declarationBounds
@@ -267,10 +228,8 @@ internal class SmtLibPolynomialCompiler(
         unusedName(name)
         val value = when (sort) {
             Sort.REAL -> PolynomialValue.Real.variable(numericCount).also { realNames[name] = numericCount }
-            Sort.INT -> {
-                if (!allowIntegers) smtUnsupported("unsupported polynomial sort 'Int'")
+            Sort.INT ->
                 PolynomialValue.Real.variable(numericCount, integer = true).also { intNames[name] = numericCount }
-            }
             Sort.BOOL -> PolynomialValue.Boolean.variable(boolNames.size).also { boolNames[name] = boolNames.size }
         }
         bindings.declare(name, value)
@@ -282,21 +241,17 @@ internal class SmtLibPolynomialCompiler(
         unusedName(name)
         val names = command.parameters.map(::polynomialSymbol)
         val sorts = command.sorts
-        if (!allowIntegers && (command.result == Sort.INT || Sort.INT in sorts)) {
-            smtUnsupported("unsupported polynomial sort 'Int'")
-        }
         val macro = PolynomialMacro(names, sorts, command.result, command.body, environment)
         val parametersForValidation = names.mapIndexed { index, parameter ->
             parameter to if (sorts[index] == Sort.BOOL) PolynomialValue.Boolean.variable(index)
             else PolynomialValue.Real.variable(index, integer = sorts[index] == Sort.INT)
         }.toMap()
         val validationLowering = PolynomialRealLowering(numericCount + names.size)
-        val validationFunctions = if (allowFunctions && functionSyntax) FunctionSourceLowering(
+        val validationFunctions = if (functionSyntax) FunctionSourceLowering(
             validationLowering, numericCount + names.size, boolNames.size + names.size, cancellation,
         ) else null
         val value = SmtLibPolynomialEvaluator(
-            validationLowering, validateOnly = true,
-            allowWidePowers = allowIntegers, cancellation = cancellation, functions = validationFunctions,
+            validationLowering, validateOnly = true, cancellation = cancellation, functions = validationFunctions,
         ).evaluate(
             macro.body, macro.environment.withValues(parametersForValidation),
         )
@@ -364,34 +319,6 @@ internal fun SExpr.SList.polynomialName(index: Int): String {
         smtUnsupported("invalid polynomial symbol '$text'")
     }
     return text
-}
-
-private class PolynomialSourceInput(
-    private val source: CharSource,
-    private val cancellation: ExecutionControl,
-) : CharSource {
-    private var chunk = ""
-    private var offset = 0
-    private var closed = false
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        chunk = ""
-        offset = 0
-        source.close()
-    }
-
-    override fun next(): String? {
-        if (closed) return null
-        cancellation.polynomialSourceCheckpoint()
-        if (offset == chunk.length) {
-            chunk = source.next() ?: return null
-            offset = 0
-        }
-        val end = minOf(chunk.length.toLong(), offset.toLong() + 4096).toInt()
-        return chunk.substring(offset, end).also { offset = end }
-    }
 }
 
 private fun SExpr.hasFunctionSyntax(cancellation: ExecutionControl): Boolean {
