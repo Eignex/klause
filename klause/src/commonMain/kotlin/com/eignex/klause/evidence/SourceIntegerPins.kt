@@ -1,6 +1,7 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal enum class IntegerPinStatus { Established, Inactive, Unresolved }
@@ -48,21 +49,22 @@ internal fun SourceProofContext.integerPinBounds(
     }
     for ((isUpper, bounds) in listOf(false to condition.lower, true to condition.upper)) {
         for ((id, value) in bounds) {
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(scalarWork(value, BigFraction.ONE))) return null
             bound(id, value, isUpper)
         }
     }
     // Conditional rows cannot establish their own pins or activate each other circularly.
     for (premise in premises.values) {
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         if (premise.integerPins.isNotEmpty() ||
             premise.guards.any { (id, value) -> condition.bools[id] != value }) continue
         val row = premise.inequality
         if (row.coefficients.size != 1) continue
         val (id, coefficient) = row.coefficients.entries.single()
         if (id.kind == SourceCoordinate.Kind.Integer && !coefficient.isZero) {
+            if (cancellation.stoppedAfter(scalarWork(row.rhs, coefficient))) return null
             bound(id, row.rhs * coefficient.reciprocal(), coefficient > BigFraction.ZERO, row.strict)
         }
     }
-    return if (cancellation()) null else SourceIntegerBounds(lower, upper)
+    return if (cancellation.stoppedAfter()) null else SourceIntegerBounds(lower, upper)
 }

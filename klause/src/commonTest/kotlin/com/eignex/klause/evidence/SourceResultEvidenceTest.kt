@@ -1,8 +1,11 @@
 package com.eignex.klause.evidence
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SourceResultEvidenceTest {
@@ -96,15 +99,29 @@ class SourceResultEvidenceTest {
         assertIs<SourceEvidenceCheck.Rejected>(result.verify(SourceClaim.Refutation, context))
     }
 
+    private fun workBudget(limit: Long): ExecutionControl {
+        var used = 0L
+        return ExecutionControl(Cancellation { used >= limit }, WorkMeter { units -> used += units })
+    }
+
     @Test
-    fun `alternative captures should not renew the containing verification allowance`() {
+    fun `alternative captures should not renew the containing caller work budget`() {
         val missing = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Unavailable("missing traversal"))
         val supported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
         val result = SourceResultEvidence(scope, List(20) { missing } + supported)
 
-        val checked = result.verify(SourceClaim.Refutation, context, ExecutionControl.Never,
-            SourceProofAllowance(8, 128))
+        val checked = result.verify(SourceClaim.Refutation, context, workBudget(8L))
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
+    }
+
+    @Test
+    fun `deep result evidence exceeding former depth cap should verify under caller work budget`() {
+        var deep: SourceDerivation = SourceDerivation.Premise("conflict")
+        repeat(500) { deep = SourceDerivation.IntegerRounding(deep) }
+        val result = SourceResultEvidence(scope, listOf(SourceEvidence(scope, SourceClaim.Refutation, deep)))
+
+        assertEquals(SourceEvidenceCheck.Checked, result.verify(SourceClaim.Refutation, context, workBudget(100_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(result.verify(SourceClaim.Refutation, context, workBudget(50L)))
     }
 }

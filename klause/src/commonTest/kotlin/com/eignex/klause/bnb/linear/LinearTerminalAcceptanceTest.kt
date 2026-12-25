@@ -15,7 +15,9 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.pipeline.linear.restrictedTo
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertIs
@@ -35,19 +37,22 @@ class LinearTerminalAcceptanceTest {
     )
 
     @Test
-    fun `typed terminal replay should honor one configured verifier allowance`() {
+    fun `typed terminal replay should honor caller work budget`() {
         val result = OpenTheoryPipeline.optimizeLinear(source)
         val terminal = assertNotNull(result.terminal)
         val captured = source.withLinearAuthority()
-        val sufficient = listOf(1, 2, 4, 8, 16, 32, 64, 128, 256).first { steps ->
-            SourceEvidenceVerifier(captured, maximumSteps = steps).verify(terminal) == SourceEvidenceCheck.Checked
+        fun budget(limit: Long): ExecutionControl {
+            var used = 0L
+            return ExecutionControl(Cancellation { used >= limit }, WorkMeter { units -> used += units })
+        }
+        val sufficient = listOf(1L, 2L, 4L, 8L, 16L, 32L, 64L, 128L, 256L).first { limit ->
+            SourceEvidenceVerifier(captured).verify(terminal, budget(limit)) == SourceEvidenceCheck.Checked
         }
 
-        for (steps in listOf(1, sufficient)) {
-            val checked = result.verifyTerminal(source, ExecutionControl.Never,
-                SourceEvidenceVerifier(captured, maximumSteps = steps))
+        for (limit in listOf(1L, sufficient)) {
+            val checked = result.verifyTerminal(source, budget(limit), SourceEvidenceVerifier(captured))
 
-            if (steps == sufficient) assertIs<Verification.Accepted<Unit, Unit>>(checked)
+            if (limit == sufficient) assertIs<Verification.Accepted<Unit, Unit>>(checked)
             else assertIs<Verification.Indeterminate>(checked)
         }
     }

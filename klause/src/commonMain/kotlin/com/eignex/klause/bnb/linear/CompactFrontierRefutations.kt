@@ -13,7 +13,9 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.MutableLongObjectMap
 
 internal class CompactFrontierRefutations(
@@ -217,7 +219,7 @@ internal class CompactFrontierRefutations(
             materialized++
             if (!pay(1L, 128L)) return null
             val context = source.view(proof.scope, checker = null)
-            val checked = SourceEvidenceVerifier(context, maximumSteps = maxVerifySteps).verify(
+            val checked = SourceEvidenceVerifier(context).verify(
                 proof.copy(derivation = refutation.derivation.conflict), checkingControl())
             return proof.takeIf { checked == SourceEvidenceCheck.Checked && !stop() }
         } finally {
@@ -228,7 +230,11 @@ internal class CompactFrontierRefutations(
     private fun checkingControl(): ExecutionControl {
         val maxPolls = minOf(maxVerifyPolls, funding.availableWork / 8L)
         var polls = 0L
-        return ExecutionControl { ++polls > maxPolls || !pay(1L) }
+        var steps = 0L
+        return ExecutionControl(
+            Cancellation { ++polls > maxPolls || steps > maxVerifySteps || !pay(1L) },
+            WorkMeter { units -> steps += units },
+        )
     }
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {

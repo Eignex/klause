@@ -2,9 +2,13 @@ package com.eignex.klause.evidence
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,8 +49,13 @@ class SourceEvidenceVerifierTest {
         assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(strict))
     }
 
+    private fun workBudget(limit: Long): ExecutionControl {
+        var used = 0L
+        return ExecutionControl(Cancellation { used >= limit }, WorkMeter { units -> used += units })
+    }
+
     @Test
-    fun `bound import coverage should preserve the original proof depth in either branch order`() {
+    fun `bound import coverage should verify in either branch order`() {
         val first = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val second = SourceCoordinate(SourceCoordinate.Kind.Boolean, 1)
         val source = SourceProofContext(scope, setOf(x, first, second), premises, mapOf(x to BigFraction.ONE))
@@ -57,12 +66,12 @@ class SourceEvidenceVerifierTest {
         for ((below, above) in listOf(leaf to deeper, deeper to leaf)) {
             val proof = SourceEvidence(scope, claim, SourceDerivation.BooleanSplit(first.id, below, above))
 
-            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source, maximumDepth = 4).verify(proof))
+            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(proof))
         }
     }
 
     @Test
-    fun `refutation imports should cover an objective bound at the original leaf depth`() {
+    fun `refutation imports should cover an objective bound across integer splits`() {
         val split = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val contradiction = premise(-1L)
         val source = SourceProofContext(scope, setOf(x, split), mapOf("conflict" to contradiction),
@@ -72,7 +81,7 @@ class SourceEvidenceVerifierTest {
         val proof = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE),
             SourceDerivation.IntegerSplit(split, BigFraction.ZERO, leaf, leaf))
 
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source, maximumDepth = 3).verify(proof))
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(proof))
     }
 
     @Test
@@ -133,11 +142,11 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `batched consequences should share one proof allowance`() {
+    fun `batched consequences should share one caller work budget`() {
         val evidence = SourceEvidence(scope, SourceClaim.Consequence(lower), SourceDerivation.Premise("lower"))
 
-        val checks = SourceEvidenceVerifier(context, maximumSteps = 4)
-            .verifyAll(listOf(evidence, evidence), ExecutionControl.Never)
+        val checks = SourceEvidenceVerifier(context)
+            .verifyAll(listOf(evidence, evidence), workBudget(5L))
 
         assertEquals(SourceEvidenceCheck.Checked, checks.first())
         assertIs<SourceEvidenceCheck.Unavailable>(checks.last())
@@ -628,12 +637,93 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `proof traversal should not reset its containing allowance through imports`() {
+    fun `proof traversal should not reset its containing work budget through imports`() {
         val claim = SourceClaim.Bound(BigFraction.ONE)
         var evidence = SourceEvidence(scope, claim, SourceDerivation.Premise("lower"))
         repeat(5) { evidence = SourceEvidence(scope, claim, SourceDerivation.Import(evidence)) }
 
-        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(context, maximumSteps = 5).verify(evidence))
+        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(context).verify(evidence, workBudget(5L)))
+    }
+
+    @Test
+    fun `large proof exceeding former fixed step cap should verify under caller work budget`() {
+        val termCount = 50_500
+        val weight = BigFraction.ofLong(termCount.toLong()).reciprocal()
+        val terms = List(termCount) {
+            SourceDerivation.Combination.Term(weight, SourceDerivation.Premise("lower"))
+        }
+        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Combination(terms))
+        val verifier = SourceEvidenceVerifier(context)
+
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(10_000_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(500L)))
+    }
+
+    @Test
+    fun `deep integer split proof exceeding former depth cap should verify without stack overflow`() {
+        val depth = 2_000
+        val source = SourceProofContext(
+            scope,
+            setOf(integer),
+            mapOf(
+                "high" to premise(-depth.toLong(), integer to -1L),
+                "low" to premise((depth - 1).toLong(), integer to 1L),
+            ),
+        )
+        var proof: SourceDerivation = unitSum(
+            SourceDerivation.Premise("low"),
+            SourceDerivation.Assumption(integer, upper = false),
+        )
+        val belowLeaf = unitSum(
+            SourceDerivation.Premise("high"),
+            SourceDerivation.Assumption(integer, upper = true),
+        )
+        for (threshold in (depth - 1) downTo 0) {
+            proof = SourceDerivation.IntegerSplit(integer, BigFraction.ofLong(threshold.toLong()), belowLeaf, proof)
+        }
+        val evidence = SourceEvidence(scope, SourceClaim.Refutation, proof)
+        val verifier = SourceEvidenceVerifier(source)
+
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(1_000_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(200L)))
+    }
+
+    @Test
+    fun `deep nested combination and import chain should verify iteratively under caller budget`() {
+        val depth = 500
+        val claim = SourceClaim.Consequence(lower)
+        var derivation: SourceDerivation = SourceDerivation.Premise("lower")
+        repeat(depth) {
+            val imported = SourceEvidence(scope, claim, derivation)
+            derivation = SourceDerivation.Combination(
+                listOf(SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Import(imported))),
+            )
+        }
+        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), derivation)
+        val verifier = SourceEvidenceVerifier(context)
+
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(1_000_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(100L)))
+    }
+
+    @Test
+    fun `wide support and wide scalar combination should verify under caller work budget`() {
+        val width = 64
+        val coordinates = (0 until width).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
+        val wideScalar = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val upper = SourceInequality(coordinates.associateWith { wideScalar }, wideScalar.negated())
+        val lowerSum = SourceInequality(coordinates.associateWith { wideScalar.negated() }, BigFraction.ZERO)
+        val source = SourceProofContext(
+            scope,
+            coordinates.toSet(),
+            mapOf("upper" to SourcePremise(upper), "lower" to SourcePremise(lowerSum)),
+        )
+        val proof = unitSum(SourceDerivation.Premise("upper"), SourceDerivation.Premise("lower"))
+        val evidence = SourceEvidence(scope, SourceClaim.Refutation, proof)
+        val verifier = SourceEvidenceVerifier(source)
+
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(1_000_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(100L)))
     }
 
     @Test
