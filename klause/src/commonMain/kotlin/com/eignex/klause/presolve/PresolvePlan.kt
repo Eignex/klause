@@ -85,19 +85,24 @@ class PresolveConfig(
     private val probeTotalBudgetOverride: Int? = null,
     /** Fractional complexity reduction below which a round ends iteration. */
     val abortFraction: Double = 0.001,
-    /** Maximum rounds per source or finite pass schedule. */
-    val maxRounds: Int = if (emphasis == PresolveEmphasis.OFF &&
-        overrides.any { (pass, enabled) -> enabled && pass.stage == PresolvePass.Stage.PROBLEM }
-    ) PresolveEmphasis.DEFAULT.maxRounds else emphasis.maxRounds,
+    // Int.MIN_VALUE is an internal sentinel for an omitted round limit so explicit defaults stay distinct from tuning.
+    maxRounds: Int = Int.MIN_VALUE,
 ) {
     private var tuningValue: PresolveTuning = PresolveTuning.DEFAULT
-    private var maxRoundsExplicit: Boolean = maxRounds != defaultMaxRounds(emphasis, overrides, PresolveTuning.DEFAULT)
+    private var maxRoundsExplicit: Boolean = maxRounds != Int.MIN_VALUE
+
+    /** Maximum rounds per source or finite pass schedule. */
+    val maxRounds: Int = if (maxRounds == Int.MIN_VALUE) {
+        defaultMaxRounds(emphasis, overrides, PresolveTuning.DEFAULT)
+    } else {
+        maxRounds
+    }
 
     internal val tuning: PresolveTuning get() = tuningValue
 
     init {
         require(abortFraction.isFinite() && abortFraction in 0.0..1.0)
-        require(maxRounds >= 0)
+        require(this.maxRounds >= 0)
         require(probeBudgetPerVarOverride == null || probeBudgetPerVarOverride >= 0)
         require(probeTotalBudgetOverride == null || probeTotalBudgetOverride >= 0)
     }
@@ -123,15 +128,15 @@ class PresolveConfig(
     /** Return a request-local effort plan, keeping unspecified limits. */
     fun withEffort(
         abortFraction: Double = this.abortFraction,
-        maxRounds: Int = this.maxRounds,
+        maxRounds: Int = Int.MIN_VALUE,
         probeBudgetPerVar: Int? = probeBudgetPerVarOverride,
         probeTotalBudget: Int? = probeTotalBudgetOverride,
     ): PresolveConfig = copyWith(
         probeBudgetPerVarOverride = probeBudgetPerVar,
         probeTotalBudgetOverride = probeTotalBudget,
         abortFraction = abortFraction,
-        maxRounds = maxRounds,
-        maxRoundsExplicit = maxRoundsExplicit || maxRounds != this.maxRounds,
+        maxRounds = if (maxRounds == Int.MIN_VALUE) this.maxRounds else maxRounds,
+        maxRoundsExplicit = maxRoundsExplicit || maxRounds != Int.MIN_VALUE,
     )
 
     private fun copyWith(

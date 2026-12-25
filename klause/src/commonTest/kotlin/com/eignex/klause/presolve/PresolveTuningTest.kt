@@ -47,10 +47,17 @@ class PresolveTuningTest {
 
     @Test
     fun `explicit max rounds on presolve config should take precedence over tuning default`() {
-        val explicit = PresolveConfig(maxRounds = 3)
-        val tuned = explicit.withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 12))
+        val defaultRounds = PresolveTuning.DEFAULT.maxPresolveRounds
+        val explicitCtor = PresolveConfig(maxRounds = defaultRounds)
+            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
+        val explicitEffort = PresolveConfig.DEFAULT.withEffort(maxRounds = defaultRounds)
+            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
+        val unspecifiedEffort = PresolveConfig.DEFAULT.withEffort(abortFraction = 0.01)
+            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
 
-        assertEquals(3, tuned.maxRounds)
+        assertEquals(defaultRounds, explicitCtor.maxRounds)
+        assertEquals(defaultRounds, explicitEffort.maxRounds)
+        assertEquals(6, unspecifiedEffort.maxRounds)
     }
 
     @Test
