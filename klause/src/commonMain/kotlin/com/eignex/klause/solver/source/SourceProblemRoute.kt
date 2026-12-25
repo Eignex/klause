@@ -28,7 +28,6 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.UnplaceableColumn
-import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.finiteRealCompletionSupported
 import com.eignex.klause.solver.plan.finiteRealFactorSupported
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -424,13 +423,6 @@ internal fun Problem.probeSourceBounds(
 // assign newly bounded columns to CP without inventing a value set for an open arithmetic column.
 private fun Problem.withProvedDomains(original: Problem): Problem =
     if (this !== original && hasFiniteIntegerRanges()) withIntDomains(finiteIntDomains()) else this
-
-/**
- * Inspect finite and linear component ownership without selecting a source invocation. Prefers finite
- * ownership for bounded integer declarations and performs no source bound closure, unlike
- * [SourceSetup.prepare].
- */
-fun Problem.sourceRoute(): ProblemPipeline = componentPlan(preferFinite = hasFiniteIntegerRanges()).theoryPipeline
 
 // The kind follows the formula this request attached, not one derived from its factors during preparation.
 internal fun SourceSetupRequest.declined(

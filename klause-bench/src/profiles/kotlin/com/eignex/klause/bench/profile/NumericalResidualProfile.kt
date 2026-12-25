@@ -377,7 +377,7 @@ internal object NumericalResidualProfile {
         return inspector.invoke(ExactFeasibilityCapture, state) as JsonElement
     }
 
-    private fun encode(state: Any): ByteArray {
+    internal fun encode(state: Any): ByteArray {
         val kind = Class.forName(ENGINE + "LpReplaySolverKind").enumConstants.single { it.toString() == "PERSISTENT" }
         val settings = Class.forName(ENGINE + "LpReplaySettings").constructors.single { it.parameterCount == 9 }
             .newInstance("numerical-residual", 3L, kind, false, 0, 0, 0L, 64, false)

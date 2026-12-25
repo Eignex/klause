@@ -1,8 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -12,10 +17,14 @@ import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
@@ -39,6 +48,29 @@ class SourcePreparationExecutionTest {
         assertIs<FiniteSolveOutcome.PreparedOnly>(assertFinite(result).outcome)
         assertTrue(request.prepareOnly)
         assertEquals(0, points)
+    }
+
+    @Test
+    fun `finite diagnostics should return the model the finite pipeline prepares`() {
+        val problem = Problem.of(0, 3, Array(3) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 4),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 3, 1))
+        val expected = FinitePipeline.prepare(
+            FinitePipelineRequest(problem, FiniteEngine.BACKTRACK, objective, randomSeed = 3),
+        )
+        val invocation = prepareSource(SourceAttachment(problem), ExecutionOperation.OPTIMIZE, objective = objective)
+
+        val result = assertFinite(SourceSetup.execute(SourceExecutionRequest(
+            invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(true)), randomSeed = 3,
+        )))
+
+        val prepared = result.preparation
+        assertEquals(
+            presolvedModelSignature(expected.problem, expected.objective),
+            presolvedModelSignature(prepared.problem, prepared.objective),
+        )
     }
 
     @Test

@@ -27,42 +27,29 @@ import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.countingAdmitted
 
-/** Components and session built from a [ComponentPlan]. */
-class PlannedSearch internal constructor(
-    /** Shared search session. */
+internal class PlannedSearch(
     val session: SearchSession,
-    /** Finite-domain participant, if selected. */
     val cp: CpSearchComponent?,
-    /** Theory participant, if selected. */
     val theory: SearchComponent?,
     private val resources: SearchInvocationResources,
     private val openedCandidateHints: SearchCandidateHints = SearchCandidateHints.None,
 ) : AutoCloseable {
-    internal val candidateHints: SearchCandidateHints
+    val candidateHints: SearchCandidateHints
         get() = if ((theory as? ExactLiraSearchComponent)?.defaultPointHintsRetired == true)
             SearchCandidateHints.None else openedCandidateHints
 
     override fun close() = resources.close()
 
-    internal fun closeAfter(failure: Throwable?) = resources.closeAfter(failure)
+    fun closeAfter(failure: Throwable?) = resources.closeAfter(failure)
 }
 
-/** Builds the selected search components. */
-fun ComponentPlan.search(
+internal fun ComponentPlan.search(
     spec: Problem,
     cpDomains: Map<Int, IntDomain>,
     maxChecks: Long = Long.MAX_VALUE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
-): PlannedSearch = search(spec, cpDomains, maxChecks, cancellation, learnedDb, null)
-
-internal fun ComponentPlan.search(
-    spec: Problem,
-    cpDomains: Map<Int, IntDomain>,
-    maxChecks: Long,
-    cancellation: ExecutionControl,
-    learnedDb: SearchLearnedDbParams,
-    smtStats: SmtStatsSink?,
+    smtStats: SmtStatsSink? = null,
     theorySolveStop: ExecutionControl? = null,
 ): PlannedSearch = PreparedSearchComponents(this, spec, cpDomains).open(
     maxChecks, cancellation, learnedDb, smtStats, theorySolveStop,

@@ -1,39 +1,19 @@
 package com.eignex.klause.bench.profile
 
-import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
-import com.eignex.klause.bench.source.CorpusFiles
-import com.eignex.klause.formats.smtlib.SmtLib
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.open.OpenTheoryRequest
-import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.PlannedSearch
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchNodePolicy
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.lang.management.ManagementFactory
-import java.lang.reflect.Proxy
-import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 import java.lang.reflect.Array as ReflectArray
@@ -47,145 +27,8 @@ internal object ExactFeasibilityCapture {
             return
         }
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
-        if (options.keys == setOf("inspectJob", "captureSha256")) {
-            inspect(options, out)
-            return
-        }
-        require(options.keys == setOf("suite", "problem", "sha256"))
-        val reference = Catalog.uncapped(options.getValue("suite")).problems
-            .single { it.name == options.getValue("problem") }
-        val bytes = CorpusFiles.open(CorpusFetcher.resolve(reference.source)).use { it.readNBytes(1024 * 1024 + 1) }
-        require(bytes.size <= 1024 * 1024 && sha256(bytes) == options.getValue("sha256"))
-        out.resolve("source.smt2").writeBytes(bytes)
-        Reports.writeJson(out.resolve("provenance.json").path, InstalledBuild.reference)
-        val stop = ExecutionControl.after(10_000.milliseconds)
-        val document = SmtLib.parse(bytes.decodeToString())
-        require(document.embeddedObjectiveSense == null)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(document, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            cancellation = stop,
-        ))
-        val request = (invocation.route as? SourceProblemRoute.OpenTheory)?.request
-            ?: error("source did not select exact linear execution")
-        val params = TheoryParams(timeout = stop, randomSeed = 3)
-        val begun = openSearch(request, params)
-        val run = call(begun, "getRun") ?: error("opening decided before an inspectable search")
-        val planned = field(run, "planned") as PlannedSearch
-        val theory = requireNotNull(planned.theory)
-        val observer = field(theory, "primaryLpObserver") ?: error("missing primary certification observer")
-        val observerType = Class.forName("com.eignex.klause.lp.engine.LpCertificationObserver")
-        var snapshot: Any? = null
-        var booleans: IntArray? = null
-        var capturedPremises: JsonElement = JsonNull
-        var captureNs = 0L
-        var observations = 0L
-        val wrapped = Proxy.newProxyInstance(observerType.classLoader, arrayOf(observerType)) { _, method, values ->
-            @Suppress("SpreadOperator")
-            val result = method.invoke(observer, *values.orEmpty())
-            if (method.name == "observeContinuation" && snapshot == null &&
-                call(requireNotNull(values?.first()), "getDecline").toString() == "DIMENSION" &&
-                field(theory, "unassignedBooleans") == 0 && field(theory, "completeTraversalObserved") == true
-            ) {
-                observations++
-                val started = System.nanoTime()
-                val lp = (field(theory, "lpDelegate") as Lazy<*>).value ?: error("missing LP owner")
-                snapshot = requireNotNull(call(lp, "getState"))
-                booleans = (field(theory, "bools") as IntArray).copyOf()
-                capturedPremises = premises(lp, requireNotNull(snapshot), field(theory, "context") as SearchContext)
-                captureNs = System.nanoTime() - started
-            }
-            result
-        }
-        setField(theory, "primaryLpObserver", wrapped)
-        var result: Any? = null
-        try {
-            while (result == null && !stop()) result = call(run, "advance")
-        } finally {
-            (run as AutoCloseable).close()
-        }
-        val captured = snapshot ?: error("no complete dimension-declined state observed")
-        val encoded = encode(captured)
-        out.resolve("complete.klexact").writeBytes(encoded)
-        out.resolve("premises.json").writeText(capturedPremises.toString())
-        out.resolve("capture.json").writeText(buildJsonObject {
-            put("revision", Reports.readGitSha())
-            put("sourceSha256", sha256(bytes))
-            put("captureSha256", sha256(encoded))
-            put("entry", "diagnostic direct complete worker; no CLI or default portfolio equivalence")
-            put("sourceVerdictClaim", false)
-            put("containingTimeoutMs", 10_000)
-            put("seed", 3)
-            put("processors", Runtime.getRuntime().availableProcessors())
-            put("observerCaptureNs", captureNs)
-            put("capturedCompleteDimensionObservations", observations)
-            put("rawResult", result?.javaClass?.simpleName)
-            put("booleans", buildJsonArray { requireNotNull(booleans).forEach { add(JsonPrimitive(it)) } })
-            put("shape", shape(captured))
-        }.toString())
-    }
-
-    private fun premises(lp: Any, state: Any, context: SearchContext): JsonElement {
-        val model = requireNotNull(call(state, "getModel"))
-        val count = call(model, "getNumVars") as Int
-        val seen = IdentityHashMap<SearchAtomPremise, Int>()
-        val nodes = ArrayList<JsonElement>()
-        fun visit(premise: SearchAtomPremise): Int {
-            seen[premise]?.let { return it }
-            check(nodes.size < 32768) { "premise capture exceeds its bound" }
-            val id = nodes.size
-            seen[premise] = id
-            nodes.add(JsonNull)
-            nodes[id] = when (premise) {
-                is SearchAtomPremise.Asserted -> buildJsonObject {
-                    val literal = context.atomLiteral(premise.decision)
-                    put("decision", premise.decision.toString())
-                    put("literal", literal?.let(::JsonPrimitive) ?: JsonNull)
-                    put("currentValue", literal?.let { context.boolValue(it ushr 1) }?.let(::JsonPrimitive) ?: JsonNull)
-                }
-                is SearchAtomPremise.All -> buildJsonObject {
-                    @Suppress("UNCHECKED_CAST")
-                    val children = field(premise, "premises") as List<SearchAtomPremise>
-                    put("all", JsonArray(children.map { JsonPrimitive(visit(it)) }))
-                }
-                SearchAtomPremise.Unavailable -> buildJsonObject { put("unavailable", true) }
-            }
-            return id
-        }
-        val sides = buildJsonArray {
-            for (column in 0 until count) {
-                for (upper in listOf(false, true)) {
-                    val premise = call(lp, "activeBoundPremise", column, upper) as? SearchAtomPremise ?: continue
-                    add(buildJsonObject {
-                        put("column", column)
-                        put("upper", upper)
-                        put("premise", visit(premise))
-                    })
-                }
-            }
-        }
-        return buildJsonObject {
-            put("sides", sides)
-            put("nodes", JsonArray(nodes))
-        }
-    }
-
-    internal fun encode(state: Any): ByteArray {
-        val prefix = "com.eignex.klause.lp.engine."
-        val settingsType = Class.forName(prefix + "LpReplaySettings")
-        val kind = Class.forName(prefix + "LpReplaySolverKind").enumConstants.single { it.toString() == "PERSISTENT" }
-        val refactor = Class.forName(prefix + "LpEngineTuningKt").getDeclaredField("DEFAULT_REFACTOR_UPDATE_LIMIT")
-            .getInt(null)
-        val settings = settingsType.constructors.single { it.parameterCount == 9 }.newInstance(
-            "complete-dimension-state", 3L, kind, false, 0, 0, 0L, refactor, false,
-        )
-        val solve = Class.forName(prefix + "LpExactReplayEvent\$Solve").getConstructor().newInstance()
-        val companion = Class.forName(prefix + "LpExactCapture").getField("Companion").get(null)
-        val capture = call(companion, "capture", state, settings, listOf(solve), Int.MAX_VALUE)
-            ?: error("exact state capture failed")
-        val bytes = call(capture, "encode") as ByteArray
-        val decoded = requireNotNull(call(companion, "decode", bytes))
-        check(bytes.contentEquals(call(decoded, "encode") as ByteArray)) { "exact state codec did not round trip" }
-        return bytes
+        require(options.keys == setOf("inspectJob", "captureSha256"))
+        inspect(options, out)
     }
 
     private fun inspect(options: Map<String, String>, out: File) {
@@ -235,19 +78,6 @@ internal object ExactFeasibilityCapture {
                 }
             })
         }.toString())
-    }
-
-    internal fun openSearch(request: OpenTheoryRequest, params: TheoryParams): Any {
-        val factory = OpenTheoryPipeline.javaClass.declaredMethods.single {
-            it.name.startsWith("engineFor") && it.parameterCount == 1
-        }
-        val engine = requireNotNull(factory.invoke(OpenTheoryPipeline, request))
-        val stateType = Class.forName("com.eignex.klause.solver.open.OpenTheorySolveState")
-        val state = stateType.getDeclaredConstructor(TheoryParams::class.java).newInstance(params)
-        val begin = engine.javaClass.declaredMethods.single {
-            it.name.startsWith("begin") && !it.name.endsWith("\$default") && it.parameterCount == 4
-        }
-        return requireNotNull(begin.invoke(engine, params, state, SearchNodePolicy.ExpandAll, false))
     }
 
     internal fun continuation(
@@ -381,12 +211,6 @@ internal object ExactFeasibilityCapture {
         val method = methods.singleOrNull() ?: error("ambiguous or missing ${owner.javaClass.name}.$name")
         return method.invoke(owner, *arguments)
     }
-
-    private fun field(owner: Any, name: String): Any? = owner.javaClass.getDeclaredField(name)
-        .apply { isAccessible = true }.get(owner)
-
-    private fun setField(owner: Any, name: String, value: Any) = owner.javaClass.getDeclaredField(name)
-        .apply { isAccessible = true }.set(owner, value)
 
     private fun launch(args: Array<String>, out: File) {
         val command = listOf(

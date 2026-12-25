@@ -56,7 +56,7 @@ class JointRayInspectionTest {
         val exact = requireNotNull(NumericalResidualProfile.call(state, "getModel"))
         val rows = NumericalResidualProfile.call(exact, "getM") as Int
         val columns = NumericalResidualProfile.call(exact, "getN") as Int
-        val snapshotBytes = ExactFeasibilityCapture.encode(state)
+        val snapshotBytes = NumericalResidualProfile.encode(state)
         val out = Files.createTempDirectory("joint-ray-inspection-test").toFile()
         try {
             out.resolve("conditional-0.klexact").writeBytes(snapshotBytes)
