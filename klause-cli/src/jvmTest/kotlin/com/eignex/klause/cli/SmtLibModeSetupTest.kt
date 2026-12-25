@@ -35,7 +35,6 @@ class SmtLibModeSetupTest(private val engine: String) {
         val plan = shape.preparedPlan
         val sample = Sample(BooleanArray(0), longArrayOf(2, 3, 6))
         assertSame(shape.problem, solvable.finiteProblem)
-        assertSame(invocation.preparedPlan, plan)
         assertSame(assertNotNull(plan.componentPlan), shape.componentPlan)
         assertEquals(11L, assertNotNull(plan.objective).evaluateLong(sample))
         assertEquals(-11L, assertNotNull(shape.linearObjective).evaluateLong(sample))

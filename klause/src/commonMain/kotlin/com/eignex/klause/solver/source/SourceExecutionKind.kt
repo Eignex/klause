@@ -26,7 +26,7 @@ enum class SourceExecutionKind {
 
 /** Execution family of the selected route, read without allocating a worker or changing the source plan. */
 val PreparedSourceInvocation.executionKind: SourceExecutionKind
-    get() = when (val selected = engineRoute) {
+    get() = when (val selected = route) {
         is SourceProblemRoute.Polynomial -> SourceExecutionKind.POLYNOMIAL
 
         is SourceProblemRoute.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER

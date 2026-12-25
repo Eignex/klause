@@ -163,7 +163,7 @@ class IndependentOpenComponentsTest {
         assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, source.componentPlan().theoryPipeline)
 
         val invocation = prepareSource(SourceAttachment(source))
-        assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.engineRoute)
+        assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
 
         val result = assertLinear(SourceSetup.execute(SourceExecutionRequest(invocation)))
 

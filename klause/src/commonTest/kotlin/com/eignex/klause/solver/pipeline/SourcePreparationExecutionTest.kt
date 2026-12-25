@@ -76,7 +76,7 @@ class SourcePreparationExecutionTest {
     @Test
     fun `linear diagnostics should retain preparation without consuming the node allowance`() {
         val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (> x 0))").source)
-        val original = (invocation.engineRoute as SourceProblemRoute.OpenTheory).request.model
+        val original = (invocation.route as SourceProblemRoute.OpenTheory).request.model
         val budget = NodeBudget(0)
         val request = SourceExecutionRequest(invocation,
             ExecutionOptions(ExecutionOption.dryRunPresolve(true)), nodeBudget = budget)

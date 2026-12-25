@@ -31,7 +31,7 @@ internal fun RunContext.routeSource(
         prepare(request(scope.control)) { lpStats = it }
     }
     onPrepared(invocation)
-    logRoute(invocation.route, start.elapsedNow().inWholeMilliseconds)
+    logRoute(invocation, start.elapsedNow().inWholeMilliseconds)
     return RoutedSource(invocation, lpStats, start)
 }
 

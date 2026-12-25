@@ -13,9 +13,9 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedPlanDecline
-import com.eignex.klause.solver.source.PolynomialRouteForm
-import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -156,22 +156,12 @@ internal class RunContext(
     }
 
     // The elapsed ceiling can stop routing before its work allowance is exhausted, so both are logged.
-    fun logRoute(route: SourceProblemRoute, elapsedMs: Long) {
-        val lane = when (route) {
-            is SourceProblemRoute.Polynomial -> when (route.form) {
-                PolynomialRouteForm.FACTOR_MODEL -> "polynomial"
-                PolynomialRouteForm.EXACT_OBJECTIVE, PolynomialRouteForm.ATTACHED_FORMULA -> "native-formula"
-            }
-            is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions -> "native-formula"
-            is SourceProblemRoute.Declined -> declinedRoutingOutcome(route.reason)
-            is SourceProblemRoute.Finite -> "finite"
-            is SourceProblemRoute.OpenTheory -> "open"
-            is SourceProblemRoute.UnsupportedOpen -> if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-                resourceDeclineOutcome()
-            } else {
-                "unsupported"
-            }
-            SourceProblemRoute.Refuted -> "refuted"
+    fun logRoute(invocation: PreparedSourceInvocation, elapsedMs: Long) {
+        val reason = invocation.declineReason
+        val lane = when {
+            reason == null -> invocation.routeName
+            invocation.executionKind == SourceExecutionKind.HEURISTIC -> resourceDeclineOutcome()
+            else -> declinedRoutingOutcome(reason)
         }
         frontendRouting = CliRoutingStats(lane, elapsedMs)
         cliLogger(options.verbose, diagnostic, commentPrefix).v {
