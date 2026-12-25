@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
-import com.eignex.klause.factor.OptPresence
 import com.eignex.klause.factor.OptionalFactor
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.FactorReduction
@@ -159,7 +159,7 @@ class Cumulative(
                 out
             }
         },
-        boolVars = OptPresence.presenceVarIds(presents),
+        boolVars = presents.litVars(),
     )
 
     /** Number of tasks. */

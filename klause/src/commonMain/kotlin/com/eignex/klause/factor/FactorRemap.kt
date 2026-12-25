@@ -17,6 +17,8 @@ internal fun IntArray.sortedLitVars(): IntArray {
     return if (count == size) vars else vars.copyOf(count)
 }
 
+// Each variable appears once: a move that walks a scope would flip a repeated variable once per position, and an even
+// count cancels to no move.
 internal fun IntArray.litVars(vararg extra: Int): IntArray {
     val count = size.toLong() + extra.size
     if (count <= 8) return smallLitVars(extra)
