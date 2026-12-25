@@ -4,10 +4,10 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.mode.renderOpenTheoryModel
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -34,9 +34,7 @@ class SolveCoreCancellationTest {
                 presolve = "off",
             ),
         )
-        val solvable = sourceSolvable(model, objective, false, context, { "" }, {
-            renderOpenTheoryModel(emptyMap(), mapOf("a" to 0, "b" to 1), mapOf("x" to 0), it)
-        })
+        val solvable = sourceSolvable(model, objective, false, context, { "" }, { it.smtRealValue(0) })
         val expected = CancellationException("linear consumer cancelled")
         val values = mutableListOf<BigFraction>()
         val output = object : RecordingOutput(SmtLibOutput()) {

@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.mode.renderModel
+import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
@@ -156,18 +156,15 @@ class CliModeSmtTest {
         val whole = BigFraction.ofLong(5)
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5, 5.0), listOf(half, whole))
 
-        val model = renderModel(emptyMap(), emptyMap(), mapOf("half" to 0, "whole" to 1), sample)
-
-        assertMentions(model, "(define-fun half () Real (/ 1.0 2.0))", "(define-fun whole () Real 5.0)")
+        assertEquals("(/ 1.0 2.0)", sample.smtRealValue(0))
+        assertEquals("5.0", sample.smtRealValue(1))
     }
 
     @Test
     fun `SMT model should refuse an uncertified real sample`() {
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(2.0 / 3.0))
 
-        assertFailsWith<IllegalArgumentException> {
-            renderModel(emptyMap(), emptyMap(), mapOf("x" to 0), sample)
-        }
+        assertFailsWith<IllegalArgumentException> { sample.smtRealValue(0) }
     }
 
     @Test
