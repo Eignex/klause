@@ -4,7 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 private fun bounded(value: BigFraction): BigFraction {
-    if (value.maxBitLength() > 4096) throw SourceRoundingLimit()
+    if (value.maxBitLength() > PROOF_MIR_MAX_SCALAR_BITS) throw SourceRoundingLimit()
     return value
 }
 

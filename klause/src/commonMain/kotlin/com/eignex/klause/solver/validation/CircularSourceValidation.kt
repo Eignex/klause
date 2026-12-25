@@ -42,7 +42,7 @@ private fun refineCircularValue(
     val point = RationalEnclosure.point(argument)
     val arithmetic = TranscendentalArithmetic(stop)
     var refined: RationalEnclosure? = null
-    for (terms in listOf(16, 32, 64)) {
+    for (terms in CIRCULAR_VALIDATION_TERMS) {
         refined = when (function) {
             CircularFunction.SIN -> arithmetic.sin(point, terms)
             CircularFunction.COS -> arithmetic.cos(point, terms)

@@ -192,7 +192,7 @@ internal class DeferredSearchPremise(
 fun SearchContext.explainAtoms(
     premise: SearchAtomPremise,
     conclusion: SearchDecision? = null,
-    maxNodes: Int = 4096,
+    maxNodes: Int = DEFAULT_ATOM_EXPLANATION_NODES,
 ): SearchExplanation? {
     if (maxNodes <= 0) return null
     val literals = LinkedHashSet<Int>()
@@ -202,7 +202,10 @@ fun SearchContext.explainAtoms(
     return SearchExplanation(literals.toIntArray())
 }
 
-internal fun SearchContext.canExplainAtoms(premise: SearchAtomPremise, maxNodes: Int = 4096): Boolean =
+internal fun SearchContext.canExplainAtoms(
+    premise: SearchAtomPremise,
+    maxNodes: Int = DEFAULT_ATOM_EXPLANATION_NODES,
+): Boolean =
     visitAtomPremises(premise, maxNodes) {} == AtomPremiseVisit.Complete
 
 // Why an atom premise expansion stopped; [Complete] names every premise.
@@ -218,7 +221,10 @@ internal enum class AtomPremiseVisit {
     Cancelled
 }
 
-internal fun SearchContext.atomPremiseVisit(premise: SearchAtomPremise, maxNodes: Int = 4096): AtomPremiseVisit =
+internal fun SearchContext.atomPremiseVisit(
+    premise: SearchAtomPremise,
+    maxNodes: Int = DEFAULT_ATOM_EXPLANATION_NODES,
+): AtomPremiseVisit =
     visitAtomPremises(premise, maxNodes) {}
 
 private inline fun SearchContext.visitAtomPremises(

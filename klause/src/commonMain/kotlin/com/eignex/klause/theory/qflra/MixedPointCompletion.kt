@@ -24,12 +24,14 @@ internal fun completeMixedPoint(
         onStage?.invoke(stage)
         return null
     }
-    if (realColumns !in 0..10000 || integerColumns !in 1..100000 || rows.size > 100000) {
+    if (realColumns !in 0..MAX_REPAIR_COLUMNS || integerColumns !in 1..MAX_RECOVERY_INTEGER_COLUMNS ||
+        rows.size > MAX_RECOVERY_ROWS
+    ) {
         return declined("RECOVERY_INPUT")
     }
     if (stop()) return declined("RECOVERY_STOPPED")
     val columns = realColumns + integerColumns
-    if (columns > 100000 || primal.size < columns) return declined("RECOVERY_INPUT")
+    if (columns > MAX_RECOVERY_INTEGER_COLUMNS || primal.size < columns) return declined("RECOVERY_INPUT")
     // Rounded coordinates are trial values; they can authorize only a fully checked witness.
     val integers = ArrayList<BigFraction>(integerColumns)
     for (integer in 0 until integerColumns) {

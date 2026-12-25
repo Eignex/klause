@@ -7,12 +7,14 @@ import com.eignex.util.numbers.BigFraction
 // Every float margin of witness validation, in one place so that each can be read against the others.
 
 // Relative slack between an arm's claimed objective and the one re-evaluated from its assignment: 10x the LP
-// feasibility tolerance (1e-6 at the default 1e-7), tolerating binary64 summation drift across workers.
+// feasibility tolerance (1e-6 at the default 1e-7), tolerating binary64 summation drift across workers. Exceeding
+// rejects the candidate witness.
 internal fun objectiveClaimTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
     10.0 * feasibilityTolerance
 
 // Relative error up to which an exact-evaluated objective is reported as a binary64 number (9 significant digits,
-// well inside the default 1e-7 feasibility tolerance and far above binary64 rounding).
+// well inside the default 1e-7 feasibility tolerance and far above binary64 rounding). Exceeding declines the
+// numerical witness as unreportable.
 internal const val MAX_OBJECTIVE_ERROR: Double = 1e-9
 
 // Margin a strict real row keeps from its bound under a positive tolerance (10x the default 1e-7 tolerance),

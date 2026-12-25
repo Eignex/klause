@@ -26,7 +26,7 @@ internal class FixedAlgebraicArguments(
     private val parent: PolynomialArithmetic,
 ) {
     private val stop = parent.execution.cancellation
-    private val work = ArithmeticBudget(stop, 8192L)
+    private val work = ArithmeticBudget(stop, FIXED_ALGEBRAIC_ARGUMENT_WORK)
     private val numeric = TranscendentalArithmetic(work)
     private val polynomial = parent.withControl(work).also { work.execution = it.execution }
     private val algebraic = AlgebraicArithmetic(polynomial)

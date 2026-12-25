@@ -43,12 +43,13 @@ internal class HighDemandUnarySubset(
 }
 
 internal fun Cumulative.highDemandUnarySubset(): HighDemandUnarySubset? {
-    if (unary || n !in 4..128 || presents.isNotEmpty() || durationVars.isNotEmpty() ||
-        resourceVars.isNotEmpty() || capacityVar >= 0 || capacity > (1L shl 20)
+    if (unary || n !in HIGH_DEMAND_MIN_TOTAL_TASKS..HIGH_DEMAND_MAX_TOTAL_TASKS || presents.isNotEmpty() ||
+        durationVars.isNotEmpty() || resourceVars.isNotEmpty() || capacityVar >= 0 ||
+        capacity > HIGH_DEMAND_MAX_CAPACITY
     ) return null
     // Two selected tasks exceed capacity whenever they overlap; zero-duration tasks occupy no time.
     val tasks = starts.indices.filter { durations[it] > 0 && resources[it] > capacity / 2 }
-    if (tasks.size !in 3..32 || tasks.size == n ||
+    if (tasks.size !in HIGH_DEMAND_MIN_SUBSET_TASKS..HIGH_DEMAND_MAX_SUBSET_TASKS || tasks.size == n ||
         tasks.any { resources[it] > capacity || durations[it] > HIGH_DEMAND_WINDOW_LIMIT }
     ) return null
     return HighDemandUnarySubset(

@@ -2,7 +2,8 @@ package com.eignex.klause.solver.pipeline.integer
 
 // Every tuning constant of the nonlinear integer route, in one place so that each can be read against the others.
 
-// Nonlinear completion of finite leaves: the candidates of the first pass and the factor each later pass grows by.
+// Nonlinear completion of finite leaves: exceeding the pass limit truncates that leaf and deepens by multiplying
+// the limit by LEAF_CANDIDATE_GROWTH on the next complete pass.
 internal const val INITIAL_LEAF_CANDIDATES: Long = 64L
 internal const val LEAF_CANDIDATE_GROWTH: Long = 4L
 

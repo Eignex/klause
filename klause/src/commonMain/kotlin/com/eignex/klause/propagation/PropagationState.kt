@@ -438,7 +438,7 @@ class PropagationState private constructor(
     // A single propagation pass borrows these indices. Explanations must own their witnesses.
     internal fun activeIndices(maxCount: Int): IntArrayList {
         // Retain at most 64 KiB of indices. Sparse scans grow only as positions qualify.
-        if (maxCount > 16_384) return IntArrayList()
+        if (maxCount > RETAINED_ACTIVE_INDEX_SCRATCH) return IntArrayList()
         val indices = activeIndexScratch ?: IntArrayList().also { activeIndexScratch = it }
         indices.clear()
         return indices

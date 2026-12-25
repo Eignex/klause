@@ -261,8 +261,8 @@ internal class ReginCache {
 
 // Bound both the outer array and the sum of live row lengths. Larger matchings use transient rows.
 internal inline fun retainMatchingRows(n: Int, rowSize: (Int) -> Int): Boolean {
-    if (n > 512) return false
-    var remaining = 16_384
+    if (n > REGIN_RETAINED_MATCHING_NODES) return false
+    var remaining = REGIN_RETAINED_MATCHING_ENTRIES
     for (i in 0 until n) {
         remaining -= rowSize(i)
         if (remaining < 0) return false

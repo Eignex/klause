@@ -2597,7 +2597,9 @@ class ExactLiraSearchComponent internal constructor(
         if (floatRes.primal.size < coordinates) return null
         if (system.usesStrictMargin) {
             val marginCol = system.marginColumnIndex
-            if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= 1e-6) return null
+            if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= FLOAT_HINT_MIN_STRICT_MARGIN) {
+                return null
+            }
         }
         val point = DoubleArray(coordinates) { floatRes.primal[it] }
         if (!point.all { it.isFinite() } ||

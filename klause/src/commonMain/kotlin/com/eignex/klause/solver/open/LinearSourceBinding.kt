@@ -66,7 +66,7 @@ internal fun Problem.linearAuthorityContext(
                     if (v != fixedBool) booleans += v
                 }
             }
-            if (booleans.size > 8) return null
+            if (booleans.size > LINEAR_AUTHORITY_MAX_ROW_BOOLEANS) return null
         }
     }
     val identity = Uuid.random().toString()

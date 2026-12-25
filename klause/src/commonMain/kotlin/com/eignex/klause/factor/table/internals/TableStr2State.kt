@@ -45,7 +45,7 @@ internal class TableStr2State(
                 }
             }
         }
-        clearRows = started && live != null && numValid < maxOf(64, live.size * 2)
+        clearRows = started && live != null && numValid < maxOf(TABLE_STR2_DELTA_MIN_WORK, live.size * 2)
         val delta = started && index != null && !clearRows && changedValues * 2 <= numValid.toLong() * xs.size
         if (delta) filterDelta()
         sweepDomains = if (index == null) null else Array(xs.size) {

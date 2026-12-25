@@ -14,9 +14,9 @@ internal fun logarithmValueBounds(
     base: BigFraction? = null,
 ): RationalInterval? = try {
     val arithmetic = TranscendentalArithmetic(stop)
-    val natural = arithmetic.log(RationalEnclosure.point(argument), 18)
+    val natural = arithmetic.log(RationalEnclosure.point(argument), LOGARITHM_VALIDATION_TERMS)
     val value = if (base == null) natural else {
-        val scale = arithmetic.log(RationalEnclosure.point(base), 18)
+        val scale = arithmetic.log(RationalEnclosure.point(base), LOGARITHM_VALIDATION_TERMS)
         if (scale.contains(BigFraction.ZERO)) null
         else arithmetic.multiply(natural, arithmetic.reciprocal(scale))
     }

@@ -9,12 +9,11 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.toLongExact
 
-internal const val DEFAULT_EXACT_TERMS = 8
-private val EXACT_DYADIC_SCALE = BigFraction.ofLong(1L shl 32)
+private val EXACT_DYADIC_SCALE = BigFraction.ofLong(EXACT_DYADIC_SCALE_DENOMINATOR)
 private val HALF = BigFraction.of(1L, 2L)
 private val TWO = BigFraction.ofLong(2L)
 
-internal fun BigFraction.fitsExactLp(): Boolean = maxBitLength() <= 4096
+internal fun BigFraction.fitsExactLp(): Boolean = maxBitLength() <= EXACT_LP_MAX_BITS
 
 internal fun TranscendentalArithmetic.roundOutward(value: BigFraction, upper: Boolean): BigFraction {
     val scaled = multiply(if (upper) value else value.negated(), EXACT_DYADIC_SCALE)

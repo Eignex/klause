@@ -114,7 +114,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                     } else candidate
                     checked.add(lifted)
                 }
-                if ((index + 1) % 32 == 0) yield(null)
+                if ((index + 1) % ROOT_PREPARATION_BATCH == 0) yield(null)
             }
             yield(checked)
         }.iterator())

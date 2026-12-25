@@ -86,7 +86,7 @@ internal fun tryPolynomialIntegerRecession(
         val selections = buildList {
             candidates.proposeActiveRows(projection, target.map(BigFraction::toDouble))?.let(::add)
             add(emptyList())
-            for (id in rows.indices.take(64)) add(listOf(id))
+            for (id in rows.indices.take(QUADRATIC_ACTIVE_ROW_GUESSES)) add(listOf(id))
         }.distinct()
         for (active in selections) {
             val stationary = candidates.stationary(projection, active) ?: continue

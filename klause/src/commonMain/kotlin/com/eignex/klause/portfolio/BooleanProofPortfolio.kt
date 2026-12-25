@@ -262,8 +262,10 @@ internal class BooleanProofPortfolio private constructor(
                         !it.matches(recipes.first())
                 })
                 return decline("worker-model-or-recipe-mismatch")
-            if (problem.numBoolVars !in 2..4096 || problem.numIntVars != 0 || problem.numRealVars != 0 ||
-                problem.hasSymmetryBreaking || problem.rootDeductions is PropagationResult.Unsat)
+            if (problem.numBoolVars !in 2..BOOLEAN_PROOF_MAX_VARS || problem.numIntVars != 0 ||
+                problem.numRealVars != 0 ||
+                problem.hasSymmetryBreaking || problem.rootDeductions is PropagationResult.Unsat
+            )
                 return decline("model-ineligible")
             for (index in problem.factors.indices) {
                 if (index and 63 == 0 && cancellation()) return decline("source-admission-cancelled")

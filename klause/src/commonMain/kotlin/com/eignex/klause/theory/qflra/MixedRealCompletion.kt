@@ -15,7 +15,7 @@ internal fun completeMixedRealComponents(
     stop: ExecutionControl,
     onStage: ((String) -> Unit)? = null,
 ): List<BigFraction>? {
-    if (columns !in 1..10000 || rows.size > 100000) return null
+    if (columns !in 1..MAX_REPAIR_COLUMNS || rows.size > MAX_RECOVERY_ROWS) return null
     stop.charge(4L * columns)
     if (stop()) return null
     val groups = IntDisjointSet(columns)

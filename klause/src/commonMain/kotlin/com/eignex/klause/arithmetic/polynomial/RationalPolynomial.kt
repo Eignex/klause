@@ -165,7 +165,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         var pointDenominator = BIG_ONE
         for (index in coefficients.indices.reversed()) {
             arithmetic.step()
-            if (arithmetic.execution.batching && numerator.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+            if (arithmetic.execution.batching && numerator.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
+                arithmetic.checkpoint()
+            }
             val coefficient = coefficients[index]
             numerator = numerator * at.num + coefficient.num * (denominator / coefficient.den) * pointDenominator
             if (index > 0) pointDenominator *= at.den
@@ -277,7 +279,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     private fun stepInteger(value: BigInt) {
         arithmetic.step()
-        if (arithmetic.execution.batching && value.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+        if (arithmetic.execution.batching && value.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
+            arithmetic.checkpoint()
+        }
     }
 
     // Extended Euclid on primitive integer pairs (r, s) with s * value = r modulo the modulus. Dividing out only the
@@ -641,7 +645,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         var denominator = BIG_ONE
         for (coefficient in coefficients) {
             arithmetic.step(coefficient)
-            if (arithmetic.execution.batching && denominator.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+            if (arithmetic.execution.batching && denominator.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
+                arithmetic.checkpoint()
+            }
             denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
         }
         return denominator
@@ -677,7 +683,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             val value = values[i]
             if (value.isZero()) continue
             arithmetic.step()
-            if (arithmetic.execution.batching && content.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+            if (arithmetic.execution.batching && content.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
+                arithmetic.checkpoint()
+            }
             content = if (content.isZero()) value.abs() else content.gcd(value.abs())
             if (content == BIG_ONE) break
         }
@@ -740,7 +748,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         val degB = divisor.lastIndex
         val lcR = r[degR]
         arithmetic.step()
-        if (arithmetic.execution.batching && lcR.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+        if (arithmetic.execution.batching && lcR.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
+            arithmetic.checkpoint()
+        }
         val g = lcR.abs().gcd(absLcB)
         val u = absLcB / g
         val v = lcR / g

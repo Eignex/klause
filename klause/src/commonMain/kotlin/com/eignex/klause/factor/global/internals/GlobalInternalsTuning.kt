@@ -6,8 +6,14 @@ package com.eignex.klause.factor.global.internals
 // Nodes or edges that a flow repair inspects between two work checks.
 internal const val GCC_REPAIR_POLL_INTERVAL: Int = 1024
 
-// A node limit bounds both the retained row count and each row's maximum degree.
+// A node limit bounds both the retained row count and each row's maximum degree; larger matchings allocate transient
+// dirty buffers instead of retaining them on the state.
 internal const val REGIN_RETAINED_DIRTY_NODES: Int = 512
 
-// Seven primitive arrays per traversal. Keep at most 50 KiB of payload per search state.
+// Bound both the outer array and the sum of live row lengths; larger matchings use transient rows.
+internal const val REGIN_RETAINED_MATCHING_NODES: Int = 512
+internal const val REGIN_RETAINED_MATCHING_ENTRIES: Int = 16_384
+
+// Seven primitive arrays per traversal. Keep at most 50 KiB of payload per search state; larger graphs allocate
+// transient Tarjan scratch instead of retaining it on the state.
 internal const val REGIN_RETAINED_TARJAN_NODES: Int = 2048

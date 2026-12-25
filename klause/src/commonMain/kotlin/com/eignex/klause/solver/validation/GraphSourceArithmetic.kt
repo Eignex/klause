@@ -130,7 +130,7 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
 
     fun bounds(value: ExactRealValue): RationalEnclosure {
         value.algebraic?.let { return RationalEnclosure(it.lowerBound, it.upperBound) }
-        var terms = 16
+        var terms = SOURCE_ENCLOSURE_INITIAL_TERMS
         while (true) {
             try {
                 return symbolic.enclose(value, terms)

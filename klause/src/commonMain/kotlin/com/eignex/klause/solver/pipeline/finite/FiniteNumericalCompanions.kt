@@ -39,6 +39,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.solver.neighborhood.JointLinearRepair
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
@@ -62,8 +63,11 @@ internal fun finiteNumericalCompanionEligibility(
 ): WorkerEligibility {
     val cost = WorkerConstructionCost(problem.numIntVars.toLong() + problem.numRealVars, problem.factors.size,
         lpWorkLimit = params.sourceLpWorkLimit / 2, allocationLimit = params.sourceLpAllocationLimit / 2,
-        activeMillis = scenario.companionActiveMillis, sliceMillis = 1_000, sliceWork = 5_000,
-        maxColumns = 4_096, maxFactors = 16_384)
+        activeMillis = scenario.companionActiveMillis,
+        sliceMillis = FINITE_NUMERICAL_COMPANION_SLICE_MS,
+        sliceWork = COMPANION_SLICE_WORK,
+        maxColumns = FINITE_NUMERICAL_COMPANION_MAX_COLUMNS,
+        maxFactors = FINITE_NUMERICAL_COMPANION_MAX_FACTORS)
     val requirements = WorkerRequirements(
         WorkerFragment.AFFINE_BINARY_MIXED,
         WorkerObjectiveView.CANONICAL, WorkerProofAuthority.CHECKED_TERMINALS, cost)
@@ -103,7 +107,9 @@ internal fun numericalJointRepairEligibility(
     val cost = WorkerConstructionCost(
         problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars, problem.factors.size,
         lpWorkLimit = params.sourceLpWorkLimit, allocationLimit = params.sourceLpAllocationLimit,
-        activeMillis = scenario.companionActiveMillis, sliceMillis = 250, sliceWork = 5_000,
+        activeMillis = scenario.companionActiveMillis,
+        sliceMillis = COMPANION_DEFAULT_SLICE_LIMIT.inWholeMilliseconds,
+        sliceWork = COMPANION_SLICE_WORK,
     )
     val requirements = WorkerRequirements(
         WorkerFragment.AFFINE_MIXED, WorkerObjectiveView.CANONICAL, WorkerProofAuthority.WITNESS_ONLY, cost)

@@ -14,7 +14,7 @@ import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
 import com.eignex.util.collections.IntArrayDeque
 
-internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
+internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONAL_EQUALITY_WORK_LIMIT) {
     class UnusedColumns(val ints: Set<Int>, val bools: Set<Int>)
 
     private class Definition(
