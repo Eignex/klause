@@ -70,8 +70,6 @@ data class TheoryParams(
     val sourceLpOperations: Int = Int.MAX_VALUE,
     /** Enable checked cuts in numerical frontier traversal and open linear integer feasibility. */
     val sourceCuts: Boolean = true,
-    /** Schedule touched linear rows and deliver explained interval consequences before numerical checks. */
-    val openLinearIncremental: Boolean = true,
 ) {
     init {
         require(sourceLpWorkLimit >= 0 && sourceLpAllocationLimit >= 0 && sourceLpOperations >= 0)

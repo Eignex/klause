@@ -173,7 +173,6 @@ internal fun bindSourceExecutionControls(
             maxLearnedClauses = reader[ExecutionOption.maxLearned],
             lbdGlue = reader[ExecutionOption.lbdGlue] ?: defaults.lbdGlue,
             openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
-            openLinearIncremental = reader[ExecutionOption.openLinearIncremental] ?: defaults.openLinearIncremental,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
         ).withSourceCompanionControls(reader)

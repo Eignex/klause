@@ -15,11 +15,8 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -65,19 +62,6 @@ class SourceExecutionControlsTest {
         stopped = true
 
         assertTrue(request.theory.cancellation())
-    }
-
-    @Test
-    fun `incremental linear control should bind to ordinary source execution`() {
-        val parsed = admitSmt("(declare-const x Real) (declare-const y Real) " +
-            "(assert (<= (+ (* 2 x) (* 3 y)) 1))")
-        val invocation = prepareSource(parsed.source)
-        for ((options, expected) in listOf(emptyList<String>() to true,
-            listOf("open-linear-incremental=true") to true, listOf("open-linear-incremental=false") to false)) {
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
-
-            assertEquals(expected, request.theory.openLinearIncremental)
-        }
     }
 
     @Test
@@ -141,36 +125,6 @@ class SourceExecutionControlsTest {
             assertFalse(scenario.explicitArms)
             assertEquals(4_000L, scenario.companionActiveMillis)
         }
-    }
-
-    @Test
-    fun `incremental linear control should leave finite source solving available`() {
-        val source = admitSmt("(declare-const b Bool) (assert b)").source
-        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
-            for (enabled in listOf(false, true)) {
-                val invocation = prepareSource(source, engine = engine)
-                val options = ExecutionOptions.parse(listOf("open-linear-incremental=$enabled"))
-                val request = SourceExecutionRequest(invocation, options)
-
-                val result = assertFinite(SourceSetup.execute(request))
-
-                assertEquals(FiniteSolveVerdict.SAT,
-                    assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
-            }
-        }
-    }
-
-    @Test
-    fun `finite source execution should reject malformed incremental linear controls`() {
-        val invocation = prepareSource(
-            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
-        )
-
-        val failure = assertFailsWith<PipelineConfigException> {
-            SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("open-linear-incremental=invalid")))
-        }
-
-        assertTrue("open-linear-incremental" in assertNotNull(failure.message))
     }
 
     @Test
