@@ -22,6 +22,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -30,13 +31,13 @@ import kotlin.test.assertTrue
 
 class CellContextTest {
     @Test
-    fun `repeated projection coordinates should contribute once to a cell key`() {
+    fun `repeated projection coordinates should contribute once to a cell`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
-        val context = CellContext.resolve(problem, intArrayOf(0, 0), intArrayOf(0, 0))
+        val once = CellContext.resolve(problem, intArrayOf(0), intArrayOf(0))
 
-        val key = context.projectionKey(Sample(booleanArrayOf(true), longArrayOf(1)))
+        val repeated = CellContext.resolve(problem, intArrayOf(0, 0), intArrayOf(0, 0))
 
-        assertEquals(listOf(1L, 1L), key)
+        assertContentEquals(once.hashDomain, repeated.hashDomain)
     }
 
     @Test
@@ -74,7 +75,6 @@ class CellContextTest {
                 decoded,
             )
             assertNull(decoded.witnessCertificate)
-            assertEquals(context.projectionKey(augmented), context.projectionKey(decoded))
         }
     }
 
@@ -104,7 +104,8 @@ class CellContextTest {
 
         assertTrue(cell.complete)
         assertFalse(cell.capped)
-        assertEquals(setOf(listOf(0L, 0L), listOf(1L, 1L)), cell.representatives.map(context::projectionKey).toSet())
+        val pairs = cell.representatives.map { it.boolValue(0) to it.boolValue(1) }
+        assertEquals(setOf(false to false, true to true), pairs.toSet())
     }
 
     @Test
@@ -115,12 +116,12 @@ class CellContextTest {
             numBoolVars = 2,
         ).bake()
         val context = CellContext.resolve(model, intArrayOf(0), intArrayOf(0))
-        val expected = (0L..1L).flatMap { bool -> (0L..2L).map { value -> listOf(bool, value) } }.toSet()
+        val expected = listOf(false, true).flatMap { bool -> (0L..2L).map { value -> bool to value } }.toSet()
 
         val cell = context.countCell(emptyList(), cap = 6)
 
         assertTrue(cell.complete)
-        assertEquals(expected, cell.representatives.map(context::projectionKey).toSet())
+        assertEquals(expected, cell.representatives.map { it.boolValue(0) to it.intValue(0) }.toSet())
         assertTrue(cell.representatives.all { it.ints.sum() == 2L })
     }
 
