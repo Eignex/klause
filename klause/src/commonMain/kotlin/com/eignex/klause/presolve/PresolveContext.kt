@@ -21,8 +21,6 @@ data class PresolveContext(
     val bakeConfig: BakeConfig = BakeConfig.NONE,
     /** Whether affine elimination should cap wide folds. */
     val affineUnderdetermined: Boolean = false,
-    /** Configured affine pivot order. */
-    val affinePivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
     /** The presolve phase's shared work allowance. */
     val presolveBudget: PresolveBudget? = null,
     /** Whether comparison-clause folding leaves a clause reified when binary-column substitution would turn
@@ -57,9 +55,6 @@ data class PresolveContext(
     /** This context with the affine wide-fold cap configured. */
     fun withAffineUnderdetermined(underdetermined: Boolean): PresolveContext =
         copy(affineUnderdetermined = underdetermined)
-
-    /** This context with [pivotOrder] set. */
-    fun withAffinePivotOrder(pivotOrder: AffinePivotOrder): PresolveContext = copy(affinePivotOrder = pivotOrder)
 
     /** This context with [budget] set. */
     fun withPresolveBudget(budget: PresolveBudget?): PresolveContext = copy(presolveBudget = budget)

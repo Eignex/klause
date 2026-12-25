@@ -19,30 +19,10 @@ import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ComparisonClauseTest {
-    @Test
-    fun `unrepresentable affine views should be declined without changing the clause`() {
-        for ((scale, offset, constant) in listOf(
-            Triple(2, 0, 1L),
-            Triple(1, 1, Long.MIN_VALUE),
-            Triple(1, -1, Long.MAX_VALUE),
-            Triple(-1, 0, Long.MIN_VALUE),
-        )) {
-            val clause = ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE),
-                longArrayOf(0, constant))
-            val before = clause.structuralKey()
-
-            assertFalse(clause.canSubstituteAffine(0, scale, offset, 1))
-            assertNull(clause.substituteAffine(0, scale, offset, 1))
-            assertEquals(before, clause.structuralKey())
-        }
-    }
-
     @Test
     fun `comparison repair should zero conditional products through admissible source choices`() {
         for ((op, constant) in listOf(LinearOp.LE to 0L, LinearOp.EQ to 0L, LinearOp.NE to 3L)) {

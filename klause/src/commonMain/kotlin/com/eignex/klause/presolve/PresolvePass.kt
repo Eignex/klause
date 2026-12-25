@@ -383,7 +383,6 @@ enum class PresolvePass(
                 objective = ctx.linearObjective,
                 isFinite = state.isFinite,
                 capWide = state.isFinite && ctx.affineUnderdetermined,
-                pivotOrder = ctx.affinePivotOrder,
             ),
             control,
         )

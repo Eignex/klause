@@ -106,19 +106,14 @@ class AffineObjectiveTest {
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 2, 3))
 
-        for (order in AffinePivotOrder.entries) {
-            val outcome = PresolvePipeline.run(
-                model, cost, PresolveConfig.parse("affine").withAffinePivotOrder(order), false,
-            )
-            val assignments = originals(outcome, cost, assertNotNull(outcome.objective))
-                .map { it.ints.toList() }.toSet()
+        val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
+        val assignments = originals(outcome, cost, assertNotNull(outcome.objective)).map { it.ints.toList() }.toSet()
 
-            assertEquals(2, assertNotNull(outcome.objective).intCoefficients.count { it != 0L })
-            assertEquals(
-                setOf(listOf(1L, 3L, 0L), listOf(2L, 2L, 1L), listOf(3L, 1L, 2L), listOf(4L, 0L, 3L)),
-                assignments,
-            )
-        }
+        assertEquals(2, assertNotNull(outcome.objective).intCoefficients.count { it != 0L })
+        assertEquals(
+            setOf(listOf(1L, 3L, 0L), listOf(2L, 2L, 1L), listOf(3L, 1L, 2L), listOf(4L, 0L, 3L)),
+            assignments,
+        )
     }
 
     @Test
@@ -130,18 +125,14 @@ class AffineObjectiveTest {
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, -1, 2), constant = Long.MAX_VALUE)
 
-        for (order in AffinePivotOrder.entries) {
-            val outcome = PresolvePipeline.run(
-                model, cost, PresolveConfig.parse("affine").withAffinePivotOrder(order), false,
-            )
+        val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
 
-            val transformed = assertNotNull(outcome.objective)
-            val coefficients = transformed.intCoefficients
-            assertEquals(-1L, coefficients[1])
-            assertEquals(3L, coefficients[0] + coefficients[2])
-            assertEquals(1, listOf(coefficients[0], coefficients[2]).count { it != 0L })
-            assertEquals(Long.MAX_VALUE, transformed.constant)
-        }
+        val transformed = assertNotNull(outcome.objective)
+        val coefficients = transformed.intCoefficients
+        assertEquals(-1L, coefficients[1])
+        assertEquals(3L, coefficients[0] + coefficients[2])
+        assertEquals(1, listOf(coefficients[0], coefficients[2]).count { it != 0L })
+        assertEquals(Long.MAX_VALUE, transformed.constant)
     }
 
     @Test

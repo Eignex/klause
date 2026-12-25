@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
@@ -39,7 +38,6 @@ class SourcePresolveOptionsTest {
             presolveConfig = base,
             executionOptions = ExecutionOptions.parse(params),
         ).presolveConfig.forLocalSearch()
-            .withAffinePivotOrder(AffinePivotOrder.STABLE_ID)
 
         assertEquals(9, adapted.probeBudgetPerVar())
         assertEquals(40, adapted.probeTotalBudget())

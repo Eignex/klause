@@ -5,7 +5,6 @@ import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.AxisEdits
 import com.eignex.klause.localsearch.strategy.AxisToken
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
@@ -78,14 +77,6 @@ class ExecutionOption<T> private constructor(
 
         ValueKind.STRING -> params.value
 
-        ValueKind.AFFINE_PIVOT_ORDER -> params.value.let { raw ->
-            AffinePivotOrder.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: pipelineConfigError(
-                    "engine param `$id` expects " +
-                        AffinePivotOrder.entries.joinToString("|") { it.name.lowercase() } + ", got `$raw`",
-                )
-        }
-
         ValueKind.CORE_REFINEMENT -> params.value.let { raw ->
             CoreRefinementMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: pipelineConfigError("engine param `$id` expects none|deletion|reasons, got `$raw`")
@@ -140,7 +131,6 @@ class ExecutionOption<T> private constructor(
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
         OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
-        AFFINE_PIVOT_ORDER(AffinePivotOrder.entries.joinToString("|") { it.name.lowercase() }),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
@@ -211,13 +201,6 @@ class ExecutionOption<T> private constructor(
             "dry-run-presolve", CAT_GENERAL,
             "Stop after preparation and print a presolve summary without solving.", "false",
             SOURCE_BOUNDARY,
-        )
-
-        /** Ordering of pivots during source affine elimination. */
-        val affinePivotOrder: ExecutionOption<AffinePivotOrder> = ExecutionOption(
-            "affine-pivot-order", ValueKind.AFFINE_PIVOT_ORDER, CAT_PRESOLVE,
-            "Pivot ordering during source affine elimination.", "markowitz",
-            PRESOLVE,
         )
 
         /** Minimum relative gain that keeps a presolve round active. */
