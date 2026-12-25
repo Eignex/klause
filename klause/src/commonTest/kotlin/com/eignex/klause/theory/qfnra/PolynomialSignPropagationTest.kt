@@ -165,4 +165,19 @@ class PolynomialSignPropagationTest {
         propagation.restore(mark)
         assertFalse(propagation.prepare(listOf(atoms[5])).asSequence().filterNotNull().single())
     }
+
+    @Test
+    fun `conflict core excludes unrelated consistent sign predicates`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (declare-const z0 Real) (declare-const z1 Real) " +
+                "(assert (> z0 0)) (assert (> z1 0)) (assert (> x 0)) (assert (= y (* x x))) (assert (< y 0))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val atoms = source.conjunctiveAtoms(arithmetic)
+        val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
+        val tags = IntArray(atoms.size) { 100 + it }
+
+        assertTrue(propagation.prepare(atoms, tags).asSequence().filterNotNull().single())
+        assertEquals(setOf(102, 103, 104), propagation.conflictCoreTags().toSet())
+    }
 }

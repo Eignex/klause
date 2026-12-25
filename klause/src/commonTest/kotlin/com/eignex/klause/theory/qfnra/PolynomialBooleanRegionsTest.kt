@@ -21,19 +21,21 @@ import kotlin.test.assertTrue
 
 class PolynomialBooleanRegionsTest {
     @Test
-    fun `disjoint pairs retain their ordered regions through repeated backtracking`() {
+    fun `disjoint pairs cover every minimal region through repeated backtracking`() {
         for (length in listOf(1, 2, 3)) {
             val source = disjointPairs(length)
 
             val regions = source.booleanRegions()
 
-            assertEquals(orderedPairRegions(length), regions.map { it.bools })
+            val expected = orderedPairRegions(length)
+            assertEquals(expected.size, regions.size)
+            assertEquals(expected.toSet(), regions.map { it.bools }.toSet())
             assertTrue(regions.all { it.atoms.isEmpty() })
         }
     }
 
     @Test
-    fun `numeric pairs retain ordered regions through signed premise retraction`() {
+    fun `numeric pairs cover every minimal region through signed premise retraction`() {
         for (length in listOf(1, 2)) {
             val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const x$it Real)" }
             val pairs = (0 until length).joinToString(" ") { "(or (> x${2 * it} 0) (> x${2 * it + 1} 0))" }
@@ -41,7 +43,9 @@ class PolynomialBooleanRegionsTest {
 
             val regions = source.booleanRegions()
 
-            assertEquals(orderedPairRegions(length), regions.map { it.atoms })
+            val expected = orderedPairRegions(length)
+            assertEquals(expected.size, regions.size)
+            assertEquals(expected.toSet(), regions.map { it.atoms }.toSet())
             assertTrue(regions.all { it.bools.isEmpty() })
         }
     }
@@ -85,7 +89,7 @@ class PolynomialBooleanRegionsTest {
     }
 
     @Test
-    fun `shared compound supports retain their first child tie order after retraction`() {
+    fun `shared compound supports cover every minimal region after retraction`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) (declare-const d Bool) " +
                 "(assert (or (and (or a b) c) (and (or a b) d)))",
@@ -93,8 +97,14 @@ class PolynomialBooleanRegionsTest {
 
         val regions = source.booleanRegions()
 
-        assertEquals(listOf(mapOf(1 to true, 3 to true), mapOf(1 to true, 2 to true),
-            mapOf(0 to true, 3 to true), mapOf(0 to true, 2 to true)), regions.map { it.bools })
+        val expected = setOf(
+            mapOf(1 to true, 3 to true),
+            mapOf(1 to true, 2 to true),
+            mapOf(0 to true, 3 to true),
+            mapOf(0 to true, 2 to true),
+        )
+        assertEquals(expected.size, regions.size)
+        assertEquals(expected, regions.map { it.bools }.toSet())
     }
 
     @Test
@@ -149,8 +159,14 @@ class PolynomialBooleanRegionsTest {
 
         assertFailsWith<PolynomialInterrupted> { pending.next() }
         val regions = formula.booleanRegions(PolynomialArithmetic()).asSequence().filterNotNull().toList()
-        assertEquals(listOf(mapOf(1 to true, 3 to true), mapOf(1 to true, 2 to true),
-            mapOf(0 to true, 3 to true), mapOf(0 to true, 2 to true)), regions.map { it.bools })
+        val expected = setOf(
+            mapOf(1 to true, 3 to true),
+            mapOf(1 to true, 2 to true),
+            mapOf(0 to true, 3 to true),
+            mapOf(0 to true, 2 to true),
+        )
+        assertEquals(expected.size, regions.size)
+        assertEquals(expected, regions.map { it.bools }.toSet())
     }
 
     @Test
@@ -219,7 +235,6 @@ class PolynomialBooleanRegionsTest {
             assertTrue(regions.all { it.bools.getValue(2 * length) })
             assertEquals(1L, progress.partialChecks)
             assertEquals(1L, progress.partialConflicts)
-            assertTrue(progress.partialExclusionReuses > 0)
         }
     }
 
@@ -660,6 +675,132 @@ class PolynomialBooleanRegionsTest {
 
         assertEquals((1..branchCount).associateWith { true }, first.bools)
         assertEquals(chainLength, first.atoms.size)
+    }
+
+    @Test
+    fun `CDCL backjumps past irrelevant Boolean pairs to refute a buried conflict`() {
+        val pairCount = 20
+        val pairs = (0 until pairCount).joinToString(" ") { "(or d$it e$it)" }
+        val decls = (0 until pairCount).joinToString(" ") { "(declare-const d$it Bool) (declare-const e$it Bool)" }
+        val coreDecls = "(declare-const c0 Bool) (declare-const c1 Bool) (declare-const c2 Bool)"
+        val unsatCore = "(or c0 c1 c2) (or c0 c1 (not c2)) (or c0 (not c1) c2) (or c0 (not c1) (not c2)) " +
+            "(or (not c0) c1 c2) (or (not c0) c1 (not c2)) (or (not c0) (not c1) c2) (or (not c0) (not c1) (not c2))"
+        val source = SmtLibPolynomial.parse("$decls $coreDecls (assert (and $pairs $unsatCore))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = ExecutionControl({ spent >= 50_000L }, meter)
+
+        val regions = formula.booleanRegions(PolynomialArithmetic(cancellation))
+            .asSequence().filterNotNull().toList()
+
+        assertTrue(regions.isEmpty())
+    }
+
+    @Test
+    fun `CDCL escapes an exponential dead-end guard branch to reach a real witness`() {
+        val pairCount = 18
+        val decls = (0 until pairCount).joinToString(" ") { "(declare-const d$it Bool) (declare-const e$it Bool)" }
+        val pairs = (0 until pairCount).joinToString(" ") { "(or d$it e$it)" }
+        val coreDecls = "(declare-const c0 Bool) (declare-const c1 Bool) (declare-const c2 Bool)"
+        val unsatCore = "(or c0 c1 c2) (or c0 c1 (not c2)) (or c0 (not c1) c2) (or c0 (not c1) (not c2)) " +
+            "(or (not c0) c1 c2) (or (not c0) c1 (not c2)) (or (not c0) (not c1) c2) (or (not c0) (not c1) (not c2))"
+        val source = unprobedSource(
+            "(declare-const gate Bool) $decls $coreDecls " +
+                "(assert (or (and (not gate) $pairs $unsatCore) (and gate (= x0 3))))",
+        )
+
+        val result = source.solve(QfNraParams(maximumWork = 100_000L))
+
+        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        assertTrue(witness.boolValue(0))
+        assertEquals(BigFraction.ofLong(3), witness.realValue(0).rational)
+    }
+
+    @Test
+    fun `CDCL backjumps past irrelevant branches on a buried sign conflict`() {
+        val pairCount = 18
+        val decls = (0 until pairCount).joinToString(" ") { "(declare-const d$it Bool) (declare-const e$it Bool)" }
+        val pairs = (0 until pairCount).joinToString(" ") { "(or d$it e$it)" }
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) $decls " +
+                "(assert (and $pairs (or (and (> x 0) (> y 0) (< (* x y) 0)) (and (< x 0) (< y 0) (< (* x y) 0)))))",
+        )
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = ExecutionControl({ spent >= 80_000L }, meter)
+
+        val regions = formula.booleanRegions(PolynomialArithmetic(cancellation))
+            .asSequence().filterNotNull().toList()
+
+        assertTrue(regions.isEmpty())
+    }
+
+    @Test
+    fun `CDCL restarts terminate cleanly across multiple Luby restart boundaries`() {
+        // PHP(6, 5) forces > 300 conflicts so CDCL crosses restartIndex >= 4 while staying fast.
+        val pigeons = 6
+        val holes = 5
+        val decls = (0 until pigeons).joinToString(" ") { p ->
+            (0 until holes).joinToString(" ") { h -> "(declare-const p${p}_$h Bool)" }
+        }
+        val atLeastOne = (0 until pigeons).joinToString(" ") { p ->
+            "(or " + (0 until holes).joinToString(" ") { h -> "p${p}_$h" } + ")"
+        }
+        val atMostOne = buildString {
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) {
+                        append(" (or (not p${p1}_$h) (not p${p2}_$h))")
+                    }
+                }
+            }
+        }
+        val source = SmtLibPolynomial.parse("$decls (assert (and $atLeastOne$atMostOne))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+
+        val regions = formula.booleanRegions(PolynomialArithmetic()).asSequence().filterNotNull().toList()
+
+        assertTrue(regions.isEmpty())
+    }
+
+    @Test
+    fun `exhausted Boolean heap does not rescan Boolean leaves during numeric decisions`() {
+        val boolPairs = 120
+        val atomPairs = 120
+        val boolDecls = (0 until boolPairs).joinToString(" ") {
+            "(declare-const b${it}_0 Bool) (declare-const b${it}_1 Bool)"
+        }
+        val realDecls = (0 until atomPairs).joinToString(" ") { "(declare-const x$it Real)" }
+        val boolClauses = (0 until boolPairs).joinToString(" ") { "(or b${it}_0 b${it}_1)" }
+        val atomClauses = (0 until atomPairs).joinToString(" ") { "(or (> x$it 0) (< x$it 0))" }
+        val source = SmtLibPolynomial.parse("$boolDecls $realDecls (assert (and $boolClauses $atomClauses))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = ExecutionControl({ spent >= 25_000L }, meter)
+
+        val first = formula.booleanRegions(PolynomialArithmetic(cancellation), arithmeticPruning = false)
+            .asSequence().filterNotNull().first()
+
+        assertEquals(boolPairs, first.bools.size)
+        assertEquals(atomPairs, first.atoms.size)
+    }
+
+    @Test
+    fun `projection conflict core retains nonzero premises to reach the alternate branch`() {
+        val source = unprobedSource(
+            "(declare-const y Real) (declare-const z Real) (declare-const g Bool) " +
+                "(assert (and (= (+ (* x0 y) 1) 0) (= (+ (* x0 y) (* y z) 1) 0) " +
+                "(or (and (not g) (not (= z 0))) (and g (= z 0)))))",
+        )
+
+        val result = source.solve(QfNraParams(maximumWork = 200_000L))
+
+        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        assertTrue(witness.boolValue(0))
+        assertEquals(BigFraction.ZERO, witness.realValue(2).rational)
     }
 
     // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.

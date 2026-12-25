@@ -157,24 +157,57 @@ internal class PolynomialTheoryInvocation(
 
     private fun queryBounds(condition: PolynomialCondition, variables: Set<Int>,
         arithmetic: PolynomialArithmetic, work: QfNraWork): PolynomialLpBounds {
-        val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
-        conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-        val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
-        val atoms = normalized.forcedAtoms(arithmetic) ?: return PolynomialLpBounds(infeasible = true)
-        return queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work, params.bnbTuning)
+        if (condition.isEmpty) {
+            formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+            val normalized = PolynomialFormula.normalize(formula, arithmetic)
+            val atoms = normalized.forcedAtoms(arithmetic)
+                ?: return PolynomialLpBounds(infeasible = true, conflictCore = PolynomialConflictCore.EMPTY)
+            val bounds = queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work, params.bnbTuning)
+            return if (bounds.infeasible) bounds.withCore(PolynomialConflictCore.EMPTY) else bounds
+        }
+        for ((col, lo) in condition.lower) {
+            arithmetic.step()
+            val hi = condition.upper[col]
+            if (hi != null && lo > hi) {
+                work.envelopeRefutations++
+                return PolynomialLpBounds(
+                    infeasible = true,
+                    conflictCore = PolynomialConflictCore(lower = setOf(col), upper = setOf(col)),
+                )
+            }
+        }
+        condition.apply(formula, boolCount, realCount, arithmetic::step)
+            .requireVariableCounts(boolCount, realCount, arithmetic::step)
+        val baseNormalized = PolynomialFormula.normalize(formula, arithmetic)
+        val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
+        val forced = when (val result = assumptions.forcedAtomsWithAssumptions(arithmetic)) {
+            is ForcedAssumptionState.Conflict -> return PolynomialLpBounds(
+                infeasible = true,
+                conflictCore = result.core,
+            )
+            is ForcedAssumptionState.Consistent -> result
+        }
+        val bounds = queryExactPolynomialBounds(forced.atoms, realCount, variables, arithmetic, work, params.bnbTuning)
+        return if (bounds.infeasible) {
+            bounds.withCore(assumptions.coreForAtomIndices(forced, bounds.coreAtomIndices))
+        } else {
+            bounds
+        }
     }
 
     fun check(
         condition: PolynomialCondition = PolynomialCondition(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        collectConflictCore: Boolean = false,
     ): QfNraResult {
-        val query = prepareCheck(condition, cancellation)
+        val query = prepareCheck(condition, cancellation, collectConflictCore)
         while (true) query.next()?.let { return it }
     }
 
     fun prepareCheck(
         condition: PolynomialCondition = PolynomialCondition(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        collectConflictCore: Boolean = false,
     ): Iterator<QfNraResult?> {
         check(!closed) { "polynomial invocation is closed" }
         check(!active) { "polynomial invocation has an active query" }
@@ -183,7 +216,8 @@ internal class PolynomialTheoryInvocation(
         val query = PolynomialRetainedQuery(formula, boolCount, realCount,
             params.copy(cancellation = queryControls( cancellation), maximumWork = remaining),
             PolynomialCondition(condition.bools, fixedReals + condition.lower, fixedReals + condition.upper),
-            witness.takeIf { condition.lower.isEmpty() && condition.upper.isEmpty() })
+            witness.takeIf { condition.lower.isEmpty() && condition.upper.isEmpty() },
+            collectConflictCore)
         pending = query
         queries = saturatedAdd(queries, 1)
         return object : Iterator<QfNraResult?> {
@@ -254,7 +288,12 @@ internal class PolynomialLpBounds(
     val upper: Map<Int, BigFraction> = emptyMap(),
     val infeasible: Boolean = false,
     val stopped: Boolean = false,
-)
+    val coreAtomIndices: IntArray? = null,
+    val conflictCore: PolynomialConflictCore? = null,
+) {
+    fun withCore(core: PolynomialConflictCore): PolynomialLpBounds =
+        PolynomialLpBounds(lower, upper, infeasible, stopped, coreAtomIndices, core)
+}
 
 private class PolynomialRetainedQuery(
     formula: PolynomialRealFormula,
@@ -263,6 +302,7 @@ private class PolynomialRetainedQuery(
     params: QfNraParams,
     condition: PolynomialCondition,
     witness: QfNraAssignment?,
+    collectConflictCore: Boolean = false,
 ) {
     private val work = QfNraWork(params)
     private var query: QfNraQuery? = null
@@ -290,7 +330,8 @@ private class PolynomialRetainedQuery(
             }
         }
         val remaining = params.maximumWork?.let { (it - work.snapshot().workSpent).coerceAtLeast(0) }
-        val native = QfNraQuery(formula, boolCount, realCount, params.copy(maximumWork = remaining), condition)
+        val native = QfNraQuery(formula, boolCount, realCount, params.copy(maximumWork = remaining), condition,
+            collectConflictCore = collectConflictCore)
         query = native
         while (true) {
             when (val result = native.next()) {

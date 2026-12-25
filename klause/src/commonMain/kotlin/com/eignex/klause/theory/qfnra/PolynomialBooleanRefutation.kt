@@ -34,21 +34,5 @@ internal fun refutePolynomialBooleans(
         references += count
     }
     // Free numeric predicates weaken the source; only exhaustion can refute it.
-    return refutePolynomialBooleanState(PolynomialBooleanPropagation(nodes, root, arithmetic), arithmetic)
-}
-
-private fun refutePolynomialBooleanState(
-    state: PolynomialBooleanPropagation,
-    arithmetic: PolynomialArithmetic,
-): Boolean {
-    if (!state.initialize()) return true
-    while (true) {
-        arithmetic.step()
-        if (state.propagate()) {
-            if (!state.decide()) return false
-        } else if (!state.backtrack()) {
-            arithmetic.step()
-            return true
-        }
-    }
+    return !PolynomialBooleanPropagation(nodes, root, arithmetic).solveBoolean()
 }

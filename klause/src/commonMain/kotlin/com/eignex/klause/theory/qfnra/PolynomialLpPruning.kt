@@ -63,7 +63,7 @@ internal class PolynomialLpPruning(
         if (!initialized) {
             initialized = true
             when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
-                ExactPolynomialGraphBuild.Infeasible -> {
+                is ExactPolynomialGraphBuild.Infeasible -> {
                     work.envelopeRefutations++
                     close()
                     return PolynomialLpStep.Refuted

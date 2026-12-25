@@ -13,10 +13,14 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.awaitResult
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialSampleCheck(val assignment: QfNraAssignment?)
-internal class PolynomialCellSearchResult(val point: Map<Int, AlgebraicReal>?)
+internal class PolynomialCellSearchResult(
+    val point: Map<Int, AlgebraicReal>?,
+    val rejectedAtoms: IntArray? = null,
+)
 
 // Depth-first lifting over cylindrical algebraic decomposition cells: per coordinate, the projection
 // polynomials' roots split the line into sections and sectors, each sampled once. Collins, "Quantifier
@@ -34,9 +38,13 @@ internal fun prepareCellSearch(
 ): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
     val atoms = RegionAtoms(formula, region, projection, arithmetic, algebraic)
-    val refuted = atoms.rejectedAtRoot() != null
-    if (refuted || projection.variableCount == 0) {
-        yield(PolynomialCellSearchResult(if (refuted) null else coordinates))
+    val trackRejected = family == null
+    val rejectedSeen = if (trackRejected) BooleanArray(formula.atoms.size) else null
+    val rejectedList = if (trackRejected) IntArrayList() else null
+    val rootRejected = atoms.rejectedAtRoot()
+    if (rootRejected != null || projection.variableCount == 0) {
+        val core = if (rootRejected != null && trackRejected) intArrayOf(rootRejected) else null
+        yield(PolynomialCellSearchResult(if (rootRejected != null) null else coordinates, core))
         return@sequence
     }
     val independent = if (family == null) emptySet()
@@ -66,6 +74,10 @@ internal fun prepareCellSearch(
         if (work.liftedCells < Long.MAX_VALUE) work.liftedCells++
         val rejected = atoms.rejectedAt(frame.level, coordinates)
         if (rejected != null) {
+            if (rejectedSeen != null && !rejectedSeen[rejected]) {
+                rejectedSeen[rejected] = true
+                rejectedList!!.add(rejected)
+            }
             // Unprojected coordinates have one fixed sector sample throughout this family's CAD.
             if (rejected in independent) break
             continue
@@ -77,7 +89,7 @@ internal fun prepareCellSearch(
             return@sequence
         }
     }
-    yield(PolynomialCellSearchResult(null))
+    yield(PolynomialCellSearchResult(null, rejectedList?.toIntArray()))
 }.iterator()
 
 private fun independentRegionAtoms(
