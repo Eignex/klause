@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.Bits
 import kotlin.math.abs
 
@@ -96,6 +97,18 @@ internal class MatrixColumns private constructor(
             if (a > maxAbs) maxAbs = a
         }
         return absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
+    }
+
+    // Whether power-of-two row equilibration on a large-coefficient integral row (max |c_k| > NO_SCALING_MAX_MAGNITUDE)
+    // scales the source tolerance to at least 0.5, admitting non-exact integer solutions.
+    internal fun rowEquilibrationAdmitsIntegerSlack(coeffs: LongArray): Boolean {
+        if (!semantics.relaxesRows(0) || absTolerance <= 0.0) return false
+        var maxAbs = 0.0
+        for (c in coeffs) {
+            val a = abs(c.toDouble())
+            if (a > maxAbs) maxAbs = a
+        }
+        return maxAbs > NO_SCALING_MAX_MAGNITUDE && absTolerance * (2.0 * maxAbs) >= 0.5
     }
 
     fun isBoolPinned(v: Int): Boolean = boolState[v] != BOOL_UNPINNED

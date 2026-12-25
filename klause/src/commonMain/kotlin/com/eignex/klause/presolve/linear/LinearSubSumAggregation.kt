@@ -225,7 +225,7 @@ internal object LinearSubSumAggregation {
         return row.isUnconditional && row.isIntOnly && row.size > 0 &&
             !row.lowerStrict && !row.upperStrict &&
             row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-            !columns.rowAdmitsIntegerSlack(row.coeffs)
+            !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
     }
 
     private fun isSparsifiableTarget(row: MatrixRow?, maxSparseWidth: Int, columns: MatrixColumns): Boolean {

@@ -25,13 +25,13 @@ import com.eignex.util.numbers.subExact
 internal fun isAffineDefinition(row: MatrixRow?, columns: MatrixColumns): Boolean =
     row is MatrixRow.LongRow && row.isIntOnly && row.size >= 2 && row.lower != Long.MIN_VALUE &&
         DependentEqualities.isUnconditionalExactEquality(row) &&
-        !columns.rowAdmitsIntegerSlack(row.coeffs)
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
 internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
     if (row !is MatrixRow.LongRow) return false
     if (!row.isIntOnly || row.lowerStrict || row.upperStrict) return false
     if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
-    return row.isUnconditional && !columns.rowAdmitsIntegerSlack(row.coeffs)
+    return row.isUnconditional && !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 }
 
 private fun aliasFactorOverflowsLong(factor: Factor, x: Int, replacement: Int): Boolean {
@@ -179,7 +179,7 @@ internal class MatrixAffineState(
             if (row.indexOfRef(yRef) < 0) return@everyOtherSlot true
             row is MatrixRow.LongRow && row.isIntOnly &&
                 row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-                !columns.rowAdmitsIntegerSlack(row.coeffs)
+                !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
         }
     }
 

@@ -229,7 +229,7 @@ class NumericalPolynomialExecutionTest {
     }
 
     @Test
-    fun `numerical miqp does not refute tolerance-feasible large-coefficient integer equalities via affine elimination`() {
+    fun `numerical miqp preserves tolerance-feasible large-coefficient equalities during affine elimination`() {
         val mps = """
             NAME TOL_AFFINE_MIQP
             ROWS

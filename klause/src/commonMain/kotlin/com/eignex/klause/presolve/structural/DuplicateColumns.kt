@@ -286,7 +286,7 @@ internal object DuplicateColumns {
         return row.isUnconditional && row.isIntOnly &&
             !row.lowerStrict && !row.upperStrict &&
             row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-            !columns.rowAdmitsIntegerSlack(row.coeffs)
+            !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
     }
 
     private fun sourceRepresentative(
