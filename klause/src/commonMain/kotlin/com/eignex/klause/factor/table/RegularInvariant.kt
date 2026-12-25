@@ -139,7 +139,7 @@ internal class RegularInvariant(
             val next = regularDelta(transitions, numStates, alphabetSize, path[i], s)
             if (next == 0) {
                 val d = state.rootDomains[seq[i]]
-                d.forEachCandidate(state.rng) { sym ->
+                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { sym ->
                     if (sym != s && regularDelta(transitions, numStates, alphabetSize, path[i], sym) != 0) {
                         sink.addChannelingIntSet(state, seq[i], sym)
                     }
@@ -152,7 +152,7 @@ internal class RegularInvariant(
             val last = seq.size - 1
             val curLast = state.assignment.intValue(seq[last])
             val d = state.rootDomains[seq[last]]
-            d.forEachCandidate(state.rng) { sym ->
+            d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { sym ->
                 val target = regularDelta(transitions, numStates, alphabetSize, path[last], sym)
                 if (sym != curLast && target in acceptingSet) sink.addChannelingIntSet(state, seq[last], sym)
             }

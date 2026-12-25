@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
@@ -391,6 +392,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val params: PolynomialStrategyParams,
         private val binding: EngineInvocation,
         cancellation: ExecutionControl,
+        private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     ) : NonlinearRealWorkerAdapter() {
         private val cancellation = cancellation or ExecutionControl {
             invocation.workExhausted || invocation.lastUnknown?.reason == QfNraReason.ResourceLimit
@@ -475,7 +477,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 candidateCompletion.complete(candidate, cancellation)
         }
 
-        private fun localSearch(): LocalSearchSolver = LocalSearchSolver(finite, completion = completion)
+        private fun localSearch(): LocalSearchSolver =
+            LocalSearchSolver(finite, completion = completion).withTuning(localSearchTuning)
 
         fun solve(engine: FiniteEngine): SolveResult = when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())

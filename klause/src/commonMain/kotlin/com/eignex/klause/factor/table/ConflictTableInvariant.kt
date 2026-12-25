@@ -87,7 +87,7 @@ internal class ConflictTableInvariant(
                 if (lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE) continue
                 val v = xs[c]
                 var pick: Long? = null
-                state.rootDomains[v].forEachCandidate(state.rng) { candidate ->
+                state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
                     if (pick == null && (candidate < lo || candidate > hiC)) pick = candidate
                 }
                 pick?.let { sink.addChannelingIntSet(state, v, it) }

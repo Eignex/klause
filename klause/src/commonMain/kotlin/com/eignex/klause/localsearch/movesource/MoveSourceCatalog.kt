@@ -8,14 +8,14 @@ package com.eignex.klause.localsearch.movesource
 object MoveSourceCatalog {
 
     private val factories: Map<String, () -> MoveSource> = linkedMapOf(
-        "violated" to { ViolatedRepairs(DEFAULT_VIOLATED_SAMPLE) },
-        "frontier" to { Frontier(DEFAULT_VIOLATED_SAMPLE, DEFAULT_FRONTIER_CAP) },
-        "structured" to { SatisfiedStructured.sampled(DEFAULT_SATISFIED_SAMPLE) },
-        "elected" to { SatisfiedStructured.elected(DEFAULT_ELECTED_CAP) },
+        "violated" to { ViolatedRepairs.tunedDefault() },
+        "frontier" to { Frontier.tunedDefault() },
+        "structured" to { SatisfiedStructured.tunedSampled() },
+        "elected" to { SatisfiedStructured.tunedElected() },
         "objective" to { ObjectiveSeed() },
-        "argmin" to { ArgminJump(DEFAULT_ARGMIN_VARS) },
-        "stall-swaps" to { StallSwaps(DEFAULT_STALL_SWAP_CAP) },
-        "pair-swap" to { PairSwap(DEFAULT_PAIR_SWAP_CAP) },
+        "argmin" to { ArgminJump.tunedDefault() },
+        "stall-swaps" to { StallSwaps.tunedDefault() },
+        "pair-swap" to { PairSwap.tunedDefault() },
         "partition-relocations" to { PartitionRelocations },
     )
 

@@ -30,8 +30,9 @@ internal class AffineIndexRepair(
 
     private fun proposePair(rhs: Long): Boolean {
         // Enumerate present members only, with a fixed cap independent of the declared span.
-        val firstSpan = state.rootDomains[definition.ins[0].varId].spanOrNull(AFFINE_INDEX_MAX_COORDINATE_VALUES)
-        val secondSpan = state.rootDomains[definition.ins[1].varId].spanOrNull(AFFINE_INDEX_MAX_COORDINATE_VALUES)
+        val maxValues = state.tuning.affineIndexMaxCoordinateValues
+        val firstSpan = state.rootDomains[definition.ins[0].varId].spanOrNull(maxValues)
+        val secondSpan = state.rootDomains[definition.ins[1].varId].spanOrNull(maxValues)
         val i = if (firstSpan != null && (secondSpan == null || firstSpan.size <= secondSpan.size)) 0 else 1
         val span = (if (i == 0) firstSpan else secondSpan) ?: return false
         for (k in 0 until span.size) {
@@ -96,7 +97,7 @@ internal class AffineIndexRepair(
     }
 
     private fun coordinateTarget(varId: Int, value: Long, targets: MutableMap<Int, Long>, depth: Int): Boolean {
-        if (value !in state.rootDomains[varId] || depth > AFFINE_INDEX_MAX_ALIAS_DEPTH) return false
+        if (value !in state.rootDomains[varId] || depth > state.tuning.affineIndexMaxAliasDepth) return false
         val alias = state.invariants?.linearDefinition(varId)
         if (alias != null) {
             if (value != state.assignment.intValue(varId) && !sink.allowsDefinedInt(varId)) return false

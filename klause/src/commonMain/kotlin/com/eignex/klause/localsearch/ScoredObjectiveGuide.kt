@@ -18,7 +18,7 @@ internal class ScoredObjectiveGuide(
     private val state: LocalSearchState,
     private val scorer: ObjectiveScorer,
 ) : IncrementalObjective {
-    private val batchLimit = minOf(scorer.batchLimit, SCORED_OBJECTIVE_MAX_BATCH)
+    private val batchLimit = minOf(scorer.batchLimit, state.tuning.scoredObjectiveMaxBatch)
 
     // Searched Boolean variables whose flips can change the score.
     val boolVars: IntArray

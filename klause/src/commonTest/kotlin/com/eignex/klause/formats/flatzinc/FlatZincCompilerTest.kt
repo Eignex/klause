@@ -7,7 +7,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.FactorWeightBook
-import com.eignex.klause.localsearch.IMPLIED_FACTOR_INITIAL_WEIGHT
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.perCharSource
@@ -453,7 +453,7 @@ class FlatZincCompilerTest {
 
             val weights = FactorWeightBook(program.problem).factorWeights
 
-            assertEquals(listOf(IMPLIED_FACTOR_INITIAL_WEIGHT), weights.toList())
+            assertEquals(listOf(LocalSearchTuning.DEFAULT.impliedFactorInitialWeight), weights.toList())
         }
     }
 

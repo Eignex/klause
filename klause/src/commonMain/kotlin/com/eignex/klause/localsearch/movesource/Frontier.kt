@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 
 /**
@@ -19,6 +20,8 @@ class Frontier(
     /** Cap on frontier (neighbour-variable) moves injected per call. */
     private val moveCap: Int,
 ) : MoveSource {
+    private var useTuningDefault: Boolean = false
+
     init {
         require(violatedSampleCount >= 1) { "violatedSampleCount >= 1, got $violatedSampleCount" }
         require(moveCap >= 1) { "moveCap >= 1, got $moveCap" }
@@ -30,9 +33,9 @@ class Frontier(
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
         if (state.violated.isEmpty()) return
-        val problem = state.problem
-        var budget = moveCap
-        repeat(minOf(violatedSampleCount, state.violated.size)) {
+        val sample = if (useTuningDefault) state.tuning.defaultViolatedSample else violatedSampleCount
+        var budget = if (useTuningDefault) state.tuning.defaultFrontierCap else moveCap
+        repeat(minOf(sample, state.violated.size)) {
             if (budget <= 0) return
             val fid = state.violated.random(state.rng)
             val f = state.problem.factors[fid]
@@ -82,5 +85,10 @@ class Frontier(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("frontier")
+
+        internal fun tunedDefault(): Frontier = Frontier(
+            LocalSearchTuning.DEFAULT.defaultViolatedSample,
+            LocalSearchTuning.DEFAULT.defaultFrontierCap,
+        ).also { it.useTuningDefault = true }
     }
 }

@@ -69,8 +69,9 @@ class ObjectiveSeed : MoveSource {
         if (!sink.allowsInt(v)) return
         val cur = state.assignment.intValue(v)
         val d = state.rootDomains[v]
+        val maxStep = state.tuning.objectiveSeedMaxStep
         var step = 1
-        while (step <= OBJECTIVE_SEED_MAX_STEP) {
+        while (step <= maxStep) {
             val up = cur + step
             val down = cur - step
             if (up in d) sink.addChannelingIntSet(state, v, up)

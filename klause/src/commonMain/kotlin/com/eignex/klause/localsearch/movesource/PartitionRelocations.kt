@@ -15,8 +15,8 @@ internal object PartitionRelocations : MoveSource {
         val plan = if (partitions.size == 1) partitions[0] else partitions[state.rng.nextInt(partitions.size)]
         val relocation = PartitionRelocation(state, plan)
         if (relocation.numGroups == 0) return
-        val limit = sink.size + PARTITION_RELOCATION_PROPOSALS
-        repeat(PARTITION_RELOCATION_ATTEMPTS) {
+        val limit = sink.size + state.tuning.partitionRelocationProposals
+        repeat(state.tuning.partitionRelocationAttempts) {
             if (sink.size >= limit) return
             val component = state.rng.nextInt(plan.members.size)
             val target = state.rng.nextInt(relocation.numGroups + 1) + 1

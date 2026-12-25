@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
@@ -32,9 +33,12 @@ internal data class LocalSearchWorkerConfig(
     private val reportPhaseTimes: Boolean = false,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val numericalLp: Boolean = false,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig = copy(toleranceCheck = check)
+
+    fun withLocalSearchTuning(tuning: LocalSearchTuning): LocalSearchWorkerConfig = copy(localSearchTuning = tuning)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
@@ -58,7 +62,7 @@ internal data class LocalSearchWorkerConfig(
         val solver = LocalSearchSolver(
             site.problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-        )
+        ).withTuning(localSearchTuning)
         if (projection != null) solver.engine.projection = projection
         val params = searchParams(site, site.pools).copy(objectiveGuidance = recipe.objectiveGuidance)
         val preparedObjective = PreparedWeightedClauseObjective(
@@ -131,7 +135,7 @@ internal data class LocalSearchWorkerConfig(
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
             completion = completion,
-        ).apply {
+        ).withTuning(localSearchTuning).apply {
             objectiveBound = boundHandle
             engine.sharedRootLpPoint = matchedPools?.rootLpPoint
             val sharedProjection = matchedPools?.localSearchProjection
@@ -166,7 +170,7 @@ internal data class LocalSearchWorkerConfig(
             definitionalSweep = definitionalSweep,
             perMoveInvariants = definitionalSweep != null && recipe.perMoveInvariants,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-        )
+        ).withTuning(localSearchTuning)
         pools?.localSearchProjection?.let { solver.engine.projection = it }
         pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
         return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)

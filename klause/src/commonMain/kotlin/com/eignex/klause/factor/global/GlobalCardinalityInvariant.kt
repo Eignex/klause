@@ -241,13 +241,15 @@ internal class GlobalCardinalityInvariant(
     private fun outsideCoverValue(state: LocalSearchState, d: IntDomain): Long? {
         if (closed) return null
         var pick: Long? = null
-        d.forEachCandidate(state.rng) { if (pick == null && !coverIndexByValue.containsKey(it)) pick = it }
+        d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
+            if (pick == null && !coverIndexByValue.containsKey(it)) pick = it
+        }
         return pick
     }
 
     private fun otherValue(state: LocalSearchState, d: IntDomain, value: Long): Long? {
         var pick: Long? = null
-        d.forEachCandidate(state.rng) { if (pick == null && it != value) pick = it }
+        d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { if (pick == null && it != value) pick = it }
         return pick
     }
 

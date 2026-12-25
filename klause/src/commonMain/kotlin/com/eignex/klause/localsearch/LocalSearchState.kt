@@ -41,6 +41,7 @@ class LocalSearchState private constructor(
     /** Local-search projection for this state. */
     val projection: LocalSearchProblem,
     buffers: LocalSearchBuffers,
+    internal val tuning: LocalSearchTuning,
 ) {
     internal val realSolveTolerance: Double =
         realResidualSolveTolerance(model.problem.semantics.effective.feasibilityTolerance)
@@ -49,7 +50,35 @@ class LocalSearchState private constructor(
         rng: Random,
         assumptions: Assumptions = Assumptions.None,
         projection: LocalSearchProblem = model.openProjection(),
-    ) : this(model, rng, assumptions, projection, LocalSearchBuffers.preparation(model.problem).filterNotNull().first())
+    ) : this(
+        model,
+        rng,
+        assumptions,
+        projection,
+        LocalSearchBuffers.preparation(model.problem).filterNotNull().first(),
+        LocalSearchTuning.DEFAULT,
+    )
+
+    internal constructor(
+        model: LocalSearchModel,
+        rng: Random,
+        tuning: LocalSearchTuning,
+        assumptions: Assumptions = Assumptions.None,
+    ) : this(
+        model,
+        rng,
+        assumptions,
+        model.openProjection(),
+        LocalSearchBuffers.preparation(model.problem).filterNotNull().first(),
+        tuning,
+    )
+
+    internal constructor(
+        problem: BakedProblem,
+        rng: Random,
+        tuning: LocalSearchTuning,
+        assumptions: Assumptions = Assumptions.None,
+    ) : this(LocalSearchModel.of(problem, tuning.scheduleWindow), rng, tuning, assumptions)
 
     internal companion object {
         fun preparation(
@@ -57,9 +86,10 @@ class LocalSearchState private constructor(
             rng: Random,
             assumptions: Assumptions,
             projection: LocalSearchProblem,
+            tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         ): Sequence<LocalSearchState?> = sequence {
             for (buffers in LocalSearchBuffers.preparation(model.problem)) {
-                yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it) })
+                yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it, tuning) })
             }
         }
     }
@@ -134,7 +164,7 @@ class LocalSearchState private constructor(
     internal var repairWork: WorkMeter? = null
 
     /** Per-invariant dynamic constraint weights and their class-normalised baseline. */
-    val weights: FactorWeightBook = FactorWeightBook(problem)
+    val weights: FactorWeightBook = FactorWeightBook(problem, tuning.impliedFactorInitialWeight)
 
     /** Optimize-phase objective view: the injected objective, shaping lambda, and objective-hot-spot
      *  int-var bias. */
@@ -317,7 +347,7 @@ class LocalSearchState private constructor(
         val width = upper - lower
         if (width.isFinite()) return (lower + rng.nextDouble() * width).coerceIn(lower, upper)
         val near = startingReal(r)
-        val distance = rng.nextDouble() * (1L shl rng.nextInt(ANCHORED_DRAW_BITS + 1))
+        val distance = rng.nextDouble() * (1L shl rng.nextInt(tuning.anchoredDrawBits + 1))
         val above = near == lower || (near != upper && rng.nextBoolean())
         return (if (above) near + distance else near - distance).coerceIn(lower, upper)
     }
@@ -349,10 +379,10 @@ class LocalSearchState private constructor(
         return if (model.anchoredSampling) anchoredValue(d, assignment.intValue(v)) else d.randomValue(rng)
     }
 
-    // A value at a log-uniform distance below 2^ANCHORED_DRAW_BITS from `near`, so small steps and long jumps are both
+    // A value at a log-uniform distance below 2^anchoredDrawBits from `near`, so small steps and long jumps are both
     // drawn while the search starts and moves near the values it already holds.
     private fun anchoredValue(d: IntDomain, near: Long): Long {
-        val magnitude = rng.nextLong(1L shl rng.nextInt(ANCHORED_DRAW_BITS + 1))
+        val magnitude = rng.nextLong(1L shl rng.nextInt(tuning.anchoredDrawBits + 1))
         val target = if (rng.nextBoolean()) near + magnitude else near - magnitude
         return d.clamp(target)
     }

@@ -9,9 +9,9 @@ import com.eignex.util.collections.IntHashSet
 internal class LiteralChannelRepair(
     private val state: LocalSearchState,
     private val sink: MoveSink,
-    private val limit: Int = REPAIR_MAX_ALTERNATIVES,
+    private val limit: Int = state.tuning.repairMaxAlternatives,
 ) {
-    private var visitsLeft: Int = LITERAL_CHANNEL_MAX_VISITS
+    private var visitsLeft: Int = state.tuning.literalChannelMaxVisits
     private var failedPredicates: IntHashSet? = null
 
     fun propose(output: Int, target: Long): Int = propose(output, target, 0, limit)
@@ -27,7 +27,8 @@ internal class LiteralChannelRepair(
         input(variable, target, depth, remaining)
 
     private fun propose(variable: Int, target: Long, depth: Int, remaining: Int): Int {
-        if (depth >= REPAIR_MAX_DEPTH || remaining <= 0 || target !in 0L..1L ||
+        val tuning = state.tuning
+        if (depth >= tuning.repairMaxDepth || remaining <= 0 || target !in 0L..1L ||
             target !in state.rootDomains[variable] || !sink.allowsDefinedInt(variable)
         ) return 0
         val network = state.invariants ?: return 0
@@ -36,7 +37,7 @@ internal class LiteralChannelRepair(
         val desired = (target == 1L) == Lit.isPositive(channel.literal)
         if (state.assumptions.isFrozenBool(b) || state.assignment.boolValue(b) == desired) return 0
         if (sink.allowsBool(b)) {
-            val coordinated = searchedChoices(variable, b, desired, minOf(remaining, REPAIR_MAX_ALTERNATIVES))
+            val coordinated = searchedChoices(variable, b, desired, minOf(remaining, tuning.repairMaxAlternatives))
             if (coordinated > 0) return coordinated
             val before = sink.size
             sink.addBoolFlip(b)
@@ -46,7 +47,8 @@ internal class LiteralChannelRepair(
     }
 
     private fun proposePredicate(b: Int, desired: Boolean, depth: Int, remaining: Int): Int {
-        if (depth >= REPAIR_MAX_DEPTH || remaining <= 0 || visitsLeft <= 0 || state.assumptions.isFrozenBool(b) ||
+        if (depth >= state.tuning.repairMaxDepth || remaining <= 0 || visitsLeft <= 0 ||
+            state.assumptions.isFrozenBool(b) ||
             !sink.allowsDefinedBool(b) || state.assignment.boolValue(b) == desired
         ) return 0
         val key = (b shl 1) or if (desired) 1 else 0
@@ -82,7 +84,7 @@ internal class LiteralChannelRepair(
         val equality = (predicate.op == LinearOp.EQ && desired) || (predicate.op == LinearOp.NE && !desired)
         if (equality) {
             if (predicate.value !in domain) return 0
-            return input(predicate.input, predicate.value, depth, minOf(remaining, REPAIR_MAX_ALTERNATIVES))
+            return input(predicate.input, predicate.value, depth, minOf(remaining, state.tuning.repairMaxAlternatives))
         }
         if (predicate.op == LinearOp.EQ || predicate.op == LinearOp.NE) {
             return predicateAlternatives(predicate, desired, depth, remaining)
@@ -107,7 +109,7 @@ internal class LiteralChannelRepair(
             else -> clamped
         }
         if (predicate.holds(target) != desired) return 0
-        return input(predicate.input, target, depth, minOf(remaining, REPAIR_MAX_ALTERNATIVES))
+        return input(predicate.input, target, depth, minOf(remaining, state.tuning.repairMaxAlternatives))
     }
 
     private fun predicateAlternatives(
@@ -116,13 +118,15 @@ internal class LiteralChannelRepair(
         depth: Int,
         remaining: Int,
     ): Int {
+        val tuning = state.tuning
         val domain = state.rootDomains[predicate.input]
-        val span = domain.spanOrNull(REPAIR_MAX_CHOICE_VALUES)
+        val maxChoiceValues = tuning.repairMaxChoiceValues
+        val span = domain.spanOrNull(maxChoiceValues)
         val offset = if (span == null) 0 else state.rng.nextInt(span.size)
         var next = if (span == null) domain.randomValue(state.rng) else 0L
         var added = 0
-        val cap = minOf(remaining, REPAIR_MAX_ALTERNATIVES)
-        for (i in 0 until (span?.size ?: REPAIR_MAX_CHOICE_VALUES.toInt())) {
+        val cap = minOf(remaining, tuning.repairMaxAlternatives)
+        for (i in 0 until (span?.size ?: maxChoiceValues.toInt())) {
             val value = if (span == null) next else span.valueAt((offset + i) % span.size)
             if (span == null) next = if (next == domain.max) domain.min else domain.higher(next)
             if (predicate.holds(value) != desired || value == state.assignment.intValue(predicate.input)) continue
@@ -148,7 +152,7 @@ internal class LiteralChannelRepair(
                 sink.addChannelingIntSet(state, variable, target)
                 added += sink.size - before
             } else {
-                val span = domain.spanOrNull(REPAIR_MAX_CHOICE_VALUES) ?: continue
+                val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: continue
                 val offset = state.rng.nextInt(span.size)
                 for (i in 0 until span.size) {
                     val target = span.valueAt((offset + i) % span.size)

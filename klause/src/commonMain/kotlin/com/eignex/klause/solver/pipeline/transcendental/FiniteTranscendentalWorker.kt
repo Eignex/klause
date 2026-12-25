@@ -9,6 +9,7 @@ import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
@@ -54,6 +55,7 @@ internal class FiniteTranscendentalWorker(
     private val root: TranscendentalCondition,
     private val cancellation: ExecutionControl,
     private val capture: (TranscendentalWitness) -> Sample,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
@@ -247,7 +249,7 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch() = LocalSearchSolver(finite, completion = completion)
+    private fun localSearch() = LocalSearchSolver(finite, completion = completion).withTuning(localSearchTuning)
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {

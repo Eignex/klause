@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 
 /**
@@ -28,6 +29,7 @@ class SatisfiedStructured private constructor(
     /** Factors to sample per call in [Scope.Sampled] / [Scope.Elected] (ignored for [Scope.All]). */
     private val sampleCount: Int,
     private val structuralFirst: Boolean = false,
+    private val useTuningDefault: Boolean = false,
 ) : MoveSource {
 
     /** Which satisfied factors a [SatisfiedStructured] consults. */
@@ -51,14 +53,15 @@ class SatisfiedStructured private constructor(
         if (total == 0) return
         when (scope) {
             Scope.Sampled -> {
-                if (total <= sampleCount) {
+                val effectiveCount = if (useTuningDefault) state.tuning.defaultSatisfiedSample else sampleCount
+                if (total <= effectiveCount) {
                     for (fid in 0 until total) {
                         if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
                     }
                     return
                 }
-                val elected = if (structuralFirst && sampleCount > 0) state.seeding.electedImplicit else null
-                repeat(sampleCount) { draw ->
+                val elected = if (structuralFirst && effectiveCount > 0) state.seeding.electedImplicit else null
+                repeat(effectiveCount) { draw ->
                     val fid = if (draw == 0 && elected != null && elected.isNotEmpty()) {
                         elected[state.rng.nextInt(elected.size)]
                     } else {
@@ -76,7 +79,8 @@ class SatisfiedStructured private constructor(
                 val elected = state.seeding.electedImplicit
                 val n = elected.size
                 if (n == 0) return
-                repeat(minOf(sampleCount, n)) {
+                val effectiveCount = if (useTuningDefault) state.tuning.defaultElectedCap else sampleCount
+                repeat(minOf(effectiveCount, n)) {
                     val fid = elected[state.rng.nextInt(n)]
                     if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
                 }
@@ -116,5 +120,14 @@ class SatisfiedStructured private constructor(
             require(sampleCount >= 0) { "sampleCount >= 0, got $sampleCount" }
             return SatisfiedStructured(Scope.Elected, sampleCount)
         }
+
+        internal fun tunedSampled(): SatisfiedStructured = SatisfiedStructured(
+            Scope.Sampled,
+            LocalSearchTuning.DEFAULT.defaultSatisfiedSample,
+            useTuningDefault = true,
+        )
+
+        internal fun tunedElected(): SatisfiedStructured =
+            SatisfiedStructured(Scope.Elected, LocalSearchTuning.DEFAULT.defaultElectedCap, useTuningDefault = true)
     }
 }

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.presolve.PresolveTuning
 
 // Reflection-free KMP parser and registry for internal `--tune <engine>.<key>=<value>` overrides.
@@ -277,10 +278,94 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
     ),
 )
 
+internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = TuningSchema(
+    engine = "localsearch",
+    default = LocalSearchTuning.DEFAULT,
+    fields = listOf(
+        doubleTuningField("implied-factor-initial-weight", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(impliedFactorInitialWeight = v)
+        },
+        longTuningField("schedule-window", min = 1L) { t, v -> t.copy(scheduleWindow = v) },
+        intTuningField("wide-domain-draws", min = 1) { t, v -> t.copy(wideDomainDraws = v) },
+        intTuningField("anchored-draw-bits", min = 0, max = 61) { t, v -> t.copy(anchoredDrawBits = v) },
+        intTuningField("scored-objective-max-batch", min = 1) { t, v -> t.copy(scoredObjectiveMaxBatch = v) },
+        intTuningField("repair-max-depth", min = 0) { t, v -> t.copy(repairMaxDepth = v) },
+        intTuningField("repair-max-alternatives", min = 1) { t, v -> t.copy(repairMaxAlternatives = v) },
+        longTuningField("repair-max-choice-values", min = 1L) { t, v -> t.copy(repairMaxChoiceValues = v) },
+        intTuningField("power-repair-max-depth", min = 0) { t, v -> t.copy(powerRepairMaxDepth = v) },
+        intTuningField("element-repair-max-positions", min = 0) { t, v -> t.copy(elementRepairMaxPositions = v) },
+        intTuningField("literal-channel-max-visits", min = 0) { t, v -> t.copy(literalChannelMaxVisits = v) },
+        intTuningField("product-repair-max-per-predicate", min = 0) { t, v ->
+            t.copy(productRepairMaxPerPredicate = v)
+        },
+        longTuningField("affine-index-max-coordinate-values", min = 1L) { t, v ->
+            t.copy(affineIndexMaxCoordinateValues = v)
+        },
+        intTuningField("affine-index-max-alias-depth", min = 0) { t, v -> t.copy(affineIndexMaxAliasDepth = v) },
+        intTuningField("boolean-definition-max-fold-parts", min = 0) { t, v ->
+            t.copy(booleanDefinitionMaxFoldParts = v)
+        },
+        intTuningField("boolean-definition-max-visits", min = 0) { t, v -> t.copy(booleanDefinitionMaxVisits = v) },
+        longTuningField("boolean-definition-max-membership-scan", min = 0L) { t, v ->
+            t.copy(booleanDefinitionMaxMembershipScan = v)
+        },
+        intTuningField("boolean-definition-max-implied-scan", min = 0) { t, v ->
+            t.copy(booleanDefinitionMaxImpliedScan = v)
+        },
+        intTuningField("boolean-definition-max-implied-rows", min = 0) { t, v ->
+            t.copy(booleanDefinitionMaxImpliedRows = v)
+        },
+        intTuningField("max-element-preserving-probes", min = 0) { t, v -> t.copy(maxElementPreservingProbes = v) },
+        intTuningField("max-preserved-element-selections", min = 0) { t, v ->
+            t.copy(maxPreservedElementSelections = v)
+        },
+        intTuningField("real-refresh-interval", min = 1) { t, v -> t.copy(realRefreshInterval = v) },
+        intTuningField("real-equation-newton-rounds", min = 0) { t, v -> t.copy(realEquationNewtonRounds = v) },
+        doubleTuningField("real-move-open-reach", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(realMoveOpenReach = v)
+        },
+        doubleTuningField("real-move-step-ratio", min = 1.0, minInclusive = false) { t, v ->
+            t.copy(realMoveStepRatio = v)
+        },
+        doubleTuningField("real-pivot-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(realPivotWeight = v)
+        },
+        doubleTuningField("real-result-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(realResultWeight = v)
+        },
+        doubleTuningField("real-resolve-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(realResolveWeight = v)
+        },
+        doubleTuningField("real-shortest-step", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(realShortestStep = v)
+        },
+        intTuningField("default-violated-sample", min = 1) { t, v -> t.copy(defaultViolatedSample = v) },
+        intTuningField("default-frontier-cap", min = 1) { t, v -> t.copy(defaultFrontierCap = v) },
+        intTuningField("default-satisfied-sample", min = 1) { t, v -> t.copy(defaultSatisfiedSample = v) },
+        intTuningField("default-elected-cap", min = 1) { t, v -> t.copy(defaultElectedCap = v) },
+        intTuningField("default-argmin-vars", min = 1) { t, v -> t.copy(defaultArgminVars = v) },
+        intTuningField("default-stall-swap-cap", min = 1) { t, v -> t.copy(defaultStallSwapCap = v) },
+        intTuningField("default-pair-swap-cap", min = 1) { t, v -> t.copy(defaultPairSwapCap = v) },
+        intTuningField("argmin-max-satisfied-breakpoints", min = 0) { t, v ->
+            t.copy(argminMaxSatisfiedBreakpoints = v)
+        },
+        intTuningField("argmin-fallback-random-tries", min = 0) { t, v -> t.copy(argminFallbackRandomTries = v) },
+        intTuningField("greedy-init-max-tries", min = 1) { t, v -> t.copy(greedyInitMaxTries = v) },
+        intTuningField("objective-seed-max-step", min = 1) { t, v -> t.copy(objectiveSeedMaxStep = v) },
+        intTuningField("stall-swap-attempts-per-swap", min = 1) { t, v -> t.copy(stallSwapAttemptsPerSwap = v) },
+        intTuningField("partition-relocation-proposals", min = 0) { t, v -> t.copy(partitionRelocationProposals = v) },
+        intTuningField("partition-relocation-attempts", min = 0) { t, v -> t.copy(partitionRelocationAttempts = v) },
+        doubleTuningField("default-metropolis-temperature", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(defaultMetropolisTemperature = v)
+        },
+    ),
+)
+
 // Immutable bundle of per-engine tuning structs parsed once from internal `--tune` overrides.
 internal data class EngineTuning(
     val bnb: BnbTuning = BnbTuning.DEFAULT,
     val presolve: PresolveTuning = PresolveTuning.DEFAULT,
+    val localSearch: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     val isDefault: Boolean get() = this == DEFAULT
 
@@ -290,6 +375,7 @@ internal data class EngineTuning(
         internal val engines: Set<String> = setOf(
             BNB_TUNING_SCHEMA.engine,
             PRESOLVE_TUNING_SCHEMA.engine,
+            LOCALSEARCH_TUNING_SCHEMA.engine,
         )
 
         fun parse(overrides: List<String>): EngineTuning {
@@ -297,6 +383,7 @@ internal data class EngineTuning(
             val seen = HashSet<String>(overrides.size * 2)
             var bnb = BnbTuning.DEFAULT
             var presolve = PresolveTuning.DEFAULT
+            var localSearch = LocalSearchTuning.DEFAULT
             for (raw in overrides) {
                 val eq = raw.indexOf('=')
                 if (eq <= 0 || eq == raw.lastIndex) {
@@ -319,12 +406,14 @@ internal data class EngineTuning(
                 when (engine) {
                     BNB_TUNING_SCHEMA.engine -> bnb = BNB_TUNING_SCHEMA.apply(bnb, key, value)
                     PRESOLVE_TUNING_SCHEMA.engine -> presolve = PRESOLVE_TUNING_SCHEMA.apply(presolve, key, value)
+                    LOCALSEARCH_TUNING_SCHEMA.engine ->
+                        localSearch = LOCALSEARCH_TUNING_SCHEMA.apply(localSearch, key, value)
                     else -> pipelineConfigError(
                         "unknown tuning engine `$engine`; valid engines: ${engines.sorted().joinToString()}",
                     )
                 }
             }
-            return EngineTuning(bnb = bnb, presolve = presolve)
+            return EngineTuning(bnb = bnb, presolve = presolve, localSearch = localSearch)
         }
     }
 }

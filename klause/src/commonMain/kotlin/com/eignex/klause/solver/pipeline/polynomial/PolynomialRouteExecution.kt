@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
@@ -54,6 +55,7 @@ internal fun executePolynomialRoute(
     onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -101,7 +103,7 @@ internal fun executePolynomialRoute(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(prepared, params, engine, cores, bnbTuning), source?.stats,
+            executePolynomialWithBlocks(prepared, params, engine, cores, bnbTuning, localSearchTuning), source?.stats,
         )
     }
     return PolynomialRouteExecution.Optimization(optimization, source?.stats)

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -46,6 +47,7 @@ fun OpenTheoryPipeline.minimize(
     cores: Int,
 ): PolynomialOptimizationExecution = minimize(request, objective, params, engine, cores, BnbTuning.DEFAULT)
 
+@Suppress("LongParameterList")
 internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
@@ -53,9 +55,12 @@ internal fun OpenTheoryPipeline.minimize(
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning,
-): PolynomialOptimizationExecution = minimizePolynomial(request, objective, params, engine, cores, bnbTuning)
-    .withSourceSemantics(request.preparedPlan.sourceSemantics)
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+): PolynomialOptimizationExecution = minimizePolynomial(
+    request, objective, params, engine, cores, bnbTuning, localSearchTuning,
+).withSourceSemantics(request.preparedPlan.sourceSemantics)
 
+@Suppress("LongParameterList")
 private fun minimizePolynomial(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
@@ -63,6 +68,7 @@ private fun minimizePolynomial(
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialOptimizationExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -83,7 +89,7 @@ private fun minimizePolynomial(
     val strategy = if (gap == null) params.strategy else params.strategy.copy(
         backtrack = params.strategy.backtrack.copy(
             optimalityGap = OptimalityGap(gap, integral = true)))
-    val completed = PolynomialStrategyAdapters(operation, shared, scope, strategy, stop, cores)
+    val completed = PolynomialStrategyAdapters(operation, shared, scope, strategy, stop, cores, localSearchTuning)
         .minimize(objective, engine)
     val result = when (completed) {
         is MinimizeResult.Optimal -> completed.copy(sample = request.capture(completed.sample))
@@ -135,21 +141,25 @@ fun OpenTheoryPipeline.execute(
     cores: Int,
 ): PolynomialTheoryExecution = execute(request, params, engine, cores, BnbTuning.DEFAULT)
 
+@Suppress("LongParameterList")
 internal fun OpenTheoryPipeline.execute(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning,
-): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores, bnbTuning)
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores, bnbTuning, localSearchTuning)
     .withSourceSemantics(request.preparedPlan.sourceSemantics)
 
+@Suppress("LongParameterList")
 internal fun executePolynomial(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -174,8 +184,9 @@ internal fun executePolynomial(
     val scope = PolynomialInvocationScope(
         shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED, bnbTuning = bnbTuning,
     )
-    val solved = PolynomialStrategyAdapters(request.preparedPlan, shared, scope, params.strategy, stop, cores)
-        .solve(engine)
+    val solved = PolynomialStrategyAdapters(
+        request.preparedPlan, shared, scope, params.strategy, stop, cores, localSearchTuning,
+    ).solve(engine)
     val result = solved.withStats(request.preparationStats(solved.stats))
     var stats = scope.stats
     if (stop()) {

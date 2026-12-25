@@ -50,9 +50,11 @@ class LocalSearchModel private constructor(
          * factor's column whose domain is wide moves over its [scheduleWindow] instead, and then nothing local search
          * concludes refutes the model: a refutation inside the window is not one of the model.
          */
-        fun of(problem: BakedProblem): LocalSearchModel {
+        fun of(problem: BakedProblem): LocalSearchModel = of(problem, LocalSearchTuning.DEFAULT.scheduleWindow)
+
+        internal fun of(problem: BakedProblem, scheduleWindow: Long): LocalSearchModel {
             val root = problem.rootIntDomainsInPlace
-            val domains = scheduleWindows(problem, root)
+            val domains = scheduleWindows(problem, root, scheduleWindow)
             return LocalSearchModel(
                 problem = problem,
                 domains = domains,
@@ -110,7 +112,11 @@ private fun Problem.declaredSearchDomain(v: Int): IntDomain {
 }
 
 // Only the built-in scheduling scorer needs wide Cumulative columns windowed.
-private fun scheduleWindows(problem: BakedProblem, domains: Array<IntDomain>): Array<IntDomain> {
+private fun scheduleWindows(
+    problem: BakedProblem,
+    domains: Array<IntDomain>,
+    scheduleWindow: Long,
+): Array<IntDomain> {
     if (domains.isEmpty()) return domains
     val selection = problem.factorProjections
     val windowed = problem.factors.indices.filter {
@@ -118,7 +124,7 @@ private fun scheduleWindows(problem: BakedProblem, domains: Array<IntDomain>): A
     }.flatMap { problem.factors[it].intVars.asIterable() }
         .filter { !isNarrow(domains[it]) }
     if (windowed.isEmpty()) return domains
-    return domains.copyOf().also { copy -> for (v in windowed) copy[v] = scheduleWindow(domains[v]) }
+    return domains.copyOf().also { copy -> for (v in windowed) copy[v] = scheduleWindow(domains[v], scheduleWindow) }
 }
 
 private fun BakedProblem.rootPins(assumptions: Assumptions): Assumptions? {

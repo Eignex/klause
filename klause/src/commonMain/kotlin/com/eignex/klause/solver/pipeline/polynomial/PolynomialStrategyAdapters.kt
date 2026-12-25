@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -29,6 +30,7 @@ import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
+@Suppress("LongParameterList")
 internal class PolynomialStrategyAdapters(
     private val plan: PreparedSourcePlan,
     private val model: SharedPolynomialModel,
@@ -36,6 +38,7 @@ internal class PolynomialStrategyAdapters(
     private val params: PolynomialStrategyParams,
     private val cancellation: ExecutionControl,
     private val parallelism: Int,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     fun solve(engine: FiniteEngine): SolveResult = if (usesPortfolio(engine)) {
         portfolio(engine).use { it.solve(cancellation) }
@@ -69,6 +72,7 @@ internal class PolynomialStrategyAdapters(
                 params,
                 binding,
                 scope.workerCancellation(slot),
+                localSearchTuning,
             )
             action(worker)
         }
@@ -129,7 +133,7 @@ internal class PolynomialStrategyAdapters(
             }) { slot ->
                 val controls = workerParams(slot)
                 NonlinearRealWorkerAdapter.Polynomial(model, scope.worker(slot), controls, workerBinding,
-                    scope.workerCancellation(slot)).worker(strategy, objective, slot)
+                    scope.workerCancellation(slot), localSearchTuning).worker(strategy, objective, slot)
             }
         }
         val complete = engine == FiniteEngine.BACKTRACK

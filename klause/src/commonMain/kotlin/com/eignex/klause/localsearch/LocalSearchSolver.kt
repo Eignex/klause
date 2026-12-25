@@ -56,7 +56,7 @@ class LocalSearchSolver(
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
 
-    internal val engine: LocalSearchEngine = LocalSearchEngine(
+    internal var engine: LocalSearchEngine = LocalSearchEngine(
         LocalSearchModel.of(problem),
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
@@ -67,6 +67,35 @@ class LocalSearchSolver(
         seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
     )
+        private set
+
+    internal fun withTuning(tuning: LocalSearchTuning): LocalSearchSolver {
+        if (tuning == engine.tuning) return this
+        val copy = LocalSearchSolver(
+            problem = problem,
+            strategy = strategy,
+            optimizeStrategy = optimizeStrategy,
+            restartPolicy = restartPolicy,
+            greedyRepairOnRestart = greedyRepairOnRestart,
+            definitionalSweep = definitionalSweep,
+            perMoveInvariants = perMoveInvariants,
+            seedImplicitOnRestart = seedImplicitOnRestart,
+            completion = completion,
+        )
+        copy.engine = LocalSearchEngine(
+            LocalSearchModel.of(problem, tuning.scheduleWindow),
+            strategy = strategy,
+            optimizeStrategy = optimizeStrategy,
+            restartPolicy = restartPolicy,
+            greedyRepairOnRestart = greedyRepairOnRestart,
+            definitionalSweep = definitionalSweep,
+            perMoveInvariants = perMoveInvariants,
+            seedImplicitOnRestart = seedImplicitOnRestart,
+            completion = completion,
+            tuning = tuning,
+        ).also { it.objectiveBound = engine.objectiveBound }
+        return copy
+    }
 
     internal var objectiveBound: MutableObjectiveBound?
         get() = engine.objectiveBound

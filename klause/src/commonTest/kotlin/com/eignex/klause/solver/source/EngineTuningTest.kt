@@ -2,6 +2,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.presolve.PresolveTuning
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -114,6 +115,36 @@ class EngineTuningTest {
         )
         assertEquals(expected, parsed.presolve)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
+        assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `parsing localsearch tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "localsearch.implied-factor-initial-weight=0.25",
+                "localsearch.schedule-window=65536",
+                "localsearch.wide-domain-draws=8",
+                "localsearch.real-pivot-weight=0.05",
+                "localsearch.default-violated-sample=2",
+                "localsearch.objective-seed-max-step=512",
+                "localsearch.default-metropolis-temperature=2.5",
+            ),
+        )
+
+        val expected = LocalSearchTuning.DEFAULT.copy(
+            impliedFactorInitialWeight = 0.25,
+            scheduleWindow = 65_536L,
+            wideDomainDraws = 8,
+            realPivotWeight = 0.05,
+            defaultViolatedSample = 2,
+            objectiveSeedMaxStep = 512,
+            defaultMetropolisTemperature = 2.5,
+        )
+        assertEquals(expected, parsed.localSearch)
+        assertEquals(BnbTuning.DEFAULT, parsed.bnb)
+        assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertFalse(parsed.isDefault)
     }
 
@@ -204,6 +235,14 @@ class EngineTuningTest {
             "presolve.dependent-equalities-max-row-entries=0",
             "presolve.subset-visit-cap=0",
             "presolve.sub-sum-max-scale=0",
+            "localsearch.implied-factor-initial-weight=0.0",
+            "localsearch.schedule-window=0",
+            "localsearch.anchored-draw-bits=62",
+            "localsearch.real-move-step-ratio=1.0",
+            "localsearch.real-pivot-weight=0.0",
+            "localsearch.real-pivot-weight=1.5",
+            "localsearch.default-violated-sample=0",
+            "localsearch.default-metropolis-temperature=0.0",
         )
         for (entry in invalid) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {
@@ -239,7 +278,10 @@ class EngineTuningTest {
         assertEquals(3.0, mergedRight.tuning.bnb.defaultPseudocost)
         assertTrue(
             ExecutionOption.entries.none {
-                it.id.startsWith("bnb.") || it.id.startsWith("presolve.") || it.id == "tune"
+                it.id.startsWith("bnb.") ||
+                    it.id.startsWith("presolve.") ||
+                    it.id.startsWith("localsearch.") ||
+                    it.id == "tune"
             },
         )
     }

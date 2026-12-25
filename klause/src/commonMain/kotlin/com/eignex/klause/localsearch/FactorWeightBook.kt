@@ -9,6 +9,11 @@ import kotlin.reflect.KClass
  * pay nothing.
  */
 class FactorWeightBook(private val problem: Problem) {
+    private var impliedInitialWeight: Double = LocalSearchTuning.DEFAULT.impliedFactorInitialWeight
+
+    internal constructor(problem: Problem, impliedInitialWeight: Double) : this(problem) {
+        this.impliedInitialWeight = impliedInitialWeight
+    }
 
     /** Damps over-represented factor classes by population so no kind dominates by count; set before first access. */
     var normalizeWeightsByClass: Boolean = false
@@ -17,7 +22,7 @@ class FactorWeightBook(private val problem: Problem) {
     private var _factorWeights: DoubleArray? = null
     private var _baseFactorWeights: DoubleArray? = null
 
-    /** Live per-invariant weights. Implied invariants start at [IMPLIED_FACTOR_INITIAL_WEIGHT] so the implied bulk
+    /** Live per-invariant weights. Implied invariants start below structural ones so the implied bulk
      *  cannot dominate the first descent; bumping still raises one that persistently blocks progress. */
     val factorWeights: DoubleArray
         get() {
@@ -63,7 +68,7 @@ class FactorWeightBook(private val problem: Problem) {
         for (i in 0 until n) {
             if (i % INITIALIZATION_BATCH == 0) yield(Unit)
             w[i] = when {
-                implied != null && implied[i] -> IMPLIED_FACTOR_INITIAL_WEIGHT
+                implied != null && implied[i] -> impliedInitialWeight
                 counts.isNotEmpty() && counts.getValue(problem.factors[i]::class) > meanClassSize ->
                     meanClassSize / counts.getValue(problem.factors[i]::class)
                 else -> 1.0

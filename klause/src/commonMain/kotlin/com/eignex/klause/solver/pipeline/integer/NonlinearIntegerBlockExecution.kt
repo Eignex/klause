@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -56,6 +57,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 
+@Suppress("LongParameterList")
 internal fun executeNonlinearIntegerWithBlocks(
     request: NonlinearIntegerTheoryRequest,
     params: NonlinearIntegerTheoryParams,
@@ -63,6 +65,7 @@ internal fun executeNonlinearIntegerWithBlocks(
     cores: Int,
     arithmetic: SourceArithmetic,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -79,7 +82,9 @@ internal fun executeNonlinearIntegerWithBlocks(
             params.polynomial.maximumWork != 0L &&
             params.polynomial.strategy.supportsBlockDecomposition
         ) {
-            solveNonlinearIntegerBlocks(projection, layout, params, engine, cores, bnbTuning)?.let {
+            solveNonlinearIntegerBlocks(
+                projection, layout, params, engine, cores, bnbTuning, localSearchTuning,
+            )?.let {
                 return it.withSourceSemantics(semantics)
             }
         }
@@ -116,6 +121,7 @@ private fun solveNonlinearIntegerBlocks(
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialTheoryExecution? {
     val polynomial = params.polynomial
     val stop = polynomial.timeout.withAccounting(polynomial.cancellation) or polynomial.cancellation
@@ -156,7 +162,9 @@ private fun solveNonlinearIntegerBlocks(
         model = model,
         blocks = blocks,
         budget = budget,
-        solveBlock = { block, share -> solveNonlinearIntegerBlock(block, params, share, engine, cores, bnbTuning) },
+        solveBlock = { block, share ->
+            solveNonlinearIntegerBlock(block, params, share, engine, cores, bnbTuning, localSearchTuning)
+        },
         assembleWitness = { witness, _ -> assembleNonlinearIntegerWitness(model, witness) to PolynomialTheoryStats() },
         finalizeStats = { raw, outcomes ->
             raw.copy(
@@ -168,6 +176,7 @@ private fun solveNonlinearIntegerBlocks(
     ).execute()
 }
 
+@Suppress("LongParameterList")
 private fun solveNonlinearIntegerBlock(
     block: IndependentSourceProjection,
     params: NonlinearIntegerTheoryParams,
@@ -175,10 +184,13 @@ private fun solveNonlinearIntegerBlock(
     engine: FiniteEngine,
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val blockModel = block.selection.problem
     val blockStop = share.timeout.withAccounting(share.cancellation) or share.cancellation
-    tryLinearOrFiniteBlock(block, params.polynomial, share, engine, cores, blockStop, bnbTuning)?.let { return it }
+    tryLinearOrFiniteBlock(
+        block, params.polynomial, share, engine, cores, blockStop, bnbTuning, localSearchTuning,
+    )?.let { return it }
     val blockPoly = params.polynomial.forBlock(share)
     val blockNia = params.copy(
         polynomial = blockPoly,
@@ -189,7 +201,9 @@ private fun solveNonlinearIntegerBlock(
     if (blockModel.numIntVars == 0) {
         val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
         if (plan.execution is PreparedExecution.Polynomial) {
-            return OpenTheoryPipeline.execute(plan.polynomialRequest(), blockPoly, engine, cores, bnbTuning)
+            return OpenTheoryPipeline.execute(
+                plan.polynomialRequest(), blockPoly, engine, cores, bnbTuning, localSearchTuning,
+            )
         }
     }
     val plan = blockModel.prepareExecutionPlan(
@@ -217,6 +231,7 @@ private fun solveNonlinearIntegerBlock(
             engine,
             cores,
             bnbTuning,
+            localSearchTuning,
         )
 
         is PreparedExecution.FiniteLinear -> solveFiniteLinearBlock(
@@ -229,6 +244,7 @@ private fun solveNonlinearIntegerBlock(
             cores,
             blockStop,
             bnbTuning,
+            localSearchTuning,
         )
 
         is PreparedExecution.Declined, is PreparedExecution.Transcendental -> PolynomialTheoryExecution(
@@ -252,6 +268,7 @@ private fun solveFiniteLinearBlock(
     cores: Int,
     blockStop: ExecutionControl,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val blockModel = block.selection.problem
     val result = when {
@@ -266,8 +283,9 @@ private fun solveFiniteLinearBlock(
             execution.ownership.theoryPipeline == ProblemPipeline.EXACT_LIRA -> {
             val request = OpenTheoryRequest(blockModel, null, componentPlan = execution.ownership)
             val theoryParams = blockTheoryParams(params, share, engine)
-            val satisfied = OpenTheoryPipeline.execute(request, theoryParams, engine, cores, null, bnbTuning)
-                as OpenTheoryExecution.Satisfy
+            val satisfied = OpenTheoryPipeline.execute(
+                request, theoryParams, engine, cores, null, bnbTuning, localSearchTuning,
+            ) as OpenTheoryExecution.Satisfy
             satisfied.result
         }
 

@@ -155,7 +155,7 @@ internal class BinPackingInvariant(
             val cur = state.assignment.intValue(v)
             if (bp != null && bp.loadOf(cur) <= capacity) continue
             var pick: Long? = null
-            state.rootDomains[v].forEachCandidate(state.rng) { candidate ->
+            state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
                 if (pick == null && candidate != cur) pick = candidate
             }
             pick?.let { sink.addChannelingIntSet(state, v, it) }

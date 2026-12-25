@@ -13,7 +13,6 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.WIDE_DOMAIN_DRAWS
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
@@ -336,7 +335,7 @@ internal class AllDifferentInvariant(
         } else {
             action(min)
             action(max)
-            repeat(WIDE_DOMAIN_DRAWS) { action(randomValue(state.rng)) }
+            repeat(state.tuning.wideDomainDraws) { action(randomValue(state.rng)) }
         }
     }
 
