@@ -7,6 +7,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -154,8 +155,36 @@ class RealDifferenceGraphTest {
 
         assertIs<RealActivationResult.Consistent>(engine.activateEdge(2, 0, ExecutionControl.Never))
         assertTrue(engine.potentialEquals(n0, n2, BigFraction.ofLong(7L), 7L))
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
         assertEquals(setOf(0, 1), assertNotNull(engine.zeroReducedPath(n0, n2, ExecutionControl.Never)).toSet())
         assertEquals(setOf(2), assertNotNull(engine.zeroReducedPath(n2, n0, ExecutionControl.Never)).toSet())
+    }
+
+    @Test
+    fun `zero reduced scc should separate one-way paths and invalidate on retract`() {
+        val edges = listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(1, 2, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(2, 0, BigFraction.ZERO, strict = false),
+        )
+        val (fragment, engine) = engineOf(edges)
+        val n0 = fragment.nodeOf(0)
+        val n1 = fragment.nodeOf(1)
+        val n2 = fragment.nodeOf(2)
+        assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertFalse(engine.sameZeroReducedScc(n0, n2))
+
+        assertIs<RealActivationResult.Consistent>(engine.activateEdge(2, 2, ExecutionControl.Never))
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertTrue(engine.sameZeroReducedScc(n0, n1))
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
+
+        engine.retractTo(1)
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertFalse(engine.sameZeroReducedScc(n0, n2))
     }
 
     @Test

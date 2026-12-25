@@ -311,4 +311,27 @@ class RealDifferencePropagationTest {
         )
         assertIs<OpenTheoryResult.Unsat>(unsatSmt.solveSource())
     }
+
+    @Test
+    fun `real difference guards should imply multiple violated guards sharing one target`() {
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(2, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, 5.0),
+            numBoolVars = 3,
+            intBounds = openBounds(0),
+            realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.useRealDifferenceStructure()
+            val session = startedSession(3, component)
+
+            assertEquals(false, session.boolValue(0))
+            assertEquals(false, session.boolValue(1))
+            assertEquals(null, session.boolValue(2))
+        }
+    }
 }
