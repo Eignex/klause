@@ -75,7 +75,6 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             }
             require(key.removePrefix("param.").matches(Regex("[A-Za-z][A-Za-z0-9_.-]*")) && value.isNotBlank())
             require(value.none(Char::isISOControl))
-            checkSolverParameter(key.removePrefix("param."), value)
         }
         val tunePairs = parameters.filterKeys { it.startsWith("tune.") }.toSortedMap().map { (key, value) ->
             val spec = key.removePrefix("tune.")
