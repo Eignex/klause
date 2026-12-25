@@ -129,8 +129,8 @@ internal object MpsLpAdmission {
             .copy(numericalLp = problem.semantics.relaxesFeasibility)
         val factsType = Class.forName("com.eignex.klause.portfolio.ProblemFacts")
         val companion = factsType.getField("Companion").get(null)
-        val facts = companion.javaClass.methods.single { it.name == "of" }.invoke(
-            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null,
+        val facts = companion.javaClass.methods.single { it.name == "of" && it.parameterCount == 6 }.invoke(
+            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null, defaultLpTuning(),
         )
         val compositionType = Class.forName("com.eignex.klause.portfolio.PortfolioComposition")
         val composition = compositionType.getField("INSTANCE").get(null)
@@ -170,8 +170,10 @@ internal object MpsLpAdmission {
     }
 
     private fun admission(problem: Problem, config: LpConfig): JsonObject {
-        val method = LpAutoConfig.javaClass.methods.single { it.name.startsWith("admission$") }
-        val observed = method.invoke(LpAutoConfig, problem, config, LpPlan())
+        val method = LpAutoConfig.javaClass.methods.single {
+            it.name.startsWith("admission$") && it.parameterCount == 4
+        }
+        val observed = method.invoke(LpAutoConfig, problem, config, LpPlan(), defaultLpTuning())
         return buildJsonObject {
             for (name in listOf("EstimatedRows", "EstimatedColumns", "EstimatedCells")) {
                 put(name.replaceFirstChar { it.lowercase() }, get(observed, name) as Long)
@@ -247,6 +249,11 @@ internal object MpsLpAdmission {
             put("isolatedColumns", (0 until columns).count { pointers[it] == pointers[it + 1] })
             put("persistentEligible", get(relaxation, "PersistentEligible") as Boolean)
         }
+    }
+
+    private fun defaultLpTuning(): Any {
+        val companion = Class.forName("com.eignex.klause.lp.LpTuning").getField("Companion").get(null)
+        return companion.javaClass.methods.single { it.name.startsWith("getDEFAULT") }.invoke(companion)
     }
 
     private fun optional(receiver: Any, name: String): Any? =
