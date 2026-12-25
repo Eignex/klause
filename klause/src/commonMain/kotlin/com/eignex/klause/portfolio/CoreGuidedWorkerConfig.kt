@@ -23,8 +23,8 @@ internal data class CoreGuidedWorkerConfig(
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
     private val numericalLp: Boolean = false,
-    private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
