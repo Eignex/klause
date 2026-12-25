@@ -37,6 +37,7 @@ import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.CONGRUENCE_INITIAL_QUANTUM
+import com.eignex.klause.theory.qfnia.CONGRUENCE_WORK_SHARE_DIVISOR
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.prepareFormulaCongruenceSimplification
@@ -659,7 +660,7 @@ private class NonlinearIntegerBnbAdapter(
             }
             val refuter = state.congruenceRefuter
             if (!state.congruenceDone && refuter != null && !work()) {
-                val earned = (state.cadWorkSpent / 4) - state.congruenceInterleavedSpent
+                val earned = (state.cadWorkSpent / CONGRUENCE_WORK_SHARE_DIVISOR) - state.congruenceInterleavedSpent
                 if (earned > 0L) {
                     val beforeCongruence = work.spent
                     try {

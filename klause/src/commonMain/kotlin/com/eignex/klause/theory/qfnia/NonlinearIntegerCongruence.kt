@@ -30,10 +30,7 @@ import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-private val CORE_MODULI = intArrayOf(2, 3, 4, 5, 7, 8, 9, 16)
-private val EXTRA_MODULI = intArrayOf(11, 13, 17, 19, 23, 25, 27, 29, 31, 32, 37, 41, 43, 47, 49, 53, 59, 61)
-private val MAX_MODULUS = bigIntOf(61)
-private const val BACKTRACK_YIELD_INTERVAL = 64
+private val MAX_MODULUS = bigIntOf(CONGRUENCE_EXTRA_MODULI.last())
 
 private data class CanonicalExpression(val terms: List<Pair<Monomial, BigInt>>)
 
@@ -371,18 +368,18 @@ private fun collectModuli(
     ranges: List<IntRangeConstraint>,
     arithmetic: PolynomialArithmetic,
 ): IntArray {
-    val selected = IntArrayList(CORE_MODULI.size + 4)
-    for (m in CORE_MODULI) selected.add(m)
-    val extraAdded = BooleanArray(EXTRA_MODULI.size)
+    val selected = IntArrayList(CONGRUENCE_CORE_MODULI.size + 4)
+    for (m in CONGRUENCE_CORE_MODULI) selected.add(m)
+    val extraAdded = BooleanArray(CONGRUENCE_EXTRA_MODULI.size)
     fun scanTerms(terms: List<Pair<Monomial, BigInt>>) {
         for ((_, coeff) in terms) {
             arithmetic.step()
             val mag = coeff.abs()
             if (mag <= BIG_ONE) continue
-            for (i in EXTRA_MODULI.indices) {
+            for (i in CONGRUENCE_EXTRA_MODULI.indices) {
                 if (extraAdded[i]) continue
                 arithmetic.step()
-                val m = EXTRA_MODULI[i]
+                val m = CONGRUENCE_EXTRA_MODULI[i]
                 if (mag.remainderOf(bigIntOf(m)).isZero()) {
                     extraAdded[i] = true
                     selected.add(m)
@@ -808,7 +805,7 @@ private suspend fun SequenceScope<Boolean?>.refuteCoupledComponents(
         stackBits[0] = domains[firstVar]
         while (depth >= 0) {
             arithmetic.step()
-            if (++stepsSinceYield >= BACKTRACK_YIELD_INTERVAL) {
+            if (++stepsSinceYield >= CONGRUENCE_BACKTRACK_YIELD_STEPS) {
                 stepsSinceYield = 0
                 yield(null)
             }

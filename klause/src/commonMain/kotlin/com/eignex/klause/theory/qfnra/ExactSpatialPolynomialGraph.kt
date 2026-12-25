@@ -3,8 +3,11 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
@@ -485,13 +488,22 @@ internal class ExactPolynomialTighteningCursor(
         yield(PolynomialLpBounds(lower, upper))
     }.iterator()
 
+    @Suppress("ThrowsCount")
     fun next(): PolynomialLpBounds? {
         check(!closed) { "polynomial tightening cursor is closed" }
         if (done) return PolynomialLpBounds()
         val iter = cursor ?: return PolynomialLpBounds()
         val step = try {
             iter.next()
+        } catch (_: TranscendentalInterrupted) {
+            close()
+            throw PolynomialInterrupted()
+        } catch (stop: PolynomialInterrupted) {
+            close()
+            throw stop
         } catch (_: PolynomialResourceLimit) {
+            PolynomialLpBounds()
+        } catch (_: TranscendentalResourceLimit) {
             PolynomialLpBounds()
         }
         if (step != null) {

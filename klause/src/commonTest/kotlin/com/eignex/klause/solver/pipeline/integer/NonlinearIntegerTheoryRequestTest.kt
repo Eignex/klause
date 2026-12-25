@@ -337,6 +337,24 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
+    fun `work exhaustion during node envelope tightening should return unknown cleanly`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+        )
+        for (limit in listOf(10L, 40L, 120L, 400L)) {
+            val execution = OpenTheoryPipeline.execute(
+                source.pipelineRequest(),
+                NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(maximumWork = limit)),
+                engine = FiniteEngine.BACKTRACK,
+            )
+
+            val unknown = assertIs<OpenTheoryResult.Unknown>(execution.result)
+            assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
+        }
+    }
+
+    @Test
     fun `shared integer branching should find checked witnesses across fractional relaxations`() {
         val mixed = integerModel(
             "(declare-const n Int) (declare-const r Real) " +
