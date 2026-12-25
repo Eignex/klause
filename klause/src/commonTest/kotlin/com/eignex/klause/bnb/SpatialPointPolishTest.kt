@@ -45,4 +45,29 @@ class SpatialPointPolishTest {
     fun `declines a system without a solution`() {
         assertNull(squareRoot(-4.0).polish(doubleArrayOf(0.0, -4.0), ExecutionControl.Never))
     }
+
+    @Test
+    fun `re-solves on free columns when an unconstrained step clips a variable bound`() {
+        val polish = SpatialPointPolish(
+            SpatialExpressionGraph(
+                columns = listOf(
+                    column(BnbColumnKind.REAL, 0.0, 10.0),
+                    column(BnbColumnKind.REAL, 0.0, 10.0),
+                    column(BnbColumnKind.REAL, -10.0, 10.0),
+                ),
+                linearRows = listOf(
+                    SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 2.0, upper = 2.0),
+                ),
+                ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+                objective = null,
+            ),
+            tolerance = 1e-6,
+        )
+
+        val point = assertNotNull(polish.polish(doubleArrayOf(0.0, 2.0, -0.1), ExecutionControl.Never))
+
+        assertEquals(0.0, point[0], 1e-12)
+        assertEquals(2.0, point[1], 1e-12)
+        assertEquals(0.0, point[2], 1e-12)
+    }
 }

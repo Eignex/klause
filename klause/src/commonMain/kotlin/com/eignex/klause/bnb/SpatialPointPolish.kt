@@ -56,8 +56,26 @@ internal class SpatialPointPolish(
     // One Newton step, or null when it does not bring the point clearly closer.
     private fun advance(system: System, stop: ExecutionControl): System? {
         val change = system.leastChange(stop) ?: return null
-        val moved = linearize(DoubleArray(change.size) { bounded(it, system.point[it] + change[it]) }, stop)
-        return moved?.takeIf { it.error <= requiredDecrease * system.error }
+        val clipped = BooleanArray(change.size)
+        var anyClipped = false
+        val stepped = DoubleArray(change.size) { c ->
+            val raw = system.point[c] + change[c]
+            val clamped = bounded(c, raw)
+            if (clamped != raw) {
+                clipped[c] = true
+                anyClipped = true
+            }
+            clamped
+        }
+        val moved = linearize(stepped, stop)?.takeIf { it.error <= requiredDecrease * system.error }
+        return moved ?: if (!anyClipped) {
+            null
+        } else {
+            system.leastChange(stop, clipped)?.let { constrained ->
+                val projected = DoubleArray(constrained.size) { bounded(it, system.point[it] + constrained[it]) }
+                linearize(projected, stop)?.takeIf { it.error <= requiredDecrease * system.error }
+            }
+        }
     }
 
     private fun bounded(column: Int, value: Double): Double =
@@ -160,11 +178,11 @@ internal class SpatialPointPolish(
         }
 
         // The smallest change that closes the gaps to first order, by conjugate gradients on the normal equations.
-        fun leastChange(stop: ExecutionControl): DoubleArray? {
+        fun leastChange(stop: ExecutionControl, frozen: BooleanArray? = null): DoubleArray? {
             val rows = starts.size - 1
             val change = DoubleArray(scale.size)
             val residual = gaps.copyOf(rows)
-            val gradient = transposed(residual)
+            val gradient = transposed(residual, frozen)
             val direction = gradient.copyOf()
             var energy = gradient.squared()
             val settled = energy * gradientDecrease * gradientDecrease
@@ -178,7 +196,7 @@ internal class SpatialPointPolish(
                 val length = energy / curvature
                 for (c in change.indices) change[c] += length * direction[c]
                 for (r in residual.indices) residual[r] -= length * image[r]
-                val next = transposed(residual)
+                val next = transposed(residual, frozen)
                 val nextEnergy = next.squared()
                 val carried = nextEnergy / energy
                 for (c in direction.indices) direction[c] = next[c] + carried * direction[c]
@@ -197,10 +215,13 @@ internal class SpatialPointPolish(
             sum
         }
 
-        private fun transposed(vector: DoubleArray): DoubleArray {
+        private fun transposed(vector: DoubleArray, frozen: BooleanArray? = null): DoubleArray {
             val out = DoubleArray(scale.size)
             for (row in vector.indices) {
-                for (k in starts[row] until starts[row + 1]) out[columns[k]] += slopes[k] * vector[row]
+                for (k in starts[row] until starts[row + 1]) {
+                    val col = columns[k]
+                    if (frozen == null || !frozen[col]) out[col] += slopes[k] * vector[row]
+                }
             }
             return out
         }
