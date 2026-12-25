@@ -72,7 +72,7 @@ class RevisedSimplexTest {
         builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
         val authority = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         val objective = authority.objective.withCosts(listOf(ExactLpNumber.of(0L), ExactLpNumber.of(1L)))
-        val model = assertNotNull(authority.withObjective(objective).toIntegerModel())
+        val model = assertNotNull(LpExactState(authority.withObjective(objective)).toWorkingModel())
 
         val result = assertNotNull(RevisedSimplex(model).use { it.solve() })
 
