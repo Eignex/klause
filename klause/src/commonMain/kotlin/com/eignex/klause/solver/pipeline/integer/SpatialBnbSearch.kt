@@ -284,8 +284,20 @@ private fun searchNumericalNonlinearInteger(
                 scope.decline(failure.resource)
                 SpatialWitnessOutcome.Rejected
             }
+            val config = SpatialBnbConfig(
+                numericalMode = true,
+                feasibilityTolerance = absTol,
+                operatorResidualAbsTol = absTol,
+                operatorResidualRelTol = relTol,
+                absoluteGap = goal?.absoluteGap ?: 0.0,
+                relativeGap = goal?.relativeGap ?: 0.0,
+                satisfactionOnly = goal == null,
+                discreteSource = source.numRealVars == 0,
+                tuning = bnbTuning,
+                lpEngineTuning = lpEngineTuning,
+            )
             val checker = SpatialWitnessChecker { point, _, checkStop ->
-                val sample = build.toSample(point)
+                val sample = build.toSample(point, config.integralityTolerance)
                 if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
             }
             val rays = goal?.let {
@@ -296,7 +308,8 @@ private fun searchNumericalNonlinearInteger(
             // The relaxation's own ray need not follow a product, so one is sought from the node's rounded point.
             val rayChecker = rays?.let { directions ->
                 { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
-                    val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                    val raw = build.roundedPoint(primal, checkStop)
+                        ?.let { build.toSample(it, config.integralityTolerance) }
                     val anchor = if (raw != null && factorQuadratic != null) {
                         factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                     } else raw
@@ -317,18 +330,7 @@ private fun searchNumericalNonlinearInteger(
                 bakedFinite = bakedFinite,
                 backtrack = backtrack.copy(nodeBudget = budget, cancellation = stop),
                 sink = sink,
-                config = SpatialBnbConfig(
-                    numericalMode = true,
-                    feasibilityTolerance = absTol,
-                    operatorResidualAbsTol = absTol,
-                    operatorResidualRelTol = relTol,
-                    absoluteGap = goal?.absoluteGap ?: 0.0,
-                    relativeGap = goal?.relativeGap ?: 0.0,
-                    satisfactionOnly = goal == null,
-                    discreteSource = source.numRealVars == 0,
-                    tuning = bnbTuning,
-                    lpEngineTuning = lpEngineTuning,
-                ),
+                config = config,
                 witnessChecker = checker,
                 checkUnboundedRay = rayChecker,
                 extraPrimalProposals = null,
