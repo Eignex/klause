@@ -18,6 +18,7 @@ import com.eignex.klause.solver.objective.hasUniformWeights
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -117,8 +118,7 @@ internal class WeightedClauseRelaxation private constructor(
         if (cancellation()) return null
         val values = BooleanArray(problem.numBoolVars)
         for (variable in 0 until sourceWidth) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             values[variable] = sample.boolValue(variable)
         }
         for (index in guardedClauses.indices) {
@@ -171,8 +171,7 @@ internal class WeightedClauseRelaxation private constructor(
             val uniform = source.hasUniformWeights(cancellation) ?: return null
             var guardedUnits = 0
             for (index in source.softWeights.indices) {
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 val literals = source.softLiterals[index]
                 if (uniform && literals.size == 1 && units.fold(literals[0], source.softWeights[index])) continue
                 guarded.add(index)
@@ -200,8 +199,7 @@ internal class WeightedClauseRelaxation private constructor(
             var nextGuard = 0
             var reverseUnit = false
             val factors = Array<Factor>(hard.numFactors + guarded.size + guardedUnits) { position ->
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 if (position < hard.numFactors) {
                     hard.factors[position]
                 } else {
@@ -223,8 +221,7 @@ internal class WeightedClauseRelaxation private constructor(
                         units.priceGuard(variable, source.softWeights[clause])
                         val guard = IntArray(literals.size + 1)
                         for (i in literals.indices) {
-                            cancellation.charge(1)
-                            if (cancellation()) return null
+                            if (cancellation.stoppedAfter()) return null
                             guard[i] = literals[i]
                         }
                         // A sorted nonunit guard shares the posting and linear literal arrays.

@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -48,12 +49,10 @@ internal fun divModDefinitions(
 ): List<SweepNode> {
     val definitions = ArrayList<SweepNode>()
     for (factor in problem.factors) {
-        cancellation.charge(1)
-        if (cancellation()) return emptyList()
+        if (cancellation.stoppedAfter()) return emptyList()
         val relation = (factor as? DivMod)?.takeIf { !it.isWide } ?: continue
         for (output in listOf(relation.quotient, relation.remainder)) {
-            cancellation.charge(1)
-            if (cancellation()) return emptyList()
+            if (cancellation.stoppedAfter()) return emptyList()
             if (relation.quotient == relation.remainder || output == relation.dividend || output == relation.divisor ||
                 !problem.intBounds.hasLower(output) || problem.intBounds.lower(output) == Long.MIN_VALUE
             ) continue

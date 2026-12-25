@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -94,20 +95,17 @@ internal class JointRepairNeighborhood private constructor(
             val topology = Topology(integers + reals)
             var entries = integers + reals
             for (premise in source.premises.values) {
-                cancellation.charge(1)
-                if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
+                if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                 val columns = IntArrayList()
                 for ((coordinate, coefficient) in premise.inequality.coefficients) {
-                    cancellation.charge(1)
-                    if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
+                    if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                     if (coefficient.isZero || coordinate.kind == SourceCoordinate.Kind.Boolean) continue
                     val column = if (coordinate.kind == SourceCoordinate.Kind.Integer) coordinate.id
                     else integers + coordinate.id
                     columns.add(column)
                 }
                 for (coordinate in premise.integerPins.keys) {
-                    cancellation.charge(1)
-                    if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
+                    if (cancellation.stoppedAfter() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                     if (coordinate.id !in columns) columns.add(coordinate.id)
                 }
                 topology.add(columns)
