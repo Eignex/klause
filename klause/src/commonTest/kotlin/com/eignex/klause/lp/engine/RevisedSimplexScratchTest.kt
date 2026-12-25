@@ -13,14 +13,14 @@ import kotlin.test.assertTrue
 class RevisedSimplexScratchTest {
     @Test
     fun `exact adoption should retire an old ray before the next solve`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L, cost = 1L) }
-        val initial = model.authorityState()
+        fun model(upper: Long) = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, upper, cost = 1L) }
+        val initial = model(1L).authorityState()
         RevisedSimplex(assertNotNull(initial.toWorkingModel())).use { solver ->
             assertNull(solver.solve())
             assertNotNull(solver.infeasibleRay)
 
             val next = LpExactState(
-                assertNotNull(model.rebind(longArrayOf(0L), longArrayOf(3L)).authoritativeModel()),
+                assertNotNull(model(3L).authoritativeModel()),
                 boundRevision = 1L,
             )
             assertTrue(solver.adopt(next, ExecutionControl.Never))

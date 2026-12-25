@@ -83,13 +83,12 @@ class RevisedSimplexScalingTest {
 
     @Test
     fun `bound adoption should retain the scaled factors`() {
-        val model = mixedIntegerModel()
-        val initial = model.authorityState()
+        val initial = mixedIntegerModel().authorityState()
         val solver = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(solver.solve())
         assertTrue(solver.scalingMetrics.applied)
         val version = solver.scaleVersion
-        val next = model.rebind(longArrayOf(2L, 0L), longArrayOf(10L, 10L))
+        val next = mixedIntegerModel(lower = 2L)
 
         assertTrue(
             solver.adopt(
@@ -220,8 +219,10 @@ class RevisedSimplexScalingTest {
         return builder.build(Sense.MINIMIZE)
     }
 
-    private fun mixedIntegerModel(): LpModel = singleRowLp(longArrayOf(1L, 1_000_000L), Relation.GE, 3_000_000L) {
-        addVar(0L, 10L, cost = 1L)
+    private fun mixedIntegerModel(
+        lower: Long = 0L,
+    ): LpModel = singleRowLp(longArrayOf(1L, 1_000_000L), Relation.GE, 3_000_000L) {
+        addVar(lower, 10L, cost = 1L)
         addVar(0L, 10L, cost = 2L)
     }
 
