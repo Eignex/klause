@@ -23,7 +23,6 @@ import kotlin.test.assertTrue
 class CoreGuidedSearchSliceTest(
     private val sliceWork: Long,
     private val nativeSat: Boolean,
-    private val refinement: CoreRefinementMode,
 ) {
     @Test
     fun `sliced weight splitting should preserve the exact optimum and cumulative work`() {
@@ -35,9 +34,10 @@ class CoreGuidedSearchSliceTest(
         ).bake()
         val objective = LinearObjective(longArrayOf(-7, -2, -1), constant = 10)
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
-        val fresh = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, coreRefinement = refinement)
+        val fresh = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
         val sliced = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = refinement)
+            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
         var previousWork = 0L
@@ -61,9 +61,9 @@ class CoreGuidedSearchSliceTest(
         val objective = LinearObjective(longArrayOf(9_007_199_254_740_993L, Long.MAX_VALUE, Long.MIN_VALUE))
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
         val fresh = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, stratify = true, coreRefinement = refinement)
+            LpSolveContext.Production, stratify = true, coreRefinement = CoreRefinementMode.REASONS)
         val sliced = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, stratify = true, coreRefinement = refinement)
+            LpSolveContext.Production, stratify = true, coreRefinement = CoreRefinementMode.REASONS)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
 
@@ -88,8 +88,9 @@ class CoreGuidedSearchSliceTest(
         val objective = LinearObjective(LongArray(1024) { 1L })
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
         val search = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = refinement)
-        val fresh = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, coreRefinement = refinement)
+            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
+        val fresh = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
         val expected = fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
 
         val paused = search.runSlice(ExecutionControl { search.thresholdVisits >= sliceWork }, Long.MAX_VALUE, -1L) {
@@ -109,11 +110,9 @@ class CoreGuidedSearchSliceTest(
 
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "sliceWork={0}, nativeSat={1}, refinement={2}")
+        @Parameterized.Parameters(name = "sliceWork={0}, nativeSat={1}")
         fun parameters(): List<Array<Any>> = listOf(1L, 5L, 200L).flatMap { work ->
-            listOf(false, true).flatMap { native ->
-                listOf(CoreRefinementMode.NONE, CoreRefinementMode.REASONS).map { mode -> arrayOf(work, native, mode) }
-            }
+            listOf(false, true).map { native -> arrayOf<Any>(work, native) }
         }
     }
 }

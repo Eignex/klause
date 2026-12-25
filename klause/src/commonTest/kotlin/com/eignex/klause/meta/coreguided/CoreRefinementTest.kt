@@ -138,16 +138,6 @@ class CoreRefinementTest {
         assertEquals(1L, search.stats.search.learning["coreTreePremisesRemoved"])
     }
 
-    @Test
-    fun `disabled refinement consumes the full certified tree core`() {
-        val search = CoreGuidedSearch(treeConflict().bake(), LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams(randomSeed = 0L), LpSolveContext.Production, coreRefinement = CoreRefinementMode.NONE)
-
-        search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
-
-        assertEquals(3, search.stats.coreGuided.largestCore)
-    }
-
     private fun treeConflict(): Problem = Problem(5, 0, emptyArray(), Array(4) { signs ->
         Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true),
             Lit.make(3, signs and 1 == 0), Lit.make(4, signs and 2 == 0)))

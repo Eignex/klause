@@ -49,12 +49,12 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "backtrack-edit" -> ordinary.copy(btEdit = { it })
             "work-driven" -> ordinary.copy(diagnosticWorkLimit = 3_000L)
             "resolved-early" -> ordinary.copy(earlyCoreAdmission = true)
-            "resolved-refinement" -> ordinary.copy(coreRefinement = CoreRefinementMode.DELETION)
+            "resolved-refinement" -> ordinary.copy(coreRefinement = CoreRefinementMode.REASONS)
             else -> ordinary
         }
         val options = when (variant) {
             "early-opt-out" -> ExecutionOptions(ExecutionOption.coreEarly(false))
-            "refinement-opt-out" -> ExecutionOptions(ExecutionOption.coreRefinement(CoreRefinementMode.NONE))
+            "explicit-refinement" -> ExecutionOptions(ExecutionOption.coreRefinement(CoreRefinementMode.REASONS))
             "explicit-option-count" -> ExecutionOptions(ExecutionOption.arms(6))
             else -> ExecutionOptions()
         }
@@ -128,7 +128,7 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "zero-objective", "integer", "real", "column-cap", "factor-cap", "unsafe-scalar", "wide-cancellation",
             "satisfaction", "parallel", "local-search", "complete-only", "explicit-count", "custom-count",
             "custom-backtrack", "custom-local", "annotation", "backtrack-edit", "work-driven", "resolved-early",
-            "resolved-refinement", "early-opt-out", "refinement-opt-out", "explicit-option-count", "stopped-scan",
+            "resolved-refinement", "early-opt-out", "explicit-refinement", "explicit-option-count", "stopped-scan",
             "no-objective", "entry-cap", "unsupported-row", "cardinality", "reified-cardinality", "pseudo-boolean",
             "reified-pseudo-boolean", "wide-row", "wide-reified-row", "shifted", "wide-constant").map {
             arrayOf<Any>(it, it in setOf("weighted", "signed", "boundary", "cardinality", "reified-cardinality",

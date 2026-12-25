@@ -753,11 +753,10 @@ WBO and haplotyping MaxSAT tails, and the weighted `mprime` incumbent control.
 
 Core-guided search is described in
 [the portfolio chapter](../docs/13-portfolio.md#raising-the-floor-with-cores). Compare the
-default run against `param.core-early=false` and `param.core-refinement=none` at
-the same source revision, seeds, resources and containing allowance. That control
-retains delayed, unrefined core search. Keep actual admission/refinement consumption,
-checked outcomes and full preparation/checking/disposal costs; configured policy
-alone does not qualify production benefit.
+default run against `param.core-early=false` at the same source revision, seeds,
+resources and containing allowance. That control delays core search. Keep actual
+admission/refinement consumption, checked outcomes and full preparation/checking/disposal
+costs; configured policy alone does not qualify production benefit.
 
 An adapter run requests `sourceValidation=true` and complete assignments; qualification
 requires an actual `VALID` receipt bound to the original source, witness, exact

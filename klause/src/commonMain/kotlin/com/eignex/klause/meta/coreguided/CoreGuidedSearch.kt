@@ -127,9 +127,8 @@ internal class CoreGuidedSearch(
     private var queryPreparation: Iterator<Unit>? = null
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
-    private val coreProjection = if ((coreRefinement == CoreRefinementMode.AUTO ||
-            coreRefinement == CoreRefinementMode.REASONS) && params.componentFactory == null &&
-        params.lpConfig == null && params.lpPlan.hasDefaultNumericalSettings()
+    private val coreProjection = if (params.componentFactory == null && params.lpConfig == null &&
+        params.lpPlan.hasDefaultNumericalSettings()
     ) ExecutionControl { preparationToken() } else null
 
     // The delegate meters slice work; reading outer work constructs a live query-statistics snapshot.
@@ -361,8 +360,7 @@ internal class CoreGuidedSearch(
                 (result.reason == TerminationReason.Cancelled || result.reason == TerminationReason.BudgetExhausted) &&
                 segment() && !token() && !quotaExhausted
             val refutationModel = if (result is SolveResult.Unsat &&
-                (coreRefinement == CoreRefinementMode.DELETION ||
-                    (coreRefinement == CoreRefinementMode.AUTO && result.stats.search.nodes.sum == 0.0))
+                coreRefinement == CoreRefinementMode.AUTO && result.stats.search.nodes.sum == 0.0
             ) queryModel else null
             finishQuery(keepModel = paused)
             if (paused) {
@@ -422,10 +420,6 @@ internal class CoreGuidedSearch(
         val original = projected.toIntArray()
         val selected = when {
             model == null || preparationToken() -> original
-            coreRefinement == CoreRefinementMode.DELETION -> CoreRefinement.refine(
-                model, original, params.assumptions, preparationToken,
-                onProbe = { refinementProbes++ }, charge = ::recordRefinement,
-            )
             original.size in CORE_AUTO_REFINEMENT_MIN_LITERALS..CORE_AUTO_REFINEMENT_MAX_LITERALS -> {
                 // Removing a cheaper member can increase the exact payment for this core.
                 recordPreparation(original.size.toLong())
@@ -434,7 +428,6 @@ internal class CoreGuidedSearch(
                 }.take(CORE_AUTO_REFINEMENT_CANDIDATES).toIntArray()
                 CoreRefinement.refine(
                     model, original, params.assumptions, preparationToken, candidates,
-                    workLimit = CORE_AUTO_REFINEMENT_WORK_LIMIT,
                     onProbe = { refinementProbes++ }, charge = ::recordRefinement,
                 )
             }
