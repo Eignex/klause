@@ -10,7 +10,7 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.combineCounts
-import com.eignex.klause.count.countingScope
+import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
@@ -33,6 +33,9 @@ import com.eignex.klause.util.ExecutionControl
 interface SolverParams {
     /** The per-call pins and deductions; empty for parameters without assumption support. */
     val assumptions: Assumptions get() = Assumptions.None
+
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    val cancellation: ExecutionControl get() = ExecutionControl.Never
 
     /** Return a copy with [assumptions] merged, or reject a scope this backend cannot enforce. */
     fun withAssumptions(assumptions: Assumptions): SolverParams {
@@ -131,7 +134,9 @@ interface Solver<P : SolverParams> {
      * [approximateCount] clamped into the exact phase's proven `[lower, upper]`.
      */
     fun count(config: CountConfig = CountConfig()): Count =
-        combineCounts(exactCount(config.toExactConfig()).last()) { approximateCount(config.toApproxConfig()) }
+        combineCounts(exactCount(config.toExactConfig()).last(), config.cancellation) {
+            approximateCount(config.toApproxConfig())
+        }
 
     /**
      * Quality-tiered sampling. [SampleQuality.CHEAP] delegates to [samples]; [SampleQuality.ACCURATE] runs
@@ -141,7 +146,10 @@ interface Solver<P : SolverParams> {
      */
     fun samples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> problem.countingScope(params.assumptions).accurateSamples(config)
+        SampleQuality.ACCURATE -> problem.accurateSamples(
+            params.assumptions,
+            config.withEffectiveCancellation(params.cancellation),
+        )
     }
 
     /**

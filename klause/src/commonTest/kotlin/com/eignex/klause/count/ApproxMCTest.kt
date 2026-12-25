@@ -8,8 +8,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ApproxMCTest {
@@ -122,6 +124,21 @@ class ApproxMCTest {
             assertEquals(6L, session.approximateCount(config).estimate)
         }
         assertEquals(3L, model.rootIntDomain(0).valueCount)
+    }
+
+    @Test
+    fun `caller cancellation should stop approximate counting undecided`() {
+        val model = boolProblem(7).bake()
+        var polls = 0
+
+        val count = BacktrackSolver(model).approximateCount(
+            ApproxCountConfig(seed = 0L, cancellation = ExecutionControl { ++polls > 25 }),
+        )
+
+        assertFalse(count.exact)
+        assertEquals(0.0, count.confidence)
+        assertEquals(Long.MAX_VALUE, count.upper)
+        assertTrue(count.lower in 0L..128L)
     }
 
     private fun assertWithinBand(exact: Long, estimate: Long, eps: Double) {

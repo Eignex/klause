@@ -1507,6 +1507,8 @@ abstract interface com.eignex.klause.engine/ResumableSolve : com.eignex.klause.e
 abstract interface com.eignex.klause.engine/SolverParams { // com.eignex.klause.engine/SolverParams|null[0]
     open val assumptions // com.eignex.klause.engine/SolverParams.assumptions|{}assumptions[0]
         open fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.engine/SolverParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
+    open val cancellation // com.eignex.klause.engine/SolverParams.cancellation|{}cancellation[0]
+        open fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.engine/SolverParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
 
     open fun withAssumptions(com.eignex.klause.solution/Assumptions): com.eignex.klause.engine/SolverParams // com.eignex.klause.engine/SolverParams.withAssumptions|withAssumptions(com.eignex.klause.solution.Assumptions){}[0]
     open fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.engine/SolverParams // com.eignex.klause.engine/SolverParams.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
@@ -7416,8 +7418,10 @@ final class com.eignex.klause.config/PipelineConfigException : kotlin/RuntimeExc
 }
 
 final class com.eignex.klause.count/ApproxCountConfig { // com.eignex.klause.count/ApproxCountConfig|null[0]
-    constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ...) // com.eignex.klause.count/ApproxCountConfig.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?){}[0]
+    constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.count/ApproxCountConfig.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;com.eignex.klause.util.ExecutionControl){}[0]
 
+    final val cancellation // com.eignex.klause.count/ApproxCountConfig.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/ApproxCountConfig.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val delta // com.eignex.klause.count/ApproxCountConfig.delta|{}delta[0]
         final fun <get-delta>(): kotlin/Double // com.eignex.klause.count/ApproxCountConfig.delta.<get-delta>|<get-delta>(){}[0]
     final val epsilon // com.eignex.klause.count/ApproxCountConfig.epsilon|{}epsilon[0]
@@ -7434,7 +7438,8 @@ final class com.eignex.klause.count/ApproxCountConfig { // com.eignex.klause.cou
     final fun component3(): kotlin/IntArray? // com.eignex.klause.count/ApproxCountConfig.component3|component3(){}[0]
     final fun component4(): kotlin/IntArray? // com.eignex.klause.count/ApproxCountConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Long? // com.eignex.klause.count/ApproxCountConfig.component5|component5(){}[0]
-    final fun copy(kotlin/Double = ..., kotlin/Double = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ...): com.eignex.klause.count/ApproxCountConfig // com.eignex.klause.count/ApproxCountConfig.copy|copy(kotlin.Double;kotlin.Double;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?){}[0]
+    final fun component6(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/ApproxCountConfig.component6|component6(){}[0]
+    final fun copy(kotlin/Double = ..., kotlin/Double = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.count/ApproxCountConfig // com.eignex.klause.count/ApproxCountConfig.copy|copy(kotlin.Double;kotlin.Double;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;com.eignex.klause.util.ExecutionControl){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.count/ApproxCountConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.count/ApproxCountConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.count/ApproxCountConfig.toString|toString(){}[0]
@@ -7471,8 +7476,10 @@ final class com.eignex.klause.count/Count { // com.eignex.klause.count/Count|nul
 }
 
 final class com.eignex.klause.count/CountConfig { // com.eignex.klause.count/CountConfig|null[0]
-    constructor <init>(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Long? = ...) // com.eignex.klause.count/CountConfig.<init>|<init>(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Double;kotlin.Double;kotlin.Long?){}[0]
+    constructor <init>(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.count/CountConfig.<init>|<init>(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Double;kotlin.Double;kotlin.Long?;com.eignex.klause.util.ExecutionControl){}[0]
 
+    final val cancellation // com.eignex.klause.count/CountConfig.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/CountConfig.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val delta // com.eignex.klause.count/CountConfig.delta|{}delta[0]
         final fun <get-delta>(): kotlin/Double // com.eignex.klause.count/CountConfig.delta.<get-delta>|<get-delta>(){}[0]
     final val epsilon // com.eignex.klause.count/CountConfig.epsilon|{}epsilon[0]
@@ -7495,15 +7502,18 @@ final class com.eignex.klause.count/CountConfig { // com.eignex.klause.count/Cou
     final fun component5(): kotlin/Double // com.eignex.klause.count/CountConfig.component5|component5(){}[0]
     final fun component6(): kotlin/Double // com.eignex.klause.count/CountConfig.component6|component6(){}[0]
     final fun component7(): kotlin/Long? // com.eignex.klause.count/CountConfig.component7|component7(){}[0]
-    final fun copy(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Long? = ...): com.eignex.klause.count/CountConfig // com.eignex.klause.count/CountConfig.copy|copy(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Double;kotlin.Double;kotlin.Long?){}[0]
+    final fun component8(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/CountConfig.component8|component8(){}[0]
+    final fun copy(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.count/CountConfig // com.eignex.klause.count/CountConfig.copy|copy(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Double;kotlin.Double;kotlin.Long?;com.eignex.klause.util.ExecutionControl){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.count/CountConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.count/CountConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.count/CountConfig.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.count/ExactCountConfig { // com.eignex.klause.count/ExactCountConfig|null[0]
-    constructor <init>(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ...) // com.eignex.klause.count/ExactCountConfig.<init>|<init>(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+    constructor <init>(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.count/ExactCountConfig.<init>|<init>(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl){}[0]
 
+    final val cancellation // com.eignex.klause.count/ExactCountConfig.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/ExactCountConfig.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val intSamplingSet // com.eignex.klause.count/ExactCountConfig.intSamplingSet|{}intSamplingSet[0]
         final fun <get-intSamplingSet>(): kotlin/IntArray? // com.eignex.klause.count/ExactCountConfig.intSamplingSet.<get-intSamplingSet>|<get-intSamplingSet>(){}[0]
     final val maxChecks // com.eignex.klause.count/ExactCountConfig.maxChecks|{}maxChecks[0]
@@ -7520,15 +7530,18 @@ final class com.eignex.klause.count/ExactCountConfig { // com.eignex.klause.coun
     final fun component3(): kotlin/Long // com.eignex.klause.count/ExactCountConfig.component3|component3(){}[0]
     final fun component4(): kotlin/Long // com.eignex.klause.count/ExactCountConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Long // com.eignex.klause.count/ExactCountConfig.component5|component5(){}[0]
-    final fun copy(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ...): com.eignex.klause.count/ExactCountConfig // com.eignex.klause.count/ExactCountConfig.copy|copy(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
+    final fun component6(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/ExactCountConfig.component6|component6(){}[0]
+    final fun copy(kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.count/ExactCountConfig // com.eignex.klause.count/ExactCountConfig.copy|copy(kotlin.IntArray?;kotlin.IntArray?;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.count/ExactCountConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.count/ExactCountConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.count/ExactCountConfig.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.count/SamplingConfig { // com.eignex.klause.count/SamplingConfig|null[0]
-    constructor <init>(com.eignex.klause.count/SampleQuality = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.count/SamplingConfig.<init>|<init>(com.eignex.klause.count.SampleQuality;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    constructor <init>(com.eignex.klause.count/SampleQuality = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.count/SamplingConfig.<init>|<init>(com.eignex.klause.count.SampleQuality;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;kotlin.Double;kotlin.Double;kotlin.Double;com.eignex.klause.util.ExecutionControl){}[0]
 
+    final val cancellation // com.eignex.klause.count/SamplingConfig.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/SamplingConfig.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val countDelta // com.eignex.klause.count/SamplingConfig.countDelta|{}countDelta[0]
         final fun <get-countDelta>(): kotlin/Double // com.eignex.klause.count/SamplingConfig.countDelta.<get-countDelta>|<get-countDelta>(){}[0]
     final val countEpsilon // com.eignex.klause.count/SamplingConfig.countEpsilon|{}countEpsilon[0]
@@ -7551,7 +7564,8 @@ final class com.eignex.klause.count/SamplingConfig { // com.eignex.klause.count/
     final fun component5(): kotlin/Double // com.eignex.klause.count/SamplingConfig.component5|component5(){}[0]
     final fun component6(): kotlin/Double // com.eignex.klause.count/SamplingConfig.component6|component6(){}[0]
     final fun component7(): kotlin/Double // com.eignex.klause.count/SamplingConfig.component7|component7(){}[0]
-    final fun copy(com.eignex.klause.count/SampleQuality = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.count/SamplingConfig // com.eignex.klause.count/SamplingConfig.copy|copy(com.eignex.klause.count.SampleQuality;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    final fun component8(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.count/SamplingConfig.component8|component8(){}[0]
+    final fun copy(com.eignex.klause.count/SampleQuality = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.count/SamplingConfig // com.eignex.klause.count/SamplingConfig.copy|copy(com.eignex.klause.count.SampleQuality;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?;kotlin.Double;kotlin.Double;kotlin.Double;com.eignex.klause.util.ExecutionControl){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.count/SamplingConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.count/SamplingConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.count/SamplingConfig.toString|toString(){}[0]

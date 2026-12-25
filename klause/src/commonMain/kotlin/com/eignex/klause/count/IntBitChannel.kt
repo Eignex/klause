@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 
@@ -35,7 +36,11 @@ internal object IntBitChannel {
         }
     }
 
-    fun channel(base: BakedProblem, intVars: IntArray): Result {
+    fun channel(
+        base: BakedProblem,
+        intVars: IntArray,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Result {
         if (intVars.isEmpty()) return Result(base, emptyList())
 
         var nextBool = base.numBoolVars
@@ -112,7 +117,7 @@ internal object IntBitChannel {
             packedOpenIntLo = widened(base.intBounds.openLowerBits, nextInt),
             packedOpenIntHi = widened(base.intBounds.openUpperBits, nextInt),
         )
-        return Result(problem.bake(), bitsPerVar)
+        return Result(problem.bake(cancellation), bitsPerVar)
     }
 
     // The channel's appended columns stay closed.

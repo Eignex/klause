@@ -16,6 +16,9 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,5 +137,49 @@ class UniGenTest {
         val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val samples = accurateSamples(p).take(5).toList()
         assertTrue(samples.isEmpty())
+    }
+
+    @Test
+    fun `accurate sampling should stop with CountUndecided when caller cancels during counting`() {
+        val model = boolProblem(7).bake()
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10 }
+        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
+
+        val stopped = assertFailsWith<SamplingStoppedException> {
+            BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L, cancellation = stop)).first()
+        }
+
+        assertEquals(SamplingStopReason.CountUndecided, stopped.reason)
+    }
+
+    @Test
+    fun `accurate sampling should spend caller budget past 64 rejected draws and stop with NoUsableCell`() {
+        val model = boolProblem(7).bake()
+        // For 128 models, countEpsilon = 0.4 counts exactly in one cell (thresh = 156), while tolerance = 0.26
+        // requires cell sizes in [75, 121], which every single-hash cell of size 64 misses.
+        var work = 0L
+        var callerCancelled = false
+        val probe = SamplingConfig(
+            quality = SampleQuality.ACCURATE,
+            seed = 0L,
+            tolerance = 0.26,
+            countEpsilon = 0.4,
+            cancellation = ExecutionControl(
+                cancellationPredicate = Cancellation {
+                    val triggered = work > 30_000L
+                    if (triggered) callerCancelled = true
+                    triggered
+                },
+                accounting = WorkMeter { work += it },
+            ),
+        )
+
+        val stopped = assertFailsWith<SamplingStoppedException> {
+            BacktrackSolver(model).samples(probe, BacktrackParams(randomSeed = 0L)).first()
+        }
+
+        assertEquals(SamplingStopReason.NoUsableCell, stopped.reason)
+        assertTrue(callerCancelled, "sampling stopped before caller cancellation fired")
     }
 }

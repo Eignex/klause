@@ -30,7 +30,7 @@ internal class BooleanCountComponents private constructor(
         var completed = ExactCountInterval(freeMass, freeMass)
         yield(completed * ExactCountInterval(BIG_ZERO, suffix[0]))
         for ((index, component) in components.withIndex()) {
-            if (!budget.available) break
+            if (!budget.available || config.cancellation()) break
             val problem = Problem(
                 numBoolVars = component.size,
                 numIntVars = 0,
@@ -38,7 +38,8 @@ internal class BooleanCountComponents private constructor(
                 factors = component.clauses,
                 settings = source.settings,
                 semantics = source.semantics,
-            ).bake()
+            ).bake(config.cancellation)
+            if (config.cancellation()) break
             val localConfig = config.copy(samplingSet = component.projection, intSamplingSet = null)
             var local = ExactCountInterval(BIG_ZERO, booleanMass(component.projection.size))
             for (interval in AnytimeCounter.traverse(problem, localConfig, budget)) {

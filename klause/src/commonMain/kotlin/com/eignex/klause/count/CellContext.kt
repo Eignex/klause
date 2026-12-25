@@ -10,6 +10,8 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 
 // One family of XOR-hash cells over a fixed projection: the problem the solver enumerates, the variable ids the
@@ -47,32 +49,53 @@ internal class CellContext private constructor(
         ).withSourceSemantics(problem.semantics)
     }
 
-    fun countCell(hashes: List<Xor>, cap: Int, maxDecisions: Long = CELL_DECISION_BUDGET): CellResult {
+    fun countCell(
+        hashes: List<Xor>,
+        cap: Int,
+        maxDecisions: Long = Long.MAX_VALUE,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): CellResult {
         require(cap >= 0)
+        if (cancellation.stoppedAfter()) {
+            return CellResult(0, capped = false, representatives = emptyList(), complete = false)
+        }
         if ((0 until problem.numRealVars).any { problem.realLower[it] > problem.realUpper[it] }) {
             return CellResult(0, capped = false, representatives = emptyList(), complete = true)
         }
-        val params = BacktrackPresets.satOptimized().copy(maxDecisions = maxDecisions)
-        val outcomes = BacktrackSolver(problem.withHashes(hashes).bake(), LpSolveContext.Production)
+        val baked = problem.withHashes(hashes).bake(cancellation)
+        if (cancellation()) {
+            return CellResult(0, capped = false, representatives = emptyList(), complete = false)
+        }
+        val params = BacktrackPresets.satOptimized(cancellation = cancellation).copy(maxDecisions = maxDecisions)
+        val outcomes = BacktrackSolver(baked, LpSolveContext.Production)
             .projectedOutcomes(params, boolSet, intSet)
         val representatives = ArrayList<Sample>()
         var complete = false
+        var indeterminate = false
         for (outcome in outcomes) {
             when (outcome) {
                 is SearchOutcome.Found -> {
                     representatives.add(decode(outcome.sample))
                     if (representatives.size > cap) break
                 }
-                is SearchOutcome.Exhausted -> complete = !outcome.indeterminate
+                is SearchOutcome.Exhausted -> {
+                    complete = !outcome.indeterminate
+                    indeterminate = outcome.indeterminate
+                }
                 is SearchOutcome.BudgetCapped -> Unit
             }
         }
-        return CellResult(representatives.size, representatives.size > cap, representatives, complete)
+        return CellResult(representatives.size, representatives.size > cap, representatives, complete, indeterminate)
     }
 
     companion object {
         // Both sets null projects over every variable.
-        fun resolve(base: BakedProblem, boolSet: IntArray?, intSet: IntArray?): CellContext {
+        fun resolve(
+            base: BakedProblem,
+            boolSet: IntArray?,
+            intSet: IntArray?,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+        ): CellContext {
             val bools: IntArray
             val ints: IntArray
             if (boolSet == null && intSet == null) {
@@ -82,14 +105,19 @@ internal class CellContext private constructor(
                 bools = boolSet?.distinct()?.toIntArray() ?: emptyIntArray()
                 ints = intSet?.distinct()?.toIntArray() ?: emptyIntArray()
             }
-            return build(base, bools, ints)
+            return build(base, bools, ints, cancellation)
         }
 
-        private fun build(base: BakedProblem, boolSet: IntArray, intSet: IntArray): CellContext {
+        private fun build(
+            base: BakedProblem,
+            boolSet: IntArray,
+            intSet: IntArray,
+            cancellation: ExecutionControl,
+        ): CellContext {
             if (intSet.isEmpty()) {
                 return CellContext(base, boolSet, boolSet, intSet, base.numBoolVars, base.numIntVars)
             }
-            val channel = IntBitChannel.channel(base, intSet)
+            val channel = IntBitChannel.channel(base, intSet, cancellation)
             val bits = channel.allBits()
             // The original Boolean projection vars keep their ids; the hashes also range over the
             // channel bits that encode the chosen integer variables.

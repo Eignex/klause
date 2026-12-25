@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.util.ExecutionControl
 
 /**
  * Configuration for approximate model counting ([com.eignex.klause.engine.Solver.approximateCount]).
@@ -30,6 +31,8 @@ data class ApproxCountConfig(
     val intSamplingSet: IntArray? = null,
     /** Seed for the hash-family RNG; `null` draws a fresh seed. Fix it for reproducibility. */
     val seed: Long? = null,
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     init {
         require(epsilon > 0.0) { "epsilon must be positive, was $epsilon" }
@@ -84,9 +87,11 @@ data class ExactCountConfig(
     /** Overall budget: stop after this many feasibility checks, reporting the current interval. */
     val maxChecks: Long = Long.MAX_VALUE,
     /** Per-check search budget; a check that exceeds it is treated as "possibly feasible" (kept in [Count.upper]). */
-    val maxDecisionsPerCheck: Long = 1_000_000L,
+    val maxDecisionsPerCheck: Long = Long.MAX_VALUE,
     /** Emit a tighter [Count] roughly every this many feasibility checks. */
     val reportEvery: Long = 1_000L,
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     init {
         require(maxChecks > 0) { "maxChecks must be positive" }
@@ -107,13 +112,15 @@ data class CountConfig(
     /** Feasibility-check budget for the exact phase before handing off to ApproxMC. */
     val exactBudget: Long = 100_000L,
     /** Per-check search budget within the exact phase. */
-    val maxDecisionsPerCheck: Long = 1_000_000L,
+    val maxDecisionsPerCheck: Long = Long.MAX_VALUE,
     /** ApproxMC multiplicative tolerance for the fallback. */
     val epsilon: Double = 0.8,
     /** ApproxMC failure probability for the fallback. */
     val delta: Double = 0.2,
     /** Seed for the ApproxMC fallback's hash family. */
     val seed: Long? = null,
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     internal fun toExactConfig() = ExactCountConfig(
         samplingSet = samplingSet,
@@ -121,6 +128,7 @@ data class CountConfig(
         maxChecks = exactBudget,
         maxDecisionsPerCheck = maxDecisionsPerCheck,
         reportEvery = exactBudget, // the hybrid only needs the final interval
+        cancellation = cancellation,
     )
 
     internal fun toApproxConfig() = ApproxCountConfig(
@@ -129,6 +137,7 @@ data class CountConfig(
         samplingSet = samplingSet,
         intSamplingSet = intSamplingSet,
         seed = seed,
+        cancellation = cancellation,
     )
 }
 
@@ -193,6 +202,8 @@ data class SamplingConfig(
     val countEpsilon: Double = 0.8,
     /** ApproxMC failure probability for the internal count estimate; see [countEpsilon]. */
     val countDelta: Double = 0.2,
+    /** Cooperative cancellation predicate; see [ExecutionControl]. */
+    val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     init {
         require(tolerance > 0.0) { "tolerance must be positive, was $tolerance" }
