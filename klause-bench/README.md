@@ -790,8 +790,7 @@ ordering opportunities and charged queue cost from later search changes.
 `lp-component-split` supplies separable MPS and MiniZinc sources plus
 `mzn-linked-8x24` as a connected control. `param.lp-component-split=true|false`
 controls component splitting for continuous leaf completion.
-`param.lp-component-reuse=true|false` isolates cost-admitted numerical node reuse
-from component guidance and private rounding. Its admission observations retain
+Numerical node reuse is admitted by cost, and its admission observations retain
 the child count, modeled child-model storage and shared basis-storage reservation
 in `lpPhase_COMPONENT_ADMISSION_*`; sums of reservations are not live memory peaks.
 `lpPhase_COMPONENT_LIFECYCLE_*` records child `SOLVED` and `REUSED` counts through

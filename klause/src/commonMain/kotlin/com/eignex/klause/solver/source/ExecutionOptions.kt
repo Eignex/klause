@@ -585,12 +585,6 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** The `lp-component-reuse` execution setting. */
-        val lpComponentReuse: ExecutionOption<Boolean> = bool(
-            "lp-component-reuse", CAT_LP, "Reuse cached basis solutions for unchanged LP components.", "true",
-            BACKTRACK,
-        )
-
         /** The `lp-branching` execution setting. */
         val lpBranching: ExecutionOption<Boolean> = bool(
             "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",

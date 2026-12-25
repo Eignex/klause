@@ -161,13 +161,12 @@ class LpEngineContextTest {
     @Test
     fun `separate preparation should preserve the adaptive float query cap`() {
         val problem = boundedLpEngineProblem()
-        for ((components, reuse) in listOf(false to false, true to false, false to true)) {
+        for (components in listOf(false, true)) {
             val factory = RecordingLpEngineFactory()
             LpEngine(
                 problem,
                 LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-                LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components,
-                    componentReuse = reuse),
+                LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components),
                     solveBudgetMillis = 30_000L),
                 SolveStatsSink(backend = "separate-preparation-cap"),
                 LpSolveContext(factory, decline),
@@ -187,10 +186,8 @@ class LpEngineContextTest {
     @Test
     fun `preparation should respect the remaining grant under its slice policy`() {
         val problem = boundedLpEngineProblem()
-        for ((components, reuse, budgetMillis) in listOf(Triple(false, false, 4L), Triple(true, false, 4L),
-            Triple(false, true, 4L), Triple(false, true, 12_800L))) {
-            val plan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components,
-                componentReuse = reuse)
+        for ((components, budgetMillis) in listOf(false to 4L, true to 4L, false to 12_800L)) {
+            val plan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components)
             var offered: Long? = null
             LpEngine(
                 problem,
@@ -206,7 +203,7 @@ class LpEngineContextTest {
 
                 for ((grant, expected) in listOf(null to 15_000L, 30_000L to 15_000L, 500L to 500L, 0L to 1L)) {
                     offered = grant
-                    assertEquals(if (reuse && budgetMillis == 12_800L) 15_000L else expected,
+                    assertEquals(if (budgetMillis == 12_800L) 15_000L else expected,
                         engine.nodePreparationWorkBudget())
                 }
             }
@@ -214,25 +211,17 @@ class LpEngineContextTest {
     }
 
     @Test
-    fun `unfunded component reuse preserves ordinary preparation and query grants`() {
+    fun `unfunded component reuse leaves node queries without a float allowance`() {
         val problem = boundedLpEngineProblem()
-        var ordinaryWork: Long? = null
-        for (reuse in listOf(false, true)) {
-            val factory = RecordingLpEngineFactory()
-            val sink = SolveStatsSink("component-funding-decline")
-            LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-                LpParams(lpPlan = LpPlan(bounding = true, componentReuse = reuse,
-                    probe = false, rootCutHarvest = false), cancellation = ExecutionControl.after(1.hours)),
-                sink, LpSolveContext(factory, decline)).use { engine ->
-                assertFalse(engine.pruneNode(PropagationSession(problem), 1.5, -1, true))
-            }
-
-            val work = factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit
-            if (reuse) assertEquals(ordinaryWork, work) else ordinaryWork = work
-            assertNull(factory.floatAllowances.single())
-            assertEquals(if (reuse) 1L else null,
-                sink.snapshot().lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("FUNDING"))
+        val factory = RecordingLpEngineFactory()
+        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false),
+                cancellation = ExecutionControl.after(1.hours)),
+            SolveStatsSink("component-funding-decline"), LpSolveContext(factory, decline)).use { engine ->
+            assertFalse(engine.pruneNode(PropagationSession(problem), 1.5, -1, true))
         }
+
+        assertNull(factory.floatAllowances.single())
     }
 
     @Test
@@ -283,13 +272,12 @@ class LpEngineContextTest {
 
     @Test
     fun `sliced LP queries should cap numerical work independently of component preparation`() {
-        for ((reuse, cutoff) in listOf(false to Double.POSITIVE_INFINITY, false to 100.0,
-            true to Double.POSITIVE_INFINITY, true to 100.0)) {
+        for (cutoff in listOf(Double.POSITIVE_INFINITY, 100.0)) {
             val problem = boundedLpEngineProblem()
             val factory = RecordingLpEngineFactory()
             val params = BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true, rootCutHarvest = false, componentReuse = reuse),
+                lpPlan = LpPlan(bounding = true, rootCutHarvest = false),
                 objectiveBoundSupplier = { cutoff },
             )
             val solver = BacktrackSolver(problem.bake(), LpSolveContext(factory, decline))
@@ -300,8 +288,7 @@ class LpEngineContextTest {
                 }
             }
 
-            assertTrue(factory.floatAllowances.isNotEmpty())
-            assertEquals(reuse || cutoff.isFinite(), factory.floatAllowances.first() != null)
+            assertNotNull(factory.floatAllowances.first())
         }
     }
 
