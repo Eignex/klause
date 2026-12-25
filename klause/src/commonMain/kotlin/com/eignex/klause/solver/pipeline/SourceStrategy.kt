@@ -429,7 +429,7 @@ class SourceStrategy internal constructor(
         scope: SourceInvocation,
         declined: (TerminationReason) -> Nothing,
     ): SourceExecutionRequest {
-        val route = invocation.engineRoute
+        val route = invocation.route
         // Execution declines such a source too, but it can first charge the caller for a layout of its components.
         val preparationDecline = route.preparationDecline
         if (preparationDecline != null) declined(preparationDecline)

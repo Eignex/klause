@@ -3,10 +3,8 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.stats.CliRoutingStats
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
-import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -32,12 +30,10 @@ internal data class CliInvocationStats(
 
 internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering): CliInvocationStats {
     val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
-    val route = invocation?.route
-    val preparationDeclined = route is SourceProblemRoute.Declined ||
-        (route is SourceProblemRoute.UnsupportedOpen && route.preparedPlan.decline == PreparedPlanDecline.RESOURCE)
+    val preparationDeclined = invocation?.declineReason != null
     val kind = invocation?.executionKind
-    val numericalPolynomial = invocation != null && route is SourceProblemRoute.Polynomial &&
-        invocation.arithmetic == SourceArithmetic.NUMERICAL
+    val numericalPolynomial = kind == SourceExecutionKind.POLYNOMIAL &&
+        invocation?.arithmetic == SourceArithmetic.NUMERICAL
     return CliInvocationStats(
         context.loadElapsedMs,
         context.frontendRouting,
@@ -57,8 +53,7 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
                 preparationDeclined -> null
 
                 kind == SourceExecutionKind.LINEAR ->
-                    (rendering.invocation.route as SourceProblemRoute.OpenTheory)
-                        .request.route.name.lowercase()
+                    requireNotNull(rendering.invocation.theoryPipeline).name.lowercase()
 
                 kind in setOf(SourceExecutionKind.HEURISTIC, SourceExecutionKind.REFUTED) -> null
 

@@ -201,7 +201,6 @@ class MiniZincModeTest(private val direction: String) {
             val invocation = assertNotNull(solvable.sourceInvocation)
 
             assertSame(solvable.finiteProblem, invocation.source.originalSource)
-            assertSame(invocation.finiteShape().preparedPlan, invocation.preparedPlan)
             assertEquals(2, invocation.source.definitionHints.size)
         }
     }

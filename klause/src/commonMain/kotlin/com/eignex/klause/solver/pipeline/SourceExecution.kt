@@ -33,7 +33,7 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
-    val declinedPreparation = invocation.engineRoute.preparationDecline != null &&
+    val declinedPreparation = invocation.route.preparationDecline != null &&
         invocation.linearSource?.independentChecks == null
     if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         invocation.executionKind !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
@@ -57,12 +57,12 @@ fun SourceSetup.execute(
     // caller and the presolve budget twice.
     val auxiliaryLayout = when {
         kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED -> null
-        kind == SourceExecutionKind.LINEAR && invocation.engineRoute is SourceProblemRoute.OpenTheory -> null
+        kind == SourceExecutionKind.LINEAR && invocation.route is SourceProblemRoute.OpenTheory -> null
         invocation.canonicalPolynomial && invocation.arithmetic == SourceArithmetic.EXACT -> null
         kind == SourceExecutionKind.NONLINEAR_INTEGER &&
             invocation.operation == ExecutionOperation.SATISFY &&
             invocation.arithmetic == SourceArithmetic.EXACT -> null
-        else -> (invocation.enginePlan?.factorProjections ?: invocation.linearSource?.independentChecks?.projections)
+        else -> (invocation.preparedPlan?.factorProjections ?: invocation.linearSource?.independentChecks?.projections)
             ?.independentLayout(invocation.cancellation.includingStop(request.theory.cancellation)
                 .includingStop(request.theory.timeout), request.presolveBudget)
     }
@@ -74,11 +74,11 @@ fun SourceSetup.execute(
     ): SourceExecutionResult {
         if (kind == SourceExecutionKind.FUNCTIONS && invocation.operation == ExecutionOperation.OPTIMIZE) {
             return SourceRouteRun(
-                invocation.engineRoute, bound, observed, validation, bindScope,
+                invocation.route, bound, observed, validation, bindScope,
             ).executeRoute()
         }
         val result = SourceRouteRun(
-            invocation.engineRoute, bound, validation?.callbacks(observed) ?: observed, null, bindScope,
+            invocation.route, bound, validation?.callbacks(observed) ?: observed, null, bindScope,
         ).executeRoute()
         return validation?.qualify(result) ?: result
     }
@@ -93,7 +93,7 @@ fun SourceSetup.execute(
     val effort = if (request.presolveBudget == null && observed?.effort != null) {
         observed.effort
     } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)
-    val open = invocation.engineRoute as? SourceProblemRoute.OpenTheory
+    val open = invocation.route as? SourceProblemRoute.OpenTheory
     val observedSignature = observed?.modelSignature ?: open?.request?.let { theory ->
         presolvedModelSignature(theory.model, theory.minimizedObjective, infeasible = false)
     }

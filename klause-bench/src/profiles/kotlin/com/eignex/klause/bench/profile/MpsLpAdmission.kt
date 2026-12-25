@@ -71,8 +71,7 @@ internal object MpsLpAdmission {
             SourceAttachment(original, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
             maximize = original.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop,
         ))
-        val plan = requireNotNull(invocation.preparedPlan)
-        val canonical = requireNotNull(plan.model)
+        val canonical = invocation.finiteShape().problem
         val budget = PresolveBudget(1_650_000_000L)
         val preparation = invocation.prepareFiniteModel(stop, randomSeed = 3L, presolveBudget = budget)
         check(preparation.presolve?.infeasible != true) { "preparation refuted source" }
@@ -94,7 +93,7 @@ internal object MpsLpAdmission {
             put("canonicalFactors", canonical.factors.size)
             put("preparedObjectivePresent", objective != null)
             put("sourceSemantics", original.semantics.toString())
-            put("route", invocation.route::class.simpleName)
+            put("route", invocation.routeName)
             put("compiledIntegers", problem.numIntVars)
             put("compiledBooleans", problem.numBoolVars)
             put("compiledReals", problem.numRealVars)

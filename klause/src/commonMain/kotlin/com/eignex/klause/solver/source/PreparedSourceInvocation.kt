@@ -1,11 +1,13 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.StrategyAdmission
 import com.eignex.klause.solver.plan.admission
@@ -88,10 +90,18 @@ class PreparedSourceInvocation internal constructor(
     internal val linearSource: PreparedLinearSource? get() = selection.linearSource
     internal val factorQuadratic: PreparedFactorQuadratic? get() = selection.factorQuadratic
 
-    /** Existing source route selected once by library setup. */
-    val route: SourceProblemRoute get() = selection.route
+    internal val route: SourceProblemRoute get() = selection.route
 
-    /** Arithmetic that decides this source, chosen once with [route]. */
+    /** Name of the selected route, for reports and not for selecting anything; [executionKind] serves that. */
+    val routeName: String get() = route.reportedName
+
+    /** Why preparation left the source without a run, or null when an engine runs. For reports, not for selection. */
+    val declineReason: TerminationReason? get() = route.preparationDecline
+
+    /** Theory of an open linear source, or null on every other route. For reports, not for selection. */
+    val theoryPipeline: ProblemPipeline? get() = (route as? SourceProblemRoute.OpenTheory)?.request?.route
+
+    /** Arithmetic that decides this source, chosen once with its route. */
     val arithmetic: SourceArithmetic get() = selection.arithmetic
 
     /** Canonical source attachment whose identity and interpretation bound this invocation. */
@@ -100,8 +110,8 @@ class PreparedSourceInvocation internal constructor(
     /** Operation captured before any worker can be constructed. */
     val operation: ExecutionOperation get() = selection.operation
 
-    /** Actual prepared source plan, absent when source deductions refuted the source. */
-    val preparedPlan: PreparedSourcePlan? get() = selection.preparedPlan
+    // Absent when source deductions refuted the source.
+    internal val preparedPlan: PreparedSourcePlan? get() = selection.preparedPlan
 
     /** Captured strategy admission; transformed models retain their own execution admission. */
     val admission: StrategyAdmission? get() = selection.admission
@@ -115,12 +125,8 @@ class PreparedSourceInvocation internal constructor(
     /** Diagnostic detail captured when source preparation declined, if any. */
     val declineDetail: String? get() = (route as? SourceProblemRoute.Declined)?.detail
 
-    internal val engineRoute: SourceProblemRoute get() = route
-
-    internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
-
     internal val canonicalPolynomial: Boolean
-        get() = (engineRoute as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
+        get() = (route as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
 
     private val finite: FiniteSolveShape? = originalShape()
         ?.also { it.bindSourceInvocation(this) }

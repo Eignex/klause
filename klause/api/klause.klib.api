@@ -968,18 +968,6 @@ final enum class com.eignex.klause.solver.source/ExecutionOptionCategory : kotli
     final fun values(): kotlin/Array<com.eignex.klause.solver.source/ExecutionOptionCategory> // com.eignex.klause.solver.source/ExecutionOptionCategory.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.solver.source/PolynomialRouteForm : kotlin/Enum<com.eignex.klause.solver.source/PolynomialRouteForm> { // com.eignex.klause.solver.source/PolynomialRouteForm|null[0]
-    enum entry ATTACHED_FORMULA // com.eignex.klause.solver.source/PolynomialRouteForm.ATTACHED_FORMULA|null[0]
-    enum entry EXACT_OBJECTIVE // com.eignex.klause.solver.source/PolynomialRouteForm.EXACT_OBJECTIVE|null[0]
-    enum entry FACTOR_MODEL // com.eignex.klause.solver.source/PolynomialRouteForm.FACTOR_MODEL|null[0]
-
-    final val entries // com.eignex.klause.solver.source/PolynomialRouteForm.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/PolynomialRouteForm> // com.eignex.klause.solver.source/PolynomialRouteForm.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.source/PolynomialRouteForm // com.eignex.klause.solver.source/PolynomialRouteForm.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.source/PolynomialRouteForm> // com.eignex.klause.solver.source/PolynomialRouteForm.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.source/SourceArithmetic : kotlin/Enum<com.eignex.klause.solver.source/SourceArithmetic> { // com.eignex.klause.solver.source/SourceArithmetic|null[0]
     enum entry EXACT // com.eignex.klause.solver.source/SourceArithmetic.EXACT|null[0]
     enum entry NUMERICAL // com.eignex.klause.solver.source/SourceArithmetic.NUMERICAL|null[0]
@@ -6057,114 +6045,6 @@ sealed interface com.eignex.klause.solver.source/DeferredSourceOutcome { // com.
 
         final val semantics // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted.semantics|{}semantics[0]
             final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted.semantics.<get-semantics>|<get-semantics>(){}[0]
-    }
-}
-
-sealed interface com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute|null[0]
-    final class Declined : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.Declined|null[0]
-        final val detail // com.eignex.klause.solver.source/SourceProblemRoute.Declined.detail|{}detail[0]
-            final fun <get-detail>(): kotlin/String? // com.eignex.klause.solver.source/SourceProblemRoute.Declined.detail.<get-detail>|<get-detail>(){}[0]
-        final val kind // com.eignex.klause.solver.source/SourceProblemRoute.Declined.kind|{}kind[0]
-            final fun <get-kind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/SourceProblemRoute.Declined.kind.<get-kind>|<get-kind>(){}[0]
-        final val reason // com.eignex.klause.solver.source/SourceProblemRoute.Declined.reason|{}reason[0]
-            final fun <get-reason>(): com.eignex.klause.result/TerminationReason // com.eignex.klause.solver.source/SourceProblemRoute.Declined.reason.<get-reason>|<get-reason>(){}[0]
-    }
-
-    final class Finite : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.Finite|null[0]
-        constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.plan/ComponentPlan, com.eignex.klause.solver.plan/PreparedSourcePlan = ...) // com.eignex.klause.solver.source/SourceProblemRoute.Finite.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.ComponentPlan;com.eignex.klause.solver.plan.PreparedSourcePlan){}[0]
-
-        final val componentPlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.componentPlan|{}componentPlan[0]
-            final fun <get-componentPlan>(): com.eignex.klause.solver.plan/ComponentPlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.componentPlan.<get-componentPlan>|<get-componentPlan>(){}[0]
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val problem // com.eignex.klause.solver.source/SourceProblemRoute.Finite.problem|{}problem[0]
-            final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.source/SourceProblemRoute.Finite.problem.<get-problem>|<get-problem>(){}[0]
-
-        final fun component1(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.source/SourceProblemRoute.Finite.component1|component1(){}[0]
-        final fun component2(): com.eignex.klause.solver.plan/ComponentPlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.component2|component2(){}[0]
-        final fun component3(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.Finite.component3|component3(){}[0]
-        final fun copy(com.eignex.klause.ir/Problem = ..., com.eignex.klause.solver.plan/ComponentPlan = ..., com.eignex.klause.solver.plan/PreparedSourcePlan = ...): com.eignex.klause.solver.source/SourceProblemRoute.Finite // com.eignex.klause.solver.source/SourceProblemRoute.Finite.copy|copy(com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.ComponentPlan;com.eignex.klause.solver.plan.PreparedSourcePlan){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.Finite.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.source/SourceProblemRoute.Finite.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.source/SourceProblemRoute.Finite.toString|toString(){}[0]
-    }
-
-    final class Functions : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.Functions|null[0]
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.Functions.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.Functions.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val request // com.eignex.klause.solver.source/SourceProblemRoute.Functions.request|{}request[0]
-            final fun <get-request>(): com.eignex.klause.solver.open/TranscendentalTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.Functions.request.<get-request>|<get-request>(){}[0]
-    }
-
-    final class IntegerPolynomial : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.IntegerPolynomial|null[0]
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.IntegerPolynomial.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.IntegerPolynomial.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val request // com.eignex.klause.solver.source/SourceProblemRoute.IntegerPolynomial.request|{}request[0]
-            final fun <get-request>(): com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.IntegerPolynomial.request.<get-request>|<get-request>(){}[0]
-    }
-
-    final class OpenTheory : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory|null[0]
-        constructor <init>(com.eignex.klause.solver.open/OpenTheoryRequest) // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.<init>|<init>(com.eignex.klause.solver.open.OpenTheoryRequest){}[0]
-
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val request // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.request|{}request[0]
-            final fun <get-request>(): com.eignex.klause.solver.open/OpenTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.request.<get-request>|<get-request>(){}[0]
-
-        final fun component1(): com.eignex.klause.solver.open/OpenTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.solver.open/OpenTheoryRequest = ...): com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.copy|copy(com.eignex.klause.solver.open.OpenTheoryRequest){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.source/SourceProblemRoute.OpenTheory.toString|toString(){}[0]
-    }
-
-    final class Polynomial : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial|null[0]
-        constructor <init>(com.eignex.klause.solver.open/PolynomialTheoryRequest, com.eignex.klause.solver.source/PolynomialRouteForm, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...) // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.<init>|<init>(com.eignex.klause.solver.open.PolynomialTheoryRequest;com.eignex.klause.solver.source.PolynomialRouteForm;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
-
-        final val form // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.form|{}form[0]
-            final fun <get-form>(): com.eignex.klause.solver.source/PolynomialRouteForm // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.form.<get-form>|<get-form>(){}[0]
-        final val maximize // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.maximize|{}maximize[0]
-            final fun <get-maximize>(): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.maximize.<get-maximize>|<get-maximize>(){}[0]
-        final val objective // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.objective|{}objective[0]
-            final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.objective.<get-objective>|<get-objective>(){}[0]
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val request // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.request|{}request[0]
-            final fun <get-request>(): com.eignex.klause.solver.open/PolynomialTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.request.<get-request>|<get-request>(){}[0]
-
-        final fun component1(): com.eignex.klause.solver.open/PolynomialTheoryRequest // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.component1|component1(){}[0]
-        final fun component2(): com.eignex.klause.solver.source/PolynomialRouteForm // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.component2|component2(){}[0]
-        final fun component3(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.component3|component3(){}[0]
-        final fun component4(): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.component4|component4(){}[0]
-        final fun copy(com.eignex.klause.solver.open/PolynomialTheoryRequest = ..., com.eignex.klause.solver.source/PolynomialRouteForm = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...): com.eignex.klause.solver.source/SourceProblemRoute.Polynomial // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.copy|copy(com.eignex.klause.solver.open.PolynomialTheoryRequest;com.eignex.klause.solver.source.PolynomialRouteForm;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.source/SourceProblemRoute.Polynomial.toString|toString(){}[0]
-    }
-
-    final class UnsupportedOpen : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen|null[0]
-        constructor <init>(com.eignex.klause.solver.plan/UnplaceableColumn?, com.eignex.klause.ir/Problem, com.eignex.klause.solver.plan/PreparedSourcePlan = ...) // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.<init>|<init>(com.eignex.klause.solver.plan.UnplaceableColumn?;com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.PreparedSourcePlan){}[0]
-
-        final val preparedPlan // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.preparedPlan|{}preparedPlan[0]
-            final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-        final val problem // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.problem|{}problem[0]
-            final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.problem.<get-problem>|<get-problem>(){}[0]
-        final val unplaceable // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.unplaceable|{}unplaceable[0]
-            final fun <get-unplaceable>(): com.eignex.klause.solver.plan/UnplaceableColumn? // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.unplaceable.<get-unplaceable>|<get-unplaceable>(){}[0]
-
-        final fun component1(): com.eignex.klause.solver.plan/UnplaceableColumn? // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.component1|component1(){}[0]
-        final fun component2(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.component2|component2(){}[0]
-        final fun component3(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.component3|component3(){}[0]
-        final fun copy(com.eignex.klause.solver.plan/UnplaceableColumn? = ..., com.eignex.klause.ir/Problem = ..., com.eignex.klause.solver.plan/PreparedSourcePlan = ...): com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.copy|copy(com.eignex.klause.solver.plan.UnplaceableColumn?;com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.PreparedSourcePlan){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.source/SourceProblemRoute.UnsupportedOpen.toString|toString(){}[0]
-    }
-
-    final object Refuted : com.eignex.klause.solver.source/SourceProblemRoute { // com.eignex.klause.solver.source/SourceProblemRoute.Refuted|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.source/SourceProblemRoute.Refuted.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.source/SourceProblemRoute.Refuted.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.source/SourceProblemRoute.Refuted.toString|toString(){}[0]
     }
 }
 
@@ -16591,18 +16471,20 @@ final class com.eignex.klause.solver.source/PreparedSourceInvocation { // com.ei
         final fun <get-arithmetic>(): com.eignex.klause.solver.source/SourceArithmetic // com.eignex.klause.solver.source/PreparedSourceInvocation.arithmetic.<get-arithmetic>|<get-arithmetic>(){}[0]
     final val declineDetail // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail|{}declineDetail[0]
         final fun <get-declineDetail>(): kotlin/String? // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail.<get-declineDetail>|<get-declineDetail>(){}[0]
+    final val declineReason // com.eignex.klause.solver.source/PreparedSourceInvocation.declineReason|{}declineReason[0]
+        final fun <get-declineReason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.source/PreparedSourceInvocation.declineReason.<get-declineReason>|<get-declineReason>(){}[0]
     final val deferredMetadata // com.eignex.klause.solver.source/PreparedSourceInvocation.deferredMetadata|{}deferredMetadata[0]
         final fun <get-deferredMetadata>(): kotlin/Any? // com.eignex.klause.solver.source/PreparedSourceInvocation.deferredMetadata.<get-deferredMetadata>|<get-deferredMetadata>(){}[0]
     final val exactObjectiveValue // com.eignex.klause.solver.source/PreparedSourceInvocation.exactObjectiveValue|{}exactObjectiveValue[0]
         final fun <get-exactObjectiveValue>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.util.numbers/BigFraction>? // com.eignex.klause.solver.source/PreparedSourceInvocation.exactObjectiveValue.<get-exactObjectiveValue>|<get-exactObjectiveValue>(){}[0]
     final val operation // com.eignex.klause.solver.source/PreparedSourceInvocation.operation|{}operation[0]
         final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.source/PreparedSourceInvocation.operation.<get-operation>|<get-operation>(){}[0]
-    final val preparedPlan // com.eignex.klause.solver.source/PreparedSourceInvocation.preparedPlan|{}preparedPlan[0]
-        final fun <get-preparedPlan>(): com.eignex.klause.solver.plan/PreparedSourcePlan? // com.eignex.klause.solver.source/PreparedSourceInvocation.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
-    final val route // com.eignex.klause.solver.source/PreparedSourceInvocation.route|{}route[0]
-        final fun <get-route>(): com.eignex.klause.solver.source/SourceProblemRoute // com.eignex.klause.solver.source/PreparedSourceInvocation.route.<get-route>|<get-route>(){}[0]
+    final val routeName // com.eignex.klause.solver.source/PreparedSourceInvocation.routeName|{}routeName[0]
+        final fun <get-routeName>(): kotlin/String // com.eignex.klause.solver.source/PreparedSourceInvocation.routeName.<get-routeName>|<get-routeName>(){}[0]
     final val source // com.eignex.klause.solver.source/PreparedSourceInvocation.source|{}source[0]
         final fun <get-source>(): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.solver.source/PreparedSourceInvocation.source.<get-source>|<get-source>(){}[0]
+    final val theoryPipeline // com.eignex.klause.solver.source/PreparedSourceInvocation.theoryPipeline|{}theoryPipeline[0]
+        final fun <get-theoryPipeline>(): com.eignex.klause.solver.plan/ProblemPipeline? // com.eignex.klause.solver.source/PreparedSourceInvocation.theoryPipeline.<get-theoryPipeline>|<get-theoryPipeline>(){}[0]
 
     final fun finiteShape(): com.eignex.klause.solver.source/FiniteSolveShape // com.eignex.klause.solver.source/PreparedSourceInvocation.finiteShape|finiteShape(){}[0]
 }

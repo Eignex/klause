@@ -27,9 +27,10 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 
@@ -78,7 +79,7 @@ internal object WcnfFormat : ProblemFormat {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(SourceAttachment(doc, settings), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
         )
-        if (invocation.route is SourceProblemRoute.Refuted) {
+        if (invocation.executionKind == SourceExecutionKind.REFUTED) {
             return Ingested(refutedBenchProblem(doc.semantics, settings), LinearObjective(constant = doc.fixedCost))
         }
         val shape = invocation.finiteShape()
@@ -202,7 +203,7 @@ internal object SmtLibFormat : ProblemFormat {
                     prepared.attachment, operation, FiniteEngine.BACKTRACK, objective, maximize,
                     boundCancellation = ExecutionControl { true },
                 ))
-                check(invocation.route is SourceProblemRoute.Finite) {
+                check(invocation.executionKind == SourceExecutionKind.FINITE) {
                     "${file.name}: in-process benchmarks require finite source bounds; use the CLI for open models"
                 }
                 invocation.finiteShape().problem.bake()
