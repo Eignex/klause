@@ -2,7 +2,6 @@ package com.eignex.klause.cli.config
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.cliLogger
-import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.platformDebugStats
 import com.eignex.klause.cli.stats.CliDebugStats
 import com.eignex.klause.cli.stats.CliRoutingStats
@@ -51,7 +50,6 @@ internal class RunContext(
     val options: CliOptions = CliOptions(),
     val config: KlauseConfig = KlauseConfig.DEFAULT,
     val clock: RunClock = RunClock(),
-    val deadlineAtMs: Long? = options.timeLimitMs?.let { clock.startedAtMs + it },
     deadline: Cancellation? = null,
     private val presolveTimeCancellationOverride: ExecutionControl? = null,
     diagnostic: (String) -> Unit = ::printErrorLine,
@@ -85,8 +83,11 @@ internal class RunContext(
     var frontendRouting: CliRoutingStats? = null
 
     val invocationDeadline: Cancellation = deadline
-        ?: deadlineAtMs?.let { Cancellation.after((it - nowMillis()).coerceAtLeast(0L).milliseconds) }
+        ?: options.timeLimitMs?.let(clock::deadline)
         ?: Cancellation.Never
+
+    // Asks the deadline itself, which the stop of a reproducible run does not expose.
+    val timeLimitPassed: Boolean get() = options.timeLimitMs != null && invocationDeadline.isCancelled()
 
     val invocationStop: ExecutionControl = run {
         val raw = object : ExecutionControl() {

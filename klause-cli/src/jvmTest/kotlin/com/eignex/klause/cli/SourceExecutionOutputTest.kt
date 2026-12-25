@@ -31,9 +31,10 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.TestTimeSource
 
 class SourceExecutionOutputTest {
-    private val clock = RunClock { 0L }
+    private val clock = RunClock(TestTimeSource())
     private val value = SourceValue.Rational(BigFraction.ONE)
     private val unbounded = SourceAnswer.Unbounded(
         OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf())), value,

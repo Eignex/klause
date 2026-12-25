@@ -60,9 +60,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 
 class CliModePublicationTest {
-    private val clock = RunClock { 0L }
+    private val clock = RunClock(TestTimeSource())
 
     private val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
 

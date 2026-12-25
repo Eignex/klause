@@ -304,7 +304,6 @@ internal object SmtLibMode : CliMode {
             return RunContext(
                 options = queryOptions,
                 config = base.config,
-                deadlineAtMs = base.deadlineAtMs,
                 deadline = base.invocationDeadline,
                 diagnostic = base.diagnostic,
                 commentPrefix = base.commentPrefix,

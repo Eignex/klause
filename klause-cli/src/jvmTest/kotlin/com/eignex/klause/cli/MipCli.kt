@@ -1,6 +1,7 @@
 package com.eignex.klause.cli
 
 import java.io.File
+import java.io.InputStream
 import kotlin.test.assertEquals
 
 // A file that holds `text` until the JVM exits.
@@ -69,3 +70,24 @@ internal fun lpSource(
 
 internal fun reportedObjective(output: String): Double =
     output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+
+// Runs [block] with [text] on standard input and calls [onRead] when the input is first read.
+internal fun <T> withStdin(text: String, onRead: () -> Unit, block: () -> T): T {
+    val previous = System.`in`
+    val bytes = text.byteInputStream()
+    var unread = true
+    System.setIn(object : InputStream() {
+        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xff }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (unread) onRead()
+            unread = false
+            return bytes.read(b, off, len)
+        }
+    })
+    return try {
+        block()
+    } finally {
+        System.setIn(previous)
+    }
+}

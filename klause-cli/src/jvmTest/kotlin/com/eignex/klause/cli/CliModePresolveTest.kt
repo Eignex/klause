@@ -275,8 +275,7 @@ class CliModePresolveTest {
     @Test
     fun `required routing admission should retain the containing deadline`() {
         val context = RunContext(
-            CliOptions(engineParams = listOf("open-bound-proof=false")),
-            deadlineAtMs = nowMillis() - 1L,
+            CliOptions(engineParams = listOf("open-bound-proof=false"), timeLimitMs = 0L),
         )
 
         val stop = context.routingPreparationCancellation().control

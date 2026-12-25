@@ -1,13 +1,18 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.cli.nowMillis
+import com.eignex.klause.util.Cancellation
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
-// Times a run from the moment its time limit counts from. A run that stops before its source is read spent all of its
-// time parsing.
-internal class RunClock private constructor(private val now: () -> Long, val startedAtMs: Long) {
-    constructor(now: () -> Long = ::nowMillis) : this(now, now())
+// Times a run from the mark that its time limit counts from. A run that stops before its source is read spent all of
+// its time parsing.
+internal class RunClock private constructor(private val started: ComparableTimeMark) {
+    constructor(source: TimeSource.WithComparableMarks = TimeSource.Monotonic) : this(source.markNow())
 
     private var parseMs: Long? = null
+
+    fun deadline(limitMs: Long): Cancellation = Cancellation.until(started + limitMs.milliseconds)
 
     fun sourcePending() {
         parseMs = null
@@ -23,9 +28,9 @@ internal class RunClock private constructor(private val now: () -> Long, val sta
     }
 
     // The clock of what follows, from the very moment that [times] ended.
-    fun next(times: RunTimes): RunClock = RunClock(now, startedAtMs + times.totalMs)
+    fun next(times: RunTimes): RunClock = RunClock(started + times.totalMs.milliseconds)
 
-    private fun elapsedMs(): Long = now() - startedAtMs
+    private fun elapsedMs(): Long = started.elapsedNow().inWholeMilliseconds
 }
 
 // Whole milliseconds, so that the printed parse and solve times add up to the printed total.

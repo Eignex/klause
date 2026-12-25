@@ -8,13 +8,17 @@ import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
-// One small satisfiable source of each input format, by file extension.
+// One small satisfiable source of each format, by file extension. A test reads them from standard input to move time
+// while it does. NL is binary and refuses that, and SmtLibSessionCliTest covers the sessions of SMT-LIB.
 internal val formatSources: Map<String, String> = mapOf(
     "cnf" to "p cnf 1 1\n1 0\n",
     "opb" to "+1 x1 +1 x2 >= 1 ;\n",
@@ -22,7 +26,6 @@ internal val formatSources: Map<String, String> = mapOf(
     "fzn" to "var 1..3: x :: output_var; constraint int_le(2, x); solve minimize x;",
     "xml" to """<instance type="CSP"><variables><var id="a"> 1..3 </var><var id="b"> 1..3 </var></variables>
         <constraints><allDifferent> a b </allDifferent></constraints></instance>""",
-    "smt2" to "(declare-const x Int) (assert (<= 2 x 5)) (check-sat)",
     "mps" to """
         ROWS
          N COST
@@ -40,43 +43,22 @@ internal val formatSources: Map<String, String> = mapOf(
          c: x >= 2
         End
     """.trimIndent(),
-    "nl" to """
-        g3 1 1 0
-         1 1 0 0 0
-         0 0
-         0 0
-         0 0 0
-         0 0 0 1
-         0 0 0 0 0
-         1 0
-         0 0
-         0 0 0 0 0
-        C0
-        n0
-        r
-        1 4
-        b
-        0 0 10
-        k0
-        J0 1
-        0 1
-    """.trimIndent() + "\n",
 )
 
 @RunWith(Parameterized::class)
 class RunTimeLimitTest(private val extension: String) {
     companion object {
-        // An SMT-LIB script runs its commands in a session, which SmtLibSessionCliTest covers.
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun extensions(): List<String> = (formatSources.keys - "smt2").toList()
+        fun extensions(): List<String> = formatSources.keys.toList()
     }
 
     @Test
-    fun `a time limit that ran out before the source was read should end the run as unknown by timeout`() {
-        // The clock of the process starts at zero, so this run began before it and its limit has passed.
+    fun `a time limit that passes while the source is read should end the run as unknown by timeout`() {
+        val time = TestTimeSource()
         val context = RunContext(
-            CliOptions(engine = "cp", parallel = 1, timeLimitMs = 10L), clock = RunClock { -1_000L },
+            CliOptions(engine = "cp", parallel = 1, timeLimitMs = 10L), clock = RunClock(time),
+            presolveTimeCancellationOverride = ExecutionControl.Never,
         )
         var points = 0
         val output = object : RecordingOutput(SmtLibOutput()) {
@@ -84,9 +66,11 @@ class RunTimeLimitTest(private val extension: String) {
                 points++
             }
         }
-        val source = sourceFile(".$extension", formatSources.getValue(extension))
+        val session = MODES.first { extension in it.extensions }.newSession()
 
-        val solvable = MODES.first { extension in it.extensions }.newSession().load(source.absolutePath, context)
+        val solvable = withStdin(formatSources.getValue(extension), onRead = { time += 20.milliseconds }) {
+            session.load("-", context)
+        }
         SolveCore.solve(solvable, context, output)
 
         assertEquals(Verdict.UNKNOWN, output.verdict)

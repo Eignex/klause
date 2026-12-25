@@ -3,7 +3,6 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.util.Cancellation
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -50,7 +49,7 @@ internal class PolledRun(statistics: Boolean) {
         private set
     private val context = RunContext(
         CliOptions(engine = "cp", parallel = 1, statistics = statistics),
-        clock = RunClock { polls.get().also { lastReading = it } },
+        clock = readingClock { polls.get().also { lastReading = it } },
         deadline = Cancellation {
             polls.incrementAndGet()
             false
