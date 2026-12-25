@@ -10,7 +10,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
@@ -70,7 +69,7 @@ internal data class LocalSearchWorkerConfig(
         if (projection != null && projection.matchesDomains(solver.engine.model.domains)) {
             solver.engine.projection = projection
         }
-        val params = searchParams(site, site.pools).copy(objectiveGuidance = recipe.objectiveGuidance)
+        val params = searchParams(site, site.pools)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
             occurrences,
@@ -126,7 +125,6 @@ internal data class LocalSearchWorkerConfig(
             problem.numBoolVars <= WCNF_SWEEP_MAX_BOOLS && problem.numIntVars == 0 && problem.numRealVars == 0 &&
                 problem.semantics.effective.format == SourceFormat.WCNF &&
                 objective != null && recipe.perMoveInvariants &&
-                recipe.objectiveGuidance == ObjectiveGuidance.Functional &&
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
         val completion = if (problem.numRealVars > 0) {
@@ -156,8 +154,7 @@ internal data class LocalSearchWorkerConfig(
                 sharedProjection?.withObjectiveBound(problem, engine.model)?.let { engine.projection = it }
             }
         }.session()
-        val params = searchParams(site, matchedPools)
-            .copy(lsObjective = lsObjective, objectiveGuidance = recipe.objectiveGuidance)
+        val params = searchParams(site, matchedPools).copy(lsObjective = lsObjective)
         return localSearchWorker(workerLabel, site.armId, session, params, objective)
             .alsoClose(completion)
             .bindEvidence(evidenceModel)
