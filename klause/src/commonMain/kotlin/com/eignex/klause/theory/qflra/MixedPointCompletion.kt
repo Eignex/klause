@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -8,6 +7,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.round
 
 internal fun completeMixedPoint(
@@ -25,29 +25,29 @@ internal fun completeMixedPoint(
         onStage?.invoke(stage)
         return null
     }
-    if (realColumns !in 0..MAX_REPAIR_COLUMNS || integerColumns !in 1..MAX_RECOVERY_INTEGER_COLUMNS ||
-        rows.size > MAX_RECOVERY_ROWS
-    ) {
+    if (realColumns < 0 || integerColumns < 1 || realColumns.toLong() + integerColumns > primal.size.toLong()) {
         return declined("RECOVERY_INPUT")
     }
     if (stop()) return declined("RECOVERY_STOPPED")
     val columns = realColumns + integerColumns
-    if (columns > MAX_RECOVERY_INTEGER_COLUMNS || primal.size < columns) return declined("RECOVERY_INPUT")
     // Rounded coordinates are trial values; they can authorize only a fully checked witness.
-    val integers = ArrayList<BigFraction>(integerColumns)
+    val integers = ArrayList<BigFraction>()
     for (integer in 0 until integerColumns) {
         if (stop.stoppedAfter()) return declined("RECOVERY_STOPPED")
         integers += BigFraction.ofDouble(round(primal[realColumns + integer]))
             ?: return declined("RECOVERY_INTEGER_INPUT")
     }
-    val rowWork = rows.sumOf { it.columns.size.toLong() + 1L }
-    for (row in rows) {
-        if (stop.stoppedAfter(row.columns.size.toLong() + 1L)) return declined("RECOVERY_STOPPED")
-        if (row.columns.any { it !in 0 until columns } ||
-            !row.coefficients.admittedSourcePoint() || !listOf(row.rhs).admittedSourcePoint()
-        ) return declined("RECOVERY_SOURCE_INPUT")
-    }
     val arithmetic = MixedPointArithmetic(stop)
+    var rowWork = 0L
+    for (row in rows) {
+        val stepWork = row.columns.size.toLong() + 1L
+        rowWork = saturatedAdd(rowWork, stepWork)
+        if (stop.stoppedAfter(stepWork)) return declined("RECOVERY_STOPPED")
+        if (row.columns.any { it !in 0 until columns }) return declined("RECOVERY_SOURCE_INPUT")
+        if (!row.coefficients.all(arithmetic::admitted) || !arithmetic.admitted(row.rhs)) {
+            return declined("RECOVERY_STOPPED")
+        }
+    }
     if (realColumns == 0) {
         if (stop.stoppedAfter(rowWork)) return declined("RECOVERY_STOPPED")
         return if (arithmetic.satisfies(integers, rows) && !stop()) {
@@ -59,7 +59,7 @@ internal fun completeMixedPoint(
     }
     var realGuess: List<BigFraction>? = null
     for (reconstruct in listOf(false, true)) {
-        val reals = ArrayList<BigFraction>(realColumns)
+        val reals = ArrayList<BigFraction>()
         for (real in 0 until realColumns) {
             if (stop.stoppedAfter()) return declined("RECOVERY_STOPPED")
             val value = if (reconstruct) {
@@ -139,6 +139,7 @@ internal fun completeMixedPoint(
         if (refuted) return declined("RECOVERY_INTEGERS_REFUTED")
     }
     val reals = if (residual.isEmpty()) {
+        if (stop.stoppedAfter(realColumns.toLong())) return declined("RECOVERY_STOPPED")
         List(realColumns) { BigFraction.ZERO }
     } else {
         realCompletion?.invoke(realColumns, residual, stop) ?: return declined("RECOVERY_LP_NO_POINT")

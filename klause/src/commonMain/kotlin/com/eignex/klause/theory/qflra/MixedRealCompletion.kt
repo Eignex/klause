@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -16,15 +15,16 @@ internal fun completeMixedRealComponents(
     stop: ExecutionControl,
     onStage: ((String) -> Unit)? = null,
 ): List<BigFraction>? {
-    if (columns !in 1..MAX_REPAIR_COLUMNS || rows.size > MAX_RECOVERY_ROWS) return null
+    if (columns < 1) return null
     if (stop.stoppedAfter(4L * columns)) return null
+    val arithmetic = MixedPointArithmetic(stop)
     val groups = IntDisjointSet(columns)
     val sizes = IntArray(columns) { 1 }
     val depth = Int.SIZE_BITS - columns.countLeadingZeroBits()
     for (row in rows) {
         stop.charge(8L * (row.columns.size + 1L) * depth)
         if (stop() || row.columns.any { it !in 0 until columns }) return null
-        if (!row.coefficients.admittedSourcePoint() || !listOf(row.rhs).admittedSourcePoint()) return null
+        if (!row.coefficients.all(arithmetic::admitted) || !arithmetic.admitted(row.rhs)) return null
         val first = row.columns.firstOrNull()
         if (first == null) {
             if (if (row.strict) BigFraction.ZERO >= row.rhs else BigFraction.ZERO > row.rhs) return null

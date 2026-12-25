@@ -75,7 +75,7 @@ internal class TranscendentalTheoryService(
     private val source: TranscendentalProblem,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val maximumWork: Long? = null,
-    maximumBits: Int = 65536,
+    maximumBits: Int? = null,
     private val polynomialLimits: PolynomialLimits = PolynomialLimits(),
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,

@@ -177,7 +177,7 @@ internal class LiveQfLraSystem(
         val point = witness.primal.take(pointColumns)
         val state = lp.state
         pendingPointProof = if (state != null && witness.primal.size == pointColumns &&
-            witness.certifiesBounds(state, MAX_POINT_BITS)
+            witness.certifiesBounds(state, Int.MAX_VALUE)
         ) PendingPointProof(point, state) else null
         return point
     }

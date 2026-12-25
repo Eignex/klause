@@ -36,11 +36,13 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
+import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -530,5 +532,68 @@ class RealLeafOptimizationTest {
         }
 
         assertTrue(results.none { it is MinimizeResult.Infeasible }, "$results")
+    }
+
+    @Test
+    fun `exact cell continuation should not stop on a fixed allocation cap`() {
+        val columns = 2_950
+        val source = Problem(
+            0, 0, emptyArray(), emptyArray(),
+            numRealVars = columns,
+            realLower = DoubleArray(columns),
+            realUpper = DoubleArray(columns) { 1.0 },
+        )
+        var exactCellEntered = false
+        var pollsAfterFast = 0
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            if (request.model.n == 0 || request.model.costD(0) == 0.0) return@persistentEngineFactory delegate
+            object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult {
+                    exactCellEntered = true
+                    val sourceModel = checkNotNull(request.model.exactState).model
+                    val headings = IntArray(sourceModel.m) { sourceModel.n + it }
+                    val statuses = Array(sourceModel.numVars) { VarStatus.BASIC }
+                    return FloatLpResult(
+                        Basis(headings, statuses),
+                        Double.NaN,
+                        DoubleArray(sourceModel.m),
+                        DoubleArray(sourceModel.n),
+                        exactState = request.model.exactState,
+                    )
+                }
+
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+            }
+        }
+        val context = LpSolveContext(engineFactory = factory)
+        val stop = ExecutionControl {
+            exactCellEntered && ++pollsAfterFast >= 2 * columns + 4
+        }
+        val objective = List(columns) { if (it == 0) BigFraction.ONE else BigFraction.ZERO }
+
+        val step = AbsRealCompletion(source).optimize(leaf, objective, context).use { it.advance(stop) }
+
+        val undecided =
+            assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
+        assertEquals(RealOptimizationStop.CANCELLED, undecided.stop)
+    }
+
+    @Test
+    fun `explicit caller continuation allocation limit should still stop cell capture`() {
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val context = LpSolveContext(exactContinuationLimits = ExactContinuationLimits(maxAllocation = 64L))
+
+        val step = AbsRealCompletion(source).optimize(leaf, costs(1), context).use {
+            it.advance(ExecutionControl.Never)
+        }
+
+        val undecided =
+            assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
+        assertEquals(RealOptimizationStop.ALLOCATION, undecided.stop)
     }
 }

@@ -5,19 +5,15 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 
 // Every tuning constant of the shared theory layer, in one place so that each can be read against the others.
 
-// Allocation allowed to the refinement and to the exact continuation of one real cell. Exceeding it in refinement
-// falls back to exact simplex; exceeding it in continuation or cell capture ends real-leaf optimization as Undecided.
-internal const val CELL_EXACT_ALLOCATION: Long = 256L * 1024L * 1024L
-
-// Limits of the refinement and of the exact continuation of one real cell; exceeding refinement rounds falls back to
-// exact simplex.
+// Limits of the refinement and of the exact continuation of one real cell; caller work funding and cancellation bound
+// both, while exceeding refinement rounds falls back to exact simplex.
 internal val CELL_REFINEMENT: LpRefinementLimits = LpRefinementLimits(
     maxRounds = 64,
     maxCoordinates = Int.MAX_VALUE,
     maxEntries = Int.MAX_VALUE,
     maxBits = Int.MAX_VALUE,
     maxWork = Long.MAX_VALUE,
-    maxAllocation = CELL_EXACT_ALLOCATION,
+    maxAllocation = Long.MAX_VALUE,
     maxPivots = Int.MAX_VALUE,
     maxBasisDimension = Int.MAX_VALUE,
     maxBasisFill = Int.MAX_VALUE,
@@ -28,7 +24,7 @@ internal val CELL_CONTINUATION: ExactContinuationLimits = ExactContinuationLimit
     maxCells = Int.MAX_VALUE,
     maxBits = Int.MAX_VALUE,
     maxWork = Long.MAX_VALUE,
-    maxAllocation = CELL_EXACT_ALLOCATION,
+    maxAllocation = Long.MAX_VALUE,
     maxImportPivots = Int.MAX_VALUE,
     maxPivots = Int.MAX_VALUE,
 )

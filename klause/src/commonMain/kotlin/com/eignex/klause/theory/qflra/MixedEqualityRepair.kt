@@ -13,13 +13,13 @@ internal fun prepareMixedEqualityRepair(
     onStage: ((String) -> Unit)? = null,
     onFalse: ((FalseRowCombination) -> Unit)? = null,
 ): MixedEqualityRepair? {
-    if (columns !in 1..MAX_REPAIR_COLUMNS) {
+    if (columns < 1) {
         onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
         return null
     }
     if (stop()) return null
     val work = MixedPointArithmetic(stop)
-    val equalities = collectPairedEqualities(columns, rows, work, stop, onStage) ?: return null
+    val equalities = collectPairedEqualities(columns, rows, work, stop) ?: return null
     if (equalities.isEmpty()) {
         onStage?.invoke("RECOVERY_EQUALITY_NO_PAIRS")
         return null
@@ -28,7 +28,7 @@ internal fun prepareMixedEqualityRepair(
     if (stop.stoppedAfter(3L * columns + equalities.size.toLong() * sortLogWeight(equalities.size) + 1L)) return null
     equalities.sortBy { it.key.terms.size }
     val elimination = EqualityElimination(columns, work, stop)
-    val eliminator = SparseEqualityEliminator(elimination, work, SparseEliminationBudget(stop, onStage), stop, onStage)
+    val eliminator = SparseEqualityEliminator(elimination, work, stop, onStage)
     for (equality in equalities) {
         when (eliminator.eliminate(equality)) {
             EliminationOutcome.PIVOT, EliminationOutcome.REDUNDANT -> Unit
@@ -51,19 +51,11 @@ private fun collectPairedEqualities(
     rows: List<ExactRationalInequality>,
     work: MixedPointArithmetic,
     stop: ExecutionControl,
-    onStage: ((String) -> Unit)?,
 ): ArrayList<PairedEquality>? {
     val directions = HashMap<MixedEqualityKey, PairedEquality>()
     val equalities = ArrayList<PairedEquality>()
-    var entries = 0L
     for ((index, row) in rows.withIndex()) {
-        stop.charge(4L * row.columns.size + 3L)
-        entries += row.columns.size + 1L
-        if (entries > MAX_REPAIR_ENTRIES) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return null
-        }
-        if (stop()) return null
+        if (stop.stoppedAfter(4L * row.columns.size + 3L)) return null
         if (row.columns.any { it !in 0 until columns }) return null
         if (!row.coefficients.all(work::admitted) || !work.admitted(row.rhs)) return null
         if (row.strict) continue
@@ -107,12 +99,12 @@ internal class MixedEqualityRepair(
         realCompletion: ((Int, List<ExactRationalInequality>, ExecutionControl) -> List<BigFraction>?)?,
     ): List<BigFraction>? {
         val residual = ArrayList<ExactRationalInequality>()
-        val budget = SparseEliminationBudget(stop, onStage)
         val heap = IntMinHeap()
         for ((index, row) in rows.withIndex()) {
-            if (!reduceRow(index, row, residual, budget, heap)) return null
+            if (!reduceRow(index, row, residual, heap)) return null
         }
         val free = if (residual.isEmpty()) {
+            if (stop.stoppedAfter(elimination.columns.toLong())) return null
             List(elimination.columns) { BigFraction.ZERO }
         } else {
             realCompletion?.invoke(elimination.columns, residual, stop) ?: return null
@@ -126,7 +118,6 @@ internal class MixedEqualityRepair(
         source: Int,
         row: ExactRationalInequality,
         residual: ArrayList<ExactRationalInequality>,
-        budget: SparseEliminationBudget,
         heap: IntMinHeap,
     ): Boolean {
         if (stop.stoppedAfter(3L * row.columns.size + 1L)) return false
@@ -149,7 +140,7 @@ internal class MixedEqualityRepair(
             val coefficient = coefficients.remove(pivot) ?: continue
             if (coefficient.isZero) continue
             val equation = elimination.equation(pivot) ?: continue
-            if (!budget.chargeElimination(equation.columns.size + 1L)) return false
+            if (stop.stoppedAfter(equation.columns.size + 1L)) return false
             val scale = work.quotient(coefficient, equation.coefficients.first()) ?: return false
             steps.add(pivot, scale)
             bound = work.subtractProduct(bound, scale, equation.rhs) ?: return false
@@ -162,7 +153,7 @@ internal class MixedEqualityRepair(
                     coefficients.remove(column)
                 } else if (coefficients.put(column, value) == null) {
                     if (elimination.hasPivot(column)) heap.push(column)
-                    if (!budget.admitsFill(coefficients.size + 1L)) return false
+                    if (stop.stoppedAfter()) return false
                 }
             }
         }
@@ -174,8 +165,9 @@ internal class MixedEqualityRepair(
             }
             return true
         }
-        if (!budget.commitEntries(coefficients.size + 1L)) return false
-        if (stop.stoppedAfter(coefficients.size.toLong() * sortLogWeight(coefficients.size) + 1L)) return false
+        if (stop.stoppedAfter((coefficients.size.toLong() + 1L) * (sortLogWeight(coefficients.size) + 1L))) {
+            return false
+        }
         residual += exactRow(coefficients, bound, row.strict)
         return true
     }
