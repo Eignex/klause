@@ -38,7 +38,7 @@ class SmtCheckTimesTest(private val case: String) {
 
         val times = printedTimes(run.output(scripts.getValue(case)))
 
-        assertEquals(run.lastReading, times.filter { it.first == "totalTime" }.sumOf { it.second })
+        assertEquals(run.lastReading, times.sumOf { it.totalMs })
     }
 }
 

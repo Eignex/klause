@@ -4,6 +4,7 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.stats.RunClock
+import com.eignex.klause.cli.stats.RunTimes
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,9 +28,8 @@ class SmtLibSessionCliTest {
 
         val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
 
-        val first = listOf("solveTime" to 5L, "parseTime" to 10L, "totalTime" to 15L)
-        val second = listOf("solveTime" to 19L, "parseTime" to 6L, "totalTime" to 25L)
-        assertEquals(first + second, printedTimes(text))
+        val expected = listOf(RunTimes(parseMs = 10L, totalMs = 15L), RunTimes(parseMs = 6L, totalMs = 25L))
+        assertEquals(expected, printedTimes(text))
     }
 
     @Test
@@ -47,7 +47,7 @@ class SmtLibSessionCliTest {
         }
 
         assertEquals("unknown", text.lines().first())
-        assertEquals(listOf("solveTime" to 0L, "parseTime" to 25L, "totalTime" to 25L), printedTimes(text))
+        assertEquals(listOf(RunTimes(parseMs = 25L, totalMs = 25L)), printedTimes(text))
     }
 
     @Test
@@ -61,7 +61,7 @@ class SmtLibSessionCliTest {
             ),
         )
 
-        val total = times.single { it.first == "totalTime" }.second
+        val total = times.single().totalMs
         assertTrue(total in 1L..<run.lastReading, "total $total of ${run.lastReading}")
     }
 
@@ -74,7 +74,7 @@ class SmtLibSessionCliTest {
 
         val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
 
-        assertEquals(listOf("solveTime" to 5L, "parseTime" to 10L, "totalTime" to 15L), printedTimes(text))
+        assertEquals(listOf(RunTimes(parseMs = 10L, totalMs = 15L)), printedTimes(text))
     }
 
     @Test
@@ -88,7 +88,7 @@ class SmtLibSessionCliTest {
 
         val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
 
-        assertEquals(listOf("solveTime" to 40L, "parseTime" to 10L, "totalTime" to 50L), printedTimes(text))
+        assertEquals(listOf(RunTimes(parseMs = 10L, totalMs = 50L)), printedTimes(text))
     }
 
     @Test

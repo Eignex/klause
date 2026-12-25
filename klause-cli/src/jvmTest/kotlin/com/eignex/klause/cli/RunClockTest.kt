@@ -4,7 +4,10 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MODES
+import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.stats.RunClock
+import com.eignex.klause.cli.stats.RunTimes
+import com.eignex.klause.stats.SolveStats
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -31,15 +34,19 @@ class RunClockTest(private val extension: String) {
         )
         val session = MODES.first { extension in it.extensions }.newSession()
 
-        val text = captureStdout {
-            val solvable = withStdin(formatSources.getValue(extension), onRead = { time += 30.milliseconds }) {
-                session.load("-", context)
+        val reported = mutableListOf<RunTimes>()
+        val output = object : RecordingOutput(SmtLibOutput()) {
+            override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
+                reported += times
             }
-            time += 12.milliseconds
-            SolveCore.solve(solvable, context, session.output(context))
         }
+        val solvable = withStdin(formatSources.getValue(extension), onRead = { time += 30.milliseconds }) {
+            session.load("-", context)
+        }
+        time += 12.milliseconds
+        SolveCore.solve(solvable, context, output)
 
-        assertEquals(listOf("solveTime" to 12L, "parseTime" to 30L, "totalTime" to 42L), printedTimes(text))
+        assertEquals(listOf(RunTimes(parseMs = 30L, totalMs = 42L)), reported)
     }
 }
 
@@ -63,7 +70,13 @@ internal fun scriptedClock(vararg readings: Long): RunClock {
     return readingClock { readings[minOf(next++, readings.lastIndex)] }
 }
 
-// The printed time statistics in milliseconds, in their printed order.
-internal fun printedTimes(text: String): List<Pair<String, Long>> =
-    Regex("(solveTime|parseTime|totalTime)[= ]([0-9.]+)").findAll(text)
-        .map { it.groupValues[1] to (it.groupValues[2].toBigDecimal() * 1000.toBigDecimal()).toLong() }.toList()
+// The times printed for each answer, in the order of the answers. No other test knows how they are printed.
+internal fun printedTimes(text: String): List<RunTimes> {
+    val printed = Regex("(solve|parse|total)Time[= ]([0-9.]+)").findAll(text)
+        .map { it.groupValues[1] to (it.groupValues[2].toBigDecimal() * 1000.toBigDecimal()).toLong() }
+    return printed.chunked(3) { it.toMap() }.map { ms ->
+        val times = RunTimes(ms.getValue("parse"), ms.getValue("total"))
+        assertEquals(times.solveMs, ms.getValue("solve"), "parse and solve should add up to the total")
+        times
+    }.toList()
+}
