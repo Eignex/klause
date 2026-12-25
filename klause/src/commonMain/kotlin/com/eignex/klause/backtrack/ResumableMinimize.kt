@@ -1190,9 +1190,10 @@ internal class ResumableMinimize(
                 if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
                     val remaining = runDeadline()?.let {
                         (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
-                    } ?: params.solveBudgetMillis ?: 10_000L
+                    } ?: params.solveBudgetMillis ?: CLAUSE_PRIMAL_UNSTATED_MILLIS
                     clausePrimal = MonotoneClausePrimal.create(
-                        solver, objective, params, runEndToken(), minOf(remaining / 2L, 5_000L).coerceAtLeast(0L),
+                        solver, objective, params, runEndToken(),
+                        minOf(remaining / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L),
                     )?.also { resources.own(it) }
                     if (clausePrimal != null) sink.search.clausalPrimalStarts++
                 }
@@ -1204,7 +1205,7 @@ internal class ResumableMinimize(
                     } else {
                         slice.deadline?.let {
                             (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-                        } ?: 5_000L
+                        } ?: CLAUSE_PRIMAL_CALL_MILLIS
                     }
                     clausePrimalCandidate = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
                     sink.search.clausalPrimalTrials = primal.trials

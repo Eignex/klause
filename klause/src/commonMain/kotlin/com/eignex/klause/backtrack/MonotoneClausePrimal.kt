@@ -83,7 +83,7 @@ internal class MonotoneClausePrimal private constructor(
     val isDone: Boolean
         get() = closed || (polishing == null && (index == variables.size || phaseToken()))
 
-    fun advance(sliceMillis: Long = 2_500L, sliceNodes: Long = -1L): Sample? {
+    fun advance(sliceMillis: Long = CLAUSE_PRIMAL_DEFAULT_CALL_MILLIS, sliceNodes: Long = -1L): Sample? {
         val start = TimeSource.Monotonic.markNow()
         activeStart = start
         try {
@@ -361,7 +361,8 @@ internal class MonotoneClausePrimal private constructor(
         val starts = checkNotNull(occurrenceStarts)
         val clauseIndices = checkNotNull(occurrenceClauses)
         val values = candidate.bools
-        val budget = if (lifetime.workScheduled()) lifetime else lifetime or ExecutionControl.after(100.milliseconds)
+        val budget = if (lifetime.workScheduled()) lifetime
+        else lifetime or ExecutionControl.after(CLAUSE_PRIMAL_POLISHING_BUDGET)
         while (polishingIndex < polishingVariables.size) {
             if (budget()) return null
             val pureVariable = polishingIndex < polishingPureCount
@@ -421,7 +422,7 @@ internal class MonotoneClausePrimal private constructor(
             objective: LinearObjective,
             params: BacktrackParams,
             lifetime: ExecutionControl,
-            activeBudgetMillis: Long = 5_000L,
+            activeBudgetMillis: Long = CLAUSE_PRIMAL_ACTIVE_MILLIS,
         ): MonotoneClausePrimal? {
             val start = TimeSource.Monotonic.markNow()
             val problem = solver.problem
@@ -430,7 +431,7 @@ internal class MonotoneClausePrimal private constructor(
             ) return null
             val costVariables = ArrayList<Int>()
             for ((variable, weight) in objective.boolWeightValues.withIndex()) {
-                if (weight < 0L || (weight > 0L && costVariables.size == 64)) return null
+                if (weight < 0L || (weight > 0L && costVariables.size == CLAUSE_PRIMAL_MAX_COST_VARIABLES)) return null
                 if (weight > 0L) costVariables.add(variable)
             }
             if (costVariables.isEmpty()) return null
