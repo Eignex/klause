@@ -35,58 +35,26 @@ import kotlin.random.Random
 // nodeBudget must be passed explicitly because this arm builds its repair BacktrackParams itself; without it
 // the bootstrap and repair searches neither count against the node cap nor stop at it. Each outer iteration
 // also charges its flip allowance as LS moves, so a run whose repairs never search still stops at the cap.
-internal class AlnsWorkerConfig private constructor(
-    val profile: AlnsProfile,
-    val nodeBudget: NodeBudget?,
-    private val numericalCompletion: Boolean,
-    private val toleranceCheck: ((Sample) -> Boolean)?,
-    private val workScheduled: Boolean = false,
+internal data class AlnsWorkerConfig(
+    val profile: AlnsProfile = AlnsProfile.Default,
+    val nodeBudget: NodeBudget? = null,
+    private val numericalCompletion: Boolean = false,
+    private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val numericalLp: Boolean = false,
-) :
-    WorkerConfig {
-    constructor(
-        profile: AlnsProfile = AlnsProfile.Default,
-        nodeBudget: NodeBudget? = null,
-        numericalCompletion: Boolean = false,
-    ) : this(profile, nodeBudget, numericalCompletion, null)
+) : WorkerConfig {
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, numericalCompletion, check,
-            workScheduled, connectedRepairLp, numericalLp,
-        )
+    fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig = copy(toleranceCheck = check)
 
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
-        AlnsWorkerConfig(
-            profile, budget, numericalCompletion, toleranceCheck,
-            workScheduled, connectedRepairLp, numericalLp,
-        )
+    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
-    fun withNumericalCompletion(): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, true, toleranceCheck,
-            workScheduled, connectedRepairLp, numericalLp,
-        )
+    fun withNumericalCompletion(): AlnsWorkerConfig = copy(numericalCompletion = true)
 
-    override fun withNumericalLp(): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, connectedRepairLp, true,
-        )
+    override fun withNumericalLp(): AlnsWorkerConfig = copy(numericalLp = true)
 
-    fun withWorkScheduling(): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, numericalCompletion, toleranceCheck,
-            true, connectedRepairLp, numericalLp,
-        )
-
-    fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled,
-            LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) }, numericalLp,
-        )
+    fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig = copy(
+        connectedRepairLp = LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) },
+    )
 
     override val label: String get() = "alns-${profile.label}"
     private val workerLabel: String get() = "alns/${profile.label}"
