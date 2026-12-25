@@ -313,7 +313,7 @@ internal class ResumableMinimize(
 
     private val realLeaf = RealLeafCompletion(
         problem, objective, params.lpPlan.componentSplit,
-        LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L),
+        LpPricingOptions(params.randomSeed ?: 0L),
         solver.lpSolveContext, sink.lp, resources, slice, pausable,
         sliceExpired = ::sliceExpired,
         runEndToken = ::runEndToken,

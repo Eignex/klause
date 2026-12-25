@@ -3,7 +3,6 @@ package com.eignex.klause.solver.execution
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -18,8 +17,6 @@ class SourceExecutionPolicy(
     portfolioLpCeiling: LpConfig? = null,
     /** Application default recipe count for portfolio routes; explicit arm settings take precedence. */
     val portfolioArms: Int? = null,
-    /** Requested zero-objective LP pricing, absent when the application uses the library default. */
-    val zeroObjectivePricing: LpZeroObjectivePricing? = null,
     /** Whether the caller explicitly selected a presolve emphasis override. */
     val explicitPresolve: Boolean = false,
 ) {
@@ -63,9 +60,6 @@ class SourceExecutionPolicy(
         if (!finite) {
             if (lpCeiling != null || (engine != FiniteEngine.FIXED && portfolioLpCeiling != null)) {
                 pipelineConfigError("--lp requires finite source execution; selected ${kind.name.lowercase()}")
-            }
-            if (zeroObjectivePricing != null) {
-                pipelineConfigError("--lp-pricing requires finite source execution; selected ${kind.name.lowercase()}")
             }
             if (engine != FiniteEngine.FIXED && portfolioArms != null) {
                 pipelineConfigError("portfolio arm defaults do not apply to source ${kind.name.lowercase()}")

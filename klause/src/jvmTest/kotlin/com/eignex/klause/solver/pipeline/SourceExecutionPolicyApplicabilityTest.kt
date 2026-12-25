@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.source.ExecutionOption
@@ -40,20 +39,6 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
         assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, SourceExecutionPolicy(lpCeiling = LpConfig.OFF))
-        }
-    }
-
-    @Test
-    fun `native sources should reject explicit pricing even when it equals the default`() {
-        val invocation = nativeInvocation()
-
-        assertFailsWith<PipelineConfigException> {
-            SourceExecutionRequest(
-                invocation,
-                SourceExecutionPolicy(
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                )
-            )
         }
     }
 

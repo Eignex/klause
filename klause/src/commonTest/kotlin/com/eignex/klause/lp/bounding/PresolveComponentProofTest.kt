@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveOutcome
@@ -107,9 +106,8 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
         val problem = coverSystem().bake()
         val stats = LpStatsSink(LpRoute.ROOT)
         val budget = PresolveBudget(1_500L)
-        val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
 
-        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), pricing, null, stats)
+        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), null, stats)
 
         val phase = stats.snapshot().phases.getValue("PRESOLVE_COMPONENT_PROOF_ROOT")
         assertEquals(1L, phase.outcomes["SOURCE_DECLINED"])

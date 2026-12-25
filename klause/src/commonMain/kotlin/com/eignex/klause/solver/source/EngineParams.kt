@@ -52,7 +52,6 @@ import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
@@ -395,7 +394,6 @@ internal fun buildPortfolioScenario(
     defaultEngine: EngineMix,
     defaultArms: Int,
     lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     lsPool: List<() -> LocalSearchRecipe>? = null,
     btPool: List<() -> BacktrackRecipe>? = null,
     annotationArm: BacktrackParams? = null,
@@ -468,7 +466,6 @@ internal fun buildPortfolioScenario(
         seed = seed,
         lsLambda = lambda,
         lpCeiling = lpCeiling,
-        zeroObjectivePricing = zeroObjectivePricing,
         lsPool = lsPool,
         btPool = btPool,
         btEdit = btEdit,

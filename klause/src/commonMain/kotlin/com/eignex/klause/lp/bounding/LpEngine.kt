@@ -494,7 +494,6 @@ internal class LpEngine(
                 token,
                 params.solveBudgetMillis,
                 params.randomSeed,
-                params.zeroObjectivePricing,
             ).withComponentReuseWorkHorizon(params.componentReuseWorkHorizon),
             sink,
             solveContext,
@@ -1091,7 +1090,7 @@ internal class LpEngine(
         private set
 
     internal val pricingOptions: LpPricingOptions
-        get() = LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L,
+        get() = LpPricingOptions(params.randomSeed ?: 0L,
             if (retainedRootEnabled) SPARSE_LP_MAX_FACTOR_ENTRIES else Long.MAX_VALUE,
             if (retainedRootEnabled) SPARSE_LP_MAX_FACTOR_WORK else Long.MAX_VALUE)
 

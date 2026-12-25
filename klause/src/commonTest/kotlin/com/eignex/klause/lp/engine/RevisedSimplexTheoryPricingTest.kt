@@ -36,7 +36,7 @@ class RevisedSimplexTheoryPricingTest {
             disturbedSupportModel(),
             cancellation = token,
             basisSolverFactory = recordingFactory(updates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
         val result = assertNotNull(simplex.solve())
@@ -50,26 +50,17 @@ class RevisedSimplexTheoryPricingTest {
     @Test
     fun `theory pricing should prefer less transformed non-free support`() {
         val model = disturbedSupportModel()
-        val defaultUpdates = ArrayList<Int>()
         val theoryUpdates = ArrayList<Int>()
-        val baseline = RevisedSimplex(
-            model,
-            basisSolverFactory = recordingFactory(defaultUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.LARGEST_PIVOT),
-        )
         val candidate = RevisedSimplex(
             model,
             basisSolverFactory = recordingFactory(theoryUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
-        val baselineResult = assertNotNull(baseline.solve())
         val candidateResult = assertNotNull(candidate.solve())
 
-        assertEquals(0, defaultUpdates.first())
         assertEquals(1, theoryUpdates.first())
         assertEquals(0L, candidate.lastMetrics.objectiveTransposeSolves)
-        assertSourceFeasible(baselineResult)
         assertSourceFeasible(candidateResult)
     }
 
@@ -102,23 +93,15 @@ class RevisedSimplexTheoryPricingTest {
                 arrayOf(VarStatus.FIXED, VarStatus.FIXED, VarStatus.BASIC),
             captureEligible = false,
         )
-        val defaultUpdates = ArrayList<Int>()
         val theoryUpdates = ArrayList<Int>()
-        val baseline = RevisedSimplex(
-            model,
-            basisSolverFactory = recordingFactory(defaultUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.LARGEST_PIVOT),
-        )
         val theory = RevisedSimplex(
             model,
             basisSolverFactory = recordingFactory(theoryUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
-        assertTrue(assertNotNull(baseline.solve(warm)).warmStarted)
         assertTrue(assertNotNull(theory.solve(warm)).warmStarted)
 
-        assertEquals(sparseCandidate, defaultUpdates.first())
         assertEquals(transformedCandidate, theoryUpdates.first())
         assertEquals(transformedCandidate, theory.lastTheorySelectedColumn)
     }
@@ -129,25 +112,17 @@ class RevisedSimplexTheoryPricingTest {
             addRealVar(0.0, 2e8)
             addRealVar(0.0, 2e8)
         }
-        val baselineUpdates = ArrayList<Int>()
         val theoryUpdates = ArrayList<Int>()
-        val baseline = RevisedSimplex(
-            model,
-            basisSolverFactory = recordingFactory(baselineUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.LARGEST_PIVOT),
-            scalingOptions = LpScalingOptions(enabled = false),
-        )
         val theory = RevisedSimplex(
             model,
             basisSolverFactory = recordingFactory(theoryUpdates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
             scalingOptions = LpScalingOptions(enabled = false),
         )
 
-        assertNotNull(baseline.solve())
         assertNotNull(theory.solve())
 
-        assertEquals(baselineUpdates.first(), theoryUpdates.first())
+        assertEquals(0, theoryUpdates.first())
         assertEquals(1, theory.lastTheoryPricingDeclines)
         assertEquals(0, theory.lastTheoryPricingSamples)
     }
@@ -161,7 +136,7 @@ class RevisedSimplexTheoryPricingTest {
         val simplex = RevisedSimplex(
             b.build(Sense.MINIMIZE),
             basisSolverFactory = recordingFactory(checked, requireFreshSpike = true),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
         assertNotNull(simplex.solve())
@@ -179,7 +154,7 @@ class RevisedSimplexTheoryPricingTest {
             disturbedSupportModel(),
             cancellation = ExecutionControl { ++polls == 2 },
             basisSolverFactory = recordingFactory(updates),
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
         val result = assertNotNull(simplex.solve())
@@ -217,7 +192,7 @@ class RevisedSimplexTheoryPricingTest {
                     }
                 }
             },
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 7L),
+            pricing = LpPricingOptions(7L),
         )
 
         assertNotNull(simplex.solve())

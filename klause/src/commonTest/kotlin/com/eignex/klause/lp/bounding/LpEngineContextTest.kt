@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.UnsolvedLp
 import com.eignex.klause.lp.tightenOpenIntBounds
@@ -335,7 +334,6 @@ class LpEngineContextTest {
         assertTrue(accepted)
         assertEquals(1, rejectingFactory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         val construction = rejectingFactory.calls.single { it.kind == EngineConstruction.PERSISTENT }
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, construction.zeroObjectivePricing)
         assertEquals(31L, construction.tieSeed)
     }
 
@@ -350,7 +348,6 @@ class LpEngineContextTest {
             LpParams(
                 lpPlan = LpPlan(bounding = true),
                 randomSeed = 37L,
-                zeroObjectivePricing = LpZeroObjectivePricing.LARGEST_PIVOT,
             ),
             SolveStatsSink(backend = "root"),
             LpSolveContext(factory, decline),
@@ -362,7 +359,6 @@ class LpEngineContextTest {
         assertTrue(bound.isNaN())
         assertEquals(1, factory.calls.count { it.kind == EngineConstruction.TABLEAU })
         val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
-        assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, construction.zeroObjectivePricing)
         assertEquals(37L, construction.tieSeed)
         assertTrue(construction.workLimit > 1L)
     }
@@ -378,7 +374,6 @@ class LpEngineContextTest {
             LpParams(
                 lpPlan = LpPlan(bounding = true),
                 randomSeed = 41L,
-                zeroObjectivePricing = LpZeroObjectivePricing.LARGEST_PIVOT,
             ),
             SolveStatsSink(backend = "rejecting"),
             LpSolveContext(factory, decline),
@@ -389,7 +384,6 @@ class LpEngineContextTest {
         assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))
         assertEquals(1, factory.calls.count { it.kind == EngineConstruction.TABLEAU })
         val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
-        assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, construction.zeroObjectivePricing)
         assertEquals(41L, construction.tieSeed)
     }
 

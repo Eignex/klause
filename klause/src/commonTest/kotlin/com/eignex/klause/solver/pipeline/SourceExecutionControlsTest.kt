@@ -11,7 +11,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.result.TerminationReason
@@ -315,7 +314,6 @@ class SourceExecutionControlsTest {
         for (options in listOf(
             ExecutionOptions(ExecutionOption.openBoundProof(false)),
             ExecutionOptions(ExecutionOption.presolveWorkLimit(5L)),
-            ExecutionOptions(ExecutionOption.lpPricing(LpZeroObjectivePricing.LARGEST_PIVOT)),
             ExecutionOptions.parse(listOf("presolve-work-limit=5")),
         )) {
             assertFailsWith<PipelineConfigException> {

@@ -9,7 +9,6 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
@@ -67,9 +66,8 @@ class SourceSearchAdmissionTest {
                     shape, FiniteEngine.MIXED, PresolveConfig.parse("affine"), true, false, ExecutionControl.Never,
                     presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
                     randomSeed = 1, defaultArms = PortfolioScenario.DEFAULT_ARMS, lpConfig = LpConfig.OFF,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                    onEvent = null, onPortfolioEvent = null,
+                    nodeBudget = null, solveBudgetMillis = null, allSolutions = false, solutionCap = null,
+                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
                 )
             }),
             SourceExecutionCallbacks(FiniteSolveCallbacks(points::add, { points += it.sample })),

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -33,8 +32,7 @@ internal fun finiteRequest(
     shape, engine, presolveConfig, explicitPresolveConfig, false, ExecutionControl.Never,
     presolveBudget = presolveBudget, cores = 1, executionOptions = ExecutionOptions(),
     randomSeed = randomSeed, defaultArms = 1, lpConfig = lpConfig,
-    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = nodeBudget,
-    solveBudgetMillis = null, allSolutions = false, solutionCap = solutionCap,
+    nodeBudget = nodeBudget, solveBudgetMillis = null, allSolutions = false, solutionCap = solutionCap,
     deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null, toleranceCheck = toleranceCheck,
 )
 
@@ -61,9 +59,9 @@ internal fun SourceExecutionPolicy.finiteRequest(
     presolveBudget = null, cores = cores, executionOptions = options(engine, executionOptions),
     randomSeed = executionOptions.reader()[ExecutionOption.seed] ?: randomSeed ?: 0L,
     defaultArms = arms(engine, cores), lpConfig = lpConfig(engine),
-    zeroObjectivePricing = zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = nodeBudget,
-    solveBudgetMillis = null, allSolutions = allSolutions, solutionCap = null, deadlineExceeded = { false },
-    onEvent = null, onPortfolioEvent = null, onPortfolioFault = onPortfolioFault, toleranceCheck = toleranceCheck,
+    nodeBudget = nodeBudget, solveBudgetMillis = null, allSolutions = allSolutions, solutionCap = null,
+    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null, onPortfolioFault = onPortfolioFault,
+    toleranceCheck = toleranceCheck,
 )
 
 // The request the finite route of a source builds.

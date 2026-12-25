@@ -118,8 +118,7 @@ internal object SolveCore {
                 ?: usageError("portfolio arm default expects a positive integer")
         }
         return SourceExecutionPolicy(
-            ceiling(context.options.lp), ceiling(defaultLp()), arms,
-            context.params.lpPricing, explicitPresolve,
+            ceiling(context.options.lp), ceiling(defaultLp()), arms, explicitPresolve,
         )
     }
 

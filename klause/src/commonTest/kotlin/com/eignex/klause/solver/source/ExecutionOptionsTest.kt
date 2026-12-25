@@ -6,7 +6,6 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.AxisToken
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -269,7 +268,7 @@ class ExecutionOptionsTest {
             engine = FiniteEngine.LOCAL_SEARCH, optimize = false, cores = 2,
             executionOptions = ExecutionOptions.parse(listOf("dry-run-solver=on", "seed=bad", "unknown=1")),
             randomSeed = null, defaultArms = 6, lpCeiling = LpConfig.OFF,
-            zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null, annotationArm = null,
+            nodeBudget = null, annotationArm = null,
         )
 
         val plan = FinitePipeline.planPortfolio(request)
@@ -288,7 +287,7 @@ class ExecutionOptionsTest {
                 ExecutionOption.variableSelector(VarSelectorKind.LINUCB),
             ),
             randomSeed = 99L, cancellation = ExecutionControl.Never, nodeBudget = null, solveBudgetMillis = null,
-            lpConfig = LpConfig.OFF, zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, onEvent = null,
+            lpConfig = LpConfig.OFF, onEvent = null,
         )
 
         val first = FinitePipeline.planFixedBacktrack(request)

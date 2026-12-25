@@ -5,7 +5,6 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
@@ -230,7 +229,6 @@ class PortfolioPlanTest {
                 nodeBudget = null,
                 solveBudgetMillis = null,
                 lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
                 onEvent = null,
             ),
         )

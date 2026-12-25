@@ -3,7 +3,6 @@ package com.eignex.klause.bench.profile
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.ThreadMXBean
@@ -69,8 +68,8 @@ internal object MpsLpCheckpoint {
         val thread = Thread.currentThread().threadId()
         val stop = runStop()
         val context = Class.forName(ENGINE + "LpSolveContext").getConstructor().newInstance()
-        val pricing = Class.forName(ENGINE + "LpPricingOptions").constructors.single { it.parameterCount == 5 }
-            .newInstance(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 3L, Long.MAX_VALUE, Long.MAX_VALUE, false)
+        val pricing = Class.forName(ENGINE + "LpPricingOptions").constructors.single { it.parameterCount == 4 }
+            .newInstance(3L, Long.MAX_VALUE, Long.MAX_VALUE, false)
         val type = Class.forName(ENGINE + "LpSolveSession")
         val owner = type.constructors.single { it.parameterCount == 3 }.newInstance(context, pricing, false)
         val solverField = type.getDeclaredField("solver").apply { isAccessible = true }

@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
 import com.eignex.klause.lp.bounding.presolveComponentProof
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -134,7 +133,6 @@ object PresolvePipeline {
         solutionSetSensitive: Boolean,
         cancellation: ExecutionControl = ExecutionControl.Never,
         presolveBudget: PresolveBudget? = null,
-        zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
         randomSeed: Long? = null,
         sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     ): PresolveOutcome = run(
@@ -145,7 +143,6 @@ object PresolvePipeline {
         config,
         solutionSetSensitive,
         cancellation,
-        zeroObjectivePricing,
         randomSeed,
         sourcePreparation = sourcePreparation,
     )
@@ -158,7 +155,6 @@ object PresolvePipeline {
         config: PresolveConfig,
         solutionSetSensitive: Boolean,
         callerCancellation: ExecutionControl = ExecutionControl.Never,
-        zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
         randomSeed: Long? = null,
         projections: PreparedFactorProjections? = null,
         sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
@@ -206,7 +202,7 @@ object PresolvePipeline {
             val result = if (!prepared.infeasible && wide) {
                 lpRootInfeasibleReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
-                    zeroObjectivePricing, randomSeed, projections = sourceProjections,
+                    randomSeed, projections = sourceProjections,
                     numericalLp = numericalLp,
                 ).also { if (it.infeasible) observation.preparationRefuted() }
             } else {
@@ -239,8 +235,8 @@ object PresolvePipeline {
             ) { token, observation ->
                 lpRootBoundsReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
-                    zeroObjectivePricing, randomSeed,
-                    minimumSpan = sourceProblem.settings.largeSpanThreshold, projections = sourceProjections,
+                    randomSeed, minimumSpan = sourceProblem.settings.largeSpanThreshold,
+                    projections = sourceProjections,
                     numericalLp = numericalLp,
                     maxFruitlessColumns = if (presolveBudget != null) {
                         tuning.maxFruitlessPreBakeColumns
@@ -292,9 +288,7 @@ object PresolvePipeline {
                     val stats = LpStatsSink(LpRoute.ROOT)
                     componentProofStats = stats
                     val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
-                    componentRefuted = presolveComponentProof(
-                        root, proofToken, zeroObjectivePricing, randomSeed, stats,
-                    )
+                    componentRefuted = presolveComponentProof(root, proofToken, randomSeed, stats)
                 }
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
@@ -374,7 +368,6 @@ object PresolvePipeline {
                         it.copy(sourcePreparation = sourcePreparation),
                         bakeConfig,
                         cancellation,
-                        zeroObjectivePricing,
                         randomSeed,
                         numericalLp = numericalLp,
                     ).also { result ->

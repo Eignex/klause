@@ -3,18 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 
-/** Entering-column policy for feasibility solves with an exactly zero objective. */
-enum class LpZeroObjectivePricing {
-    /** Select the finishing candidate with the largest pivot magnitude. */
-    LARGEST_PIVOT,
-
-    /** Prefer fewer disturbed non-free basics, then source-column sparsity and seeded ties. */
-    MIN_BOUND_SUPPORT,
-}
-
-// Nonzero objectives ignore `zeroObjective`.
 internal data class LpPricingOptions(
-    val zeroObjective: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     val tieSeed: Long = 0L,
     val basisEntryLimit: Long = Long.MAX_VALUE,
     val basisWorkLimit: Long = Long.MAX_VALUE,

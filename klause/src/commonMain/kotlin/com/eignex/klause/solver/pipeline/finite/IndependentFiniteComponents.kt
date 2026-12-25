@@ -927,7 +927,7 @@ private fun FiniteExecutionRequest.child(
     if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
     return FiniteExecutionRequest(
         baked, plan, engine, childOptimize, cost, searchHints?.project(block), cores,
-        executionOptions, randomSeed, defaultArms, lpConfig, zeroObjectivePricing, childCancellation,
+        executionOptions, randomSeed, defaultArms, lpConfig, childCancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
         toleranceCheck = capturedRealAcceptance(baked, cancellation),

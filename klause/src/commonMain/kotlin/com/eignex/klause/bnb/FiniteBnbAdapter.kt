@@ -1210,7 +1210,7 @@ internal class FiniteBnbAdapter(
             val exactModel = relaxation.model.authoritativeModel() ?: return decline(OpenOutcome.Unsupported)
             val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop)
                 ?: return decline(OpenOutcome.Unsupported)
-            val pricing = LpPricingOptions(zeroObjective = params.zeroObjectivePricing)
+            val pricing = LpPricingOptions()
             val scopedSolver = LpScopedSolver(
                 initial = LpExactState(exactModel),
                 cancellation = stop,

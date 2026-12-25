@@ -18,7 +18,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.FiniteSolveRequest
@@ -113,7 +112,6 @@ class SourceExecutionPolicyTest {
         val policy = SourceExecutionPolicy(
             lpCeiling = LpConfig.OFF,
             portfolioArms = 3,
-            zeroObjectivePricing = LpZeroObjectivePricing.LARGEST_PIVOT,
         )
         val request = SourceExecutionRequest(
             invocation,
@@ -134,7 +132,6 @@ class SourceExecutionPolicyTest {
         assertEquals(3, finite.defaultArms)
         assertEquals(3, finite.executionOptions.reader()[ExecutionOption.arms])
         assertEquals(LpEmphasis.OFF, finite.lpConfig.emphasis)
-        assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, finite.zeroObjectivePricing)
         assertEquals(0L, budget.spent)
     }
 

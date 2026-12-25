@@ -30,7 +30,6 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.PropagationSession
@@ -54,7 +53,6 @@ import com.eignex.klause.util.ExecutionControl
 // pruning, event sink).
 internal data class BacktrackWorkerConfig(
     val recipe: BacktrackRecipe,
-    internal val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
@@ -126,7 +124,7 @@ internal data class BacktrackWorkerConfig(
         val workerLabel = "bt/${recipe.label}"
         var params = recipe.build(site.seed + 1000L + index, site.eventsFrom(workerLabel))
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
-        params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
+        params = params.copy(toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
         onGuidance?.let { observe ->
             val previous = params.branchObserver
@@ -375,8 +373,7 @@ internal data class BacktrackWorkerConfig(
         val identity = ModelIdentity.of(problem, scorer.objective)
         val meter = SharingMeter()
         lateinit var worker: PortfolioWorker
-        var params = built.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
-            optimalityGap = optimalityGap)
+        var params = built.copy(toleranceCheck = toleranceCheck, optimalityGap = optimalityGap)
         pools?.solutions?.let { exchange ->
             params = params.copy(
                 improvedSolutionSink = incumbentSink(pools, identity, meter, params.cancellation) { worker },
@@ -449,7 +446,6 @@ internal data class BacktrackWorkerConfig(
             count: Int,
             lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
             nodeBudget: NodeBudget? = null,
-            zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
             facts: ProblemFacts = ProblemFacts.assumed(kind),
             edit: ((BacktrackParams) -> BacktrackParams)? = null,
         ): List<BacktrackWorkerConfig> {
@@ -458,7 +454,6 @@ internal data class BacktrackWorkerConfig(
             return List(count) {
                 BacktrackWorkerConfig(
                     order[it % order.size].editing(edit).capLp(lpCeiling).spending(nodeBudget),
-                    zeroObjectivePricing,
                 )
             }
         }

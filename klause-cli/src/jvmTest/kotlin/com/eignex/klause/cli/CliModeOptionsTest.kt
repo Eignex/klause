@@ -9,7 +9,6 @@ import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
@@ -35,16 +34,6 @@ class CliModeOptionsTest {
 
             assertTrue("s SATISFIABLE" in output.lines(), output)
         }
-    }
-
-    @Test
-    fun `explicit default LP pricing should retain its param provenance`() {
-        val defaults = parseSolveOptions(emptyArray()).resolveParams()
-        assertEquals(null, defaults.lpPricing)
-
-        val resolved = parseSolveOptions(arrayOf("--param", "lp-pricing=min-bound-support")).resolveParams()
-
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, resolved.lpPricing)
     }
 
     @Test
@@ -139,19 +128,6 @@ class CliModeOptionsTest {
         assertEquals(7L, opts.randomSeed)
         assertEquals(2, opts.parallel)
         assertEquals("-notaflag", opts.inputPath)
-    }
-
-    @Test
-    fun `lp-pricing param should default to unset and accept largest pivot`() {
-        assertEquals(null, CliOptions().resolveParams().lpPricing)
-
-        val overridden = parseSolveOptions(arrayOf("--param", "lp-pricing=largest-pivot")).resolveParams()
-
-        assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, overridden.lpPricing)
-        val error = assertFailsWith<CliUsageException> {
-            parseSolveOptions(arrayOf("--param", "lp-pricing=unknown")).resolveParams()
-        }
-        assertTrue("expects min-bound-support | largest-pivot" in error.message.orEmpty(), error.message.orEmpty())
     }
 
     @Test

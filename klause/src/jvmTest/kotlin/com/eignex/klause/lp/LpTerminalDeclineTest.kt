@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.presolve.PresolveConfig
@@ -168,7 +167,6 @@ class LpTerminalDeclineTest {
                 randomSeed = 1L,
                 defaultArms = 1,
                 lpConfig = LpConfig(),
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
                 nodeBudget = null,
                 solveBudgetMillis = null,
                 allSolutions = allSolutions,

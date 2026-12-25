@@ -14,7 +14,6 @@ import com.eignex.klause.lp.bounding.rootRelaxationSize
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -44,7 +43,6 @@ internal fun lpRootInfeasibleReporting(
     objective: LinearObjective,
     plan: LpPlan,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     randomSeed: Long? = null,
     projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     numericalLp: Boolean = false,
@@ -53,7 +51,6 @@ internal fun lpRootInfeasibleReporting(
     val params = LpParams(
         lpPlan = plan,
         cancellation = cancellation,
-        zeroObjectivePricing = zeroObjectivePricing,
         randomSeed = randomSeed,
     )
     val infeasible = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
@@ -104,7 +101,6 @@ internal fun lpRootBoundsReporting(
     objective: LinearObjective,
     plan: LpPlan,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     randomSeed: Long? = null,
     minimumSpan: Long = 0L,
     projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
@@ -115,7 +111,6 @@ internal fun lpRootBoundsReporting(
     val params = LpParams(
         lpPlan = plan,
         cancellation = cancellation,
-        zeroObjectivePricing = zeroObjectivePricing,
         randomSeed = randomSeed,
     )
     val shaved = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
@@ -176,7 +171,6 @@ fun lpHarvestReporting(
     plan: LpPlan,
     bakeConfig: BakeConfig = BakeConfig.NONE,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     randomSeed: Long? = null,
     numericalLp: Boolean = false,
 ): LpHarvestResult {
@@ -187,7 +181,6 @@ fun lpHarvestReporting(
     val params = LpParams(
         lpPlan = plan,
         cancellation = cancellation,
-        zeroObjectivePricing = zeroObjectivePricing,
         randomSeed = randomSeed,
     )
     return onRootEngine(

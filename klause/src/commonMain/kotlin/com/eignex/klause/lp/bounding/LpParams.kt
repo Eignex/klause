@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 
@@ -21,8 +20,6 @@ class LpParams private constructor(
     val solveBudgetMillis: Long?,
     /** Seed for the feasibility pump and randomized pricing; null means 0. */
     val randomSeed: Long?,
-    /** Entering-column policy for exactly zero-objective LP solves. */
-    val zeroObjectivePricing: LpZeroObjectivePricing,
     internal val componentReuseWorkHorizon: Long?,
 ) {
     /** Create LP runtime parameters. */
@@ -32,22 +29,19 @@ class LpParams private constructor(
         cancellation: ExecutionControl = ExecutionControl.Never,
         solveBudgetMillis: Long? = null,
         randomSeed: Long? = null,
-        zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, null)
+    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, null)
 
     /** Create default LP runtime parameters. */
-    constructor() : this(LpPlan(), null, ExecutionControl.Never, null, null,
-        LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null)
+    constructor() : this(LpPlan(), null, ExecutionControl.Never, null, null, null)
 
     internal fun withComponentReuseWorkHorizon(work: Long?): LpParams {
         require(work == null || work >= 0L)
-        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, work)
+        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, work)
     }
 
     /** These params with [lpPlan] replaced. */
     fun copy(lpPlan: LpPlan = this.lpPlan): LpParams =
-        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing,
-            componentReuseWorkHorizon)
+        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, componentReuseWorkHorizon)
 }
 
 // Lets the engine record LP points for branching hints without depending on the search layer's `LpHints`.
