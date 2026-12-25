@@ -234,7 +234,7 @@ internal class BooleanProofScheduler(
         }
         require(value.scope.objective == null && value.cutoff == null) { "objective tasks are unavailable" }
         val condition = value.scope.condition
-        require(condition.lower.isEmpty() && condition.upper.isEmpty() && condition.integerRows.isEmpty())
+        require(condition.lower.isEmpty() && condition.upper.isEmpty())
         require(condition.bools.keys.all { it in 0 until problem.numBoolVars })
     }
 

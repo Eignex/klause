@@ -5,6 +5,7 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
@@ -54,7 +55,6 @@ internal class LinearAuthorityInvocation(
     private val funding: SourceLpFunding = borrowedAuthority?.funding
         ?: SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit),
     cuts: Boolean? = null,
-    aggregateBranching: Boolean = false,
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
@@ -66,6 +66,7 @@ internal class LinearAuthorityInvocation(
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -124,13 +125,13 @@ internal class LinearAuthorityInvocation(
         useGuidance = boundOrdered || guidance,
         inheritBounds = boundOrdered,
         useCuts = useCuts,
-        aggregateBranching = aggregateBranching,
         gap = gap,
         useSourceGap = useSourceGap,
         gapTolerance = gapTolerance,
         proofLearning = proofLearning,
         numerical = numericalSearch,
         onNodeCheck = ::consumeNodeCheck,
+        tuning = bnbTuning,
     )
 
     private val bnbEngine = BnbEngine(
@@ -147,6 +148,7 @@ internal class LinearAuthorityInvocation(
                 boundOrdered -> 0
                 else -> Int.MAX_VALUE
             },
+            tuning = bnbTuning,
         ),
         clock = clock,
     )

@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceEvidence
@@ -20,7 +21,10 @@ internal class CompactFrontierRefutations(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
+    tuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
+    private val maxEntries = tuning.frontierRefutationMaxEntries
+    private val maxWork = tuning.frontierRefutationMaxWork
     private class Entry(
         val bounds: CompactRefutation.Bounds,
         val proof: SourceEvidence,
@@ -83,7 +87,7 @@ internal class CompactFrontierRefutations(
             val priorProducer = pending?.takeIf { it.bounds == refutation.bounds }
             val proof = existing?.proof ?: priorProducer?.proof ?: prove(refutation) ?: return null
             val premises = proof.scope.condition
-            val shape = 1L + premises.coordinateRestrictionCount + premises.integerRowStorageEntries
+            val shape = 1L + premises.coordinateRestrictionCount
             if (!pay(shape, 192L) || !evidence.scope.condition.implies(premises) || stop()) return null
             if (existing == null) confirm(refutation.bounds, evidence.scope.condition, proof, priorProducer)
             producerChecks++
@@ -97,13 +101,13 @@ internal class CompactFrontierRefutations(
         bounds: CompactRefutation.Bounds, origin: SourceCondition, proof: SourceEvidence, priorProducer: Pending?,
     ) {
         if (priorProducer != null) {
-            val comparison = 1L + origin.coordinateRestrictionCount + origin.integerRowStorageEntries
+            val comparison = 1L + origin.coordinateRestrictionCount
             if (!pay(comparison) || priorProducer.origin == origin || stop()) return
             pending = null
             retain(bounds, proof)
             return
         }
-        if (entries.size == FRONTIER_REFUTATION_MAX_ENTRIES) evict()
+        if (entries.size == maxEntries) evict()
         pending = Pending(bounds, origin, proof)
         firstProducers++
     }
@@ -126,7 +130,7 @@ internal class CompactFrontierRefutations(
         val before = work
         try {
             val entry = select(condition, parentMiss, changedSide) ?: return null
-            val workToCheckRoot = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
+            val workToCheckRoot = 1L + root.coordinateRestrictionCount
             if (!pay(workToCheckRoot) || !condition.implies(root)) return null
             if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
             cached++
@@ -218,7 +222,7 @@ internal class CompactFrontierRefutations(
     }
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {
-        if (stop() || units >= funding.availableWork / 8L || units > FRONTIER_REFUTATION_MAX_WORK - work ||
+        if (stop() || units >= funding.availableWork / 8L || units > maxWork - work ||
             bytes > funding.remainingAllocation / 8L
         ) return false
         budget.observe(conflictCertification = units)

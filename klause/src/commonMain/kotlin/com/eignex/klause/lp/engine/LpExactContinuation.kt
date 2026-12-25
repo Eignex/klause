@@ -247,13 +247,6 @@ internal fun continueExactLp(
                     model,
                     sourcePrimal = source,
                     ray = result.ray,
-                    basis = result.headings?.let { headings ->
-                        Basis(
-                            headings.toIntArray(),
-                            requireNotNull(result.statuses).map(::engineStatus).toTypedArray(),
-                            false,
-                        )
-                    },
                     cancellation = if (cancellation.workScheduled()) {
                         cancellation
                     } else {
@@ -504,14 +497,6 @@ private fun captureContinuation(model: LpModel, basis: Basis, budget: Continuati
         upperStrict = if (strict) bounds.map { it.upper?.strict == true } else emptyList(),
     )
     return ContinuationAuthority(input, List(model.n) { budget.fraction(model.exactShift(it)) })
-}
-
-private fun engineStatus(status: ContinuationStatus): VarStatus = when (status) {
-    ContinuationStatus.BASIC -> VarStatus.BASIC
-    ContinuationStatus.LOWER -> VarStatus.AT_LOWER
-    ContinuationStatus.UPPER -> VarStatus.AT_UPPER
-    ContinuationStatus.FIXED -> VarStatus.FIXED
-    ContinuationStatus.FREE -> VarStatus.FREE
 }
 
 private fun combineContinuationMetrics(a: ExactContinuationMetrics, b: ExactContinuationMetrics) = b.copy(

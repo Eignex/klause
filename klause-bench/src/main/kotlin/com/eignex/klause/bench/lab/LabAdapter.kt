@@ -77,6 +77,7 @@ internal fun BenchCase.cliSettings(
         processors = resources.cpus,
         seed = p.getValue("seed").toLong(),
         params = p.filterKeys { it.startsWith("param.") }.map { (k, v) -> "${k.removePrefix("param.")}=$v" },
+        tune = p.filterKeys { it.startsWith("tune.") }.toSortedMap().map { (k, v) -> "${k.removePrefix("tune.")}=$v" },
         lp = p["lp"],
         presolve = p["presolve"],
         exact = p["exact"]?.toBooleanStrict() ?: false,

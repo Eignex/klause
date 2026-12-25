@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.FiniteRun
-import com.eignex.klause.cli.driver.ResultKind
 import com.eignex.klause.cli.driver.ResultStatement
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.preparedSourceSolvable
@@ -30,34 +29,31 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class SourceExecutionOutputTest {
-    private val timedOut = SolveStats(run = RunStats(timedOut = true))
+    private val started = TestTimeSource().markNow()
     private val value = SourceValue.Rational(BigFraction.ONE)
     private val unbounded = SourceAnswer.Unbounded(
         OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf())), value,
     )
 
     private fun undecided(
-        kind: ResultKind,
         stats: SolveStats = SolveStats.EMPTY,
         reason: TerminationReason? = null,
         finite: FiniteRun? = null,
-    ) = ResultStatement(kind, SourceAnswer.Undecided(), stats, reason, completePool = false, finite = finite)
+    ) = ResultStatement(SourceAnswer.Undecided(), stats, reason, completePool = false, finite = finite)
 
     private fun reported(statement: ResultStatement): RecordingOutput {
         val output = RecordingOutput(SmtLibOutput())
-        reportResult(statement, output, ArithmeticPublication(output))
+        reportResult(statement, output, ArithmeticPublication(output), started)
         return output
     }
 
     @Test
     fun `native source refutations should retain their verdict without a complete pool`() {
-        val statement = ResultStatement(
-            ResultKind.NATIVE_SATISFACTION, SourceAnswer.Infeasible, SolveStats.EMPTY, completePool = false,
-        )
+        val statement = ResultStatement(SourceAnswer.Infeasible, SolveStats.EMPTY, completePool = false)
 
         val output = reported(statement)
 
@@ -68,60 +64,51 @@ class SourceExecutionOutputTest {
 
     @Test
     fun `native incomplete satisfaction should retain its stop reason`() {
-        val output = reported(
-            undecided(ResultKind.NATIVE_SATISFACTION, reason = TerminationReason.BudgetExhausted),
-        )
+        val output = reported(undecided(reason = TerminationReason.BudgetExhausted))
 
         assertEquals(Verdict.UNKNOWN, output.verdict)
         assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
     }
 
     @Test
-    fun `a finite linear source should state its recorded stop reason`() {
-        val output = reported(
-            undecided(ResultKind.FINITE_LINEAR_SOURCE, reason = TerminationReason.BudgetExhausted),
-        )
-
-        assertEquals(Verdict.UNKNOWN, output.verdict)
-        assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
-    }
-
-    @Test
-    fun `a finite timeout without a recorded reason should be named as an exhausted budget`() {
-        val run = FiniteRun(Verdict.UNKNOWN, solutions = 0L, elapsedMs = 0L, recordedReason = null)
-
-        val context = reported(
-            undecided(ResultKind.FINITE, timedOut, TerminationReason.Timeout, run),
-        ).verdictContext
-
-        assertNull(assertNotNull(context).terminationReason)
-        assertEquals(true, context?.budgetExhausted)
-    }
-
-    @Test
-    fun `an undecided run should forget its streamed points only in an open optimization`() {
-        fun verdict(kind: ResultKind): Verdict? {
-            val output = RecordingOutput(SmtLibOutput())
-            val publication = ArithmeticPublication(output)
-            publication.publish("point", value)
-            reportResult(
-                ResultStatement(kind, SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true),
-                output, publication,
-            )
-            return output.verdict
+    fun `the solve time should count from the start of the run and not from the engine clock`() {
+        val clock = TestTimeSource()
+        val started = clock.markNow()
+        val times = mutableListOf<Long>()
+        val output = object : RecordingOutput(SmtLibOutput()) {
+            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
+                times += solveTimeMs
+            }
         }
+        val statement = undecided(
+            SolveStats(run = RunStats(wallMs = 7L)), finite = FiniteRun(Verdict.UNKNOWN, solutions = 0L),
+        )
+        clock += 40.milliseconds
 
-        assertEquals(Verdict.UNKNOWN, verdict(ResultKind.OPEN_OPTIMIZATION))
-        assertEquals(Verdict.BEST_FOUND, verdict(ResultKind.QUADRATIC_OPTIMIZATION))
+        reportResult(statement, output, ArithmeticPublication(output), started, statistics = true)
+
+        assertEquals(listOf(40L), times)
     }
 
     @Test
-    fun `an unbounded objective without a printed point should be claimed only by a linear optimum`() {
-        fun verdict(kind: ResultKind) =
-            reported(ResultStatement(kind, unbounded, SolveStats.EMPTY, optimizes = true)).verdict
+    fun `an undecided open optimization should report best found after a printed solution`() {
+        val output = RecordingOutput(SmtLibOutput())
+        val publication = ArithmeticPublication(output)
+        publication.publish("point", value)
 
-        assertEquals(Verdict.UNBOUNDED, verdict(ResultKind.LINEAR_OPTIMIZATION))
-        assertEquals(Verdict.UNKNOWN, verdict(ResultKind.LINEAR_SOURCE))
+        reportResult(
+            ResultStatement(SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true),
+            output, publication, started,
+        )
+
+        assertEquals(Verdict.BEST_FOUND, output.verdict)
+    }
+
+    @Test
+    fun `an unbounded objective without a printed point should not be claimed`() {
+        val statement = ResultStatement(unbounded, SolveStats.EMPTY, optimizes = true)
+
+        assertEquals(Verdict.UNKNOWN, reported(statement).verdict)
     }
 
     @Test
@@ -133,7 +120,9 @@ class SourceExecutionOutputTest {
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
-        val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
+        val solvable = preparedSourceSolvable(
+            invocation, { error("open source is not finite") }, { "point" }, started,
+        )
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()
         val output = object : RecordingOutput(SmtLibOutput()) {

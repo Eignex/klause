@@ -21,6 +21,7 @@ import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.NonlinearIntegerProblem
@@ -79,6 +80,7 @@ internal class NonlinearIntegerBnbSearch(
     private val nodeAllowance: NodeAllowance?,
     private val buildSample: (QfNraAssignment, List<BigInt>) -> Sample,
     private val onProgress: (QfNraStats, PolynomialTheoryResource?, SolveStats) -> Unit,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : ResumableSolve {
     private var activeGlobal: ExecutionControl = ExecutionControl.Never
     private val lifetime: ExecutionControl = object : ExecutionControl() {
@@ -135,6 +137,7 @@ internal class NonlinearIntegerBnbSearch(
                 maxNodes = maxNodes,
                 nodeAllowance = nodeAllowance,
                 stopReason = ::stopReason,
+                bnbTuning = bnbTuning,
             ).also { adapter = it }
             val bnbEngine = engine ?: BnbEngine(
                 adapter = bnbAdapter,
@@ -144,6 +147,7 @@ internal class NonlinearIntegerBnbSearch(
                     preemptOnSliceDeadline = false,
                     plungeLimit = 16,
                     dfsTieBreak = false,
+                    tuning = bnbTuning,
                 ),
             ).also { engine = it }
 
@@ -275,12 +279,15 @@ private class NonlinearIntegerBnbAdapter(
     private val maxNodes: Long,
     private val nodeAllowance: NodeAllowance?,
     private val stopReason: () -> TerminationReason,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
     private val work = ArithmeticBudget(lifetime, maximumWork)
     private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
     private val algebraic = AlgebraicArithmetic(arithmetic)
     private val boundsInvocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
-        .invocation(QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits))
+        .invocation(QfNraParams(
+            cancellation = work, maximumWork = null, polynomialLimits = limits, bnbTuning = bnbTuning,
+        ))
     private val integerSet = source.integerCoordinates.toSet()
 
     private var rootState: NonlinearBnbNode? = null
@@ -421,7 +428,7 @@ private class NonlinearIntegerBnbAdapter(
             source.formula,
             source.boolCount,
             source.numericCount,
-            QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits),
+            QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits, bnbTuning = bnbTuning),
             state.condition,
         ).also {
             state.pendingQuery = it

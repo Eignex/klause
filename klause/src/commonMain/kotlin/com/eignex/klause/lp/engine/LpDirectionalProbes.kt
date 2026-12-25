@@ -33,7 +33,6 @@ internal enum class LpProbePreparationStop { WORKSPACE, SCALARS, FACTORS }
 
 internal data class LpProbePreflight(
     val workspaceWork: Long,
-    val scalarWork: Long,
     val offeredWork: Long,
     val reuse: LpProbeReuse,
     val ownerReused: Boolean,
@@ -53,8 +52,6 @@ internal data class LpProbeNumerical(
     val basisBuildDeclines: Long,
     val factorEntriesBuilt: Long,
     val orderHint: Boolean = false,
-    val lastBuildOrderReused: Long = 0L,
-    val lastBuildOrderFallbacks: Long = 0L,
     val factorCopy: Boolean = false,
     val copiedFactorEntries: Long = 0L,
     val parentValues: Boolean = false,
@@ -246,7 +243,7 @@ internal class LpDirectionalProbes(
             sourceView.applied -> LpProbeReuse.SCALED
             else -> LpProbeReuse.IDENTITY
         }
-        budget.preflight = LpProbePreflight(workspace, scaling, budget.remaining(), reuse,
+        budget.preflight = LpProbePreflight(workspace, budget.remaining(), reuse,
             existing != null, preparationStop, if (existing == null) factorPreparation else 0L,
             if (existing == null) factorEntries else 0L, savedSourceWork,
             if (existing == null) parentValuePreparation else 0L)
@@ -339,10 +336,9 @@ internal class LpDirectionalProbes(
 
         fun record(solver: RevisedSimplex, scaling: Long, entries: Long, grant: Long, initial: Boolean) {
             val metrics = solver.lastMetrics
-            val build = if (metrics.basisBuildWork > 0L) solver.probeBasisBuild() else null
             numerical = LpProbeNumerical(grant, entries, solver.lastTermination, metrics.pivots,
                 metrics.basisBuildWork, metrics.basisBuildDeclines, metrics.factorEntriesBuilt,
-                initial && solver.hasInitialOrder, build?.reusedOrders ?: 0L, build?.fallbacks ?: 0L,
+                initial && solver.hasInitialOrder,
                 initial && solver.hasImportedFactors, if (initial) solver.importedFactorEntries else 0L,
                 initial && solver.hasImportedParentValues)
             val construction = maxOf(metrics.preparationOps, solver.scalingMetrics.work)

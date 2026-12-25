@@ -24,9 +24,8 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 
-// What a run states to its output, whichever route produced it. `ResultKind` selects what of it is printed.
+// What a run states to its output, whichever route produced it.
 internal class ResultStatement(
-    val kind: ResultKind,
     val answer: SourceAnswer,
     val stats: SolveStats,
     // Why the answer is incomplete.
@@ -52,30 +51,21 @@ internal class ResultStatement(
 internal class FiniteRun(
     val verdict: Verdict,
     val solutions: Long,
-    val elapsedMs: Long,
-    val recordedReason: TerminationReason?,
 )
 
 internal fun exactSourceStatement(
     result: SourceExecutionResult,
     render: (OpenTheoryAssignment) -> String,
 ): ResultStatement = when (val evidence = result.evidence) {
-    // Of these, a polynomial or function run alone counts native work, and a kind of its own reports it.
     is NativeEvidence.Open -> when (val execution = evidence.execution) {
-        is OpenTheoryExecution.Satisfy -> satisfactionStatement(
-            if (result.work == null) ResultKind.OPEN_SATISFACTION else ResultKind.NATIVE_SATISFACTION,
-            result, result.work?.counters().orEmpty(), render,
-        )
+        is OpenTheoryExecution.Satisfy -> satisfactionStatement(result, render)
 
         is OpenTheoryExecution.Optimize -> result.linearOptimum?.let { linear ->
             linearStatement(
                 linear, result.answer, render, execution.acceptedIncumbent, result.reason,
                 result.completeSearchAdmitted, result.preparationStats,
             )
-        } ?: optimizationStatement(
-            if (result.work == null) ResultKind.OPEN_OPTIMIZATION else ResultKind.TRANSCENDENTAL_OPTIMIZATION,
-            result, execution, result.work?.counters().orEmpty(), render,
-        )
+        } ?: optimizationStatement(result, execution, render)
     }
 
     is NativeEvidence.Quadratic -> quadraticStatement(result, evidence.execution, render)
@@ -84,9 +74,7 @@ internal fun exactSourceStatement(
 
     is NativeEvidence.Preparation -> error("preparation diagnostics require their diagnostic renderer")
 
-    null -> result.stated(
-        if (result.reason == null) ResultKind.REFUTED else ResultKind.DECLINED,
-    )
+    null -> result.stated()
 }
 
 // A limit or a ray can be proved from a base point that was never accepted as an incumbent, so the last point comes
@@ -100,7 +88,7 @@ internal fun linearStatement(
     completePool: Boolean? = null,
     preparation: PresolveStats? = null,
 ): ResultStatement = ResultStatement(
-    ResultKind.LINEAR_OPTIMIZATION, answer, linear.stats, reason, completePool, preparation,
+    answer, linear.stats, reason, completePool, preparation,
     optimizes = true,
     publishLastPoint = receipt?.publisher(render) ?: linear.incumbent?.let { incumbent ->
         publisher(linear.value?.let { SourceValue.Rational(it) }, OpenTheoryAssignment.Sampled(incumbent), render)
@@ -114,10 +102,8 @@ internal fun linearSourceStatement(
     numerical: Boolean,
     publish: (LinearSourceWitness) -> Boolean,
 ): ResultStatement {
-    val source = result.linearSource
-        ?: return result.stated(ResultKind.UNBOUND_LINEAR_SOURCE, linearSourceResult = result)
+    val source = result.linearSource ?: return result.stated(linearSourceResult = result)
     return result.stated(
-        if (result.evidence is NativeEvidence.Finite) ResultKind.FINITE_LINEAR_SOURCE else ResultKind.LINEAR_SOURCE,
         optimizes = optimizes,
         publishLastPoint = source.incumbent?.let { incumbent ->
             { _: ArithmeticPublication -> publish(incumbent) }
@@ -134,40 +120,34 @@ internal fun finiteStatement(
     stats: SolveStats,
     incumbentObjective: Double?,
 ): ResultStatement = ResultStatement(
-    ResultKind.FINITE, result.answer, stats, result.reason, result.completeSearchAdmitted,
+    result.answer, stats, result.reason, result.completeSearchAdmitted,
     incumbentObjective = incumbentObjective,
-    finite = FiniteRun(
-        outcome.verdict.toCliVerdict(), outcome.solutions, outcome.elapsedMs, outcome.terminationReason,
-    ),
+    finite = FiniteRun(outcome.verdict.toCliVerdict(), outcome.solutions),
 )
 
 private fun satisfactionStatement(
-    kind: ResultKind,
     result: SourceExecutionResult,
-    counters: List<Pair<String, String>>,
     render: (OpenTheoryAssignment) -> String,
 ): ResultStatement = result.stated(
-    kind,
     publishLastPoint = (result.answer as? SourceAnswer.Satisfied)?.let { satisfied ->
         { publication: ArithmeticPublication ->
             publication.publishWitness(render(satisfied.point))
             true
         }
     },
-    counters = counters,
+    // Only a polynomial or function run counts native work.
+    counters = result.work?.counters().orEmpty(),
 )
 
 private fun optimizationStatement(
-    kind: ResultKind,
     result: SourceExecutionResult,
     execution: OpenTheoryExecution.Optimize,
-    counters: List<Pair<String, String>>,
     render: (OpenTheoryAssignment) -> String,
 ): ResultStatement = result.stated(
-    kind,
     optimizes = true,
     publishLastPoint = execution.acceptedIncumbent?.publisher(render) ?: result.answer.publisher(render),
-    counters = counters,
+    // Only a polynomial or function run counts native work.
+    counters = result.work?.counters().orEmpty(),
 )
 
 private fun quadraticStatement(
@@ -178,26 +158,26 @@ private fun quadraticStatement(
     val receipt = execution.acceptedIncumbent
     val point = receipt?.incumbent ?: (execution.result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent
     return result.stated(
-        ResultKind.QUADRATIC_OPTIMIZATION,
         optimizes = true,
         publishLastPoint = point?.let {
             publisher(SourceValue.Algebraic(it.value), polynomialAssignment(it.sample), render, receipt?.version)
         },
         counters = execution.counters(),
+        quadraticOptimum = execution.result,
     )
 }
 
 private fun SourceExecutionResult.stated(
-    kind: ResultKind,
     optimizes: Boolean = false,
     publishLastPoint: ((ArithmeticPublication) -> Boolean)? = null,
     linearSourceResult: SourceExecutionResult? = null,
     counters: List<Pair<String, String>> = emptyList(),
     incumbentObjective: Double? = null,
+    quadraticOptimum: QuadraticOptimizationResult? = null,
 ): ResultStatement = ResultStatement(
-    kind, answer, stats, reason, completeSearchAdmitted, preparationStats, optimizes, publishLastPoint,
-    linearOptimum, (evidence as? NativeEvidence.Quadratic)?.execution?.result, linearSourceResult, counters,
-    incumbentObjective,
+    answer, stats, reason, completeSearchAdmitted, preparationStats, optimizes, publishLastPoint,
+    quadraticOptimum = quadraticOptimum, linearSourceResult = linearSourceResult, counters = counters,
+    incumbentObjective = incumbentObjective,
 )
 
 private val SourceExecutionResult.linearOptimum: LinearOptimizationResult?

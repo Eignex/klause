@@ -14,7 +14,18 @@ import kotlin.math.sqrt
 // where repairing one at a time pushes the error into the next. The discrete columns stay at the integers next to them.
 //
 // The result is only a proposal: the caller checks it against the source model.
-internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, private val tolerance: Double) {
+internal class SpatialPointPolish(
+    private val graph: SpatialExpressionGraph,
+    private val tolerance: Double,
+    tuning: BnbTuning = BnbTuning.DEFAULT,
+) {
+    private val maxRounds = tuning.polishMaxRounds
+    private val maxIterations = tuning.polishMaxIterations
+    private val requiredDecrease = tuning.polishRequiredDecrease
+    private val gradientDecrease = tuning.polishGradientDecrease
+    private val initialEntries = tuning.polishInitialEntries
+    private val initialRows = tuning.polishInitialRows
+    private val entriesPerCharge = tuning.polishEntriesPerCharge
     private val lower = DoubleArray(graph.numColumns) {
         graph.columns[it].exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY
     }
@@ -38,7 +49,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         val initial = linearize(from, stop) ?: return null
         var system = initial
         var rounds = 0
-        while (system.error > POLISH_SETTLED && rounds++ < POLISH_MAX_ROUNDS) system = advance(system, stop) ?: break
+        while (system.error > POLISH_SETTLED && rounds++ < maxRounds) system = advance(system, stop) ?: break
         return system.point.takeIf { system !== initial && !stop() }
     }
 
@@ -46,7 +57,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
     private fun advance(system: System, stop: ExecutionControl): System? {
         val change = system.leastChange(stop) ?: return null
         val moved = linearize(DoubleArray(change.size) { bounded(it, system.point[it] + change[it]) }, stop)
-        return moved?.takeIf { it.error <= POLISH_REQUIRED_DECREASE * system.error }
+        return moved?.takeIf { it.error <= requiredDecrease * system.error }
     }
 
     private fun bounded(column: Int, value: Double): Double =
@@ -77,8 +88,8 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         private val scale = DoubleArray(point.size) { if (movable[it]) max(1.0, abs(point[it])) else 0.0 }
         private val starts = IntArrayList().apply { add(0) }
         private val columns = IntArrayList()
-        private var slopes = DoubleArray(POLISH_INITIAL_ENTRIES)
-        private var gaps = DoubleArray(POLISH_INITIAL_ROWS)
+        private var slopes = DoubleArray(initialEntries)
+        private var gaps = DoubleArray(initialRows)
 
         var error = 0.0
             private set
@@ -156,10 +167,10 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
             val gradient = transposed(residual)
             val direction = gradient.copyOf()
             var energy = gradient.squared()
-            val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
-            for (iteration in 0 until minOf(rows, POLISH_MAX_ITERATIONS)) {
+            val settled = energy * gradientDecrease * gradientDecrease
+            for (iteration in 0 until minOf(rows, maxIterations)) {
                 if (energy <= settled) break
-                stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
+                stop.charge(1L + columns.size / entriesPerCharge)
                 if (stop()) return null
                 val image = applied(direction, rows)
                 val curvature = image.squared()

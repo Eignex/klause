@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -90,7 +91,9 @@ internal class BooleanColumnModel private constructor(
         private val source: Problem,
         private val sourceObjective: LinearObjective,
         private val funding: SourceLpFunding,
+        tuning: BnbTuning = BnbTuning.DEFAULT,
     ) {
+        private val maxGuardCoefficient = BigFraction.ofLong(tuning.maxGuardCoefficient)
         private val rows = ArrayList<ExactRationalInequality>()
 
         // Rows over the source columns until `advance` places the slacks between the reals and the integers.
@@ -183,7 +186,7 @@ internal class BooleanColumnModel private constructor(
             }
             val excess = row.maximumActivity()?.let { it - row.rhs }
             when {
-                excess == null || excess > MAX_GUARD_COEFFICIENT || row.strict ->
+                excess == null || excess > maxGuardCoefficient || row.strict ->
                     guardedRows += GuardedRow(guards, row, source.numRealVars + slacks++)
                 excess > BigFraction.ZERO -> {
                     rows += row.relaxedBy(guards, excess)

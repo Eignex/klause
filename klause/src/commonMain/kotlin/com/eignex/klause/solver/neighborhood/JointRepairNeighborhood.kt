@@ -83,12 +83,10 @@ internal class JointRepairNeighborhood private constructor(
             sourceIntegers: IntArray? = null,
         ): JointRepairNeighborhood? {
             if (cancellation() || integers.toLong() + reals > REPAIR_MAX_INDEX_ENTRIES) return null
-            cancellation.charge(integers.toLong() + reals)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(integers.toLong() + reals)) return null
             val inputs = sourceIntegers?.copyOf()
             if (inputs != null) {
-                cancellation.charge(inputs.size.toLong())
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter(inputs.size.toLong())) return null
                 require(inputs.size <= integers && inputs.all { it in 0 until integers } &&
                     inputs.distinct().size == inputs.size)
             }
@@ -123,8 +121,7 @@ internal class JointRepairNeighborhood private constructor(
                 val form = (if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm)
                     ?: return null
                 for (row in form.rows) {
-                    cancellation.charge(row.size.toLong() + 1L)
-                    if (cancellation()) return null
+                    if (cancellation.stoppedAfter(row.size.toLong() + 1L)) return null
                     val columns = IntArrayList()
                     for (entry in 0 until row.size) {
                         val reference = row.ref(entry)

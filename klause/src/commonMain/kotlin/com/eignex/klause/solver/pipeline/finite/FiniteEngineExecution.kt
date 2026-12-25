@@ -704,7 +704,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,
         cancellation = request.cancellation,
-        numericalCompletion = request.executionOptions.numericalCompletion,
         onLpQuery = request.onPortfolioLpQuery,
         onGuidance = request.onPortfolioGuidance,
         onJointRepair = request.onPortfolioJointRepair,
@@ -735,6 +734,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         booleanProofTasks = booleanProofTasks,
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
+        bnbTuning = request.executionOptions.tuning.bnb,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

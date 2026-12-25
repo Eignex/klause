@@ -22,6 +22,9 @@ internal enum class ExecutionOptionScope {
     PORTFOLIO,
     ARM_COUNTS,
     PORTFOLIO_PROOF,
+
+    // Settings of the application around a solve. A library route refuses them like an unregistered key.
+    CALLER,
     ;
 
     // Computed per read: a set kept from a read while the options still initialize would miss the later ones.

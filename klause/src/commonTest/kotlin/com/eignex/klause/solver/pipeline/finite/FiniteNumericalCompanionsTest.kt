@@ -193,7 +193,7 @@ class FiniteNumericalCompanionsTest {
             val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
 
             val result = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-                plan, ExecutionControl.Never, numericalCompletion = true,
+                plan, ExecutionControl.Never,
                 numericalCompanions = FiniteNumericalOptions()).use {
                 it.minimize(ExecutionControl { true }, null)
             }
@@ -277,7 +277,7 @@ class FiniteNumericalCompanionsTest {
         val events = mutableListOf<SearchEvent.WorkerAdmission>()
         val executor = FinitePipeline.portfolioExecutor(model, ordinary, integerCost,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
-            null, plan, ExecutionControl.Never, numericalCompletion = true,
+            null, plan, ExecutionControl.Never,
             numericalCompanions = FiniteNumericalOptions())
 
         executor.use { result ->
@@ -312,9 +312,9 @@ class FiniteNumericalCompanionsTest {
         val model = withUnitReal(IntDomain(0, 1))
         val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
         val baseline = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-            plan, ExecutionControl.Never, numericalCompletion = true)
+            plan, ExecutionControl.Never)
         val candidate = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-            plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = FiniteNumericalOptions())
+            plan, ExecutionControl.Never, numericalCompanions = FiniteNumericalOptions())
 
         baseline.use { before ->
             candidate.use { after -> assertEquals(before.resources.slots.size + 2, after.resources.slots.size) }

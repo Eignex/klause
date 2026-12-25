@@ -1,16 +1,12 @@
 package com.eignex.klause.cli.config
 
 import com.eignex.klause.cli.usageError
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.NODE_LIMIT_KEY
-
-internal const val OPEN_BOUND_PROOF_KEY = "open-bound-proof"
-internal const val PRESOLVE_WORK_LIMIT_KEY = "presolve-work-limit"
-internal const val LP_PRICING_KEY = "lp-pricing"
 
 internal data class MiniZincOptions(
     val oznPath: String? = null,
@@ -41,6 +37,7 @@ internal data class CliOptions(
     val presolve: String? = null,
     val lp: String? = null,
     val engineParams: List<String> = emptyList(),
+    val tuningOverrides: List<String> = emptyList(),
     val semanticOverrides: SemanticOverrides = SemanticOverrides(),
     val sourceOptions: SourceOptions = SourceOptions(),
     val miniZinc: MiniZincOptions = MiniZincOptions(),
@@ -51,7 +48,7 @@ internal data class CliOptions(
         ?.let { parseEngine(it) ?: usageError("unknown engine `$it`; expected ${engineIds()}") }
         ?: if (freeSearch) FiniteEngine.BACKTRACK else defaultEngine()
 
-    fun resolveParams(): CliEngineParams = CliEngineParams.parse(engineParams, reproducible)
+    fun resolveParams(): CliEngineParams = CliEngineParams.parse(engineParams, reproducible, tuningOverrides)
 }
 
 internal class CliEngineParams private constructor(
@@ -62,61 +59,63 @@ internal class CliEngineParams private constructor(
     val lpPricing: LpZeroObjectivePricing?,
     val dryRunPresolve: Boolean,
     val solverParams: List<String>,
+    val tuningOverrides: List<String>,
 ) {
-    val executionOptions = ExecutionOptions.parse(solverParams)
+    val executionOptions = ExecutionOptions.parse(solverParams).withTuning(tuningOverrides)
 
     companion object {
-        fun parse(rawParams: List<String>, reproducibleFlag: Boolean): CliEngineParams {
+        // Read here and not forwarded: the CLI turns each into a budget or a request field of its own.
+        private val consumed = setOf(
+            ExecutionOption.openBoundProof.id, ExecutionOption.presolveWorkLimit.id,
+            ExecutionOption.nodeLimit.id, ExecutionOption.lpPricing.id,
+        )
+
+        // Read here and forwarded as well.
+        private val shared = setOf(ExecutionOption.reproducible.id, ExecutionOption.dryRunPresolve.id)
+
+        fun parse(
+            rawParams: List<String>,
+            reproducibleFlag: Boolean,
+            tuningOverrides: List<String> = emptyList(),
+        ): CliEngineParams {
             val owned = mutableMapOf<String, MutableList<String>>()
             val forwarded = mutableListOf<String>()
-            val reproducibleKey = ExecutionOption.reproducible.id
-            val preparationKey = ExecutionOption.dryRunPresolve.id
             for (pair in rawParams) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) usageError("malformed engine param `$pair`; expected key=value")
                 val key = pair.take(eq)
-                when (key) {
-                    OPEN_BOUND_PROOF_KEY, PRESOLVE_WORK_LIMIT_KEY, NODE_LIMIT_KEY, LP_PRICING_KEY ->
-                        owned.getOrPut(key) { mutableListOf() }.add(pair.substring(eq + 1))
-
-                    else -> {
-                        if (key == reproducibleKey || key == preparationKey) {
-                            owned.getOrPut(key) { mutableListOf() }.add(pair.substring(eq + 1))
-                        }
-                        forwarded.add(pair)
-                    }
+                if (key in consumed || key in shared) {
+                    owned.getOrPut(key) { mutableListOf() }.add(pair.substring(eq + 1))
                 }
+                if (key !in consumed) forwarded.add(pair)
             }
-            val openBoundProof = booleanSetting(OPEN_BOUND_PROOF_KEY, owned[OPEN_BOUND_PROOF_KEY]) ?: true
-            val presolveWork = allowanceSetting(PRESOLVE_WORK_LIMIT_KEY, owned[PRESOLVE_WORK_LIMIT_KEY].orEmpty())
-            val nodes = allowanceSetting(NODE_LIMIT_KEY, owned[NODE_LIMIT_KEY].orEmpty())
-            val pricing = owned[LP_PRICING_KEY]?.map { lpPricing(it) }?.last()
-            val reproducible = booleanSetting(reproducibleKey, owned[reproducibleKey])
+            val openBoundProof = booleanSetting(ExecutionOption.openBoundProof, owned) ?: true
+            val presolveWork = allowanceSetting(ExecutionOption.presolveWorkLimit, owned)
+            val nodes = allowanceSetting(ExecutionOption.nodeLimit, owned)
+            val pricing = owned[ExecutionOption.lpPricing.id]?.map { ExecutionOption.lpPricing.read(it) }?.last()
+            val reproducible = booleanSetting(ExecutionOption.reproducible, owned)
+            val reproducibleKey = ExecutionOption.reproducible.id
             if (reproducibleFlag && reproducible == false) {
                 usageError("--reproducible conflicts with --param $reproducibleKey=false")
             }
             if (reproducibleFlag && reproducible == null) forwarded.add("$reproducibleKey=true")
-            val prepareOnly = owned[preparationKey]?.last()?.let { booleanValue(preparationKey, it) } ?: false
+            val preparation = ExecutionOption.dryRunPresolve
+            val prepareOnly = owned[preparation.id]?.last()?.let { preparation.read(it) } ?: false
             return CliEngineParams(openBoundProof, reproducibleFlag || reproducible == true,
-                presolveWork, nodes, pricing, prepareOnly, forwarded)
+                presolveWork, nodes, pricing, prepareOnly, forwarded, tuningOverrides.toList())
         }
     }
 }
 
-private fun lpPricing(raw: String): LpZeroObjectivePricing = when (val policy = raw.lowercase()) {
-    "min-bound-support" -> LpZeroObjectivePricing.MIN_BOUND_SUPPORT
-    "largest-pivot" -> LpZeroObjectivePricing.LARGEST_PIVOT
-    else -> usageError("engine param `$LP_PRICING_KEY` expects min-bound-support | largest-pivot, got `$policy`")
+private fun booleanSetting(option: ExecutionOption<Boolean>, owned: Map<String, List<String>>): Boolean? {
+    val values = owned[option.id].orEmpty().map { option.read(it) }.distinct()
+    if (values.size > 1) usageError("engine param `${option.id}` cannot be set to conflicting values")
+    return values.singleOrNull()
 }
 
-private fun booleanSetting(key: String, entries: List<String>?): Boolean? {
-    if (entries == null) return null
-    return entries.map { booleanValue(key, it) }.distinct().singleOrNull()
-        ?: usageError("engine param `$key` cannot be set to conflicting values")
-}
-
-private fun booleanValue(key: String, raw: String): Boolean = when (raw.lowercase()) {
-    "true", "on", "1", "yes" -> true
-    "false", "off", "0", "no" -> false
-    else -> usageError("engine param `$key` expects a boolean, got `$raw`")
+// A value the option does not accept is a usage error of the command line.
+internal fun <T> ExecutionOption<T>.read(raw: String): T = try {
+    parse(raw)
+} catch (failure: PipelineConfigException) {
+    usageError(failure.message.orEmpty())
 }

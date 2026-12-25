@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.binarySearchInt
@@ -155,6 +156,7 @@ internal class RootBoolWakeOccurrences(
 }
 
 private fun isWakeSource(propagator: Propagator): Boolean =
-    propagator !== NoPropagator && propagator.initialBoolWatchers == null
+    propagator !== NoPropagator && propagator.initialBoolWatchers == null &&
+        propagator !== IndexedPseudoBooleanPropagator
 
 private fun windowWidth(first: Int, last: Int): Int = (last - first) / Int.SIZE_BITS + 1

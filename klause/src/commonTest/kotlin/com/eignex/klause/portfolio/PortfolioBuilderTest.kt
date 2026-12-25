@@ -54,8 +54,8 @@ import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
     private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
-        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false),
-            numericalCompletion = true).single()
+        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false))
+            .single()
 
     @Test
     fun `an injected recipe with a core worker name should accept a real objective`() {
@@ -87,7 +87,7 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,
             btPool = listOf({ recipe }))
         val factory = PortfolioBuilder.factories(problem, scenario, objective, null, null, null,
-            problemProfileOf(problem, true), numericalCompletion = false,
+            problemProfileOf(problem, true),
             acceptedIncumbents = IncumbentSource {
                 reads++
                 canonical.current()
@@ -158,7 +158,7 @@ class PortfolioBuilderTest {
 
             val factories = PortfolioBuilder.factories(
                 problem, plan.scenario, null, null, null, null,
-                problemProfileOf(problem, false), false, sourceHints = {
+                problemProfileOf(problem, false), sourceHints = {
                     views++
                     null
                 },
@@ -183,7 +183,7 @@ class PortfolioBuilderTest {
 
             val factories = PortfolioBuilder.factories(
                 problem, scenario, null, null, null, null,
-                problemProfileOf(problem, false), false, sourceHints = { strategies ->
+                problemProfileOf(problem, false), sourceHints = { strategies ->
                     views++
                     selected = strategies
                     null

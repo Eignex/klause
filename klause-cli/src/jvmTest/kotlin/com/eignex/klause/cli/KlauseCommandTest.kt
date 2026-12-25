@@ -36,7 +36,7 @@ class KlauseCommandTest {
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
         val presolveOnly = acceptedCli("params", "--category", "presolve")
-        assertMentions(presolveOnly, "presolve-max-rounds", "(default: markowitz)")
+        assertMentions(presolveOnly, "presolve-max-rounds", "(default: 0.001)")
         assertFalse("luby" in presolveOnly, presolveOnly)
 
         val badErr = refusedCli("params", "--category", "bogus")

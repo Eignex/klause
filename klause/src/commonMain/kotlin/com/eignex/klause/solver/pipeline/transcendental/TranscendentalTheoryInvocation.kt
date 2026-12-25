@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
@@ -29,6 +30,14 @@ fun OpenTheoryPipeline.execute(
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
     cores: Int,
+): TranscendentalTheoryExecution = execute(request, params, engine, cores, BnbTuning.DEFAULT)
+
+internal fun OpenTheoryPipeline.execute(
+    request: TranscendentalTheoryRequest,
+    params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
+    engine: FiniteEngine = FiniteEngine.MIXED,
+    cores: Int,
+    bnbTuning: BnbTuning,
 ): TranscendentalTheoryExecution {
     require(cores > 0)
     val completion = (request.preparedPlan.execution as? PreparedExecution.Transcendental)?.completion
@@ -42,9 +51,9 @@ fun OpenTheoryPipeline.execute(
             } else TerminationReason.Unsupported, SolveStats.EMPTY), 0, false,
         )
     } else if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
-        TranscendentalPortfolioInvocation(request, params, engine, cores).execute()
+        TranscendentalPortfolioInvocation(request, params, engine, cores, bnbTuning).execute()
     } else TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, engine,
-        composition = completion).use { it.execute() })
+        composition = completion, bnbTuning = bnbTuning).use { it.execute() })
         .withSourceSemantics(request.problem.semantics)
 }
 

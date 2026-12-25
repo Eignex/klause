@@ -103,6 +103,7 @@ internal class FiniteBnbAdapter(
     private val boundSupplier: () -> Double,
     private val onLocalIncumbent: (Sample, Double) -> Unit,
     private val onDualBound: (Double) -> Unit,
+    private val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
@@ -457,9 +458,9 @@ internal class FiniteBnbAdapter(
         rootCutsApplied = true
         // Cap root cut separation to 40% of remaining slice time so rounding heuristics and branching
         // still get budget inside portfolio slices.
-        val cutStop = stop.shorten(ROOT_CUT_SLICE_FRACTION)
+        val cutStop = stop.shorten(tuning.rootCutSliceFraction)
         val maxRounds = if (lpConfig.emphasis.ordinal >= com.eignex.klause.lp.bounding.LpEmphasis.AGGRESSIVE.ordinal) {
-            AGGRESSIVE_ROOT_CUT_ROUNDS
+            tuning.aggressiveRootCutRounds
         } else {
             DEFAULT_ROOT_CUT_ROUNDS
         }
@@ -697,7 +698,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
-        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_HEURISTIC_CADENCE == 0L))) {
+        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % tuning.roundingHeuristicCadence == 0L))) {
             val rounded = tryRoundingHeuristic(result.primal, stop)
             if (rounded != null) {
                 return rounded
@@ -1157,6 +1158,7 @@ internal class FiniteBnbAdapter(
             onLocalIncumbent: (Sample, Double) -> Unit,
             onDualBound: (Double) -> Unit,
             stop: ExecutionControl,
+            tuning: BnbTuning = BnbTuning.DEFAULT,
         ): OpenOutcome {
             if (params.componentFactory != null ||
                 problem.requiresRealCompletionSearch() ||
@@ -1212,7 +1214,7 @@ internal class FiniteBnbAdapter(
                 context = solveContext,
                 pricing = pricing,
             )
-            val driver = BnbNodeLpDriver(scopedSolver)
+            val driver = BnbNodeLpDriver(scopedSolver, tuning)
             val leafSolver = if (problem.numRealVars > 0) {
                 LeafRealSolver(problem, objective, plan.componentSplit, sink.lp, solveContext, pricing)
             } else null
@@ -1233,6 +1235,7 @@ internal class FiniteBnbAdapter(
                 boundSupplier = boundSupplier,
                 onLocalIncumbent = onLocalIncumbent,
                 onDualBound = onDualBound,
+                tuning = tuning,
             )
             return OpenOutcome.Ready(adapter)
         }

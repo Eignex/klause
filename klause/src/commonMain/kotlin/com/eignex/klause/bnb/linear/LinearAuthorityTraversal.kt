@@ -10,6 +10,7 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
@@ -19,12 +20,9 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
-import com.eignex.klause.evidence.SourceInequality
-import com.eignex.klause.evidence.SourceIntegerAggregateSplit
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.evidence.adjacentIntegerAbove
 import com.eignex.klause.evidence.integerPinBounds
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -67,14 +65,15 @@ internal class LinearAuthorityTraversal(
     private val useGuidance: Boolean = false,
     private val inheritBounds: Boolean = false,
     private val useCuts: Boolean = true,
-    aggregateBranching: Boolean = false,
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
     private val proofLearning: Boolean = false,
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
+    private val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
+    private val maxRetainedCoverageBytes = tuning.maxRetainedCoverageBytes
 
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
@@ -86,18 +85,14 @@ internal class LinearAuthorityTraversal(
     private val minimizes = source.scope.objective?.sense != ObjectiveSense.MAXIMIZE
     private val gapEnabled = gap != null || (useSourceGap && gapTolerance?.isExact == false)
 
-    private val aggregateBranches = if (aggregateBranching && numerical == null) {
-        LinearAggregateBranches(budget)
-    } else null
-
     private val ownsAuthority = borrowedAuthority == null
     private val frontierRefutations = budget.funding?.takeIf {
         val semantics = source.semantics
         val exactFeasibility = semantics?.relaxesFeasibility != true && semantics?.usesFeasibilityEnvelope != true
         numerical == null && proofLearning && ownsAuthority &&
-            !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
+            !source.hasBooleanCoordinates &&
             exactFeasibility && integerCoordinates.isNotEmpty()
-    }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
+    }?.let { CompactFrontierRefutations(source, budget, it, cancellation, tuning) }
 
     internal val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
         observations["numericalLpInputMaxRows"] =
@@ -182,13 +177,7 @@ internal class LinearAuthorityTraversal(
             "numericalRetainedNodes" to retained,
             "numericalLpPreparations" to (numerical?.preparations ?: authority.preparations),
             "numericalLpReuses" to (numerical?.reuses ?: authority.reuses),
-        ) + (aggregateBranches?.let {
-            mapOf(
-                "numericalAggregateBranchWork" to it.work,
-                "numericalAggregateBranchAllocation" to it.allocation,
-                "numericalAggregateBranchProposals" to it.proposals,
-            )
-        } ?: emptyMap()) + frontierRefutations?.observations().orEmpty()
+        ) + frontierRefutations?.observations().orEmpty()
 
     private fun observe(stage: String, count: Long = 1L) {
         observations[stage] = (observations[stage] ?: 0L) + count
@@ -502,30 +491,6 @@ internal class LinearAuthorityTraversal(
 
         val condition = conditionOf(node)
         if (authRes.split != null) {
-            val row = aggregateBranches?.propose(payload.branch, stop)
-            if (row != null && reserveSplit(condition, 256L + 128L * row.supportSize, required = false)) {
-                observe("numericalAggregateSplits")
-                val belowCond = condition.integerBound(row)
-                val aboveCond = condition.integerBound(row.adjacentIntegerAbove())
-                return BnbIncumbentCheck.NeedsBranching(
-                    BnbBranch(
-                        children = listOf(
-                            BnbBranchChild(
-                                adapterState = ProofNode(belowCond, aggregateRow = row),
-                                preferred = true,
-                                branchUpper = true,
-                            ),
-                            BnbBranchChild(
-                                adapterState = ProofNode(aboveCond, aggregateRow = row),
-                                preferred = false,
-                                branchUpper = false,
-                            ),
-                        ),
-                        source = BnbBranchSource.ADAPTER,
-                        column = -1,
-                    ),
-                )
-            }
             // Let BnbEngine's ReliabilityBrancher pick when a genuinely fractional integer column exists.
             val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
             val hasFractional = authRes.fractional.any { (coord, value) ->
@@ -665,8 +630,6 @@ internal class LinearAuthorityTraversal(
         val aboveProof = proofNodeOf(aboveChild)
 
         parentProof.split = when {
-            belowProof.aggregateRow != null ->
-                ProofSplit.Aggregate(belowProof.aggregateRow, belowProof, aboveProof)
             belowProof.splitCoord != null && belowProof.splitThreshold != null ->
                 ProofSplit.Integer(belowProof.splitCoord, belowProof.splitThreshold, belowProof, aboveProof)
             branch.source == BnbBranchSource.ADAPTER && branch.column >= 0 ->
@@ -902,22 +865,18 @@ internal class LinearAuthorityTraversal(
         )
     }
 
-    private fun reserveSplit(
-        condition: SourceCondition,
-        additionalBytes: Long = 0L,
-        required: Boolean = true,
-    ): Boolean {
+    private fun reserveSplit(condition: SourceCondition): Boolean {
         if (resourceStopped) return false
-        val fixedBytes = additionalBytes + 1024L
-        val restrictions = condition.coordinateRestrictionCount + condition.integerRowStorageEntries
-        val remaining = MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes
+        val fixedBytes = 1024L
+        val restrictions = condition.coordinateRestrictionCount
+        val remaining = maxRetainedCoverageBytes - retainedCoverageBytes
         if (fixedBytes > remaining || restrictions > (remaining - fixedBytes) / 256L) {
-            if (required) allocationStop = TerminationReason.RepresentationDeclined
+            allocationStop = TerminationReason.RepresentationDeclined
             return false
         }
         val bytes = fixedBytes + 256L * restrictions
         if (budget.funding?.reserveAllocation(bytes) == false) {
-            if (required) allocationStop = TerminationReason.BudgetExhausted
+            allocationStop = TerminationReason.BudgetExhausted
             return false
         }
         retainedCoverageBytes += bytes
@@ -929,13 +888,8 @@ internal class LinearAuthorityTraversal(
 
     private fun checked(claim: SourceClaim, proof: SourceDerivation): SourceEvidence? {
         val evidence = SourceEvidence(source.scope, claim, proof)
-        val verification = if (aggregateBranches == null) cancellation else ExecutionControl {
-            budget.funding?.charge(1L)
-            observe("numericalAggregateCoverageWork")
-            cancellation() || budget.funding?.exhausted == true
-        }
         return evidence.takeIf {
-            SourceEvidenceVerifier(proofSource).verify(it, verification) == SourceEvidenceCheck.Checked
+            SourceEvidenceVerifier(proofSource).verify(it, cancellation) == SourceEvidenceCheck.Checked
         }
     }
 
@@ -955,7 +909,6 @@ internal class LinearAuthorityTraversal(
         val condition: SourceCondition,
         val splitCoord: SourceCoordinate? = null,
         val splitThreshold: BigFraction? = null,
-        val aggregateRow: SourceInequality? = null,
     ) {
         var frontierRefutationMiss = -1L
         var split: ProofSplit? = null
@@ -1035,7 +988,6 @@ internal class LinearAuthorityTraversal(
 
     internal sealed class ProofSplit(val below: ProofNode, val above: ProofNode) {
         class Boolean(val id: Int, below: ProofNode, above: ProofNode) : ProofSplit(below, above)
-        class Aggregate(val row: SourceInequality, below: ProofNode, above: ProofNode) : ProofSplit(below, above)
         class Integer(
             val coordinate: SourceCoordinate,
             val threshold: BigFraction,
@@ -1046,7 +998,6 @@ internal class LinearAuthorityTraversal(
         fun join(belowProof: SourceDerivation, aboveProof: SourceDerivation): SourceDerivation = when (this) {
             is Boolean -> SourceDerivation.BooleanSplit(id, belowProof, aboveProof)
             is Integer -> SourceDerivation.IntegerSplit(coordinate, threshold, belowProof, aboveProof)
-            is Aggregate -> SourceIntegerAggregateSplit(row, belowProof, aboveProof)
         }
     }
 }

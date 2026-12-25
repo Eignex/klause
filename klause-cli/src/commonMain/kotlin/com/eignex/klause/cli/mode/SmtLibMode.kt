@@ -32,6 +32,7 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
@@ -221,12 +222,11 @@ internal object SmtLibMode : CliMode {
             val overrides = context.sourceOverrides(smtLibSemantics)
             latestSourceObjective = null
             latestInterpretation = null
-            val parseStart = TimeSource.Monotonic.markNow()
+            val started = TimeSource.Monotonic.markNow()
             val document = snapshot?.parse(overrides) ?: SmtLib.parse(
                 { openInputText(path) },
                 semanticOverrides = overrides,
             )
-            val parseElapsedMs = parseStart.elapsedNow().inWholeMilliseconds
             val stop = context.invocationStop.withBoundedPolling()
             val preparationStop = if (reproducibleLimit > 0L) {
                 ExecutionControl { (context.presolveBudget?.remaining() ?: 1L) <= 0L }
@@ -239,7 +239,7 @@ internal object SmtLibMode : CliMode {
                     checkNotNull(prepared).reconstructSessionModel(assignment, stop)
                         .also { latestInterpretation = it }.render()
                 },
-                parseElapsedMs,
+                started,
                 renderFinite = { sample ->
                     val problem = checkNotNull(prepared)
                     latestSourceObjective = problem.objective?.toLinearObjective()?.evaluateExact(sample)
@@ -276,13 +276,13 @@ internal object SmtLibMode : CliMode {
                 base.options.engineParams.filterNot { entry ->
                     entry.substringBefore('=') in REPRODUCIBLE_LIMIT_PARAMS
                 } + listOf(
-                    "node-limit=$limit",
-                    "presolve-work-limit=$limit",
-                    "reproducible=true",
+                    "${ExecutionOption.nodeLimit.id}=$limit",
+                    "${ExecutionOption.presolveWorkLimit.id}=$limit",
+                    "${ExecutionOption.reproducible.id}=true",
                 )
             } else {
                 // The containing allowance already carries the caller's limit.
-                base.options.engineParams.filterNot { it.substringBefore('=') == "node-limit" }
+                base.options.engineParams.filterNot { it.substringBefore('=') == ExecutionOption.nodeLimit.id }
             }
             val nodeBudget = if (limit > 0L) null else base.nodeBudget.let { snapshot?.nodeBudget(it) ?: it }
             val queryOptions = base.options.copy(
@@ -307,9 +307,9 @@ internal object SmtLibMode : CliMode {
     }
 
     private val REPRODUCIBLE_LIMIT_PARAMS = setOf(
-        "node-limit",
-        "presolve-work-limit",
-        "reproducible",
+        ExecutionOption.nodeLimit.id,
+        ExecutionOption.presolveWorkLimit.id,
+        ExecutionOption.reproducible.id,
     )
 }
 
@@ -331,9 +331,10 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val disallowed = opts.presolve != null ||
         opts.allSolutions ||
         context.statistics ||
+        opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))
     return !disallowed && opts.engineParams.all { entry ->
-        entry.substringBefore('=') == "node-limit" &&
+        entry.substringBefore('=') == ExecutionOption.nodeLimit.id &&
             entry.substringAfter('=', "").toLongOrNull()?.let { it >= 0L } == true
     }
 }

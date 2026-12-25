@@ -3,11 +3,8 @@ package com.eignex.klause.cli.command
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
-import com.eignex.klause.cli.config.LP_PRICING_KEY
 import com.eignex.klause.cli.config.MiniZincOptions
-import com.eignex.klause.cli.config.OPEN_BOUND_PROOF_KEY
 import com.eignex.klause.cli.config.OutputFormat
-import com.eignex.klause.cli.config.PRESOLVE_WORK_LIMIT_KEY
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.config.defaultLp
@@ -29,6 +26,7 @@ import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptionCategory
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -152,6 +150,12 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
         "--param",
         metavar = "KEY=VALUE",
         help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys (default: none)",
+    ).multiple()
+
+    val tuningOverrides by option(
+        "--tune",
+        metavar = "ENGINE.KEY=VALUE",
+        hidden = true,
     ).multiple()
 
     val presolve by option(
@@ -286,7 +290,7 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
         "-c",
         "--category",
         metavar = "GROUP",
-        help = "Filter by group: ${PARAM_CATEGORIES.joinToString(" | ") { it.first }} | env (default: all)",
+        help = "Filter by group: ${ExecutionOptionCategory.entries.joinToString(" | ") { it.id }} | env (default: all)",
     )
     val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
 
@@ -297,42 +301,17 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
     override fun run() {
         val needle = filter?.lowercase()
         val selectedCategory = category?.lowercase()?.also { raw ->
-            val valid = PARAM_CATEGORIES.map { it.first } + "env"
+            val valid = ExecutionOptionCategory.entries.map { it.id } + "env"
             if (raw !in valid) usageError("--category expects ${valid.joinToString(" | ")}, got `$category`")
         }
         fun matches(vararg fields: String): Boolean =
             needle == null || fields.any { needle in it.lowercase() }
 
-        val cliExtra = listOf(
-            ParamDoc(
-                OPEN_BOUND_PROOF_KEY,
-                "true|false",
-                "true",
-                "general",
-                "Include open-model bound-proof routing when proving optimality.",
-            ),
-            ParamDoc(
-                PRESOLVE_WORK_LIMIT_KEY,
-                "auto|unlimited|<integer>",
-                "auto",
-                "presolve",
-                "Shared presolve work allowance.",
-            ),
-            ParamDoc(
-                LP_PRICING_KEY,
-                "min-bound-support|largest-pivot",
-                "min-bound-support",
-                "lp",
-                "Zero-objective LP entering variable pricing policy.",
-            ),
-        )
-        val solverDocs = ExecutionOption.entries.map { opt ->
-            ParamDoc(opt.id, opt.valueType, opt.defaultValue, opt.category, opt.description)
-        }
-        val allParams = (cliExtra + solverDocs)
-            .filter { doc ->
-                (selectedCategory == null || doc.category == selectedCategory) &&
-                    matches(doc.id, doc.valueType, doc.defaultValue, doc.category, doc.description)
+        val allParams = ExecutionOption.entries
+            .filter { entry ->
+                (selectedCategory == null || entry.category.id == selectedCategory) && matches(
+                    entry.id, entry.valueType, entry.defaultValue, entry.category.id, entry.description,
+                )
             }
             .sortedBy { it.id }
 
@@ -360,10 +339,10 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
         }
 
         val text = buildString {
-            for ((catId, heading) in PARAM_CATEGORIES) {
-                val entries = allParams.filter { it.category == catId }
+            for (group in ExecutionOptionCategory.entries) {
+                val entries = allParams.filter { it.category == group }
                 if (entries.isEmpty()) continue
-                appendLine("$heading (`--category $catId`):")
+                appendLine("${group.heading} (`--category ${group.id}`):")
                 for (entry in entries) {
                     appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}  (default: ${entry.defaultValue})")
                     appendLine("    ${entry.description}")
@@ -384,24 +363,6 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
         onAction(CliAction.Output(text.ifEmpty { emptyHint }))
     }
 }
-
-private data class ParamDoc(
-    val id: String,
-    val valueType: String,
-    val defaultValue: String,
-    val category: String,
-    val description: String,
-)
-
-private val PARAM_CATEGORIES = listOf(
-    "general" to "General & allowances",
-    "presolve" to "Presolve",
-    "portfolio" to "Portfolio & parallelism",
-    "backtrack" to "Backtrack / CP-SAT",
-    "lp" to "LP relaxation & source LP",
-    "local-search" to "Local search & ALNS",
-    "arithmetic" to "Open & nonlinear arithmetic",
-)
 
 internal class FormatsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "formats") {
     override fun help(context: Context): String =
@@ -563,6 +524,7 @@ private fun buildCliOptions(
         presolve = engine.presolve,
         lp = engine.lp,
         engineParams = engine.engineParams,
+        tuningOverrides = engine.tuningOverrides,
         semanticOverrides = SemanticOverrides(
             undeclaredIntegers = undeclaredInts,
             undeclaredReals = undeclaredReals,

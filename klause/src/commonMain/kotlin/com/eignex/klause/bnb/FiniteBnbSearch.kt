@@ -137,6 +137,7 @@ internal class FiniteBnbSearch(
                         params.objectiveLowerBoundSink?.invoke(bound)
                     },
                     stop = stop,
+                    tuning = bnbConfig.tuning,
                 )) {
                     is FiniteBnbAdapter.OpenOutcome.Ready -> {
                         adapter = opened.adapter

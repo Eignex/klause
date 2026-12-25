@@ -6,6 +6,7 @@ import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.lab.bench.BenchResources
 
 internal data class LabSettings(val parameters: Map<String, String>) {
@@ -46,7 +47,9 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
         require(comparisonSeries.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")))
         require(selections.all { it.isNotEmpty() && it.keys.all { key -> key in SELECTORS } })
-        val unknown = parameters.keys.filterNot { it in SELECTORS || it in OPTIONS || it.startsWith("param.") }
+        val unknown = parameters.keys.filterNot {
+            it in SELECTORS || it in OPTIONS || it.startsWith("param.") || it.startsWith("tune.")
+        }
         require(unknown.isEmpty()) { "Unknown Klause bench parameters: $unknown" }
         require(engines.all { it in ENGINES }) { "Unknown engine; supported: $ENGINES" }
         require(measurement in setOf("none", "resources", "jfr", "compilation", "compilation+log"))
@@ -70,6 +73,18 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             }
             require(key.removePrefix("param.").matches(Regex("[A-Za-z][A-Za-z0-9_.-]*")) && value.isNotBlank())
             require(value.none(Char::isISOControl))
+        }
+        val tunePairs = parameters.filterKeys { it.startsWith("tune.") }.toSortedMap().map { (key, value) ->
+            val spec = key.removePrefix("tune.")
+            require(spec.matches(Regex("[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*")) && value.isNotBlank()) {
+                "Invalid tune parameter: $key=$value"
+            }
+            require(value.none(Char::isISOControl)) { "Invalid tune parameter value for $key" }
+            "$spec=$value"
+        }
+        if (tunePairs.isNotEmpty()) {
+            val failure = runCatching { ExecutionOptions().withTuning(tunePairs) }.exceptionOrNull()
+            require(failure == null) { "Invalid tuning override: ${failure?.message}" }
         }
     }
 
@@ -109,7 +124,8 @@ internal data class LabSettings(val parameters: Map<String, String>) {
 
     companion object {
         // The planner copies these verbatim into every case's parameters.
-        internal fun passedThrough(key: String): Boolean = key.startsWith("param.") || key in PASSED_THROUGH
+        internal fun passedThrough(key: String): Boolean =
+            key.startsWith("param.") || key.startsWith("tune.") || key in PASSED_THROUGH
 
         internal fun runtimeTags(
             os: String = System.getProperty("os.name"),

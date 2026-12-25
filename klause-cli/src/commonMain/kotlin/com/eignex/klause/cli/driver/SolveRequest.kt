@@ -9,6 +9,7 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
+import kotlin.time.TimeMark
 
 // A parsed instance lowered to what the solve driver needs, independent of the mode.
 internal class Solvable(
@@ -19,7 +20,8 @@ internal class Solvable(
     val continuousObjectiveValue: ((Sample) -> Double)? = null,
     val rendering: SourceRendering = SourceRendering.FiniteCp,
     val routingLpStats: LpStats = LpStats(),
-    val routingElapsedMs: Long = 0L,
+    // Where the reported solve time counts from.
+    val started: TimeMark,
     val sourceInvocation: PreparedSourceInvocation?,
     val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
 ) {

@@ -29,6 +29,7 @@ internal object SolverInvocation {
         val processors: Int? = null,
         val seed: Long = DEFAULT_SEED,
         val params: List<String> = emptyList(),
+        val tune: List<String> = emptyList(),
         val lp: String? = null,
         val presolve: String? = null,
         val exact: Boolean = false,
@@ -300,6 +301,10 @@ internal object SolverInvocation {
                     add("--param")
                     add(param)
                 }
+            }
+            for (tuning in s.tune) {
+                add("--tune")
+                add(tuning)
             }
         }
     }

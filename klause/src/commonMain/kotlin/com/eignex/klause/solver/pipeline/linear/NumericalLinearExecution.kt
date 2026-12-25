@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
@@ -44,6 +45,7 @@ internal fun executeNumericalOpenLinear(
     request: OpenTheoryRequest,
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
@@ -66,12 +68,12 @@ internal fun executeNumericalOpenLinear(
             }
             return publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
-                    numericalLinearSearch(invocation, request, controls, null, blocks[index])
+                    numericalLinearSearch(invocation, request, controls, null, blocks[index], bnbTuning)
                 }.withSourceSemantics(invocation.source.semantics)
             }
         }
     }
-    return numericalLinearSearch(invocation, request, retained, onAccepted, null).mapComponentStats {
+    return numericalLinearSearch(invocation, request, retained, onAccepted, null, bnbTuning).mapComponentStats {
         it.copy(presolve = (it.presolve ?: PresolveStats()).copy(components = layout.stats))
     }
 }
@@ -82,6 +84,7 @@ private fun numericalLinearSearch(
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     block: IndependentSourceProjection?,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
@@ -147,7 +150,7 @@ private fun numericalLinearSearch(
             gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
             numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
-            }).use { search ->
+            }, bnbTuning = bnbTuning).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue

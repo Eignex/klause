@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -102,7 +103,6 @@ object PortfolioBuilder {
         definitionalSweep: DefinitionalSweep?,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         profile: ProblemProfile,
-        numericalCompletion: Boolean = false,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
         onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
@@ -112,6 +112,7 @@ object PortfolioBuilder {
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
+        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -187,16 +188,7 @@ object PortfolioBuilder {
                     }
                     else -> config
                 }
-                val completion = if (numericalCompletion) {
-                    when (admitted) {
-                        is LocalSearchWorkerConfig -> admitted.withNumericalCompletion()
-                        is AlnsWorkerConfig -> admitted.withNumericalCompletion()
-                        else -> admitted
-                    }
-                } else {
-                    admitted
-                }
-                val tuned = (budget?.let(completion::withNodeBudget) ?: completion)
+                val tuned = (budget?.let(admitted::withNodeBudget) ?: admitted)
                     .withCoreRefinement(scenario.coreRefinement)
                 val queried = if (onLpQuery != null && tuned is BacktrackWorkerConfig)
                     tuned.withLpQueryObserver(onLpQuery) else tuned
@@ -204,8 +196,10 @@ object PortfolioBuilder {
                     queried.withGuidanceObserver(onGuidance) else queried
                 val rooted = if (onRootPoint != null && guided is BacktrackWorkerConfig)
                     guided.withRootPointObserver(onRootPoint) else guided
-                val bounded = if (onSession != null && rooted is BacktrackWorkerConfig)
-                    rooted.withSessionObserver(onSession) else rooted
+                val withTuning = if (bnbTuning != BnbTuning.DEFAULT && rooted is BacktrackWorkerConfig)
+                    rooted.withBnbTuning(bnbTuning) else rooted
+                val bounded = if (onSession != null && withTuning is BacktrackWorkerConfig)
+                    withTuning.withSessionObserver(onSession) else withTuning
                 val worker = if (weighted != null) {
                     weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
                 } else {

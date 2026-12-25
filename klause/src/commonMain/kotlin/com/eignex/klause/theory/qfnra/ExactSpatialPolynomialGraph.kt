@@ -9,6 +9,7 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbAdapter
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialColumnSpec
@@ -248,10 +249,14 @@ private fun buildExactPolynomialGraphChecked(
 }
 
 // A search that only refutes or bounds the region, so it accepts no point.
-private fun openRefuter(graph: SpatialExpressionGraph, work: QfNraWork): SpatialBnbAdapter? =
+private fun openRefuter(
+    graph: SpatialExpressionGraph,
+    work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+): SpatialBnbAdapter? =
     SpatialBnbAdapter.open(
         graph = graph,
-        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true, tuning = bnbTuning),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
         solveContext = LpSolveContext.Production,
         exactArithmetic = TranscendentalArithmetic(work),
@@ -263,13 +268,14 @@ internal fun checkExactPolynomialRegionInfeasible(
     variables: Int,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): Boolean {
     val graph = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         ExactPolynomialGraphBuild.Infeasible -> return true
         ExactPolynomialGraphBuild.Unsupported -> return false
         is ExactPolynomialGraphBuild.Ready -> built.graph
     }
-    val adapter = openRefuter(graph, work) ?: return false
+    val adapter = openRefuter(graph, work, bnbTuning) ?: return false
     return adapter.use {
         val root = exactRootNode()
         when (it.syncToNode(root, work)) {
@@ -284,13 +290,14 @@ internal fun checkExactPolynomialRegionInfeasible(
     }
 }
 
-@Suppress("ReturnCount")
+@Suppress("ReturnCount", "LongParameterList")
 internal fun queryExactPolynomialBounds(
     atoms: List<PolynomialAtom>,
     variables: Int,
     queryVars: Set<Int>,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialLpBounds {
     val graph = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         ExactPolynomialGraphBuild.Infeasible -> {
@@ -300,7 +307,7 @@ internal fun queryExactPolynomialBounds(
         ExactPolynomialGraphBuild.Unsupported -> return PolynomialLpBounds()
         is ExactPolynomialGraphBuild.Ready -> built.graph
     }
-    val adapter = openRefuter(graph, work) ?: run {
+    val adapter = openRefuter(graph, work, bnbTuning) ?: run {
         if (work()) arithmetic.checkpoint()
         return PolynomialLpBounds()
     }

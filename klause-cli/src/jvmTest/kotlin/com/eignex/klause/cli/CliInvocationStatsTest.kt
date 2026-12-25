@@ -134,7 +134,6 @@ class CliInvocationStatsTest {
             SourceAttachment(SmtLib.parse(script), ProblemSettings()),
             context,
             { "" },
-            admissionElapsedMs = 0L,
         )
         val invocation = requireNotNull(solvable.sourceInvocation)
         assertIs<SourceProblemRoute.Declined>(invocation.route)

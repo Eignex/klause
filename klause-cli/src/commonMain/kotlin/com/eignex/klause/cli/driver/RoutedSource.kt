@@ -13,7 +13,12 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-internal data class RoutedSource(val invocation: PreparedSourceInvocation, val lpStats: LpStats, val elapsedMs: Long)
+// `started` is where the reported solve time counts from.
+internal data class RoutedSource(
+    val invocation: PreparedSourceInvocation,
+    val lpStats: LpStats,
+    val started: TimeMark,
+)
 
 internal fun RunContext.routeSource(
     start: TimeMark = TimeSource.Monotonic.markNow(),
@@ -26,9 +31,8 @@ internal fun RunContext.routeSource(
         prepare(request(scope.control)) { lpStats = it }
     }
     onPrepared(invocation)
-    val elapsed = start.elapsedNow().inWholeMilliseconds
-    logRoute(invocation.route, elapsed)
-    return RoutedSource(invocation, lpStats, elapsed)
+    logRoute(invocation.route, start.elapsedNow().inWholeMilliseconds)
+    return RoutedSource(invocation, lpStats, start)
 }
 
 internal fun RunContext.sourceRequest(

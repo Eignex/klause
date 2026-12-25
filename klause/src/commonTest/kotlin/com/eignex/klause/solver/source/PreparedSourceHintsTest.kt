@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -78,6 +79,27 @@ class PreparedSourceHintsTest {
 
         assertEquals(-2L, assignment.intValue(2))
         assertEquals(2L, assignment.intValue(3))
+    }
+
+    @Test
+    fun `eliminating an element index should keep maintained values and gradients`() {
+        val domains = arrayOf(IntDomain(0, 2), IntDomain(1, 3), IntDomain(2, 6))
+        val source = Problem(0, 3, domains, listOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -1),
+            Element(0, 2, longArrayOf(2, 4, 6), arrIsVars = false, indexOffset = 0),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 1))
+        val invocation = localSearchInvocation(SourceAttachment(source, intArrayOf(2), emptyList()), objective)
+        val preparation = invocation.prepareFinite(PresolveConfig.parse("off,+affine"), explicit = true)
+        assertEquals(-1, assertNotNull(assertNotNull(preparation.sourceMapping).retainedCoordinates()).int(0))
+
+        val view = invocation.localSearchHints(preparation)
+        val assignment = Assignment(preparation.problem.numBoolVars, preparation.problem.numIntVars)
+        assignment.setInt(1, 3)
+        assertNotNull(view.sweep).sweep(assignment, domains)
+
+        assertEquals(6L, assignment.intValue(2))
+        assertEquals(-4.0, assertNotNull(view.objective).deltaIfApplied(assignment, Move.IntSet(1, 1)))
     }
 
     @Test
