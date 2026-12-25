@@ -134,7 +134,7 @@ internal class BasePbCatalog(
 
             // Normalizes a `permitsLongPseudoBoolean` row into 0, 1, or 2 canonical `>=` rows.
             // Every partial sum over a subset of variables equals a valid assignment's activity in [lo, hi],
-            // with `hi - lo <= Long.MAX_VALUE` and `lo - bound`, `hi - bound` non-MIN_VALUE Longs, so no step overflows.
+            // with `hi - lo <= Long.MAX_VALUE` and non-MIN_VALUE `lo - bound` and `hi - bound`, avoiding overflow.
             fun addFactor(fid: Int, source: PseudoBoolean): Int {
                 val words = checkNotNull(source.integerConstants)
                 val constShift = collapseTerms(fid + 1, words.coefficients, source.literals)
