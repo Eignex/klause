@@ -24,6 +24,7 @@ import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -874,15 +875,7 @@ internal object AmplNlWitnessChecker {
             if (base.isZero) return null
             return exactIntPower(base.reciprocal(), -exp)
         }
-        var res = BigFraction.ONE
-        var b = base
-        var e = exp
-        while (e > 0) {
-            if ((e and 1) != 0) res = exactMul(res, b) ?: return null
-            e = e ushr 1
-            if (e > 0) b = exactMul(b, b) ?: return null
-        }
-        return res
+        return powerBySquaring(base, BigFraction.ONE, exp, step = {}) { a, b -> exactMul(a, b) ?: return null }
     }
 
     private fun parseExpr(records: NlRecords, exactLiterals: Boolean): DirectExpr? {

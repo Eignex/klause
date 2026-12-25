@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -282,15 +283,8 @@ internal class MeasuredToleranceWitness(
         val base = reals[(factor.base as Power.Coordinate.Real).id.index]
         val result = reals[(factor.result as Power.Coordinate.Real).id.index]
         if (factor.exponent == 0) return equals(result, MeasuredReal.ONE, exact, result.magnitude())
-        var remaining = factor.exponent
-        var square = base
-        var value = MeasuredReal.ONE
-        while (remaining > 0) {
-            if (cancellation.stoppedAfter()) return null
-            if (remaining and 1 != 0) value *= square
-            remaining = remaining ushr 1
-            if (remaining > 0) square *= square
-        }
+        val value = powerBySquaring(base, MeasuredReal.ONE, factor.exponent,
+            step = { if (cancellation.stoppedAfter()) return null }) { left, right -> left * right }
         return if (value.isDecided) residual(result, value, exact) else !exact && relativeCoversAll
     }
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TEN
 import com.eignex.util.numbers.BigFraction
@@ -45,15 +46,6 @@ private fun decimalLongPower(exponent: Int): Long {
     return power
 }
 
-internal fun decimalPower(exponent: Int): BigInt {
-    if (exponent < smallDecimalPowers.size) return smallDecimalPowers[exponent]
-    var remaining = exponent
-    var factor = BIG_TEN
-    var result = BIG_ONE
-    while (remaining > 0) {
-        if (remaining and 1 == 1) result *= factor
-        remaining = remaining ushr 1
-        if (remaining > 0) factor *= factor
-    }
-    return result
-}
+internal fun decimalPower(exponent: Int): BigInt =
+    if (exponent < smallDecimalPowers.size) smallDecimalPowers[exponent]
+    else powerBySquaring(BIG_TEN, BIG_ONE, exponent, step = {}) { left, right -> left * right }

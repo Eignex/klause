@@ -25,6 +25,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -254,26 +255,12 @@ private fun positivePowerEquals(
     if (value == BIG_ONE) return (expected == BIG_ONE).takeUnless { cancellation() }
     val width = expected.magnitudeBitLength().toLong()
     if ((value.magnitudeBitLength() - 1L) * exponent + 1L > width) return false
-    var remaining = exponent
-    var base = value
-    var result = BIG_ONE
-    while (remaining > 0) {
-        if (cancellation.stoppedAfter()) return null
-        if (remaining and 1 != 0) {
-            val bits = result.magnitudeBitLength().toLong() + base.magnitudeBitLength()
-            if (bits - 1L > width) return false
-            if (bits > Int.MAX_VALUE) return null
-            result *= base
-            if (cancellation()) return null
-        }
-        remaining = remaining ushr 1
-        if (remaining > 0) {
-            val bits = 2L * base.magnitudeBitLength()
-            if (bits - 1L > width) return false
-            if (bits > Int.MAX_VALUE) return null
-            base *= base
-            if (cancellation()) return null
-        }
+    val result = powerBySquaring(value, BIG_ONE, exponent,
+        step = { if (cancellation.stoppedAfter()) return null }) { left, right ->
+        val bits = left.magnitudeBitLength().toLong() + right.magnitudeBitLength()
+        if (bits - 1L > width) return false
+        if (bits > Int.MAX_VALUE) return null
+        (left * right).also { if (cancellation()) return null }
     }
     return if (cancellation()) null else result == expected
 }
