@@ -1,13 +1,13 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
+import kotlin.jvm.JvmField
 
 internal enum class DifferencePathCompletion { Completed, Abandoned, Declined }
 
@@ -19,19 +19,19 @@ internal class DifferencePathEdges(
     val adjacencyEdge: IntArray,
 )
 
-internal class DifferencePathScratch(size: Int) {
-    val distance = LongArray(size)
+// Stamped node marks and the predecessor tree of one shortest-path query. Subclasses own its distances and queue.
+internal open class DifferencePathTree(size: Int) {
     val predecessor = IntArray(size)
     private val reached = IntArray(size)
     private val settled = IntArray(size)
     private val needed = IntArray(size)
-    val heap = DifferenceLongHeap(size)
     var origin = -1
         private set
     var completion = DifferencePathCompletion.Declined
     private var stamp = 0
 
-    fun begin(source: Int, endpoints: IntIndexedCollection, stop: ExecutionControl): Int {
+    // Returns how many distinct `endpoints` the query has to settle.
+    protected fun plant(source: Int, endpoints: IntIndexedCollection, stop: ExecutionControl): Int {
         val accounting = stop.accounting
         completion = DifferencePathCompletion.Declined
         if (stamp == Int.MAX_VALUE) {
@@ -51,11 +51,8 @@ internal class DifferencePathScratch(size: Int) {
             needed[node] = stamp
             pending++
         }
-        heap.clear(stop)
-        distance[source] = 0L
         predecessor[source] = -1
         reached[source] = stamp
-        heap.push(source, 0L, stop)
         return pending
     }
 
@@ -73,8 +70,7 @@ internal class DifferencePathScratch(size: Int) {
     @Suppress("ReturnCount")
     fun pathTo(node: Int, source: IntArray, stop: ExecutionControl = ExecutionControl.Never): IntArray? {
         if (completion != DifferencePathCompletion.Completed || !settled(node)) return null
-        val accounting =
-            stop.accounting
+        val accounting = stop.accounting
         accounting?.charge(predecessor.size.toLong())
         if (stop()) return null
         val path = IntArrayList()
@@ -90,6 +86,42 @@ internal class DifferencePathScratch(size: Int) {
         accounting?.charge(path.size.toLong())
         return if (stop()) null else path.toIntArray()
     }
+}
+
+internal class DifferencePathScratch(size: Int) : DifferencePathTree(size) {
+    val distance = LongArray(size)
+    val heap = DifferenceLongHeap(size)
+
+    fun begin(source: Int, endpoints: IntIndexedCollection, stop: ExecutionControl): Int {
+        val pending = plant(source, endpoints, stop)
+        heap.clear(stop)
+        distance[source] = 0L
+        heap.push(source, 0L, stop)
+        return pending
+    }
+}
+
+// The Dijkstra loop of a begun query: settles nodes in `takeNearest` order and relaxes each one's outgoing edges
+// until the queue is empty or `endpoints` needed nodes are settled.
+internal inline fun DifferencePathTree.settleEndpoints(
+    endpoints: Int,
+    queue: DifferenceNodeHeap,
+    stop: ExecutionControl,
+    takeNearest: () -> Int,
+    relax: (Int) -> Unit,
+): DifferencePathCompletion {
+    val accounting = stop.accounting
+    var pending = endpoints
+    while (!queue.isEmpty() && pending > 0) {
+        if (stop()) return DifferencePathCompletion.Abandoned.also { completion = it }
+        accounting?.charge(1)
+        val node = takeNearest()
+        if (settle(node)) pending--
+        relax(node)
+    }
+    val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
+    completion = result
+    return result
 }
 
 // Dijkstra shortest paths from `origin` over reduced weights `w(e) + potential(u) - potential(v)`, which
@@ -109,12 +141,8 @@ internal fun differenceShortestPaths(
     skipped: BooleanArray? = null,
 ): DifferencePathCompletion {
     val accounting = stop.accounting
-    var pending = scratch.begin(origin, needed, stop)
-    while (!scratch.heap.isEmpty() && pending > 0) {
-        if (stop()) return DifferencePathCompletion.Abandoned.also { scratch.completion = it }
-        accounting?.charge(1)
-        val source = scratch.heap.pop(stop)
-        if (scratch.settle(source)) pending--
+    val pending = scratch.begin(origin, needed, stop)
+    return scratch.settleEndpoints(pending, scratch.heap, stop, { scratch.heap.pop(stop) }) { source ->
         for (visit in edges.adjacencyStart[source] until edges.adjacencyStart[source + 1]) {
             accounting?.charge(1)
             if (stop()) return DifferencePathCompletion.Abandoned.also { scratch.completion = it }
@@ -137,63 +165,52 @@ internal fun differenceShortestPaths(
             scratch.heap.push(target, candidate, stop)
         }
     }
-    val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
-    scratch.completion = result
-    return result
 }
 
-// Indexed binary min-heap over `Long` keys; `decrease-key` in place so a vertex is queued once.
-internal class DifferenceLongHeap(capacity: Int) {
-    private val heap = IntArray(capacity)
-    private val pos = IntArray(capacity) { -1 }
-    private val keys = LongArray(capacity)
-    private var size = 0
+// Indexed binary min-heap of nodes with in-place `decrease-key`, so a node is queued once. Subclasses own the keys
+// and pass their order as `precedes`, which compares two nodes.
+internal open class DifferenceNodeHeap(capacity: Int) {
+    @JvmField protected val heap = IntArray(capacity)
+
+    @JvmField protected val pos = IntArray(capacity) { -1 }
+
+    @JvmField protected var size = 0
 
     fun isEmpty(): Boolean = size == 0
 
-    fun clear(stop: ExecutionControl = ExecutionControl.Never) {
+    fun clear(stop: ExecutionControl) {
         stop.charge(size.toLong())
         for (i in 0 until size) pos[heap[i]] = -1
         size = 0
     }
 
-    fun push(id: Int, key: Long, stop: ExecutionControl = ExecutionControl.Never) {
-        val p = pos[id]
-        if (p >= 0 && key >= keys[id]) return
+    // Restores the order after the key of `id` was set or lowered, queueing `id` when it is absent.
+    protected inline fun place(id: Int, stop: ExecutionControl, precedes: (Int, Int) -> Boolean) {
         val accounting = if (stop === ExecutionControl.Never) null else stop.accounting
-        if (p >= 0) {
-            keys[id] = key
-            siftUp(p, accounting)
-            return
+        if (pos[id] < 0) {
+            heap[size] = id
+            pos[id] = size
+            size++
         }
-        keys[id] = key
-        heap[size] = id
-        pos[id] = size
-        size++
-        siftUp(size - 1, accounting)
+        siftHeapUp(pos[id], { a, b -> precedes(heap[a], heap[b]) }, { a, b -> swap(a, b) }) { accounting?.charge(1) }
     }
 
-    fun pop(stop: ExecutionControl = ExecutionControl.Never): Int {
+    protected inline fun take(stop: ExecutionControl, precedes: (Int, Int) -> Boolean): Int {
         val top = heap[0]
         pos[top] = -1
         size--
         if (size > 0) {
             heap[0] = heap[size]
             pos[heap[0]] = 0
-            siftDown(0, if ( stop === ExecutionControl.Never) null else stop.accounting)
+            val accounting = if (stop === ExecutionControl.Never) null else stop.accounting
+            siftHeapDown(0, size, { a, b -> precedes(heap[a], heap[b]) }, { a, b -> swap(a, b) }) {
+                accounting?.charge(1)
+            }
         }
         return top
     }
 
-    private fun siftUp(start: Int, accounting: WorkMeter?) =
-        siftHeapUp(start, { a, b -> keys[heap[a]] < keys[heap[b]] }, { a, b -> swap(a, b) }) { accounting?.charge(1) }
-
-    private fun siftDown(start: Int, accounting: WorkMeter?) =
-        siftHeapDown(start, size, { a, b -> keys[heap[a]] < keys[heap[b]] }, { a, b -> swap(a, b) }) {
-            accounting?.charge(1)
-        }
-
-    private fun swap(a: Int, b: Int) {
+    protected fun swap(a: Int, b: Int) {
         val x = heap[a]
         val y = heap[b]
         heap[a] = y
@@ -201,4 +218,16 @@ internal class DifferenceLongHeap(capacity: Int) {
         pos[y] = a
         pos[x] = b
     }
+}
+
+internal class DifferenceLongHeap(capacity: Int) : DifferenceNodeHeap(capacity) {
+    private val keys = LongArray(capacity)
+
+    fun push(id: Int, key: Long, stop: ExecutionControl) {
+        if (pos[id] >= 0 && key >= keys[id]) return
+        keys[id] = key
+        place(id, stop) { a, b -> keys[a] < keys[b] }
+    }
+
+    fun pop(stop: ExecutionControl): Int = take(stop) { a, b -> keys[a] < keys[b] }
 }
