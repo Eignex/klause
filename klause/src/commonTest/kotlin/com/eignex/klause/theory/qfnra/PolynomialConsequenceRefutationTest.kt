@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class PolynomialConsequenceRefutationTest {
     @Test
-    fun `complete consequences combine nonzero equations and weighted squares beyond probe dimensions`() {
+    fun `complete consequences combine nonzero equations and weighted squares without the probe`() {
         val source = unprobedSource(
             "(declare-const a Real) (declare-const b Real) (declare-const w Real) (declare-const u Real) " +
                 "(declare-const x Real) " +

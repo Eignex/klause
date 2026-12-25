@@ -289,9 +289,8 @@ class PolynomialBooleanRegionsTest {
             "(declare-const gate Bool) " +
                 "(assert (or (and (not gate) (> x0 0) (> x1 0) (< (* x0 x1) 0)) (and gate (= x0 0) (= x1 (- 1)))))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation().use { invocation ->
+        source.invocation().use { invocation ->
             val unconditioned = assertIs<QfNraResult.Satisfiable>(invocation.check()).assignment
             assertTrue(unconditioned.boolValue(0))
             for (pin in listOf(true, false, true)) {
@@ -314,8 +313,7 @@ class PolynomialBooleanRegionsTest {
             "(declare-const gate Bool) (assert (or gate (and (> x0 0) (> x1 0) (< (* x0 x1) 0))))",
         )
         val plain = source.solve()
-        val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
-            QfNraParams(), PolynomialCondition())
+        val query = source.query()
         val conflicts = ArrayList<List<PolynomialAtom>>()
         query.partialConflictObserver = { conflicts.add(it) }
 
@@ -352,9 +350,8 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `constant facts retract with numeric source pins`() {
         val source = unprobedSource("(declare-const b Bool) (assert (or (not (= x0 0)) (and b (= x1 3))))")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation().use { invocation ->
+        source.invocation().use { invocation ->
             for ((pin, coordinate, bool) in listOf(Triple(0L, 3L, true), Triple(1L, 0L, false), Triple(0L, 3L, true))) {
                 val fixed = mapOf(0 to BigFraction.ofLong(pin))
                 val result = invocation.check(PolynomialCondition(lower = fixed, upper = fixed))
@@ -443,10 +440,9 @@ class PolynomialBooleanRegionsTest {
         val source = unprobedSource(
             "(declare-const b Bool) (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        val complete = service.invocation().use { it.check() }
+        val complete = source.invocation().use { it.check() }
 
-        service.invocation().use { invocation ->
+        source.invocation().use { invocation ->
             val pending = invocation.prepareCheck()
             var result: QfNraResult? = null
             while (result == null) result = pending.next()
@@ -557,9 +553,8 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `retracted Boolean pins restore the guarded projection family`() {
         val source = unprobedSource("(declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
+        source.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
             assertIs<QfNraResult.Satisfiable>(invocation.check(PolynomialCondition(bools = mapOf(0 to true))))
             val unmasked = invocation.check(PolynomialCondition(bools = mapOf(0 to false)))
             assertEquals(PolynomialResource.MATRIX_CELLS, assertIs<QfNraResult.Unknown>(unmasked).resource)

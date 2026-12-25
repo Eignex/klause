@@ -24,6 +24,19 @@ import kotlin.test.assertTrue
 
 class QfNraSolverTest {
     @Test
+    fun `the witness probe should satisfy a source over many reals that the complete search cannot afford`() {
+        val source = polynomialSource(
+            "(or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (> x0 0) (< x0 0)))",
+            reals = (0..39).joinToString(" ") { "x$it" },
+            bools = "b",
+        )
+
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        assertIs<QfNraResult.Satisfiable>(result)
+    }
+
+    @Test
     fun `a sparse high degree query should publish its checked irrational root`() {
         val source = polynomialSource("(and (= (^ x 65536) 2) (> x 0))", reals = "x")
 
@@ -73,8 +86,7 @@ class QfNraSolverTest {
                 "(= x$it (+ (* x${it + 1} x${it + 1}) 1))"
             }
             val source = unprobedSource("(assert (and $graphs (= x$length 2)))")
-            val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000), PolynomialCondition())
+            val query = source.query(QfNraParams(maximumWork = 500_000))
 
             var result: QfNraResult? = null
             while (result == null) {
