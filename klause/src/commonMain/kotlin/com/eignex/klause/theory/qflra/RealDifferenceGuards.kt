@@ -53,32 +53,8 @@ internal class RealDifferenceGuards private constructor(
         owner: ExecutionControl,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
-        var interrupted = false
-        var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-        fun nativeStop(): Boolean {
-            if (!interrupted) interrupted = context.executionControls.exhausted
-            return interrupted
-        }
-        fun forcePoll(): Boolean {
-            remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-            if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
-            return nativeStop()
-        }
-        fun advance(units: Long): Boolean {
-            if (nativeStop()) return true
-            if (units >= remaining) return forcePoll()
-            remaining -= units.toInt()
-            return false
-        }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = advance(1)
-
-            override fun deadline() = owner.deadline()
-            override val accounting get() = owner.accounting
-
-            override val admission get() = admissionFrom(owner)
-        }
-        if (forcePoll()) {
+        val stop = DifferenceGuardStop(context, owner)
+        if (stop.forcePoll()) {
             reset = true
             scratch.completion = DifferencePathCompletion.Declined
             return ComponentResult.Indeterminate
@@ -89,7 +65,7 @@ internal class RealDifferenceGuards private constructor(
             reset = false
         }
         scratch.completion = DifferencePathCompletion.Declined
-        val result = sweep(context, stop, ::forcePoll, imply)
+        val result = sweep(context, stop, imply)
         if (result is ComponentResult.Indeterminate) {
             reset = true
             scratch.completion = DifferencePathCompletion.Declined
@@ -99,8 +75,7 @@ internal class RealDifferenceGuards private constructor(
 
     private fun sweep(
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         var heads = 0
@@ -127,7 +102,7 @@ internal class RealDifferenceGuards private constructor(
                 continue
             }
             heads++
-            if (forcePoll()) return ComponentResult.Indeterminate
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
             when (completion) {
                 DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
                 DifferencePathCompletion.Declined -> continue
@@ -142,12 +117,12 @@ internal class RealDifferenceGuards private constructor(
                 if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) continue
                 stop.charge(3)
                 if (!engine.closesNegativeCycle(origin, edge, scratch, stop)) continue
-                if (forcePoll()) return ComponentResult.Indeterminate
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
                 val path = scratch.pathTo(src, engine.source, stop)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
-                val reason = edgeReason(edge, path, context, stop, forcePoll)
+                val reason = edgeReason(edge, path, context, stop)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
-                if (forcePoll()) return ComponentResult.Indeterminate
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
                 val outcome = imply(Lit.negate(guard), reason)
                 if (outcome !is ComponentResult.Consistent) {
                     scratch.completion = DifferencePathCompletion.Declined
@@ -161,16 +136,15 @@ internal class RealDifferenceGuards private constructor(
             }
         }
         if (guardedDisequalities.isNotEmpty() && !diseqSwept) {
-            val diseqResult = sweepDisequalities(context, stop, forcePoll, imply)
+            val diseqResult = sweepDisequalities(context, stop, imply)
             if (diseqResult != null) return diseqResult
         }
-        return if (forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        return if (stop.forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
     }
 
     private fun sweepDisequalities(
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
@@ -188,9 +162,9 @@ internal class RealDifferenceGuards private constructor(
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
             val pathForward = engine.zeroReducedPath(s, t, stop)
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
-            val reason = disequalityReason(guard, pathBack, pathForward, context, stop, forcePoll)
+            val reason = disequalityReason(guard, pathBack, pathForward, context, stop)
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
-            if (forcePoll()) return ComponentResult.Indeterminate
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
             val outcome = imply(Lit.negate(guard), reason)
             if (outcome !is ComponentResult.Consistent) {
                 scratch.completion = DifferencePathCompletion.Declined
@@ -210,11 +184,10 @@ internal class RealDifferenceGuards private constructor(
         edge: Int,
         path: IntArray,
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
     ): SearchExplanation? {
         stop.charge(path.size * 2L + 1L)
-        if (forcePoll()) return null
+        if (stop.forcePoll()) return null
         if (!engine.verifyNegativeCycle(edge, path, stop)) return null
         reasonSeen.clear()
         reasonLits.clear()
@@ -231,7 +204,7 @@ internal class RealDifferenceGuards private constructor(
             }
         }
         stop.charge(reasonLits.size.toLong())
-        return if (forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
+        return if (stop.forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
     }
 
     private fun disequalityReason(
@@ -239,11 +212,10 @@ internal class RealDifferenceGuards private constructor(
         pathBack: IntArray,
         pathForward: IntArray,
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
     ): SearchExplanation? {
         stop.charge((pathBack.size + pathForward.size) * 2L + 1L)
-        if (forcePoll()) return null
+        if (stop.forcePoll()) return null
         reasonSeen.clear()
         reasonLits.clear()
         val impliedLit = Lit.negate(diseqGuard)
@@ -253,7 +225,7 @@ internal class RealDifferenceGuards private constructor(
             return null
         }
         stop.charge(reasonLits.size.toLong())
-        return if (forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
+        return if (stop.forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
     }
 
     private fun collectPathPremises(

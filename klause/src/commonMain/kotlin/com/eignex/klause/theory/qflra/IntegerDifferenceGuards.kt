@@ -67,40 +67,16 @@ internal class IntegerDifferenceGuards private constructor(
         owner: ExecutionControl,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
-        var interrupted = false
-        var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-        fun nativeStop(): Boolean {
-            if (!interrupted) interrupted = context.executionControls.exhausted
-            return interrupted
-        }
-        fun forcePoll(): Boolean {
-            remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-            if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
-            return nativeStop()
-        }
-        fun advance(units: Long): Boolean {
-            if (nativeStop()) return true
-            if (units >= remaining) return forcePoll()
-            remaining -= units.toInt()
-            return false
-        }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = advance(1)
-
-            override fun deadline() = owner.deadline()
-            override val accounting get() = owner.accounting
-
-            override val admission get() = admissionFrom(owner)
-        }
+        val stop = DifferenceGuardStop(context, owner)
         fun finish(result: ComponentResult): ComponentResult {
-            if (forcePoll() || result is ComponentResult.Indeterminate) {
+            if (stop.forcePoll() || result is ComponentResult.Indeterminate) {
                 reset = true
                 scratch.completion = DifferencePathCompletion.Declined
                 return ComponentResult.Indeterminate
             }
             return result
         }
-        if (forcePoll()) return finish(ComponentResult.Indeterminate)
+        if (stop.forcePoll()) return finish(ComponentResult.Indeterminate)
         var changed = reset
         for (edge in base.edges.indices) {
             if (stop.stoppedAfter()) return finish(ComponentResult.Indeterminate)
@@ -130,7 +106,7 @@ internal class IntegerDifferenceGuards private constructor(
         reset = false
         // No reduced distance crosses calls: completed origins describe the original active graph only.
         scratch.completion = DifferencePathCompletion.Declined
-        val result = sweep(context, stop, ::forcePoll, imply)
+        val result = sweep(context, stop, imply)
         if (result is ComponentResult.Indeterminate) {
             reset = true
             scratch.completion = DifferencePathCompletion.Declined
@@ -140,8 +116,7 @@ internal class IntegerDifferenceGuards private constructor(
 
     private fun sweep(
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         var heads = 0
@@ -152,7 +127,7 @@ internal class IntegerDifferenceGuards private constructor(
             val end = bucketStart[origin + 1]
             if (first == end) continue
             stop.charge((end - first) * 2L)
-            if (forcePoll()) return ComponentResult.Indeterminate
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
             needed.clear()
             var open = false
             for (visit in first until end) {
@@ -163,9 +138,9 @@ internal class IntegerDifferenceGuards private constructor(
             }
             if (!open) continue
             heads++
-            if (forcePoll()) return ComponentResult.Indeterminate
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
             val completion = differenceShortestPaths(graph, active, potential, origin, needed, scratch, stop)
-            if (forcePoll()) return ComponentResult.Indeterminate
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
             when (completion) {
                 DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
                 DifferencePathCompletion.Declined -> continue
@@ -181,30 +156,29 @@ internal class IntegerDifferenceGuards private constructor(
                 val distance = addExactOrNull(offset, potential[source[edge]]) ?: continue
                 val cycle = addExactOrNull(distance, weights[edge]) ?: continue
                 if (cycle >= 0L) continue
-                if (forcePoll()) return ComponentResult.Indeterminate
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
                 val path = scratch.pathTo(source[edge], source, stop)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
-                val reason = reason(edge, path, context, stop, forcePoll)
+                val reason = reason(edge, path, context, stop)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
-                if (forcePoll()) return ComponentResult.Indeterminate
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
                 // The implied guard changes the source snapshot; let the ordinary fixpoint reconcile it first.
                 reset = true
                 scratch.completion = DifferencePathCompletion.Declined
                 return imply(Lit.negate(guard), reason)
             }
         }
-        return if (forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        return if (stop.forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
     }
 
     private fun reason(
         edge: Int,
         path: IntArray,
         context: SearchContext,
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
+        stop: DifferenceGuardStop,
     ): SearchExplanation? {
         stop.charge(path.size * 2L + 1L)
-        if (forcePoll()) return null
+        if (stop.forcePoll()) return null
         val literals = LinkedHashSet<Int>()
         literals.add(Lit.negate(base.edges[edge].guard))
         var current = source[edge]
@@ -224,7 +198,7 @@ internal class IntegerDifferenceGuards private constructor(
         val cycle = addExactOrNull(sum, weights[edge]) ?: return null
         if (cycle >= 0L) return null
         stop.charge(literals.size.toLong())
-        return if (forcePoll()) null else SearchExplanation(literals.toIntArray())
+        return if (stop.forcePoll()) null else SearchExplanation(literals.toIntArray())
     }
 
     internal companion object {
