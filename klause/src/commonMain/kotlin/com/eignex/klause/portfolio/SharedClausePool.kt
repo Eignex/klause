@@ -133,7 +133,7 @@ internal class SharedClausePool(
     }
 
     private fun preparedStore(capacity: Int, budget: Budget): Store {
-        budget.reserve(Store.scratchEntries(capacity, booleanOnly))
+        budget.reserve(Store.scratchEntries(capacity))
         return Store(capacity, booleanOnly)
     }
 
@@ -207,11 +207,8 @@ internal class SharedClausePool(
         }
 
         companion object {
-            // The last term has no storage behind it. Dropping it changes how far a budgeted growth or compaction gets,
-            // which is a search change with its own measurement.
-            fun scratchEntries(capacity: Int, booleanOnly: Boolean): Long = if (capacity == 0) 0L else
-                capacity.toLong() * 3L + hashTableCapacity(capacity).toLong() * 2L +
-                    hashTableCapacity(if (booleanOnly) capacity else capacity * 2).toLong()
+            fun scratchEntries(capacity: Int): Long =
+                if (capacity == 0) 0L else capacity.toLong() * 3L + hashTableCapacity(capacity).toLong() * 2L
         }
     }
 
