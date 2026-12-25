@@ -7,8 +7,12 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.domainAt
+import com.eignex.klause.propagation.inDomainAt
+import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ZERO
@@ -21,13 +25,45 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-// Advisory per-search state stored in `state.refPayload[factorId]` for a 2-variable equality/offset:
+internal const val PAIR_DISJOINT_PAYLOAD_SIZE: Int = 1
+internal const val PAIR_HOLE_PAYLOAD_SIZE: Int = 4
+
+internal fun explainPairHole(state: PropagationState, payload: IntArray): IntArray {
+    val src = payload[0]
+    val cause = payload[1]
+    val srcVal = (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL)
+    return if (srcVal in state.rootDomains[src]) {
+        intArrayOf(cause, Lit.make(state.atomVarEq(src, srcVal), true))
+    } else {
+        intArrayOf(cause)
+    }
+}
+
+private fun pairHoleLazyReason(
+    state: PropagationState,
+    factorId: Int,
+    src: Int,
+    cause: Int,
+    srcVal: Long,
+): IntArray {
+    val out = state.lazyReasonSlots(PAIR_HOLE_PAYLOAD_SIZE, factorId)
+    out[LAZY_PAYLOAD] = src
+    out[LAZY_PAYLOAD + 1] = cause
+    out[LAZY_PAYLOAD + 2] = (srcVal ushr 32).toInt()
+    out[LAZY_PAYLOAD + 3] = srcVal.toInt()
+    return out
+}
+
+// Advisory per-search state stored in `state.refPayloadStore[factorId]` for a 2-variable equality/offset:
 // - `hasValue`/`value`: cached x-value witnessing `x ∈ D(x)` and its image `y ∈ D(y)` (re-validated on every wake).
+// - `syncedDx`/`syncedDy`: immutable domain pair already synchronized under active `EQ`, skipping redundant self-wakes.
 // - `scan*` / `mirror*`: resumable scan cursors retained when `checkFiniteWork` interrupts a long domain scan,
 //   guarded by immutable `IntDomain` reference identity so any backtrack or narrowing invalidates them cleanly.
 private class PairWitness(
     var hasValue: Boolean = false,
     var value: Long = 0L,
+    var syncedDx: IntDomain? = null,
+    var syncedDy: IntDomain? = null,
     var scanDx: IntDomain? = null,
     var scanDy: IntDomain? = null,
     var scanNextX: Long = 0L,
@@ -113,18 +149,57 @@ internal class PairEquality(
         return onOverlap(loX, hiX, yLoValid && yLo >= dx.min, yHiValid && yHi <= dx.max)
     }
 
-    private fun witnessOf(state: PropagationState, factorId: Int): PairWitness? =
-        if (factorId in 0 until state.refPayload.size) state.refPayload[factorId] as? PairWitness else null
+    private fun witnessOf(state: PropagationState, factorId: Int): PairWitness? {
+        if (factorId < 0 || factorId >= state.baseFactorCount) return null
+        val store = state.refPayloadStore
+        return if (factorId < store.size) store[factorId] as? PairWitness else null
+    }
 
     private fun getOrCreateWitness(state: PropagationState, factorId: Int, existing: PairWitness?): PairWitness? {
         if (existing != null) return existing
-        if (factorId !in 0 until state.refPayload.size) return null
-        return PairWitness().also { state.refPayload[factorId] = it }
+        if (factorId < 0 || factorId >= state.baseFactorCount) return null
+        val store = state.refPayloadStore
+        if (factorId >= store.size) return null
+        return PairWitness().also { store[factorId] = it }
+    }
+
+    private fun boundsMatch(dx: IntDomain, dy: IntDomain): Boolean = withOverlap(
+        dx,
+        dy,
+        onEmpty = { false },
+        onOverlap = { loX, hiX, _, _ ->
+            loX == dx.min && hiX == dx.max &&
+                if (sameSign) offset - hiX == dy.min && offset - loX == dy.max
+                else loX - offset == dy.min && hiX - offset == dy.max
+        },
+    )
+
+    // O(1) allocation-free check for unassigned guards: true when both domains are contiguous with overlapping
+    // bounds or the cached witness still holds. False falls back to the full check.
+    fun hasWitnessFast(state: PropagationState, factorId: Int, dx: IntDomain, dy: IntDomain): Boolean = withOverlap(
+        dx,
+        dy,
+        onEmpty = { false },
+        onOverlap = { loX, hiX, _, _ ->
+            if (dx.holeCount == 0L && dy.holeCount == 0L) return@withOverlap true
+            val cached = witnessOf(state, factorId)
+            cached != null && cached.hasValue && cached.value in loX..hiX &&
+                cached.value in dx && yOf(cached.value) in dy
+        },
+    )
+
+    // O(1) check for active EQ: true when bounds and holes are already synchronized between `x` and `y`.
+    fun isSynced(state: PropagationState, factorId: Int): Boolean {
+        val dx = state.intDomains[x]
+        val dy = state.intDomains[y]
+        if (dx.holeCount == 0L && dy.holeCount == 0L) return boundsMatch(dx, dy)
+        val cached = witnessOf(state, factorId)
+        return cached != null && cached.syncedDx === dx && cached.syncedDy === dy
     }
 
     // Returns false iff `D(x)` and `D(y)` are proven disjoint under the relation. Non-pruning wakes are O(1) when
-    // both domains are contiguous or the cached witness in `state.refPayload[factorId]` survives; longer scans are
-    // funded from the solve's work budget and resume from their saved cursor if paused.
+    // both domains are contiguous or the cached witness in `state.refPayloadStore[factorId]` survives; longer scans
+    // are funded from the solve's work budget and resume from their saved cursor if paused.
     fun hasWitness(state: PropagationState, factorId: Int): Boolean {
         val dx = state.intDomains[x]
         val dy = state.intDomains[y]
@@ -226,8 +301,8 @@ internal class PairEquality(
         return false
     }
 
-    // Mirrors interior holes bidirectionally under an active equality (`cause` false), citing `[cause, src == v]`
-    // (or `[cause]` when `v` is already absent from the root domain of `src`). Funded by `state.checkFiniteWork`.
+    // Mirrors interior holes bidirectionally under an active equality (`cause` false), recording lazy 2-literal
+    // `[cause, src == v]` explanations so equality atoms materialize only when conflict analysis reads them.
     fun mirrorHoles(state: PropagationState, factorId: Int, cause: Int): Boolean {
         val dx = state.intDomains[x]
         val dy = state.intDomains[y]
@@ -245,6 +320,14 @@ internal class PairEquality(
             !mirrorOneWay(state, factorId, y, x, xToY = false, cause, rootFact)
         ) {
             return false
+        }
+        val finalDx = state.intDomains[x]
+        val finalDy = state.intDomains[y]
+        if (boundsMatch(finalDx, finalDy)) {
+            getOrCreateWitness(state, factorId, witnessOf(state, factorId))?.let {
+                it.syncedDx = finalDx
+                it.syncedDy = finalDy
+            }
         }
         return true
     }
@@ -303,11 +386,13 @@ internal class PairEquality(
                 val resuming = cached != null && cached.mirrorDir == dir &&
                     cached.mirrorSrc === dSrc && cached.mirrorDst === dDst
                 val srcRoot = state.rootDomains[src]
+                val lazy = state.undoLogging && factorId >= 0
                 fun excludeMapped(srcVal: Long, dstVal: Long): Boolean {
                     val reason = when {
                         rootFact -> null
-                        srcVal in srcRoot -> intArrayOf(cause, Lit.make(state.atomVarEq(src, srcVal), true))
-                        else -> intArrayOf(cause)
+                        srcVal !in srcRoot -> intArrayOf(cause)
+                        lazy -> pairHoleLazyReason(state, factorId, src, cause, srcVal)
+                        else -> intArrayOf(cause, Lit.make(state.atomVarEq(src, srcVal), true))
                     }
                     return state.excludeIntValue(dst, dstVal, reason)
                 }
@@ -362,9 +447,13 @@ internal class PairEquality(
 
     // Minimal clause proving `D(x)` and `D(y)` share no compatible pair: `extraLit` (when present), the two bounds
     // framing the overlap `[loX, hiX]`, and one hole atom per root-compatible value inside `[loX, hiX]`.
-    fun disjointReason(state: PropagationState, extraLit: Int?): IntArray? {
-        val dx = state.intDomains[x]
-        val dy = state.intDomains[y]
+    fun disjointReason(state: PropagationState, extraLit: Int?): IntArray? =
+        disjointReasonAt(state, atTrail = -1, extraLit = extraLit)
+
+    fun disjointReasonAt(state: PropagationState, atTrail: Int, extraLit: Int? = null): IntArray? {
+        val historical = atTrail >= 0 && state.undoLogging
+        val dx = if (historical) state.domainAt(x, atTrail) else state.intDomains[x]
+        val dy = if (historical) state.domainAt(y, atTrail) else state.intDomains[y]
         val rootX = state.rootDomains[x]
         val rootY = state.rootDomains[y]
         val out = IntArrayList()
@@ -421,7 +510,9 @@ internal class PairEquality(
                 }
                 val loY = if (sameSign) offset - hiX else loX - offset
                 val hiY = if (sameSign) offset - loX else hiX - offset
-                citeOverlapHoles(state, dx, dy, rootX, rootY, loX, hiX, loY, hiY, ::addLit)
+                citeOverlapHoles(
+                    state, historical, atTrail, dx, dy, rootX, rootY, loX, hiX, loY, hiY, ::addLit,
+                )
             },
         )
         return if (out.isEmpty()) null else out.toIntArray()
@@ -430,6 +521,8 @@ internal class PairEquality(
     @Suppress("LongParameterList")
     private fun citeOverlapHoles(
         state: PropagationState,
+        historical: Boolean,
+        atTrail: Int,
         dx: IntDomain,
         dy: IntDomain,
         rootX: IntDomain,
@@ -440,19 +533,21 @@ internal class PairEquality(
         hiY: Long,
         addLit: (Int) -> Unit,
     ) {
+        fun inX(v: Long): Boolean = if (historical) state.inDomainAt(x, v, atTrail, dx) else v in dx
+        fun inY(v: Long): Boolean = if (historical) state.inDomainAt(y, v, atTrail, dy) else v in dy
         if (dx !== rootX && dx.holeCount > 0L) {
             val xMembers = rootX.spanOrNull(dx.holeCount)
             if (xMembers != null) {
                 xMembers.forEachValue { vx ->
                     state.checkFiniteWork()
-                    if (vx in loX..hiX && vx !in dx && yOf(vx) in rootY) {
+                    if (vx in loX..hiX && !inX(vx) && yOf(vx) in rootY) {
                         addLit(Lit.make(state.atomVarEq(x, vx), true))
                     }
                 }
             } else {
                 dx.forEachHoleInRange(loX, hiX) { vx ->
                     state.checkFiniteWork()
-                    if (vx in rootX && yOf(vx) in rootY) {
+                    if (!inX(vx) && vx in rootX && yOf(vx) in rootY) {
                         addLit(Lit.make(state.atomVarEq(x, vx), true))
                     }
                 }
@@ -463,9 +558,9 @@ internal class PairEquality(
             if (yMembers != null) {
                 yMembers.forEachValue { vy ->
                     state.checkFiniteWork()
-                    if (vy in loY..hiY && vy !in dy) {
+                    if (vy in loY..hiY && !inY(vy)) {
                         val vx = xOf(vy)
-                        if (vx in dx && vx in rootX) {
+                        if (inX(vx) && vx in rootX) {
                             addLit(Lit.make(state.atomVarEq(y, vy), true))
                         }
                     }
@@ -473,9 +568,9 @@ internal class PairEquality(
             } else {
                 dy.forEachHoleInRange(loY, hiY) { vy ->
                     state.checkFiniteWork()
-                    if (vy in rootY) {
+                    if (!inY(vy) && vy in rootY) {
                         val vx = xOf(vy)
-                        if (vx in dx && vx in rootX) {
+                        if (inX(vx) && vx in rootX) {
                             addLit(Lit.make(state.atomVarEq(y, vy), true))
                         }
                     }
