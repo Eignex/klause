@@ -30,6 +30,8 @@ internal class PreparedSource(
     val transformObjective: Boolean = false,
     // Whether the passes ran under PresolveContext.solutionCoverage, which the next phase must keep.
     val solutionCoverage: Boolean = false,
+    // Originating factor index in [source] for each factor in [problem], or -1 if newly synthesized.
+    val sourceFactorIds: IntArray? = null,
 ) {
     val mapping: SourceMapping = SourceMapping(
         source, problem,

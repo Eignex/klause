@@ -18,6 +18,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.mapBounds
 import com.eignex.klause.lowering.LinearSourceView
@@ -36,6 +38,8 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -105,6 +109,10 @@ internal object SpatialBnbGraphBuilder {
         functionReals: List<Pair<Int, Int>>?,
         stop: ExecutionControl = ExecutionControl.Never,
         toleranceSource: Problem = problem,
+        unpresolvedModel: Problem = view?.model ?: toleranceSource,
+        sourceFactorIds: IntArray? = null,
+        retainedCoordinates: VarRemap? = null,
+        hasCoordinateRebuilds: Boolean = false,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
         val intCount = problem.numIntVars
@@ -128,6 +136,16 @@ internal object SpatialBnbGraphBuilder {
             view.source.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
         } else {
             null
+        }
+        val isPresolved = problem !== unpresolvedModel
+        var problemRowScaleComputed = false
+        var cachedProblemRowScale: ToleranceRowScale? = null
+        fun problemRowScale(): ToleranceRowScale? {
+            if (!problemRowScaleComputed) {
+                problemRowScaleComputed = true
+                cachedProblemRowScale = if (tolerancePolicy != null) problem.toleranceRowScale(stop) else null
+            }
+            return cachedProblemRowScale
         }
         val policyAbs = tolerancePolicy?.let { BigFraction.of(it.absolute.numerator, it.absolute.denominator) }
             ?: BigFraction.ZERO
@@ -201,6 +219,20 @@ internal object SpatialBnbGraphBuilder {
             Term.isInt(ref) -> intOffset + Term.intVar(ref)
             Term.isReal(ref) -> realOffset + Term.realVar(ref)
             else -> null
+        }
+
+        fun retainedTermColumn(ref: Int): Int? {
+            if (hasCoordinateRebuilds && !Term.isReal(ref)) {
+                val map = retainedCoordinates ?: return null
+                if (Term.isInt(ref)) {
+                    val id = Term.intVar(ref)
+                    if (id !in 0 until map.intCount || map.int(id) < 0) return null
+                } else if (Term.isBool(ref)) {
+                    val id = Lit.variable(Term.lit(ref))
+                    if (id !in 0 until map.boolCount || map.bool(id) < 0) return null
+                }
+            }
+            return termColumn(ref)
         }
 
         fun powerColumn(coordinate: Power.Coordinate): Int = when (coordinate) {
@@ -306,38 +338,74 @@ internal object SpatialBnbGraphBuilder {
 
         val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
         for ((factorIdx, factor) in problem.factors.withIndex()) {
+            val origIdx = when {
+                sourceFactorIds != null -> sourceFactorIds[factorIdx]
+                !isPresolved -> factorIdx
+                else -> -1
+            }
             when (factor) {
                 is Linear -> {
                     val isStrictMargin = factor.statesStrictMargin(strictMargin)
                     val effective = if (isStrictMargin) {
-                        factor.marginRow(strictRowMargin(strictMargin, toleranceRowScale, factorIdx))
+                        val marginScale = if (origIdx >= 0) toleranceRowScale else problemRowScale()
+                        val marginIdx = if (origIdx >= 0) origIdx else factorIdx
+                        factor.marginRow(strictRowMargin(strictMargin, marginScale, marginIdx))
                     } else factor
-                    val quadraticRowIdx = view?.sourceRowIndex(factorIdx) ?: -1
+                    val quadraticRowIdx = if (view != null && origIdx >= 0) view.sourceRowIndex(origIdx) else -1
                     val readsRowSlack = if (view != null) {
-                        tolerancePolicy != null && !isStrictMargin && quadraticRowIdx >= 0
+                        tolerancePolicy != null && !isStrictMargin && (if (origIdx >= 0) quadraticRowIdx >= 0 else true)
                     } else {
-                        factorIdx < sourceFactorCount &&
-                            tolerancePolicy != null && toleranceScope != null &&
-                            !isStrictMargin &&
+                        val inScope = if (origIdx >= 0) {
+                            origIdx < sourceFactorCount &&
+                                factor.variables.reals.isNotEmpty() &&
+                                factor.variables.reals[0] < toleranceSource.numRealVars &&
+                                toleranceScope?.isExact(factor.variables.reals[0]) == false
+                        } else {
                             factor.variables.reals.isNotEmpty() &&
-                            !toleranceScope.isExact(factor.variables.reals[0])
+                                factor.variables.reals.all {
+                                    it < toleranceSource.numRealVars && toleranceScope?.isExact(it) == false
+                                }
+                        }
+                        tolerancePolicy != null && toleranceScope != null && !isStrictMargin && inScope
                     }
                     val rowAbs = if (!readsRowSlack) {
                         BigFraction.ZERO
                     } else if (view != null) {
-                        val scale = requireNotNull(quadraticRowScale)
-                        if (quadraticRowIdx < view.source.rowValues.size) {
-                            scale.absoluteSlack(policyAbs, scale.exponent(quadraticRowIdx))
+                        if (origIdx >= 0) {
+                            val scale = requireNotNull(quadraticRowScale)
+                            if (quadraticRowIdx < view.source.rowValues.size) {
+                                scale.absoluteSlack(policyAbs, scale.exponent(quadraticRowIdx))
+                            } else {
+                                policyAbs
+                            }
                         } else {
-                            policyAbs
+                            val pScale = problemRowScale()
+                            if (stop()) return SpatialBnbGraphResult.Unsupported
+                            val exp = minOf(0, pScale?.exponent(factorIdx, 0) ?: 0)
+                            absoluteRowSlack(policyAbs, exp)
                         }
                     } else {
                         val rowCount = (factor.linearForm?.rows?.size ?: 1).coerceAtLeast(1)
-                        var minExp = toleranceRowScale?.exponent(factorIdx, 0) ?: 0
+                        val scale = if (origIdx >= 0) toleranceRowScale else problemRowScale()
+                        if (origIdx < 0 && stop()) return SpatialBnbGraphResult.Unsupported
+                        val scaleIdx = if (origIdx >= 0) origIdx else factorIdx
+                        var minExp = scale?.exponent(scaleIdx, 0) ?: 0
                         for (pos in 1 until rowCount) {
-                            minExp = minOf(minExp, toleranceRowScale?.exponent(factorIdx, pos) ?: 0)
+                            minExp = minOf(minExp, scale?.exponent(scaleIdx, pos) ?: 0)
                         }
                         absoluteRowSlack(policyAbs, minExp)
+                    }
+                    if (!readsRowSlack && !isStrictMargin &&
+                        effective.reification == Linear.Reification.NONE && effective.size == 1
+                    ) {
+                        when (tryFoldUnconditionalBound(
+                            effective, boolOffset, intOffset, realOffset, columns,
+                            canRefuteCrossed = tolerancePolicy == null,
+                        )) {
+                            BoundFoldOutcome.FOLDED -> continue
+                            BoundFoldOutcome.INFEASIBLE -> return SpatialBnbGraphResult.Infeasible
+                            BoundFoldOutcome.RETAIN -> Unit
+                        }
                     }
                     if (!emitLinearFactor(
                             effective, boolOffset, intOffset, realOffset,
@@ -407,7 +475,7 @@ internal object SpatialBnbGraphBuilder {
                     val colA = termColumn(factor.aRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
-                    val opReadsSlack = factorIdx < sourceFactorCount
+                    val opReadsSlack = origIdx in 0 until sourceFactorCount
                     if (colA == colB) addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
                     else addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
                 }
@@ -518,20 +586,20 @@ internal object SpatialBnbGraphBuilder {
                 val term = terms[result]
                 val real = if (Term.isReal(term)) expectedByResult[Term.realVar(term)] else null
                 return if (real != null) realOffset + real
-                else if (expected in terms.indices) termColumn(terms[expected])
+                else if (expected in terms.indices) retainedTermColumn(terms[expected])
                 else null
             }
             for (fn in quadratic?.functions.orEmpty()) {
                 when (fn) {
                     is com.eignex.klause.ir.SourceLogisticFunction -> {
                         if (fn.input !in terms.indices || fn.result !in terms.indices) continue
-                        val inCol = termColumn(terms[fn.input]) ?: continue
+                        val inCol = retainedTermColumn(terms[fn.input]) ?: continue
                         val outCol = resultColumn(fn.result, fn.expected)
                         if (outCol != null) addOp(NonlinearOperator.Logistic, intArrayOf(inCol), outCol)
                     }
                     is com.eignex.klause.ir.SourceEuclideanNorm -> {
                         if (fn.result !in terms.indices || fn.inputs.any { it !in terms.indices }) continue
-                        val inCols = fn.inputs.mapNotNull { termColumn(terms[it]) }
+                        val inCols = fn.inputs.mapNotNull { retainedTermColumn(terms[it]) }
                         val outCol = resultColumn(fn.result, fn.expected)
                         if (inCols.size == fn.inputs.size && inCols.isNotEmpty() && outCol != null) {
                             addOp(NonlinearOperator.EuclideanNorm(inCols.size), inCols.toIntArray(), outCol)
@@ -578,6 +646,125 @@ internal object SpatialBnbGraphBuilder {
                 sourceRealCount = realCount,
             ),
         )
+    }
+
+    private enum class BoundFoldOutcome { FOLDED, INFEASIBLE, RETAIN }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun tryFoldUnconditionalBound(
+        factor: Linear,
+        boolOffset: Int,
+        intOffset: Int,
+        realOffset: Int,
+        columns: MutableList<SpatialColumnSpec>,
+        canRefuteCrossed: Boolean,
+    ): BoundFoldOutcome {
+        val coeff: BigFraction
+        val col: Int
+        var rhsShift = BigFraction.ZERO
+        val rawCoeff: BigFraction = when (val storage = factor.storage) {
+            is LinearStorage.Int64 -> BigFraction.ofLong(storage.coefficients.at(0))
+            is LinearStorage.Wide -> BigFraction.of(storage.coefficients.at(0), BIG_ONE)
+            is LinearStorage.Float64 -> {
+                val discCount = factor.boolLits.size + factor.vars.size
+                val exact = if (discCount > 0) {
+                    storage.discreteCoefficients.exactAt(0)
+                } else {
+                    storage.realCoefficients.exactAt(0)
+                }
+                exact ?: return BoundFoldOutcome.RETAIN
+            }
+        }
+        when {
+            factor.boolLits.isNotEmpty() -> {
+                val lit = factor.boolLits[0]
+                col = boolOffset + Lit.variable(lit)
+                if (Lit.isPositive(lit)) {
+                    coeff = rawCoeff
+                } else {
+                    rhsShift = rawCoeff
+                    coeff = rawCoeff.negated()
+                }
+            }
+            factor.vars.isNotEmpty() -> {
+                col = intOffset + factor.vars[0]
+                coeff = rawCoeff
+            }
+            factor.realVars.isNotEmpty() -> {
+                col = realOffset + factor.realVars[0]
+                coeff = rawCoeff
+            }
+            else -> return BoundFoldOutcome.RETAIN
+        }
+        if (coeff.isZero) return BoundFoldOutcome.RETAIN
+        val accepted = when (val storage = factor.storage) {
+            is LinearStorage.Int64 -> storage.accepted.mapBounds { BigFraction.ofLong(it) - rhsShift }
+            is LinearStorage.Wide -> storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - rhsShift }
+            is LinearStorage.Float64 -> storage.accepted.mapBounds {
+                (BigFraction.ofDouble(it) ?: return BoundFoldOutcome.RETAIN) - rhsShift
+            }
+        }
+        val interval = accepted as? LinearRowSet.Interval ?: return BoundFoldOutcome.RETAIN
+        val inv = coeff.reciprocal()
+        val positive = coeff.signum() > 0
+        var derivedLo = if (positive) interval.lower?.let { it * inv } else interval.upper?.let { it * inv }
+        var derivedHi = if (positive) interval.upper?.let { it * inv } else interval.lower?.let { it * inv }
+        var derivedLoStrict = if (positive) interval.lowerStrict else interval.upperStrict
+        var derivedHiStrict = if (positive) interval.upperStrict else interval.lowerStrict
+        val spec = columns[col]
+        if (spec.kind != BnbColumnKind.REAL) {
+            if (derivedLo != null) {
+                val ceilInt = derivedLo.ceilInteger()
+                val bumped = if (derivedLoStrict && derivedLo.isInteger) ceilInt + BIG_ONE else ceilInt
+                derivedLo = BigFraction.of(bumped, BIG_ONE)
+                derivedLoStrict = false
+            }
+            if (derivedHi != null) {
+                val floorInt = derivedHi.floorInteger()
+                val bumped = if (derivedHiStrict && derivedHi.isInteger) floorInt - BIG_ONE else floorInt
+                derivedHi = BigFraction.of(bumped, BIG_ONE)
+                derivedHiStrict = false
+            }
+        }
+        var nextExactLo = spec.exactLower
+        var nextLoStrict = spec.strictLower
+        if (derivedLo != null) {
+            val cmp = nextExactLo?.let { derivedLo.compareTo(it) } ?: 1
+            if (cmp > 0 || (cmp == 0 && derivedLoStrict && !nextLoStrict)) {
+                nextExactLo = derivedLo
+                nextLoStrict = derivedLoStrict
+            }
+        }
+        var nextExactHi = spec.exactUpper
+        var nextHiStrict = spec.strictUpper
+        if (derivedHi != null) {
+            val cmp = nextExactHi?.let { derivedHi.compareTo(it) } ?: -1
+            if (cmp < 0 || (cmp == 0 && derivedHiStrict && !nextHiStrict)) {
+                nextExactHi = derivedHi
+                nextHiStrict = derivedHiStrict
+            }
+        }
+        if (nextExactLo != null && nextExactHi != null) {
+            val cmp = nextExactLo.compareTo(nextExactHi)
+            if (cmp > 0 || (cmp == 0 && (nextLoStrict || nextHiStrict))) {
+                return if (canRefuteCrossed) BoundFoldOutcome.INFEASIBLE else BoundFoldOutcome.RETAIN
+            }
+        }
+        val nextLoD = nextExactLo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY
+        val nextHiD = nextExactHi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY
+        if ((nextExactLo != null && !nextLoD.isFinite()) || (nextExactHi != null && !nextHiD.isFinite())) {
+            return BoundFoldOutcome.RETAIN
+        }
+        // Keep exact non-dyadic real point equality as a tight double box [loD, hiD] without losing exactLower/Upper.
+        columns[col] = spec.copy(
+            lower = nextLoD,
+            upper = nextHiD,
+            exactLower = nextExactLo,
+            exactUpper = nextExactHi,
+            strictLower = nextLoStrict,
+            strictUpper = nextHiStrict,
+        )
+        return BoundFoldOutcome.FOLDED
     }
 
     @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "ReturnCount")

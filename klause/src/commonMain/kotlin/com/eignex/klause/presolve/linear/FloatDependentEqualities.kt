@@ -236,7 +236,8 @@ internal object FloatDependentEqualities {
                 if (!isUnconditionalNumericalEquality(mRow)) continue
                 scan.charge(FLOAT_ROW_READ_WEIGHT)
                 if (scan.poll()) return FloatDependentResult(interrupted = true)
-                val isFloatTarget = mRow.hasReals || mRow is MatrixRow.DoubleRow || mRow.lowerDivisor != BIG_ONE
+                val rowRelaxed = columns.semantics.relaxesRows(mRow.realCount)
+                val isFloatTarget = rowRelaxed || mRow is MatrixRow.DoubleRow || mRow.lowerDivisor != BIG_ONE
                 if (isFloatTarget) hasFloatTarget = true
                 val raw = extractMatrixRow(mRow, matrix.originOrNull(slot), columns, maxRowEntries, scan) ?: continue
                 if (scan.poll()) return FloatDependentResult(interrupted = true)
@@ -251,7 +252,6 @@ internal object FloatDependentEqualities {
                 } else {
                     -1
                 }
-                val rowRelaxed = columns.semantics.relaxesRows(mRow.realCount)
                 if (!addNormalizedRow(raw, droppableSlot, rowRelaxed)) {
                     // Entry budget reached during ingestion: keep all rows untouched.
                     return FloatDependentResult(constantDrops)
@@ -263,7 +263,8 @@ internal object FloatDependentEqualities {
                     if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
                         continue
                     }
-                    val isFloatTarget = declared.constants !is IntegralConstants ||
+                    val isFloatTarget = columns.semantics.relaxesRows(0) ||
+                        declared.constants !is IntegralConstants ||
                         (0 until declared.size).any { Term.isReal(declared.ref(it)) }
                     if (isFloatTarget) hasFloatTarget = true
                     val raw = extractLinearRow(declared, columns, maxRowEntries, scan) ?: continue

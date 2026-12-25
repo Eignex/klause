@@ -340,4 +340,20 @@ class MatrixRowSweepTest {
         assertEquals(1L, (assertNotNull(matrix.rowOrNull(0)) as MatrixRow.LongRow).coeffs[0])
         assertEquals(1L, (assertNotNull(matrix.rowOrNull(1)) as MatrixRow.LongRow).coeffs[0])
     }
+
+    @Test
+    fun `relaxed integer sweep skips gcd and diophantine refutation when equilibration admits integer slack`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 2) },
+            Linear(longArrayOf(100_000_000L, 100_000_000L), intArrayOf(0, 1), LinearOp.EQ, 100_000_001L),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val res = MatrixRowSweep.sweep(
+            matrix, matrix.newCursor(),
+            RowSweepOptions(strengthenCoefficients = true, reduceDiophantine = true),
+        )
+
+        assertFalse(res.infeasible)
+    }
 }

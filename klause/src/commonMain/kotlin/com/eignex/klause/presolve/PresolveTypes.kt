@@ -34,6 +34,8 @@ internal class SourcePresolved(
     // Recovers eliminated columns in reverse transformation order.
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     val objective: LinearObjective? = null,
+    // For each surviving factor index in [problem], its originating factor index in the input, or -1 if synthesized.
+    val sourceFactorIds: IntArray? = null,
 )
 
 internal fun IntDomain.narrowedTo(lower: Long, upper: Long): IntDomain? {

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
@@ -253,5 +254,17 @@ class XorUnitsTest {
         val problem = parityRows(1, intArrayOf(0) to 1L, intArrayOf(0) to 2L)
 
         assertTrue(Presolver.runSource(problem, xorConfig).infeasible)
+    }
+
+    @Test
+    fun `relaxed large-coefficient integer equality should skip parity refutation under equilibration slack`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear(longArrayOf(100_000_000L, 100_000_000L), intArrayOf(0, 1), LinearOp.EQ, 100_000_001L),
+        ).withSourceSemantics(tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L))
+
+        val res = Presolver.runSource(problem, xorConfig)
+
+        assertFalse(res.infeasible)
     }
 }

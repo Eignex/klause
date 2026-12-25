@@ -353,6 +353,74 @@ class MatrixRowTest {
         )
     }
 
+    @Test
+    fun `relaxed fixed substitution evaluates all-fixed rows against pre-substitution equilibration slack`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+
+        // Residual 1 <= 1e-7 * 2 * 1e8 = 20 -> tolerance-feasible tautology, not infeasible.
+        val feasible = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0)), longArrayOf(100_000_000L), true, 100_000_001L, true, 100_000_001L,
+        )
+        val subFeasible = feasible.substituteFixed(cols)
+        assertEquals(0, subFeasible.size)
+        assertIs<RowFoldResult.Tombstone>(subFeasible.foldUnconditional(cols))
+        assertFalse(cols.infeasible)
+
+        // Residual 100 > 1e-7 * 2 * 1e8 = 20 -> refuted.
+        val violated = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0)), longArrayOf(100_000_000L), true, 100_000_100L, true, 100_000_100L,
+        )
+        val subViolated = violated.substituteFixed(cols)
+        assertEquals(0, subViolated.size)
+        assertIs<RowFoldResult.Tombstone>(subViolated.foldUnconditional(cols))
+        assertTrue(cols.infeasible)
+    }
+
+    @Test
+    fun `relaxed partial substitution keeps large-coefficient fixed terms that anchor equilibration scale`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L, 0L), longArrayOf(1L, 5L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val row = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            longArrayOf(100_000_000L, 1L),
+            true, 100_000_001L, true, 100_000_001L,
+        )
+
+        val substituted = row.substituteFixed(cols)
+
+        assertEquals(2, substituted.size)
+    }
+
+    @Test
+    fun `relaxed single integer folding widens large-coefficient Long and Wide rows numerically`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(5L), null, null)
+        val colsLong = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val longRow = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0)), longArrayOf(100_000_000L), true, 100_000_001L, true, 100_000_001L,
+        )
+
+        longRow.foldUnconditional(colsLong)
+
+        assertFalse(colsLong.infeasible)
+        assertEquals(1L, colsLong.intLower(0))
+        assertEquals(1L, colsLong.intUpper(0))
+
+        val colsWide = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val wideCoeff = bigIntOf(Long.MAX_VALUE) + BIG_ONE
+        val wideRow = MatrixRow.ofWide(
+            intArrayOf(Term.ofIntVar(0)), arrayOf(wideCoeff), wideCoeff + BIG_ONE, wideCoeff + BIG_ONE,
+        )
+
+        wideRow.foldUnconditional(colsWide)
+
+        assertFalse(colsWide.infeasible)
+        assertTrue(colsWide.intLower(0) <= 1L && colsWide.intUpper(0) >= 1L)
+    }
+
     // The relation, bound and strictness left after pinning the activator of [row] to false.
     private fun complement(row: MatrixRow): Triple<LinearOp, Any?, Boolean> {
         val bounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null)

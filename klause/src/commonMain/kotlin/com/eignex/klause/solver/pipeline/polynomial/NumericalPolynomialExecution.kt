@@ -17,6 +17,7 @@ import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -24,6 +25,9 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.PreparedSource
+import com.eignex.klause.presolve.retainedCoordinates
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -45,6 +49,8 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.finiteFactorPeer
+import com.eignex.klause.solver.plan.hasFinitePeer
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -71,6 +77,7 @@ import kotlin.math.nextUp
 internal fun executeNumericalPolynomial(
     invocation: PreparedSourceInvocation,
     polynomial: PolynomialTheoryRequest,
+    prepared: PreparedSource,
     params: PolynomialTheoryParams,
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
@@ -82,6 +89,7 @@ internal fun executeNumericalPolynomial(
     ) return NumericalPolynomialResult.Unsupported
 
     val model = polynomial.resolvedModel()
+    require(prepared.source === model.source) { "prepared numerical polynomial must match the resolved source" }
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
     val budget = nodeBudget ?: backtrack.nodeBudget
     val native = QuadraticNativeScope(params, concurrent = false)
@@ -89,7 +97,7 @@ internal fun executeNumericalPolynomial(
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
-        model, sink, params, native, publication, bnbTuning)
+        model, prepared, sink, params, native, publication, bnbTuning)
     return publication.execute {
         val spent = try {
             numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
@@ -112,12 +120,14 @@ private class NumericalPolynomialExecution(
     private val budget: NodeBudget?,
     private val stop: ExecutionControl,
     private val model: SharedPolynomialModel,
+    private val prepared: PreparedSource,
     private val sink: SolveStatsSink,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
+    private val reducedSource = prepared.problem
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
     private val costs = objective?.realCoefficientValues?.let { values ->
         DoubleArray(values.size) { sign * values[it] }
@@ -151,16 +161,40 @@ private class NumericalPolynomialExecution(
     private var checkedSourcePoint: LinearSourceWitness? = null
     private var closedBound = Double.POSITIVE_INFINITY
 
+    private fun reconstruct(sample: Sample): Sample? {
+        if (!prepared.changed) return sample
+        return try {
+            prepared.mapping.reconstructFrom(reducedSource, sample)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
     fun traverse(backtrack: BacktrackParams): Boolean {
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
-        val selected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
-        val baked = selected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
-        val discrete = model.finitePointCheck(selected, stop)
+        val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
+        val baked = if (!prepared.changed) {
+            originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
+        } else {
+            val providers = invocation.preparedPlan?.factorProjections?.providers ?: FactorProjectionProviders.Default
+            val reducedProjections = providers.prepare(reducedSource)
+            val finiteIndices = reducedSource.factors.indices.filter { reducedProjections.hasFinitePeer(it) }
+            val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
+            reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
+        }
+        val discrete = model.finitePointCheck(originalSelected, stop)
+        val reducedObjective = if (objective != null && objective.boolWeightValues.size < reducedSource.numBoolVars) {
+            objective.copy(boolWeights = objective.boolWeightValues.copyOf(reducedSource.numBoolVars))
+        } else {
+            objective
+        }
+        val hasRebuilds = prepared.changed && !prepared.rebuild.isEmpty
+        val retained = if (hasRebuilds) prepared.mapping.retainedCoordinates(stop) else null
         // Primary path: shared spatial branch-and-bound in BnbEngine (interleaves real-bound splits
         // with Boolean/integer splits without waiting for finite coordinates to be pinned).
         when (val built = SpatialBnbGraphBuilder.build(
-            problem = model.source,
-            objective = objective,
+            problem = reducedSource,
+            objective = reducedObjective,
             maximize = invocation.maximizeSourceObjective,
             assumptions = backtrack.assumptions,
             view = quadraticSource?.view,
@@ -168,6 +202,10 @@ private class NumericalPolynomialExecution(
             functionReals = quadraticSource?.functionReals,
             stop = stop,
             toleranceSource = factorQuadratic?.original ?: model.source,
+            unpresolvedModel = model.source,
+            sourceFactorIds = prepared.sourceFactorIds,
+            retainedCoordinates = retained,
+            hasCoordinateRebuilds = hasRebuilds,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {
@@ -186,7 +224,10 @@ private class NumericalPolynomialExecution(
                     tuning = bnbTuning,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
-                    val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    val rawSample = build.toSample(point)
+                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    val sample = reconstruct(rawSample)
+                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
                         is Verification.Accepted -> Unit
                         is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
@@ -221,7 +262,7 @@ private class NumericalPolynomialExecution(
                 } else null
                 val rayChecker = logisticRecession?.let { plan ->
                     { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
-                        val leaf = build.toSample(primal)
+                        val leaf = build.toSample(primal)?.let(::reconstruct)
                         if (leaf != null) {
                             val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
                             val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
@@ -232,7 +273,7 @@ private class NumericalPolynomialExecution(
                     }
                 } ?: factorRays?.let { directions ->
                     { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
-                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)?.let(::reconstruct)
                         val anchor = if (raw != null && factorQuadratic != null) {
                             factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                         } else raw
@@ -290,12 +331,17 @@ private class NumericalPolynomialExecution(
         val point = DoubleArray(columns.size)
         val direction = DoubleArray(columns.size)
         for ((column, term) in columns.withIndex()) {
-            if (Term.isReal(term)) {
-                val id = Term.realVar(term)
-                point[column] = rayPoint[id]
-                direction[column] = rayDir[id]
-            } else {
-                point[column] = leaf.intValue(Term.intVar(term)).toDouble()
+            when {
+                Term.isReal(term) -> {
+                    val id = Term.realVar(term)
+                    point[column] = rayPoint[id]
+                    direction[column] = rayDir[id]
+                }
+                Term.isInt(term) -> point[column] = leaf.intValue(Term.intVar(term)).toDouble()
+                else -> {
+                    val lit = Term.lit(term)
+                    point[column] = if (Lit.evaluate(lit, leaf.boolValue(Lit.variable(lit)))) 1.0 else 0.0
+                }
             }
         }
         fun candidate(anchor: DoubleArray): Sample {

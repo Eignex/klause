@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.termOrderKey
+import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
@@ -366,6 +367,9 @@ internal sealed class MatrixRow(
             }
         }
         val base = if (complemented) complementRow(this) else this
+        if (columns.semantics.relaxesRows(base.realCount)) {
+            return substituteRelaxedRow(base, nextActivator, nextActivator != activator, columns)
+        }
         var anyFixed = nextActivator != activator
         if (!anyFixed) {
             for (k in 0 until base.size) {
@@ -885,6 +889,267 @@ private fun substituteWideRow(
     )
 }
 
+private fun fixedDoubleOrNull(ref: Int, columns: MatrixColumns): Double? = when {
+    Term.isBool(ref) -> columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let { if (it) 1.0 else 0.0 }
+    Term.isInt(ref) -> if (columns.isIntFixed(Term.intVar(ref))) {
+        columns.intFixedValue(Term.intVar(ref)).toDouble()
+    } else {
+        null
+    }
+    else -> {
+        val r = Term.realVar(ref)
+        if (columns.isRealFixed(r)) columns.realLower(r) else null
+    }
+}
+
+// Pure binary64 substitution for tolerance-relaxed rows: preserves row equilibration and relative
+// activity slack, evaluates all-fixed rows against pre-substitution slack, and never uses BigFraction.
+@Suppress("CyclomaticComplexMethod", "ReturnCount")
+private fun substituteRelaxedRow(
+    base: MatrixRow,
+    nextActivator: Int,
+    activatorChanged: Boolean,
+    columns: MatrixColumns,
+): MatrixRow {
+    val n = base.size
+    if (n == 0) {
+        return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
+    }
+    val source = base.inDoubles()
+    val coeffs = source.coeffs
+    val fixed = BooleanArray(n)
+    val fixedVals = DoubleArray(n)
+    var fixedCount = 0
+    var maxAbsAll = 0.0
+    var maxAbsRemaining = 0.0
+    for (k in 0 until n) {
+        val ac = abs(coeffs[k])
+        if (!ac.isFinite()) return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
+        if (ac > maxAbsAll) maxAbsAll = ac
+        val v = fixedDoubleOrNull(base.refs[k], columns)
+        if (v != null && v.isFinite()) {
+            fixed[k] = true
+            fixedVals[k] = v
+            fixedCount++
+        } else if (ac > maxAbsRemaining) {
+            maxAbsRemaining = ac
+        }
+    }
+    if (fixedCount == 0) {
+        return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
+    }
+
+    // All terms fixed: evaluate against the original row's full equilibration and activity slack.
+    if (fixedCount == n && !base.excluded) {
+        val gamma = (n + 2).toDouble() * HIGHAM_U
+        if (gamma < 0.01 && source.lowerDivisor.isFinite() && source.lowerDivisor > 0.0 &&
+            source.upperDivisor.isFinite() && source.upperDivisor > 0.0
+        ) {
+            var act = 0.0
+            var actMag = 0.0
+            for (k in 0 until n) {
+                val prod = coeffs[k] * fixedVals[k]
+                act += prod
+                actMag += abs(prod)
+            }
+            if (act.isFinite() && actMag.isFinite()) {
+                val exactIntSum = base !is MatrixRow.DoubleRow &&
+                    source.lowerDivisor == 1.0 && source.upperDivisor == 1.0 &&
+                    actMag <= SAFE_INT_DOUBLE_LIMIT
+                val err = if (exactIntSum) 0.0 else gamma * actMag + 1e-300
+                val equilScale = maxOf(1.0, 2.0 * maxAbsAll)
+                val absTol = columns.absTolerance
+                val relTol = columns.relTolerance
+                val effLowerScale = maxOf(source.lowerDivisor, equilScale)
+                val effUpperScale = maxOf(source.upperDivisor, equilScale)
+                val lo = source.lower
+                val hi = source.upper
+                val lowerSlack = if (!base.hasLower || base.lowerStrict) 0.0 else {
+                    maxOf(absTol * effLowerScale, relTol * maxOf(abs(lo), actMag))
+                }
+                val upperSlack = if (!base.hasUpper || base.upperStrict) 0.0 else {
+                    maxOf(absTol * effUpperScale, relTol * maxOf(abs(hi), actMag))
+                }
+                val lowerViolated = base.hasLower && (
+                    if (base.lowerStrict) act + err <= lo else act + err < lo - lowerSlack
+                    )
+                val upperViolated = base.hasUpper && (
+                    if (base.upperStrict) act - err >= hi else act - err > hi + upperSlack
+                    )
+                if (lowerViolated || upperViolated) {
+                    return MatrixRow.ofDouble(
+                        refs = IntArray(0), coeffs = DoubleArray(0),
+                        lower = 1.0, upper = -1.0, activator = nextActivator,
+                    )
+                }
+                if (nextActivator == LinearRow.ALWAYS) {
+                    return MatrixRow.ofDouble(
+                        refs = IntArray(0), coeffs = DoubleArray(0),
+                        lower = Double.NEGATIVE_INFINITY, upper = Double.POSITIVE_INFINITY,
+                    )
+                }
+                val nominalLowerHolds = !base.hasLower || (
+                    if (base.lowerStrict) act - err > lo else act - err >= lo
+                    )
+                val nominalUpperHolds = !base.hasUpper || (
+                    if (base.upperStrict) act + err < hi else act + err <= hi
+                    )
+                if (nominalLowerHolds && nominalUpperHolds) {
+                    return MatrixRow.ofDouble(
+                        refs = IntArray(0), coeffs = DoubleArray(0),
+                        lower = Double.NEGATIVE_INFINITY, upper = Double.POSITIVE_INFINITY,
+                        activator = nextActivator,
+                    )
+                }
+                return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
+            }
+        }
+    }
+
+    // Partial substitution: keep any fixed term whose removal would shrink row equilibration or
+    // relative activity slack, or whose cumulative binary64 shift error exceeds a small share of absTolerance.
+    val scaleFloor = maxOf(NO_SCALING_MAX_MAGNITUDE, maxAbsRemaining)
+    val relZero = columns.relTolerance == 0.0
+    val shiftErrBudget = columns.absTolerance * RELAXED_SUBSTITUTION_ERROR_FRACTION
+    var shiftMag = maxOf(
+        if (base.hasLower || base.excluded) abs(source.lower) else 0.0,
+        if (base.hasUpper) abs(source.upper) else 0.0,
+    )
+    if (!shiftMag.isFinite()) shiftMag = Double.POSITIVE_INFINITY
+    val canSub = BooleanArray(n)
+    var subCount = 0
+    for (k in 0 until n) {
+        if (!fixed[k]) continue
+        val v = fixedVals[k]
+        if (v != 0.0 && !relZero) continue
+        val ac = abs(coeffs[k])
+        if (ac > scaleFloor) continue
+        if (base is MatrixRow.DoubleRow && v != 0.0) {
+            val prod = coeffs[k] * v
+            val nextMag = shiftMag + abs(prod)
+            val nextGamma = (subCount + 3).toDouble() * HIGHAM_U
+            if (!prod.isFinite() || !nextMag.isFinite() || nextGamma >= 0.01 ||
+                nextGamma * nextMag > shiftErrBudget
+            ) {
+                continue
+            }
+            shiftMag = nextMag
+        } else if (base !is MatrixRow.DoubleRow && !isTermSubstitutable(base, k, columns)) {
+            continue
+        }
+        canSub[k] = true
+        subCount++
+    }
+    if (subCount == 0) {
+        return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
+    }
+    if (subCount == fixedCount) {
+        return when (base) {
+            is MatrixRow.LongRow -> substituteLongRow(base, nextActivator, columns)
+            is MatrixRow.WideRow -> substituteWideRow(base, nextActivator, columns)
+            is MatrixRow.DoubleRow -> substituteDoubleRow(base, nextActivator, columns)
+        }
+    }
+    return substituteSelectedTerms(base, canSub, nextActivator, columns)
+}
+
+private fun substituteSelectedTerms(
+    base: MatrixRow,
+    canSub: BooleanArray,
+    nextActivator: Int,
+    columns: MatrixColumns,
+): MatrixRow = when (base) {
+    is MatrixRow.LongRow -> {
+        var shift = 0L
+        var overflowed = false
+        val keepRefs = IntArray(base.size)
+        val keepCoeffs = LongArray(base.size)
+        var kept = 0
+        for (k in 0 until base.size) {
+            val ref = base.refs[k]
+            val c = base.coeffs[k]
+            val fixedVal = if (canSub[k]) fixedIntegerOrNull(ref, columns) else null
+            if (fixedVal == null) {
+                keepRefs[kept] = ref
+                keepCoeffs[kept] = c
+                kept++
+            } else if (fixedVal != 0L) {
+                val prod = mulExactOrNull(c, fixedVal)
+                val next = prod?.let { addExactOrNull(shift, it) }
+                if (next == null) {
+                    overflowed = true
+                    break
+                }
+                shift = next
+            }
+        }
+        val nextLo = if (!overflowed && (base.hasLower || base.excluded)) subExactOrNull(base.lower, shift) else 0L
+        val nextHi = if (!overflowed && base.hasUpper) subExactOrNull(base.upper, shift) else 0L
+        if (overflowed || ((base.hasLower || base.excluded) && nextLo == null) || (base.hasUpper && nextHi == null)) {
+            substituteSelectedTerms(base.toWide(), canSub, nextActivator, columns)
+        } else {
+            MatrixRow.ofLong(
+                refs = keepRefs.copyOf(kept), coeffs = keepCoeffs.copyOf(kept),
+                hasLower = base.hasLower, lower = nextLo ?: 0L,
+                hasUpper = base.hasUpper, upper = nextHi ?: 0L,
+                lowerStrict = base.lowerStrict, upperStrict = base.upperStrict,
+                excluded = base.excluded, activator = nextActivator,
+                lowerDivisor = base.lowerDivisor, upperDivisor = base.upperDivisor,
+            )
+        }
+    }
+    is MatrixRow.WideRow -> {
+        var shift = BIG_ZERO
+        val keepRefs = IntArray(base.size)
+        val keepCoeffs = ArrayList<BigInt>(base.size)
+        for (k in 0 until base.size) {
+            val ref = base.refs[k]
+            val c = base.coeffs[k]
+            val fixedVal = if (canSub[k]) fixedIntegerOrNull(ref, columns) else null
+            if (fixedVal == null) {
+                keepRefs[keepCoeffs.size] = ref
+                keepCoeffs.add(c)
+            } else if (fixedVal != 0L) {
+                shift += c * bigIntOf(fixedVal)
+            }
+        }
+        MatrixRow.ofWide(
+            refs = keepRefs.copyOf(keepCoeffs.size), coeffs = keepCoeffs.toTypedArray(),
+            lower = base.lower?.let { it - shift }, upper = base.upper?.let { it - shift },
+            lowerStrict = base.lowerStrict, upperStrict = base.upperStrict,
+            excluded = base.excluded, activator = nextActivator,
+            lowerDivisor = base.lowerDivisor, upperDivisor = base.upperDivisor,
+        )
+    }
+    is MatrixRow.DoubleRow -> {
+        var lower = base.lower
+        var upper = base.upper
+        val keepRefs = IntArray(base.size)
+        val keepCoeffs = DoubleArray(base.size)
+        var kept = 0
+        for (k in 0 until base.size) {
+            val ref = base.refs[k]
+            val c = base.coeffs[k]
+            val v = if (canSub[k]) fixedDoubleOrNull(ref, columns) else null
+            if (v == null) {
+                keepRefs[kept] = ref
+                keepCoeffs[kept] = c
+                kept++
+            } else if (v != 0.0) {
+                val prod = c * v
+                if (base.hasLower || base.excluded) lower = MatrixColumns.normalizeZero(lower - prod)
+                if (base.hasUpper) upper = MatrixColumns.normalizeZero(upper - prod)
+            }
+        }
+        MatrixRow.ofDouble(
+            refs = keepRefs.copyOf(kept), coeffs = keepCoeffs.copyOf(kept),
+            lower = lower, upper = upper,
+            lowerStrict = base.lowerStrict, upperStrict = base.upperStrict,
+            excluded = base.excluded, activator = nextActivator,
+        )
+    }
+}
+
 private fun substituteDoubleRow(
     row: MatrixRow.DoubleRow,
     nextActivator: Int,
@@ -1042,17 +1307,21 @@ private fun satisfiesExactly(row: MatrixRow, atOne: Boolean): Boolean {
 private fun satisfies(row: MatrixRow, atOne: Boolean, columns: MatrixColumns): Boolean {
     if (row.excluded || !columns.relaxesRows) return satisfiesExactly(row, atOne)
     val source = row.inDoubles()
+    val coeff = if (row.size == 1) abs(source.coeffs[0]) else 0.0
+    val equilScale = if (row.size == 1 && coeff.isFinite()) maxOf(1.0, 2.0 * coeff) else 1.0
     val value = if (atOne) source.coeffs[0] else 0.0
     if (row.hasLower) {
         val side = source.lower / source.lowerDivisor
         val scaled = value / source.lowerDivisor
-        val slack = if (row.lowerStrict) 0.0 else columns.rowSlack(side, abs(scaled))
+        val absSlack = columns.absTolerance * maxOf(1.0, equilScale / source.lowerDivisor)
+        val slack = if (row.lowerStrict) 0.0 else maxOf(absSlack, columns.rowSlack(side, abs(scaled)))
         if (scaled < side - slack || (row.lowerStrict && scaled <= side)) return false
     }
     if (row.hasUpper) {
         val side = source.upper / source.upperDivisor
         val scaled = value / source.upperDivisor
-        val slack = if (row.upperStrict) 0.0 else columns.rowSlack(side, abs(scaled))
+        val absSlack = columns.absTolerance * maxOf(1.0, equilScale / source.upperDivisor)
+        val slack = if (row.upperStrict) 0.0 else maxOf(absSlack, columns.rowSlack(side, abs(scaled)))
         if (scaled > side + slack || (row.upperStrict && scaled >= side)) return false
     }
     return true
@@ -1084,8 +1353,31 @@ private fun foldSingleInt(
     journal: MatrixUndoJournal?,
 ): RowFoldResult = when (row) {
     is MatrixRow.LongRow -> foldSingleIntLong(row, v, columns, journal)
-    is MatrixRow.WideRow -> foldSingleIntExact(row, v, columns, journal)
+    is MatrixRow.WideRow -> if (columns.semantics.relaxesRows(0)) {
+        foldSingleIntWideNumerical(row, v, columns, journal)
+    } else {
+        foldSingleIntExact(row, v, columns, journal)
+    }
     is MatrixRow.DoubleRow -> foldSingleIntDouble(row, v, columns, journal)
+}
+
+private fun foldSingleIntWideNumerical(
+    row: MatrixRow.WideRow,
+    v: Int,
+    columns: MatrixColumns,
+    journal: MatrixUndoJournal?,
+): RowFoldResult {
+    if (row.excluded || row.lowerStrict || row.upperStrict) return RowFoldResult.Retain(row)
+    val dL = row.lowerDivisor.toDouble()
+    val dU = row.upperDivisor.toDouble()
+    if (!dL.isFinite() || dL <= 0.0 || !dU.isFinite() || dU <= 0.0) return RowFoldResult.Retain(row)
+    val a = row.coeffs[0].toDouble()
+    val lo = row.lower?.toDouble()?.div(dL) ?: Double.NEGATIVE_INFINITY
+    val hi = row.upper?.toDouble()?.div(dU) ?: Double.POSITIVE_INFINITY
+    return foldSingleIntFloatNumerical(
+        row = row, v = v, aLower = a / dL, aUpper = a / dU, lower = lo, upper = hi,
+        lowerStrict = false, upperStrict = false, columns = columns, journal = journal,
+    )
 }
 
 private fun foldSingleIntLong(
@@ -1102,7 +1394,12 @@ private fun foldSingleIntLong(
         if (row.lower % a != 0L) return RowFoldResult.Tombstone()
         return foldExcludedInt(row, v, row.lower / a, columns, journal)
     }
-    if (columns.relaxesRows && (row.lowerDivisor > BIG_ONE || row.upperDivisor > BIG_ONE)) {
+    val equilSlackAdmitsInt = columns.semantics.relaxesRows(0) && (
+        row.lowerDivisor > BIG_ONE || row.upperDivisor > BIG_ONE ||
+            columns.relTolerance > 0.0 ||
+            columns.absTolerance * maxOf(1.0, 2.0 * abs(a.toDouble())) >= 0.5
+        )
+    if (equilSlackAdmitsInt) {
         val dL = row.lowerDivisor.toDouble()
         val dU = row.upperDivisor.toDouble()
         val lo = if (row.hasLower) row.lower.toDouble() / dL else Double.NEGATIVE_INFINITY
@@ -1318,9 +1615,9 @@ private fun foldSingleIntFloatNumerical(
             }
         }
     }
-    if (lower.isFinite()) foldSide(-widenUpperBoundFloat(-lower, columns), aLower, below = aLower > 0.0)
+    if (lower.isFinite()) foldSide(-widenUpperBoundFloat(-lower, aLower, columns), aLower, below = aLower > 0.0)
     if (!columns.infeasible && upper.isFinite()) {
-        foldSide(widenUpperBoundFloat(upper, columns), aUpper, below = aUpper < 0.0)
+        foldSide(widenUpperBoundFloat(upper, aUpper, columns), aUpper, below = aUpper < 0.0)
     }
     val ch = if (changed) v else -1
     return if (allFolded || columns.infeasible) {
@@ -1330,8 +1627,8 @@ private fun foldSingleIntFloatNumerical(
     }
 }
 
-private fun widenUpperBoundFloat(upper: Double, columns: MatrixColumns): Double {
-    val absTol = columns.absTolerance
+private fun widenUpperBoundFloat(upper: Double, coeff: Double, columns: MatrixColumns): Double {
+    val absTol = columns.absTolerance * maxOf(1.0, 2.0 * abs(coeff))
     val relTol = columns.relTolerance
     val s1 = upper + absTol
     if (relTol == 0.0) return if (absTol == 0.0) upper else s1.nextUp()

@@ -100,8 +100,8 @@ internal object DependentEqualities {
         val exactDrops = IntArrayList()
         var entries = 0L
         var exactOverLimit = false
-        // Exact elimination decides integer rows only under a tolerance; rows over real variables and floating-point
-        // rows use pure binary64 elimination in FloatDependentEqualities instead.
+        // Exact elimination decides only unrelaxed exact rows; tolerance-relaxed rows (real rows in typed-float
+        // formats, and every row in untyped decimal formats) use pure binary64 elimination in FloatDependentEqualities.
         val relaxed = matrix.columns.relaxesRows
 
         // Null while the scan goes on. A negative [slot] marks a premise that cannot be dropped.
@@ -135,7 +135,9 @@ internal object DependentEqualities {
                 if (!isUnconditionalExactEquality(mRow)) continue
                 if (scan.poll()) return MatrixPassResult.INTERRUPTED
                 PresolveMatrix.recordRowVisit(scan, 1L)
-                if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow)) continue
+                if (matrix.columns.semantics.relaxesRows(mRow.realCount) || (relaxed && mRow is MatrixRow.DoubleRow)) {
+                    continue
+                }
                 if (exactOverLimit) continue
                 val (terms, bound) = exactMatrixRow(mRow, limits, rowReadWork, scan) ?: continue
                 if (scan.poll()) return MatrixPassResult.INTERRUPTED
@@ -147,7 +149,7 @@ internal object DependentEqualities {
                     if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
                         continue
                     }
-                    if (relaxed && !isIntegral(declared)) continue
+                    if (relaxed && (matrix.columns.semantics.relaxesRows(0) || !isIntegral(declared))) continue
                     if (exactOverLimit) continue
                     val (terms, bound) = exactLinearRow(declared, limits, rowReadWork, scan) ?: continue
                     if (scan.poll()) return MatrixPassResult.INTERRUPTED

@@ -65,6 +65,7 @@ internal fun lowerLinearSource(
     hardExtensions: List<LinearSourceExtension> = emptyList(),
     allowBooleanIndicators: Boolean = true,
     sourceRowCount: Int = source.rowValues.size,
+    directRealBounds: Boolean = false,
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
@@ -191,6 +192,23 @@ internal fun lowerLinearSource(
                     requireNotNull(variable.upper).fraction(),
                 )
                 realUpper[id] = realLower[id]
+            }
+        } else if ((numerical || directRealBounds) && Term.isReal(reference)) {
+            val loFrac = variable.lower?.fraction()
+            val hiFrac = variable.upper?.fraction()
+            val loProj = loFrac?.toDouble()
+            val hiProj = hiFrac?.toDouble()
+            val loExact = loFrac == null || (loProj != null && BigFraction.ofDouble(loProj) == loFrac)
+            val hiExact = hiFrac == null || (hiProj != null && BigFraction.ofDouble(hiProj) == hiFrac)
+            val uncrossed = loProj == null || hiProj == null || loProj <= hiProj
+            if (loExact && hiExact && uncrossed) {
+                val id = Term.realVar(reference)
+                if (loProj != null) realLower[id] = loProj
+                if (hiProj != null) realUpper[id] = hiProj
+            } else {
+                val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))
+                loFrac?.let { factors += row(terms, LinearOp.GE, it) }
+                hiFrac?.let { factors += row(terms, LinearOp.LE, it) }
             }
         } else {
             val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))

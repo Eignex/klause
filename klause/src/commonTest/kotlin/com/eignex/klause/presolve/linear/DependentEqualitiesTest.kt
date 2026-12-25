@@ -585,4 +585,16 @@ class DependentEqualitiesTest {
         assertTrue(delta.isEmpty)
         assertFalse(delta.infeasible)
     }
+
+    @Test
+    fun `large-coefficient relaxed integer equalities within equilibration slack should not refute`() {
+        val p = tolerated(
+            listOf(
+                Linear(longArrayOf(100_000_000L), intArrayOf(0), LinearOp.EQ, 100_000_000L),
+                Linear(longArrayOf(100_000_000L), intArrayOf(0), LinearOp.EQ, 100_000_001L),
+            ),
+        )
+
+        assertFalse(dropped(p).infeasible)
+    }
 }

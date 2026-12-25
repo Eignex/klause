@@ -28,6 +28,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -86,7 +87,9 @@ internal object PresolveMatrixCodec {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses, sourceFactorId = i) ==
+                INGEST_STOPPED
+            ) {
                 return null
             }
         }
@@ -115,8 +118,14 @@ internal object PresolveMatrixCodec {
         matrix: PresolveMatrix,
         control: ExecutionControl = ExecutionControl.Never,
         reuseUnmodifiedOrigins: Boolean = true,
+        outSourceFactorIds: IntArrayList? = null,
     ): Problem? {
-        if (!matrix.modified && reuseUnmodifiedOrigins) return matrix.source
+        if (!matrix.modified && reuseUnmodifiedOrigins) {
+            if (outSourceFactorIds != null) {
+                for (i in matrix.source.factors.indices) outSourceFactorIds.add(i)
+            }
+            return matrix.source
+        }
         return PresolveScan(control).use { scan ->
             val columns = matrix.columns
             val outFactors = ArrayList<Factor>(matrix.liveSlotCount)
@@ -129,6 +138,7 @@ internal object PresolveMatrixCodec {
                 scan.charge(1L)
                 if (scan.poll()) return null
                 val isImplied = matrix.isImplied(slot)
+                val sourceId = matrix.sourceFactorId(slot)
                 if (matrix.isNonLinear(slot)) {
                     val factor = checkNotNull(matrix.factorOrNull(slot))
                     if (factor is Clause && factor.literals.size == 1) {
@@ -140,12 +150,14 @@ internal object PresolveMatrixCodec {
                     }
                     outFactors.add(factor)
                     outImplied.add(isImplied)
+                    outSourceFactorIds?.add(sourceId)
                     if (isImplied) anyImplied = true
                 } else {
                     val origin = if (reuseUnmodifiedOrigins) matrix.originOrNull(slot) else null
                     if (origin != null) {
                         outFactors.add(origin)
                         outImplied.add(isImplied)
+                        outSourceFactorIds?.add(sourceId)
                         if (isImplied) anyImplied = true
                     } else {
                         val row = checkNotNull(matrix.rowOrNull(slot))
@@ -154,6 +166,7 @@ internal object PresolveMatrixCodec {
                         for (f in emitted) {
                             outFactors.add(f)
                             outImplied.add(isImplied)
+                            outSourceFactorIds?.add(sourceId)
                             if (isImplied) anyImplied = true
                         }
                     }
@@ -169,6 +182,7 @@ internal object PresolveMatrixCodec {
                     val value = checkNotNull(columns.boolValueOrNull(b))
                     outFactors.add(Clause(intArrayOf(Lit.make(b, value))))
                     outImplied.add(false)
+                    outSourceFactorIds?.add(-1)
                 }
             }
 
@@ -203,6 +217,7 @@ internal object PresolveMatrixCodec {
         foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
         markAsModified: Boolean = false,
+        sourceFactorId: Int = -1,
     ): Int {
         val columns = matrix.columns
         fun addSourceRow(row: MatrixRow): Int = matrix.addRow(
@@ -212,6 +227,7 @@ internal object PresolveMatrixCodec {
             foldSingleVar = foldSingleVar,
             markAsModified = markAsModified,
             control = scan,
+            sourceFactorId = sourceFactorId,
         )
         return when (factor) {
             is Clause -> {
@@ -224,7 +240,10 @@ internal object PresolveMatrixCodec {
                         columns.seedInitialBoolPin(Lit.variable(lit), Lit.isPositive(lit))
                     }
                 }
-                matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
+                matrix.addFactor(
+                    factor, implied = isImplied, markAsModified = markAsModified,
+                    control = scan, sourceFactorId = sourceFactorId,
+                )
             }
 
             is Linear -> if (factor.isImplied) {
@@ -240,6 +259,7 @@ internal object PresolveMatrixCodec {
                             foldSingleVar = true,
                             markAsModified = true,
                             control = scan,
+                            sourceFactorId = sourceFactorId,
                         )
                     }
                     foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
@@ -248,7 +268,8 @@ internal object PresolveMatrixCodec {
                         -1
                     }
                     else -> matrix.addFactor(
-                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
+                        factor, implied = isImplied, markAsModified = markAsModified,
+                        control = scan, sourceFactorId = sourceFactorId,
                     )
                 }
             } else {
@@ -270,7 +291,10 @@ internal object PresolveMatrixCodec {
                 if (singleRow != null) {
                     addSourceRow(rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED)
                 } else {
-                    matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
+                    matrix.addFactor(
+                        factor, implied = isImplied, markAsModified = markAsModified,
+                        control = scan, sourceFactorId = sourceFactorId,
+                    )
                 }
             }
         }

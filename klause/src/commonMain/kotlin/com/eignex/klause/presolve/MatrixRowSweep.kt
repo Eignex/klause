@@ -412,7 +412,7 @@ internal object MatrixRowSweep {
                 }
             }
             if (hasReal) continue
-            if (columns.toleranceAdmitsIntegers()) continue
+            if (columns.rowAdmitsIntegerSlack(constants.coeffs)) continue
             if (options.strengthenCoefficients && row.relation == LinearOp.EQ) {
                 val g = PresolveShared.gcdOf(constants.coeffs)
                 if (equalityIsIndivisible(constants.bound, g)) {
@@ -567,9 +567,21 @@ internal object MatrixRowSweep {
         return if (upperHolds && lowerHolds) RowOutcome.Keep(outRow) else RowOutcome.Infeasible
     }
 
-    // Whether the source tolerance can admit an integer point that an integral row refuses.
+    // Whether the source tolerance (including row equilibration up to 2 * max |c_k|) can admit an integer
+    // point that an integral row refuses.
     private fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
         semantics.relaxesRows(0) && (absTolerance >= 0.5 || relTolerance > 0.0)
+
+    private fun MatrixColumns.rowAdmitsIntegerSlack(coeffs: LongArray): Boolean {
+        if (!semantics.relaxesRows(0)) return false
+        if (absTolerance >= 0.5 || relTolerance > 0.0) return true
+        var maxAbs = 0.0
+        for (c in coeffs) {
+            val a = abs(c.toDouble())
+            if (a > maxAbs) maxAbs = a
+        }
+        return absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
+    }
 
     // Whether the Bool or Int term [ref] has a finite end on the given side.
     private fun MatrixColumns.hasEnd(ref: Int, lower: Boolean): Boolean = Term.isBool(ref) ||
@@ -1020,7 +1032,11 @@ internal object MatrixRowSweep {
         if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return RowOutcome.Keep(row)
         if (columns.toleranceAdmitsIntegers()) return RowOutcome.Keep(row)
         return when (row) {
-            is MatrixRow.LongRow -> strengthenLongRow(matrix, row, scan)
+            is MatrixRow.LongRow -> if (columns.rowAdmitsIntegerSlack(row.coeffs)) {
+                RowOutcome.Keep(row)
+            } else {
+                strengthenLongRow(matrix, row, scan)
+            }
             is MatrixRow.WideRow ->
                 if (columns.semantics.relaxesRows(0)) RowOutcome.Keep(row) else strengthenWideRow(row, scan)
             is MatrixRow.DoubleRow -> RowOutcome.Keep(row)
@@ -1210,7 +1226,7 @@ internal object MatrixRowSweep {
         if (!row.hasLower || !row.hasUpper || row.lower != row.upper) return true
         if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return true
         val columns = matrix.columns
-        if (columns.toleranceAdmitsIntegers()) return true
+        if (columns.rowAdmitsIntegerSlack(row.coeffs)) return true
         val b = row.lower
         val n = row.size
         if (n < 2 || !fitsHalfLong(b)) return true
