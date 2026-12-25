@@ -1,13 +1,22 @@
 package com.eignex.klause.formats.minizinc
 
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class OznEvaluatorTest {
-    private fun render(src: String): String =
-        OznEvaluator(OznParser(OznLexer(src).tokenize()).parse()).render(emptyMap())
+    private fun render(src: String, cancellation: ExecutionControl = ExecutionControl.Never): String =
+        OznEvaluator(OznParser(OznLexer(src).tokenize()).parse()).render(emptyMap(), cancellation)
+
+    private fun meteredControl(limit: Long): ExecutionControl {
+        var work = 0L
+        return ExecutionControl(Cancellation { work >= limit }, WorkMeter { work += it })
+    }
 
     @Test
     fun `slash should render float division not integer division`() {
@@ -221,11 +230,8 @@ class OznEvaluatorTest {
     }
 
     @Test
-    fun `oversized ranges and overflowing array shapes should fail before materialization`() {
+    fun `overflowing ranges and array shapes should fail before materialization`() {
         val expressions = listOf(
-            "{0..1000000}",
-            "[i | i in 0..1000000]",
-            "[i+j | i,j in 1..1001]",
             "{(-9223372036854775807 - 1)..9223372036854775807}",
             "array1d(0..2147483647,[])",
             "array2d(1..65536,1..65536,[])",
@@ -234,8 +240,36 @@ class OznEvaluatorTest {
             "show2d(array2d(1..2147483647,1..0,[]))",
         )
         for (expression in expressions) {
-            assertFailsWith<OznParseException> { render("output [show($expression)];") }
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
+    }
+
+    @Test
+    fun `large materializations should follow caller cancellation budgets`() {
+        val expressions = listOf(
+            "{0..1000000}",
+            "[i | i in 0..1000000]",
+            "[i+j | i,j in 1..1001]",
+            "showJSON(array3d(1..1001, 1..1001, 1..0, []))",
+            "show_int(1000001, 7)",
+            "show_float(0, 100001, 1.5)",
+        )
+        for (expression in expressions) {
+            assertFailsWith<CancellationException>(expression) {
+                render("output [show($expression)];", meteredControl(10_000L))
+            }
+        }
+    }
+
+    @Test
+    fun `formatting past the old fixed ceilings succeeds under an open budget`() {
+        assertEquals(" ".repeat(1_000_000) + "7\n", render("output [show_int(1000001, 7)];"))
+        assertEquals("0." + "0".repeat(100_001) + "\n", render("output [show_float(0, 100001, 0.0)];"))
+    }
+
+    @Test
+    fun `comprehension past the old work ceiling succeeds under an open budget`() {
+        assertEquals("[]\n", render("output [show([0 | i in 1..1001, j in 1..1001 where false])];"))
     }
 
     @Test
@@ -299,20 +333,19 @@ class OznEvaluatorTest {
             assertEquals(expected, render(source), source)
         }
         assertFailsWith<OznParseException> { render("output [show_float(0, -1, 1.0)];") }
-        assertFailsWith<OznParseException> {
-            render("output [showJSON(array3d(1..1001, 1..1001, 1..0, []))];")
-        }
     }
 
     @Test
-    fun `multi generator comprehensions should enforce the cumulative work limit`() {
+    fun `multi generator comprehensions should cancel when cumulative work exceeds the caller budget`() {
         val expressions = listOf(
             "[0 | i in 1..1001, j in 1..1001 where false]",
             "[0 | i in 1..1000, j in 1..1000, k in 1..1000 where false]",
             "[[0 | j in 1..1001 where false] | i in 1..1001]",
         )
         for (expression in expressions) {
-            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
+            assertFailsWith<CancellationException>(expression) {
+                render("output [show($expression)];", meteredControl(10_000L))
+            }
         }
     }
 

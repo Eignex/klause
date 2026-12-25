@@ -668,6 +668,19 @@ class AmplNlTest {
     }
 
     @Test
+    fun `parsing exact decimals with large scales should defer expansion until controlled preparation`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val largeModel = AmplNl.parse(singleRowModel("o2 n1e-100001 v0", "4 1e-100001", "0 0 2"), exact)
+        assertIs<DeferredSourceOutcome.Ready>(largeModel.prepare(ProblemSettings()))
+
+        val hugeModel = AmplNl.parse(singleRowModel("o2 n1e-5000000 v0", "4 1e-5000000", "0 0 2"), exact)
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+        val declined = assertIs<DeferredSourceOutcome.Declined>(hugeModel.prepare(ProblemSettings(), tight))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+    }
+
+    @Test
     fun `the discrete header should preserve linear variable order`() {
         val model = AmplNl.parse(
             nlHeaderRows("3 0 0 0 0", discrete = "1 1 0 0 0") + """

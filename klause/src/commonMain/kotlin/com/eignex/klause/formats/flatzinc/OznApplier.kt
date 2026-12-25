@@ -3,28 +3,40 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.formats.minizinc.*
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.util.ExecutionControl
 
 /** Renders solver samples through a parsed `.ozn` template. */
 class OznApplier(oznSource: String) {
     private val evaluator = OznEvaluator(OznParser(OznLexer(oznSource).tokenize()).parse())
 
     /** Render one solution block ending with `----------\n`. */
-    fun render(program: FlatZincProgram, sample: Sample, outputObjective: Boolean = false): String =
-        renderValues(program.forSample(sample), FlatZincValues(sample), outputObjective)
+    fun render(
+        program: FlatZincProgram,
+        sample: Sample,
+        outputObjective: Boolean = false,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): String = renderValues(program.forSample(sample), FlatZincValues(sample), outputObjective, cancellation)
 
     /** Render an open-theory witness through the output model. */
     fun render(
         program: FlatZincProgram,
         assignment: OpenTheoryAssignment,
         outputObjective: Boolean = false,
-    ): String = renderValues(program, FlatZincValues(assignment), outputObjective)
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): String = renderValues(program, FlatZincValues(assignment), outputObjective, cancellation)
 
-    private fun renderValues(program: FlatZincProgram, sample: FlatZincValues, outputObjective: Boolean): String {
+    private fun renderValues(
+        program: FlatZincProgram,
+        sample: FlatZincValues,
+        outputObjective: Boolean,
+        cancellation: ExecutionControl,
+    ): String {
         sample.checked(program)
         val cache = HashMap<String, OznValue?>()
-        val rendered = evaluator.render { name ->
-            cache.getOrPut(name) { resolveBinding(program, sample, name) }
-        }
+        val rendered = evaluator.render(
+            resolveBinding = { name -> cache.getOrPut(name) { resolveBinding(program, sample, name) } },
+            cancellation = cancellation,
+        )
         val objective = if (outputObjective) writeFlatZincObjectiveValue(program, sample) else ""
         val coordinates = writeFlatZincExactCoordinates(program, sample)
         return writeFlatZincObjective(program, sample) + rendered + objective + coordinates + "----------\n"

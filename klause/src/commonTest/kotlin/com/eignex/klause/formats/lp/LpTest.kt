@@ -625,4 +625,23 @@ class LpTest {
             checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl.Never),
         )
     }
+
+    @Test
+    fun `exact LP parsing should accept decimal scales past one hundred thousand`() {
+        val source = Lp.parse(
+            """
+            Subject To
+                tiny: 1e-100001 x = 1e-100001
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).preparedLinear()
+
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ONE), ExecutionControl.Never),
+        )
+        assertIs<LinearSourceCheck.Rejected>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl.Never),
+        )
+    }
 }

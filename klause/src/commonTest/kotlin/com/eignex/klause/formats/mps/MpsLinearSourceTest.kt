@@ -260,4 +260,18 @@ class MpsLinearSourceTest {
             assertEquals(BigFraction.ONE, outcome.incumbent?.values?.first(), text)
         }
     }
+
+    @Test
+    fun `exact MPS parsing should admit large decimal scales and fund expansion during preparation`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val valid = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 1e-100001\nRHS\n RHS R 1e-100001\nENDATA", exact)
+        val source = assertNotNull(valid.toLinearSourceProblem())
+        assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
+        assertNull(source.checkMpsWitness(listOf(BigFraction.ZERO)))
+
+        val huge = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 1e-5000000\nRHS\n RHS R 1e-5000000\nENDATA", exact)
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+        assertNull(huge.captureLinearSource(huge.semantics, tight))
+    }
 }

@@ -3759,10 +3759,10 @@ public final class com/eignex/klause/formats/flatzinc/OutputItem$ShowVar : com/e
 
 public final class com/eignex/klause/formats/flatzinc/OznApplier {
 	public fun <init> (Ljava/lang/String;)V
-	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solution/Sample;Z)Ljava/lang/String;
-	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/open/OpenTheoryAssignment;Z)Ljava/lang/String;
-	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solution/Sample;ZILjava/lang/Object;)Ljava/lang/String;
-	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/open/OpenTheoryAssignment;ZILjava/lang/Object;)Ljava/lang/String;
+	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solution/Sample;ZLcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
+	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/open/OpenTheoryAssignment;ZLcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
+	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solution/Sample;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
+	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/open/OpenTheoryAssignment;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/flatzinc/SetVarLayout {
@@ -4043,10 +4043,10 @@ public final class com/eignex/klause/formats/mps/MpsVar {
 
 public final class com/eignex/klause/formats/nl/AmplNl {
 	public static final field INSTANCE Lcom/eignex/klause/formats/nl/AmplNl;
-	public final fun checkWitness (Ljava/lang/String;[DDD)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
-	public final fun checkWitness ([B[DDD)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
-	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;Ljava/lang/String;[DDDILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
-	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;[B[DDDILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public final fun checkWitness (Ljava/lang/String;[DDDLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public final fun checkWitness ([B[DDDLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;Ljava/lang/String;[DDDLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;[B[DDDLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
 	public final fun parse (Lcom/eignex/util/io/ByteSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;

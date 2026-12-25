@@ -1,9 +1,14 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.real.ExactRealArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldTree
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -11,6 +16,7 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -18,6 +24,7 @@ import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
+import kotlin.coroutines.cancellation.CancellationException
 
 internal class SmtFixedModel(
     private val source: List<SExpr>,
@@ -34,7 +41,6 @@ internal class SmtFixedModel(
     private val selectors = HashMap<String, List<Pair<String, Int>>>()
     private val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     private val queryValues = ArrayList<SmtValue>()
-    private var queryWork = 0L
     private val arithmetic by lazy { smtExactArithmetic(control) }
     private val sourceScope by lazy { smtSessionScope(source, control) }
     private val declaredNames by lazy { sourceScope.declarations.map { symbol(it.name) }.toSet() }
@@ -124,8 +130,7 @@ internal class SmtFixedModel(
         }
     }
 
-    override fun evaluate(term: SExpr): String {
-        queryWork = 0
+    override fun evaluate(term: SExpr): String = try {
         val abstracts = abstractValues()
         val query = prepareSmtSessionQueries(source, listOf(term), control, abstracts)
         val scope = query.scope
@@ -141,7 +146,13 @@ internal class SmtFixedModel(
         var value = evaluateValue(expanded, scope, resultSorts)
         if (type == SmtSort.Real && value is SmtValue.Integer) value = real(exact(value))
         queryValues += value
-        return value.toSmtLib()
+        value.toSmtLib()
+    } catch (error: TranscendentalInterrupted) {
+        throw CancellationException("SMT model evaluation interrupted", error)
+    } catch (error: PolynomialInterrupted) {
+        throw CancellationException("SMT model evaluation interrupted", error)
+    } catch (error: PolynomialSourceInterrupted) {
+        throw CancellationException("SMT model evaluation interrupted", error)
     }
 
     private fun evaluateValue(term: SExpr, scope: SmtLibScope,
@@ -628,17 +639,20 @@ internal class SmtFixedModel(
             if (low == high) return low
             val endpoint = arithmetic.rational(BigFraction.of(high, BIG_ONE))
             if (arithmetic.compare(value, endpoint, maximumTerms = terms) == 0) return high
-            if (terms > FIXED_MODEL_FLOOR_MAX_TERMS) unavailable("floor certification resource limit")
+            if (terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) {
+                unavailable("floor certification exceeded representable precision")
+            }
             terms *= 2
         }
     }
     private fun power(name: String, args: List<SmtValue>): SmtValue {
         var exponent = integer(args[1])
+        val two = BIG_ONE + BIG_ONE
         if (name == "**" && exponent.signum() < 0) {
             val base = integer(args[0])
             val result = when {
                 base == BIG_ONE -> BIG_ONE
-                base == -BIG_ONE -> if (exponent.remainderOf(BIG_ONE + BIG_ONE).isZero()) BIG_ONE else -BIG_ONE
+                base == -BIG_ONE -> if (exponent.remainderOf(two).isZero()) BIG_ONE else -BIG_ONE
                 else -> BIG_ZERO
             }
             return SmtValue.Integer(result.toString())
@@ -646,23 +660,41 @@ internal class SmtFixedModel(
         if (exponent.signum() < 0) unavailable("negative real power is outside this extension")
         if (args[0] is SmtValue.Integer) {
             var base = integer(args[0])
-            if (base != BIG_ZERO && base != BIG_ONE && base != -BIG_ONE &&
-                exponent > parseBigInt(FIXED_MODEL_MAX_POWER_EXPONENT)
-            ) unavailable("integer power representation limit")
+            when {
+                exponent.isZero() || base == BIG_ONE -> return SmtValue.Integer("1")
+                base.isZero() -> return SmtValue.Integer("0")
+                base == -BIG_ONE -> return SmtValue.Integer(if (exponent.remainderOf(two).isZero()) "1" else "-1")
+            }
             var result = BIG_ONE
-            val two = BIG_ONE + BIG_ONE
             while (exponent > BIG_ZERO) {
                 checkpoint()
                 if (!exponent.remainderOf(two).isZero()) {
-                    checkpoint(base.toString().length.toLong() + result.toString().length)
+                    val bits = result.magnitudeBitLength().toLong() + base.magnitudeBitLength().toLong()
+                    checkpoint(maxOf(1L, bits / Long.SIZE_BITS))
+                    if (bits > Int.MAX_VALUE) unavailable("integer power exceeds representable bit width")
                     result *= base
                 }
                 exponent /= two
-                if (exponent > BIG_ZERO) base *= base
+                if (exponent > BIG_ZERO) {
+                    val bits = base.magnitudeBitLength().toLong() * 2L
+                    checkpoint(maxOf(1L, bits / Long.SIZE_BITS))
+                    if (bits > Int.MAX_VALUE) unavailable("integer power exceeds representable bit width")
+                    base *= base
+                }
             }
             return SmtValue.Integer(result.toString())
         }
-        return real(arithmetic.power(exact(args[0]), exponent.toString().toInt()))
+        val exactBase = exact(args[0])
+        exponent.toString().toIntOrNull()?.let { return real(arithmetic.power(exactBase, it)) }
+        var factor = exactBase
+        var result = arithmetic.rational(BigFraction.ONE)
+        while (exponent > BIG_ZERO) {
+            checkpoint()
+            if (!exponent.remainderOf(two).isZero()) result = arithmetic.multiply(listOf(result, factor))
+            exponent /= two
+            if (exponent > BIG_ZERO) factor = arithmetic.multiply(listOf(factor, factor))
+        }
+        return real(result)
     }
     private fun datatype(expression: SExpr) {
         val body = expression as SExpr.SList
@@ -700,9 +732,10 @@ internal class SmtFixedModel(
     private fun list(head: String, vararg args: SExpr): SExpr = SExpr.SList(listOf(SExpr.Atom(head)) + args)
     private fun unavailable(message: String): Nothing = throw UnsupportedSmtException(message)
     private fun checkpoint(units: Long = 1) {
-        queryWork += units
-        if (queryWork > FIXED_MODEL_MAX_QUERY_WORK) unavailable("model evaluation resource limit")
         retained.checkpoint(units)
+        if (retained.cancellation !== control && control.stoppedAfter(units)) {
+            throw CancellationException("SMT model evaluation interrupted")
+        }
     }
 }
 

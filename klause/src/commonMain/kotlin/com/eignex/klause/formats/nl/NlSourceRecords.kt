@@ -45,17 +45,36 @@ internal data class NlBounds(
     val complementarity: NlComplementarity? = null,
 )
 
+internal data class NlSyntaxBounds(
+    val lower: NlNumber?,
+    val upper: NlNumber?,
+    val complementarity: NlComplementarity? = null,
+)
+
 internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
 
-internal fun NlLine.readBounds(code: Int, exact: Boolean): NlBounds? = when (code) {
-    0 -> NlBounds(fraction(1, exact), fraction(2, exact))
-    1 -> NlBounds(null, fraction(1, exact))
-    2 -> NlBounds(fraction(1, exact), null)
+internal fun NlLine.readBounds(code: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): NlBounds? = when (code) {
+    0 -> NlBounds(fraction(1, exact, checkpoint), fraction(2, exact, checkpoint))
+    1 -> NlBounds(null, fraction(1, exact, checkpoint))
+    2 -> NlBounds(fraction(1, exact, checkpoint), null)
     3 -> NlBounds(null, null)
-    4 -> fraction(1, exact).let { NlBounds(it, it) }
+    4 -> fraction(1, exact, checkpoint).let { NlBounds(it, it) }
     5 -> {
         val flags = count(1)
         NlBounds(null, null, NlComplementarity(count(2) - 1, flags and 1 != 0, flags and 2 != 0))
+    }
+    else -> null
+}
+
+internal fun NlLine.readSyntaxBounds(code: Int, exact: Boolean): NlSyntaxBounds? = when (code) {
+    0 -> NlSyntaxBounds(number(1, exact), number(2, exact))
+    1 -> NlSyntaxBounds(null, number(1, exact))
+    2 -> NlSyntaxBounds(number(1, exact), null)
+    3 -> NlSyntaxBounds(null, null)
+    4 -> number(1, exact).let { NlSyntaxBounds(it, it) }
+    5 -> {
+        val flags = count(1)
+        NlSyntaxBounds(null, null, NlComplementarity(count(2) - 1, flags and 1 != 0, flags and 2 != 0))
     }
     else -> null
 }
@@ -80,7 +99,7 @@ internal fun NlRecords.skipGuess(record: NlLine, header: NlHeader, exact: Boolea
         val guess = read("initial guess", NlRecordKind.TERM)
         guess.size(2)
         guess.index(0, limit)
-        guess.fraction(1, exact)
+        guess.validateNumber(1, exact)
     }
 }
 
@@ -104,7 +123,7 @@ internal fun NlRecords.skipSuffix(record: NlLine, header: NlHeader, exact: Boole
         val entry = read("suffix value", valueKind)
         entry.size(2)
         entry.index(0, limit)
-        entry.fraction(1, exact)
+        entry.validateNumber(1, exact)
     }
 }
 

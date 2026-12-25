@@ -1,16 +1,16 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.util.numbers.BigFraction
+
+internal data class NlSyntaxTerm(val column: Int, val coefficient: NlNumber)
 
 internal sealed interface NlSyntaxExpr {
     val line: NlLine
 
     class Const(
         override val line: NlLine,
-        val value: BigFraction,
+        val value: NlNumber,
         val negativeZero: Boolean,
     ) : NlSyntaxExpr
 
@@ -25,7 +25,7 @@ internal sealed interface NlSyntaxExpr {
 
 internal class NlCommonRecord(
     val id: Int,
-    val affine: List<LinearSourceTerm>,
+    val affine: List<NlSyntaxTerm>,
     val negativeCoefficients: Set<Int>,
     val body: NlSyntaxExpr,
 )
@@ -33,10 +33,10 @@ internal class NlCommonRecord(
 internal class NlSyntaxDocument(
     val header: NlHeader,
     val semantics: EffectiveSourceSemantics,
-    val variableBounds: List<NlBounds>,
-    val rowBounds: List<NlBounds>,
-    val jacobian: Map<Int, List<LinearSourceTerm>>,
-    val gradient: List<LinearSourceTerm>?,
+    val variableBounds: List<NlSyntaxBounds>,
+    val rowBounds: List<NlSyntaxBounds>,
+    val jacobian: Map<Int, List<NlSyntaxTerm>>,
+    val gradient: List<NlSyntaxTerm>?,
     val commonRecords: List<NlCommonRecord>,
     val bodyRecords: Map<Int, NlSyntaxExpr>,
     val logicalRecords: Map<Int, NlSyntaxExpr>,

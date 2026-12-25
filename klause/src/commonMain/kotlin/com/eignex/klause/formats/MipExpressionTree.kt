@@ -19,8 +19,6 @@ internal class MipExpressionRow(
     val bound: SemanticRational,
 )
 
-internal val mipExpressionDomainMargin = BigFraction.ofLong(10_000_000_000L).reciprocal()
-
 internal enum class MipExpressionOpcode(val arity: IntRange) {
     CONSTANT(0..0),
     VARIABLE(0..0),

@@ -1,7 +1,9 @@
 package com.eignex.klause.formats.minizinc
 
-import com.eignex.klause.formats.MAX_EXACT_DECIMAL_SCALE
+import com.eignex.klause.formats.MAX_REPRESENTABLE_DECIMAL_SCALE
 import com.eignex.klause.formats.decimalPower
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
@@ -13,89 +15,106 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
-// Bounds eager output expansion independently of solver finite-domain storage.
-internal const val MAX_OZN_ELEMENTS = 1_000_000
-
-internal fun checkMaterialization(size: Long) {
-    if (size > MAX_OZN_ELEMENTS) {
-        throw OznParseException(".ozn materialization exceeds $MAX_OZN_ELEMENTS elements")
+internal fun checkOznWork(units: Long, cancellation: ExecutionControl) {
+    if (units > 0L && cancellation.stoppedAfter(units)) {
+        throw CancellationException(".ozn evaluation interrupted")
     }
 }
 
-internal fun materializeRange(range: OznValue.RangeV): List<Long> {
+internal fun checkMaterializationSize(size: Long, cancellation: ExecutionControl, charge: Long = size) {
+    if (size > Int.MAX_VALUE) {
+        throw OznParseException(".ozn materialization exceeds supported size")
+    }
+    checkOznWork(charge, cancellation)
+}
+
+internal fun materializeRange(
+    range: OznValue.RangeV,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): List<Long> {
     val size = range.size
-    checkMaterialization(size.toLong())
+    checkMaterializationSize(size.toLong(), cancellation)
     return List(size) { range.lo + it }
 }
 
-internal fun formatShowCall(name: String, args: List<OznValue>): String = when (name) {
+internal fun formatShowCall(
+    name: String,
+    args: List<OznValue>,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): String = when (name) {
     "show" -> {
         requireArity(name, args, 1)
-        stringifyForShow(args[0])
+        stringifyForShow(args[0], cancellation)
     }
 
     "showInt", "show_int" -> {
         requireArity(name, args, 2)
-        justifyText(requireInt(name, args[1]).toString(), requireInt(name, args[0]))
+        justifyText(requireInt(name, args[1]).toString(), requireInt(name, args[0]), cancellation)
     }
 
     "showFloat", "show_float" -> {
         requireArity(name, args, 3)
-        formatFloat(requireInt(name, args[0]), requireInt(name, args[1]), requireFloat(name, args[2]))
+        formatFloat(requireInt(name, args[0]), requireInt(name, args[1]), requireFloat(name, args[2]), cancellation)
     }
 
-    "format" -> formatGeneral(args)
+    "format" -> formatGeneral(args, cancellation)
 
-    "format_justify_string" -> formatJustifyString(args)
+    "format_justify_string" -> formatJustifyString(args, cancellation)
 
     "showJSON", "show_json" -> {
         requireArity(name, args, 1)
-        stringifyJson(args[0])
+        stringifyJson(args[0], cancellation)
     }
 
     "showDzn", "show_dzn" -> {
         requireArity(name, args, 1)
-        stringifyDzn(args[0])
+        stringifyDzn(args[0], cancellation)
     }
 
     "show2dDzn" -> {
         requireArity(name, args, 1)
-        stringify2dDzn(args[0])
+        stringify2dDzn(args[0], cancellation)
     }
 
     else -> throw OznParseException("unknown formatting function `$name` in .ozn output")
 }
 
-private fun formatGeneral(args: List<OznValue>): String = when (args.size) {
-    1 -> stringifyForShow(args[0])
+private fun formatGeneral(args: List<OznValue>, cancellation: ExecutionControl): String = when (args.size) {
+    1 -> stringifyForShow(args[0], cancellation)
 
-    2 -> justifyText(stringifyForShow(args[1]), requireInt("format", args[0]))
+    2 -> justifyText(stringifyForShow(args[1], cancellation), requireInt("format", args[0]), cancellation)
 
     3 -> {
         val width = requireInt("format", args[0])
         val precision = requireInt("format", args[1])
         when (val value = args[2]) {
-            is OznValue.FloatV -> formatFloat(width, precision, value.value)
+            is OznValue.FloatV -> formatFloat(width, precision, value.value, cancellation)
             is OznValue.IntV -> {
                 if (precision < 0L) throw OznParseException("format: negative precision $precision")
-                justifyText(value.value.toString(), width)
+                justifyText(value.value.toString(), width, cancellation)
             }
-            else -> formatTruncatedString(width, precision, stringifyForShow(value))
+            else -> formatTruncatedString(width, precision, stringifyForShow(value, cancellation), cancellation)
         }
     }
 
     else -> throw OznParseException("format: expected 1 to 3 arguments, got ${args.size}")
 }
 
-private fun formatJustifyString(args: List<OznValue>): String = when (args.size) {
-    2 -> justifyText(requireString("format_justify_string", args[1]), requireInt("format_justify_string", args[0]))
+private fun formatJustifyString(args: List<OznValue>, cancellation: ExecutionControl): String = when (args.size) {
+    2 -> justifyText(
+        requireString("format_justify_string", args[1]),
+        requireInt("format_justify_string", args[0]),
+        cancellation,
+    )
 
     3 -> formatTruncatedString(
         requireInt("format_justify_string", args[0]),
         requireInt("format_justify_string", args[1]),
         requireString("format_justify_string", args[2]),
+        cancellation,
     )
 
     else -> throw OznParseException("format_justify_string: expected 2 or 3 arguments, got ${args.size}")
@@ -104,10 +123,15 @@ private fun formatJustifyString(args: List<OznValue>): String = when (args.size)
 private fun requireString(name: String, value: OznValue): String =
     (value as? OznValue.StringV)?.value ?: throw OznParseException("$name: expected string, got $value")
 
-private fun formatTruncatedString(width: Long, precision: Long, text: String): String {
+private fun formatTruncatedString(
+    width: Long,
+    precision: Long,
+    text: String,
+    cancellation: ExecutionControl,
+): String {
     if (precision < 0L) throw OznParseException("format: negative precision $precision")
     val limit = minOf(precision, text.length.toLong()).toInt()
-    return justifyText(text.substring(0, limit), width)
+    return justifyText(text.substring(0, limit), width, cancellation)
 }
 
 private fun requireArity(name: String, args: List<OznValue>, expected: Int) {
@@ -125,36 +149,41 @@ private fun requireFloat(name: String, value: OznValue): Double = when (value) {
     else -> throw OznParseException("$name: expected float, got $value")
 }
 
-private fun justifyText(text: String, width: Long): String {
+private fun justifyText(text: String, width: Long, cancellation: ExecutionControl): String {
     if (width == Long.MIN_VALUE) {
         throw OznParseException(".ozn formatting width exceeds supported size")
     }
     val target = abs(width)
-    checkMaterialization(target)
+    if (target > Int.MAX_VALUE) {
+        throw OznParseException(".ozn formatting width exceeds supported size")
+    }
     val pad = target.toInt() - text.length
     if (pad <= 0) return text
+    checkOznWork(pad.toLong(), cancellation)
     val spaces = " ".repeat(pad)
     return if (width >= 0L) spaces + text else text + spaces
 }
 
-private fun formatFloat(width: Long, precision: Long, value: Double): String {
+private fun formatFloat(width: Long, precision: Long, value: Double, cancellation: ExecutionControl): String {
     if (precision < 0L) throw OznParseException("show_float: negative precision $precision")
-    if (precision > MAX_EXACT_DECIMAL_SCALE.toLong()) {
+    if (precision > MAX_REPRESENTABLE_DECIMAL_SCALE.toLong()) {
         throw OznParseException("show_float: precision $precision exceeds supported limit")
     }
     val body = when {
         value.isNaN() -> "nan"
         value == Double.POSITIVE_INFINITY -> "inf"
         value == Double.NEGATIVE_INFINITY -> "-inf"
-        else -> formatFiniteFloat(value, precision.toInt())
+        else -> formatFiniteFloat(value, precision.toInt(), cancellation)
     }
-    return justifyText(body, width)
+    return justifyText(body, width, cancellation)
 }
 
-private fun formatFiniteFloat(value: Double, precision: Int): String {
+private fun formatFiniteFloat(value: Double, precision: Int, cancellation: ExecutionControl): String {
     val negative = value < 0.0 || (value == 0.0 && value.toRawBits() < 0L)
     val fraction = requireNotNull(BigFraction.ofDouble(abs(value)))
-    val scaledNum = fraction.num * decimalPower(precision)
+    val power = decimalPower(precision) { checkOznWork(it, cancellation) }
+    checkOznWork(precision.toLong(), cancellation)
+    val scaledNum = fraction.num * power
     var quotient = scaledNum / fraction.den
     val remainder = scaledNum % fraction.den
     val cmp = (remainder shl 1).compareTo(fraction.den)
@@ -170,23 +199,30 @@ private fun formatFiniteFloat(value: Double, precision: Int): String {
 }
 
 // Render a value as it appears inside `show()` — MZN's textual form.
-internal fun stringifyForShow(v: OznValue): String = when (v) {
-    is OznValue.IntV -> v.value.toString()
+internal fun stringifyForShow(v: OznValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
+    if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
+    return when (v) {
+        is OznValue.IntV -> v.value.toString()
 
-    is OznValue.FloatV -> stringifyFloatForShow(v.value)
+        is OznValue.FloatV -> stringifyFloatForShow(v.value)
 
-    is OznValue.BoolV -> v.value.toString()
+        is OznValue.BoolV -> v.value.toString()
 
-    is OznValue.StringV -> v.value
+        is OznValue.StringV -> v.value
 
-    is OznValue.RangeV -> "${v.lo}..${v.hi}"
+        is OznValue.RangeV -> "${v.lo}..${v.hi}"
 
-    is OznValue.SetV -> v.values.joinToString(", ", "{", "}")
+        is OznValue.SetV -> {
+            checkOznWork(v.values.size.toLong(), cancellation)
+            v.values.joinToString(", ", "{", "}")
+        }
 
-    is OznValue.ArrayV -> if (v.axes.size == 2) {
-        stringify2d(v)
-    } else {
-        v.elements.joinToString(", ", "[", "]") { stringifyForShow(it) }
+        is OznValue.ArrayV -> if (v.axes.size == 2) {
+            stringify2d(v, cancellation)
+        } else {
+            checkOznWork(v.elements.size.toLong(), cancellation)
+            v.elements.joinToString(", ", "[", "]") { stringifyForShow(it, cancellation) }
+        }
     }
 }
 
@@ -199,57 +235,66 @@ private fun stringifyFloatForShow(value: Double): String {
 
 private const val TWO_POW_63: Double = 9223372036854775808.0
 
-internal fun stringify2d(v: OznValue): String {
+internal fun stringify2d(v: OznValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
     val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
         ?: throw OznParseException("show2d: expected 2D array, got $v")
-    return render2dGrid(a, ::stringifyForShow)
+    return render2dGrid(a, cancellation) { stringifyForShow(it, cancellation) }
 }
 
-internal fun stringify3d(v: OznValue): String {
+internal fun stringify3d(v: OznValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
     val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 3 }
         ?: throw OznParseException("show3d: expected 3D array, got $v")
-    return a.elements.joinToString(", ", "[", "]") { stringifyForShow(it) }
+    checkOznWork(a.elements.size.toLong(), cancellation)
+    return a.elements.joinToString(", ", "[", "]") { stringifyForShow(it, cancellation) }
 }
 
 // Render a value in top-level `output [...]` context.
-internal fun stringifyForOutput(v: OznValue): String = when (v) {
+internal fun stringifyForOutput(
+    v: OznValue,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): String = when (v) {
     is OznValue.StringV -> v.value
     is OznValue.ArrayV -> if (v.axes.size == 1) {
-        v.elements.joinToString("") { stringifyForOutput(it) }
+        checkOznWork(v.elements.size.toLong(), cancellation)
+        v.elements.joinToString("") { stringifyForOutput(it, cancellation) }
     } else {
-        stringifyForShow(v)
+        stringifyForShow(v, cancellation)
     }
-    else -> stringifyForShow(v)
+    else -> stringifyForShow(v, cancellation)
 }
 
-private fun stringifyJson(v: OznValue): String = when (v) {
-    is OznValue.IntV -> v.value.toString()
+private fun stringifyJson(v: OznValue, cancellation: ExecutionControl): String {
+    if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
+    return when (v) {
+        is OznValue.IntV -> v.value.toString()
 
-    is OznValue.BoolV -> v.value.toString()
+        is OznValue.BoolV -> v.value.toString()
 
-    is OznValue.FloatV -> {
-        if (!v.value.isFinite()) throw OznParseException("showJSON: non-finite float ${v.value}")
-        stringifyFloatForShow(v.value)
-    }
+        is OznValue.FloatV -> {
+            if (!v.value.isFinite()) throw OznParseException("showJSON: non-finite float ${v.value}")
+            stringifyFloatForShow(v.value)
+        }
 
-    is OznValue.StringV -> quoteJsonString(v.value)
+        is OznValue.StringV -> quoteJsonString(v.value)
 
-    is OznValue.RangeV -> when {
-        v.lo > v.hi -> "{\"set\": []}"
-        v.lo == v.hi -> "{\"set\": [${v.lo}]}"
-        else -> "{\"set\": [[${v.lo}, ${v.hi}]]}"
-    }
+        is OznValue.RangeV -> when {
+            v.lo > v.hi -> "{\"set\": []}"
+            v.lo == v.hi -> "{\"set\": [${v.lo}]}"
+            else -> "{\"set\": [[${v.lo}, ${v.hi}]]}"
+        }
 
-    is OznValue.SetV -> stringifyJsonSet(v.values)
+        is OznValue.SetV -> stringifyJsonSet(v.values, cancellation)
 
-    is OznValue.ArrayV -> {
-        checkJsonArraySize(v.axes)
-        stringifyJsonArray(v.elements, v.axes, 0, 0)
+        is OznValue.ArrayV -> {
+            checkJsonArraySize(v.axes, cancellation)
+            stringifyJsonArray(v.elements, v.axes, 0, 0, cancellation)
+        }
     }
 }
 
-private fun stringifyJsonSet(raw: LongArray): String {
+private fun stringifyJsonSet(raw: LongArray, cancellation: ExecutionControl): String {
     if (raw.isEmpty()) return "{\"set\": []}"
+    checkOznWork(raw.size.toLong(), cancellation)
     val sorted = raw.distinct().sorted()
     val sb = StringBuilder("{\"set\": [")
     var idx = 0
@@ -270,14 +315,17 @@ private fun stringifyJsonSet(raw: LongArray): String {
     return sb.toString()
 }
 
-private fun checkJsonArraySize(axes: List<OznValue.RangeV>) {
+private fun checkJsonArraySize(axes: List<OznValue.RangeV>, cancellation: ExecutionControl) {
     var nodes = 1L
     for (axis in axes) {
         val size = axis.size.toLong()
-        if (size == 0L) return
+        if (size == 0L) break
         nodes = mulExact(nodes, size)
-        checkMaterialization(nodes)
+        if (nodes > Int.MAX_VALUE) {
+            throw OznParseException(".ozn materialization exceeds supported size")
+        }
     }
+    checkOznWork(nodes, cancellation)
 }
 
 private fun stringifyJsonArray(
@@ -285,11 +333,12 @@ private fun stringifyJsonArray(
     axes: List<OznValue.RangeV>,
     dim: Int,
     offset: Int,
+    cancellation: ExecutionControl,
 ): String {
+    if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
     val count = axes[dim].size
-    checkMaterialization(count.toLong())
     if (dim == axes.lastIndex) {
-        return (0 until count).joinToString(", ", "[", "]") { i -> stringifyJson(elements[offset + i]) }
+        return (0 until count).joinToString(", ", "[", "]") { i -> stringifyJson(elements[offset + i], cancellation) }
     }
     var stride = 1L
     for (d in dim + 1 until axes.size) {
@@ -298,7 +347,7 @@ private fun stringifyJsonArray(
     val sb = StringBuilder("[")
     for (i in 0 until count) {
         if (i > 0) sb.append(", ")
-        sb.append(stringifyJsonArray(elements, axes, dim + 1, offset + (i * stride).toInt()))
+        sb.append(stringifyJsonArray(elements, axes, dim + 1, offset + (i * stride).toInt(), cancellation))
     }
     sb.append(']')
     return sb.toString()
@@ -330,37 +379,54 @@ private fun quoteJsonString(text: String): String = quoteString(text) { ch ->
     }
 }
 
-private fun stringifyDzn(v: OznValue): String = when (v) {
-    is OznValue.StringV -> quoteDznString(v.value)
+private fun stringifyDzn(v: OznValue, cancellation: ExecutionControl): String {
+    if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
+    return when (v) {
+        is OznValue.StringV -> quoteDznString(v.value)
 
-    is OznValue.ArrayV -> {
-        val oneBased1d = v.axes.size == 1 && v.elements.isNotEmpty() &&
-            v.axes[0].lo == 1L && v.axes[0].hi == v.elements.size.toLong()
-        if (oneBased1d) {
-            v.elements.joinToString(", ", "[", "]") { stringifyDzn(it) }
-        } else {
-            val axisText = v.axes.joinToString(", ") { "${it.lo}..${it.hi}" }
-            val body = v.elements.joinToString(", ", "[", "]") { stringifyDzn(it) }
-            "array${v.axes.size}d($axisText, $body)"
+        is OznValue.ArrayV -> {
+            checkOznWork(v.elements.size.toLong(), cancellation)
+            val oneBased1d = v.axes.size == 1 && v.elements.isNotEmpty() &&
+                v.axes[0].lo == 1L && v.axes[0].hi == v.elements.size.toLong()
+            if (oneBased1d) {
+                v.elements.joinToString(", ", "[", "]") { stringifyDzn(it, cancellation) }
+            } else {
+                val axisText = v.axes.joinToString(", ") { "${it.lo}..${it.hi}" }
+                val body = v.elements.joinToString(", ", "[", "]") { stringifyDzn(it, cancellation) }
+                "array${v.axes.size}d($axisText, $body)"
+            }
         }
-    }
 
-    else -> stringifyForShow(v)
+        else -> stringifyForShow(v, cancellation)
+    }
 }
 
-private fun stringify2dDzn(v: OznValue): String {
+private fun stringify2dDzn(v: OznValue, cancellation: ExecutionControl): String {
     val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
         ?: throw OznParseException("show2dDzn: expected 2D array, got $v")
     val oneBased = a.axes[0].lo == 1L && a.axes[1].lo == 1L
-    return if (oneBased) render2dGrid(a, ::stringifyDzn) else stringifyDzn(a)
+    return if (oneBased) {
+        render2dGrid(a, cancellation) { stringifyDzn(it, cancellation) }
+    } else {
+        stringifyDzn(a, cancellation)
+    }
 }
 
-private fun render2dGrid(a: OznValue.ArrayV, renderElem: (OznValue) -> String): String {
+private fun render2dGrid(
+    a: OznValue.ArrayV,
+    cancellation: ExecutionControl,
+    renderElem: (OznValue) -> String,
+): String {
     val rows = a.axes[0].size
     val cols = a.axes[1].size
-    checkMaterialization(rows.toLong())
+    val minChars = rows.toLong() + 3L
+    if (minChars > Int.MAX_VALUE) {
+        throw OznParseException(".ozn materialization exceeds supported size")
+    }
+    checkOznWork(maxOf(rows.toLong(), rows.toLong() * cols.toLong()), cancellation)
     val sb = StringBuilder("[|")
     for (i in 0 until rows) {
+        if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
         for (j in 0 until cols) {
             sb.append(renderElem(a.elements[i * cols + j]))
             if (j < cols - 1) sb.append(", ")

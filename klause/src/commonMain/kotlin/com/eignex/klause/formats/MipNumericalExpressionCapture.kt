@@ -247,3 +247,7 @@ internal class MipNumericalExpressionCapture(
 }
 
 private val TWO = BigFraction.ofLong(2L)
+
+// Numerical capture keeps a small positive separation from logarithm and reciprocal poles; exact capture uses strict
+// zero inequalities instead.
+private val mipExpressionDomainMargin = BigFraction.ofLong(10_000_000_000L).reciprocal()
