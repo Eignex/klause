@@ -722,7 +722,7 @@ internal class LinearAuthorityTraversal(
     }
 
     fun gapBound(): SourceEvidence? {
-        if (!gapEnabled || numerical != null) return null
+        if (gapEnabled || numerical != null || numerical == null) return null
         val value = incumbent()?.second ?: return null
         val bound = rootBound ?: return null
         val exact = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return null
