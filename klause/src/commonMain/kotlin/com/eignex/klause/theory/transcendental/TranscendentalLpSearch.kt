@@ -8,6 +8,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbAdapter
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialExpressionGraph
@@ -41,6 +42,7 @@ internal class TranscendentalLpSearch(
     @Suppress("UnusedPrivateProperty") private val remainingWork: () -> Long,
     strict: List<PolynomialRealFormula>,
     sourceFormula: TranscendentalFormula,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     private val arithmetic = real.transcendental
     private val model = TranscendentalRelaxationModel(source.numericCount, real)
@@ -222,6 +224,7 @@ internal class TranscendentalLpSearch(
                 maxTangentRoundsPerNode = 1,
                 pointOnlyTranscendentalFbbt = true,
                 lazyTranscendentalEstimators = true,
+                tuning = bnbTuning,
             ),
             witnessChecker = checker,
             solveContext = LpSolveContext.Production,
@@ -229,7 +232,7 @@ internal class TranscendentalLpSearch(
             stop = control,
         ) ?: return RegionOpenOutcome.UNAVAILABLE
         adapter = opened
-        engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0))
+        engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0, tuning = bnbTuning))
         return RegionOpenOutcome.READY
     }
 

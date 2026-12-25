@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.transcendental
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.PolynomialRelation
@@ -74,6 +75,7 @@ internal class TranscendentalWorkerAdapter(
     private val engine: FiniteEngine,
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -85,7 +87,7 @@ internal class TranscendentalWorkerAdapter(
         check(!closed) { "transcendental worker is closed" }
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
-            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)).also {
+            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells), bnbTuning).also {
             nativeService = it
         }
     }

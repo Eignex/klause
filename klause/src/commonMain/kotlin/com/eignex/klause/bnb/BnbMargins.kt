@@ -30,20 +30,7 @@ internal fun reducedCostFixingTolerance(feasibilityTolerance: Double = SIMPLEX_F
 internal fun reducedCostFixingSafety(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
     lpIntegralityTolerance(feasibilityTolerance)
 
-// Pseudocost branching: the least gain a side scores (fixed-node MIP A/B over 1e-8..1e-4, 3 seeds, tied
-// verdicts, objectives and nodes). Distance-to-integer filtering uses `lpIntegralityTolerance` via `BnbConfig`.
-internal const val PSEUDOCOST_SCORE_FLOOR: Double = 1e-6
-
-// Spatial point polish: the error at which a point is settled (~9 * UNIT_ROUNDOFF, binary64 precision floor),
-// the relative gradient decrease ending CG descent (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied
-// verdicts and objectives), and central-difference slope width (~cbrt(UNIT_ROUNDOFF), balancing O(h²) truncation
-// against O(u/h) rounding).
+// Spatial point polish: the error at which a point is settled (~9 * UNIT_ROUNDOFF, binary64 precision floor) and
+// central-difference slope width (~cbrt(UNIT_ROUNDOFF), balancing O(h²) truncation against O(u/h) rounding).
 internal const val POLISH_SETTLED: Double = 1e-15
-internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
 internal const val POLISH_SLOPE_WIDTH: Double = 1e-6
-
-// Spatial propagation keeps a bound only when it moves by more than this share of its size: fixed-node
-// MINLP/QFNRA A/B (2 seeds) showed 1e-9 strictly beats both 1e-11 and 1e-6 on objective quality (`alan`), while
-// `SPATIAL_MIN_EXACT_IMPROVEMENT` tied verdicts and objectives across 1e-6..1e-2.
-internal const val SPATIAL_MIN_IMPROVEMENT: Double = 1e-9
-internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4

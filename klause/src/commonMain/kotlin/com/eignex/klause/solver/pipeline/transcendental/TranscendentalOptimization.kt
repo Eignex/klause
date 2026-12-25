@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.evidence.SourceValue
@@ -113,6 +114,7 @@ internal fun optimizeTranscendental(
     engine: FiniteEngine,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     validate: ((TranscendentalAssignment, ExecutionControl) -> TerminationReason?)? = null,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): TranscendentalOptimizationExecution {
     val plan = request.preparedPlan
     val semantics = request.problem.semantics
@@ -139,7 +141,7 @@ internal fun optimizeTranscendental(
     val traversal = if (engine == FiniteEngine.FIXED) engine else FiniteEngine.BACKTRACK
     return publication.execute {
         TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, traversal,
-            composition = completion).use { worker ->
+            composition = completion, bnbTuning = bnbTuning).use { worker ->
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))
                     .withSourceSemantics(semantics)

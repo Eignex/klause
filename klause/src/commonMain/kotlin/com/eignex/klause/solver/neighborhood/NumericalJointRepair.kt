@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.BooleanColumnModel
 import com.eignex.klause.bnb.linear.NumericalDiveDirection
 import com.eignex.klause.bnb.linear.NumericalLinearModel
@@ -41,6 +42,7 @@ internal class NumericalJointRepair(
     private val accept: (Sample, ExecutionControl) -> Boolean,
     maximumSliceInstructions: Long = COMPANION_SLICE_WORK,
     private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val external: () -> Sample?,
 ) {
     private enum class FirstWitnessDive(val rens: Boolean, val direction: NumericalDiveDirection) {
@@ -230,7 +232,7 @@ internal class NumericalJointRepair(
         val capture = spending(lifetime or slice)
         val progress = captureProgress()
         if (columnBuilder == null && BooleanColumnModel.isNeeded(model)) {
-            columnBuilder = BooleanColumnModel.Builder(model, objective, funding)
+            columnBuilder = BooleanColumnModel.Builder(model, objective, funding, bnbTuning)
         }
         if (columnModel == null) columnModel = columnBuilder?.advance(capture)
         val columns = columnModel

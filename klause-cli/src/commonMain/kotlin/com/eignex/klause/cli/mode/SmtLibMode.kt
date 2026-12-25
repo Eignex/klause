@@ -187,6 +187,7 @@ internal object SmtLibMode : CliMode {
         private fun canUseIncrementalSession(context: RunContext): Boolean {
             val opts = context.options
             if (opts.presolve != null || opts.allSolutions || context.statistics) return false
+            if (opts.tuningOverrides.isNotEmpty()) return false
             if (opts.engine.equals(FiniteEngine.FIXED.id, ignoreCase = true) && (opts.parallel ?: 1) > 1) return false
             return opts.engineParams.all { entry ->
                 entry.substringBefore('=') == "node-limit" &&

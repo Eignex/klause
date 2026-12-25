@@ -10,6 +10,7 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
@@ -70,7 +71,9 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: Boolean = false,
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
+    private val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
+    private val maxRetainedCoverageBytes = tuning.maxRetainedCoverageBytes
 
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
@@ -89,7 +92,7 @@ internal class LinearAuthorityTraversal(
         numerical == null && proofLearning && ownsAuthority &&
             !source.hasBooleanCoordinates &&
             exactFeasibility && integerCoordinates.isNotEmpty()
-    }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
+    }?.let { CompactFrontierRefutations(source, budget, it, cancellation, tuning) }
 
     internal val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
         observations["numericalLpInputMaxRows"] =
@@ -866,7 +869,7 @@ internal class LinearAuthorityTraversal(
         if (resourceStopped) return false
         val fixedBytes = 1024L
         val restrictions = condition.coordinateRestrictionCount
-        val remaining = MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes
+        val remaining = maxRetainedCoverageBytes - retainedCoverageBytes
         if (fixedBytes > remaining || restrictions > (remaining - fixedBytes) / 256L) {
             allocationStop = TerminationReason.RepresentationDeclined
             return false

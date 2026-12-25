@@ -22,8 +22,11 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val route = run.route
         val callbacks = run.callbacks
         val params = request.theory.boundTo(invocation)
+        val bnbTuning = request.tuning.bnb
         if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
-            val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
+            val result = executeNumericalOpenLinear(
+                invocation, route.request, params, callbacks.onLinearIncumbent, bnbTuning,
+            )
             return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
         }
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
@@ -51,7 +54,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
                 budget = request.presolveBudget ?: route.request.presolveBudget,
             )
             OpenTheoryPipeline.execute(
-                prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
+                prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent, bnbTuning,
             )
         }
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))

@@ -15677,6 +15677,7 @@ public final class com/eignex/klause/solver/source/ExecutionOptions {
 	public fun <init> ([Lcom/eignex/klause/solver/source/ExecutionSetting;)V
 	public final fun getExplicitArms ()Z
 	public final fun withNumericalCompletion ()Lcom/eignex/klause/solver/source/ExecutionOptions;
+	public final fun withTuning (Ljava/util/List;)Lcom/eignex/klause/solver/source/ExecutionOptions;
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOptions$Companion {

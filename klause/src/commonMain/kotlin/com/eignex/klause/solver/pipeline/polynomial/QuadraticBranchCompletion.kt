@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
@@ -44,6 +45,7 @@ internal class QuadraticBranchCompletion(
     private val sense: ObjectiveSense,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private val arithmetic = PolynomialArithmetic(native.polynomial, limits)
@@ -85,6 +87,7 @@ internal class QuadraticBranchCompletion(
             model.service.formula, expression, model.service.boolCount, model.service.realCount, proposed, limits,
             native, token(native.polynomial), token(native.numerical),
             { step -> conditionedPointFixings(proposed.bools, step) },
+            bnbTuning = bnbTuning,
         ) { result, searched, algebraic ->
             when (result) {
                 is QuadraticRelaxationResult.Minimum -> {

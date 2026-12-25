@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.verifyTerminal
 import com.eignex.klause.engine.PortfolioLifecycleKind
@@ -159,6 +160,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val reproducible: Boolean = false,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -248,7 +250,8 @@ internal class FiniteNumericalCompanions private constructor(
                         standing?.toString(), comparison.rawValue?.toString(), comparison.completedValue?.toString(),
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
-            }))
+            },
+            bnbTuning = bnbTuning))
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             open = { repair.search(adaptive = false, seed = slot.seed) })
@@ -275,7 +278,8 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true,
                 gap = gap, useSourceGap = false,
-                proofLearning = true)
+                proofLearning = true,
+                bnbTuning = bnbTuning)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -312,6 +316,7 @@ internal class FiniteNumericalCompanions private constructor(
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             reproducible: Boolean = false,
+            bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
@@ -319,7 +324,8 @@ internal class FiniteNumericalCompanions private constructor(
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
                     onComparison = onComparison,
                     onObservation = onObservation,
-                    reproducible = reproducible)
+                    reproducible = reproducible,
+                    bnbTuning = bnbTuning)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

@@ -735,6 +735,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         booleanProofTasks = booleanProofTasks,
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
+        bnbTuning = request.executionOptions.tuning.bnb,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

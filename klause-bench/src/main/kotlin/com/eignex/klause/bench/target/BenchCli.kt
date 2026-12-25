@@ -169,6 +169,7 @@ object BenchCli {
             processors = f["processors"]?.toIntOrNull(),
             seed = f["solver-seed"]?.toLongOrNull() ?: SolverInvocation.DEFAULT_SEED,
             params = args.filter { it.startsWith("param=") }.map { it.substringAfter('=') },
+            tune = args.filter { it.startsWith("tune=") }.map { it.substringAfter('=') },
             lp = f["lp"],
             presolve = f["presolve"],
             exact = f["exact"]?.toBooleanStrict() ?: false,

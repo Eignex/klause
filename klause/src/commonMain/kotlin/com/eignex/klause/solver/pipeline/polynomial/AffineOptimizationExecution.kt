@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -44,7 +45,20 @@ fun OpenTheoryPipeline.optimize(
     sense: ObjectiveSense,
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+): QuadraticOptimizationExecution = optimize(
+    request, objective, params, engine, sense, cores, onAccepted, BnbTuning.DEFAULT,
+)
+
+internal fun OpenTheoryPipeline.optimize(
+    request: PolynomialTheoryRequest,
+    objective: LinearObjective,
+    params: PolynomialTheoryParams,
+    engine: FiniteEngine,
+    sense: ObjectiveSense,
+    cores: Int,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+    bnbTuning: BnbTuning,
 ): QuadraticOptimizationExecution = minimize(
     request.affineOperation(objective, sense), objective.toQuadraticObjectiveSpec(), params, engine, sense, cores,
-    onAccepted,
+    onAccepted, bnbTuning,
 )
