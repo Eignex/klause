@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import kotlin.jvm.JvmOverloads
 
 internal data class LpPricingOptions(
     val tieSeed: Long = 0L,
@@ -160,6 +161,8 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
+        // Bench profiles look up the form without optional arguments by reflection.
+        @JvmOverloads
         fun finite(
             numerical: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
