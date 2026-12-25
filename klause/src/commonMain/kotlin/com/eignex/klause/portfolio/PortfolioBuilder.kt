@@ -13,9 +13,9 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
@@ -118,17 +118,18 @@ object PortfolioBuilder {
         bnbTuning: BnbTuning = BnbTuning.DEFAULT,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+        lpTuning: LpTuning = LpTuning.DEFAULT,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
         val facts = when {
-            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe)
-            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe)
+            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe, lpTuning)
+            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe,
+                lpTuning)
             else -> ProblemFacts.ofWeightedClauses(
-                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe,
+                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe, lpTuning,
             )
         }
         val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
@@ -205,13 +206,13 @@ object PortfolioBuilder {
                     guided.withRootPointObserver(onRootPoint) else guided
                 val withTuning = when (rooted) {
                     is BacktrackWorkerConfig -> rooted.withBnbTuning(bnbTuning)
-                        .withBacktrackTuning(backtrackTuning).withLpEngineTuning(lpEngineTuning)
+                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                     is CoreGuidedWorkerConfig -> rooted.withBacktrackTuning(backtrackTuning)
-                        .withLpEngineTuning(lpEngineTuning)
+                        .withLpTuning(lpTuning)
                     is LocalSearchWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
-                        .withLpEngineTuning(lpEngineTuning)
+                        .withLpEngineTuning(lpTuning.engine)
                     is AlnsWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
-                        .withBacktrackTuning(backtrackTuning).withLpEngineTuning(lpEngineTuning)
+                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                 }
                 val bounded = if (onSession != null && withTuning is BacktrackWorkerConfig)
                     withTuning.withSessionObserver(onSession) else withTuning

@@ -114,6 +114,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
             singleModel = true,
             rebindable = true,
             tuning = solver.tuning,
+            lpTuning = solver.lpTuning,
         )
     }
 

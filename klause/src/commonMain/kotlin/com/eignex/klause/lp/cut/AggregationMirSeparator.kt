@@ -26,18 +26,20 @@ internal class AggregationMirSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.AGGREGATION_MIR
 
     override fun separate(ctx: CutContext): List<Cut> {
+        val maxCuts = ctx.tuning.maxAggregationCuts
+        if (maxCuts <= 0) return emptyList()
         val loOf = MutableIntLongMap()
         val rows = collectRows(ctx, loOf)
         if (rows.isEmpty()) return emptyList()
         val cuts = ArrayList<Cut>()
         for (i in rows.indices) {
             halfCut(ctx, loOf, rows[i], null)?.let { cuts.add(it) }
-            if (cuts.size >= MAX_AGGREGATION_CUTS) return cuts
+            if (cuts.size >= maxCuts) return cuts
         }
         for (i in rows.indices) {
             for (j in i + 1 until rows.size) {
                 halfCut(ctx, loOf, rows[i], rows[j])?.let { cuts.add(it) }
-                if (cuts.size >= MAX_AGGREGATION_CUTS) return cuts
+                if (cuts.size >= maxCuts) return cuts
             }
         }
         return cuts
@@ -89,7 +91,7 @@ internal class AggregationMirSeparator : CutSeparator {
 
                 else -> Unit
             }
-            if (rows.size >= MAX_AGGREGATION_ROWS) break
+            if (rows.size >= ctx.tuning.maxAggregationRows) break
         }
         return rows
     }

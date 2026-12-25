@@ -87,14 +87,17 @@ internal class MakespanLinks {
     // Largest verified c with target ≥ v + c over chains of links, by label-correcting longest paths. Every
     // recorded offset is witnessed by a chain, so stopping early only leaves offsets smaller. The allowance
     // stops a positive cycle, which only an infeasible model has; overflowing offsets are not recorded.
-    suspend fun SequenceScope<Unit>.offsetsTo(target: Int): MutableIntLongMap {
+    suspend fun SequenceScope<Unit>.offsetsTo(
+        target: Int,
+        linkRounds: Long = LpRelaxationTuning.DEFAULT.makespanLinkRounds,
+    ): MutableIntLongMap {
         val best = MutableIntLongMap()
         best.put(target, 0L)
         val queue = IntArrayDeque()
         val queued = IntHashSet()
         queue.addLast(target)
         queued.add(target)
-        var allowance = MAKESPAN_LINK_ROUNDS * (edges + 1L)
+        var allowance = linkRounds * (edges + 1L)
         fun offer(v: Int, offset: Long) {
             if (offset <= best.getOrDefault(v, Long.MIN_VALUE)) return
             best.put(v, offset)

@@ -380,7 +380,7 @@ class LpEngineTest {
     }
 
     private val startupOpsPerNode = 20_000L
-    private val startupOrdinaryCapacity = startupOpsPerNode * LADDER_WARMUP
+    private val startupOrdinaryCapacity = startupOpsPerNode * LpBoundingTuning.DEFAULT.ladderWarmup
 
     @Test
     fun `ordinary credit can resume after the retained startup bucket runs out`() {

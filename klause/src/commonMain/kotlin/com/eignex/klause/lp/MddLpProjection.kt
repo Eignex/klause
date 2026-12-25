@@ -14,7 +14,7 @@ import com.eignex.util.collections.LongArrayList
 internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled() || symbolHi != null) return
     if (!builder.statesBothBounds(seq)) return
-    val reach = forwardReach(builder::rootDomain)?.states ?: return
+    val reach = forwardReach(builder::rootDomain, builder.lpTuning.maxMddArcs)?.states ?: return
     val n = seq.size
     val stride = recordStride
     val trans = transitions
@@ -61,16 +61,17 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootB
     val seq = factor.seq
 
     if (!prepareStatesBothBounds(boxes.problem, seq)) return null
-    val reach = prepareForwardReach(factor, boxes::domain) ?: return null
+    val reach = prepareForwardReach(factor, boxes::domain, boxes.tuning.maxMddArcs) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 3L)
 }
 
-private fun Mdd.forwardReach(domainOf: (Int) -> IntDomain): LayeredReach? =
-    runLayeredReach { prepareForwardReach(this@forwardReach, domainOf) }
+private fun Mdd.forwardReach(domainOf: (Int) -> IntDomain, maxArcs: Int): LayeredReach? =
+    runLayeredReach { prepareForwardReach(this@forwardReach, domainOf, maxArcs) }
 
 private suspend fun SequenceScope<Unit>.prepareForwardReach(
     factor: Mdd,
     domainOf: (Int) -> IntDomain,
+    maxArcs: Int,
 ): LayeredReach? {
     val n = factor.seq.size
     val stride = factor.recordStride
@@ -90,12 +91,12 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
             if (trans[p].toInt() in reach[layer] && trans[p + 1] in dom) {
                 reach[layer + 1].add(trans[p + 2].toInt())
                 arcCount++
-                if (arcCount > MAX_MDD_ARCS) return null
+                if (arcCount > maxArcs) return null
             }
             p += stride
         }
         if (reach[layer + 1].isEmpty()) return null
     }
-    if (arcCount == 0L || arcCount > MAX_MDD_ARCS) return null
+    if (arcCount == 0L || arcCount > maxArcs) return null
     return LayeredReach(reach, arcCount)
 }

@@ -3,16 +3,20 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.compactRelaxationSupported
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.lp.engine.LpSolvePhase
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.restrictTo
 import com.eignex.klause.lp.engine.sourceFarkasValid
+import com.eignex.klause.lp.engine.withTuning
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
@@ -24,7 +28,10 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 
-internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl = ExecutionControl.Never): Boolean {
+internal fun BakedProblem.admitsPresolveComponentProof(
+    token: ExecutionControl = ExecutionControl.Never,
+    tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
     ) return false
@@ -34,8 +41,9 @@ internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl =
     val minimumRows = numFactors.toLong()
     val maximumRows = 4L * columns
     if (minimumRows > maximumRows) return false
+    val minProofParentCells = tuning.minProofParentCells
     fun largeEnough(rows: Long): Boolean =
-        rows > (MIN_PROOF_PARENT_CELLS - 1L) / (columns + rows + 1L)
+        rows > (minProofParentCells - 1L) / (columns + rows + 1L)
 
     val upperEstimate = 2L * minimumRows
     if (!largeEnough(upperEstimate)) return false
@@ -55,7 +63,11 @@ internal fun presolveComponentProof(
     token: ExecutionControl,
     randomSeed: Long?,
     stats: LpStatsSink,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): Boolean {
+    val boundingTuning = lpTuning.bounding
+    val engineTuning = lpTuning.engine
+    val factory = ProductionLpEngineFactory.withTuning(engineTuning)
     val observer = stats.certificationObserver(LpRoute.ROOT)
     val timer = LpPhaseTimer(observer, LpSolvePhase.PRESOLVE_COMPONENT_PROOF)
     val grant = token.proofWorkRemaining()
@@ -64,10 +76,10 @@ internal fun presolveComponentProof(
     var refuted = false
     var sourceAdmitted = false
     try {
-        sourceAdmitted = problem.hasCompactSourceBlock(token)
+        sourceAdmitted = problem.hasCompactSourceBlock(token, boundingTuning)
         if (!sourceAdmitted) return false
-        val parent = prepareProofParent(problem, token)
-        val blocks = parent.compactProofBlocks(token)
+        val parent = prepareProofParent(problem, token, lpTuning)
+        val blocks = parent.compactProofBlocks(token, boundingTuning)
         if (blocks.isEmpty() || !token.reserveProofWork(parent.m.toLong())) return false
         val rowMap = IntArray(parent.m) { -1 }
         val pricing = LpPricingOptions(randomSeed ?: 0L)
@@ -79,7 +91,9 @@ internal fun presolveComponentProof(
             val solveWork = token.proofWorkRemaining() - scaling
             if (token() || solveWork <= 0L) return false
             attempts++
-            val ray = newTableauCutSolver(part.model, token, workLimit = solveWork, pricing = pricing).use { solver ->
+            val ray = newTableauCutSolver(
+                part.model, token, workLimit = solveWork, pricing = pricing, factory = factory,
+            ).use { solver ->
                 try {
                     solver.solve()
                     solver.infeasibleRay
@@ -90,7 +104,7 @@ internal fun presolveComponentProof(
                     pivots += metrics.pivots
                 }
             }
-            if (ray != null && parent.provesContradiction(part.model, part.rows, ray, token)) {
+            if (ray != null && parent.provesContradiction(part.model, part.rows, ray, token, engineTuning)) {
                 refuted = true
                 return true
             }
@@ -112,7 +126,7 @@ internal fun presolveComponentProof(
     }
 }
 
-private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean {
+private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl, tuning: LpBoundingTuning): Boolean {
     if (!token.reserveProofWork(8L * numIntVars + 3L * numFactors)) return false
     val connected = IntDisjointSet(numIntVars)
     val present = BooleanArray(numIntVars)
@@ -144,10 +158,10 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
     for (root in rows.indices) {
         if (rows[root] == 0) continue
         blocks++
-        if (isCompactProofBlock(rows[root], columns[root])) compact = true
+        if (isCompactProofBlock(rows[root], columns[root], tuning.maxProofDimension)) compact = true
     }
     val assemblyWork = LpNodeOverhead.BUILD * (numIntVars + emittedRows + entries)
-    return blocks in 2..MAX_PROOF_COMPONENTS && compact && token.canAffordProofWork(assemblyWork)
+    return blocks in 2..tuning.maxProofComponents && compact && token.canAffordProofWork(assemblyWork)
 }
 
 private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
@@ -163,9 +177,11 @@ private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when 
 private fun Factor.proofRowCount(): Int =
     if (this is Linear && isRange) 2 else 1
 
-private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl): LpModel {
+private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl, lpTuning: LpTuning): LpModel {
     // The proof query owns no objective, template or mutable search state.
-    val relaxer = CpToLpRelaxation(problem, objective = null, deferred = true, reuseSourceTemplates = false)
+    val relaxer = CpToLpRelaxation(
+        problem, objective = null, deferred = true, reuseSourceTemplates = false, lpTuning = lpTuning,
+    )
     var result: LpModel? = null
     relaxer.prepareBuild(RootDomains(problem), token, onWork = { token.charge(it * LpNodeOverhead.BUILD) }) {
         result = it.model
@@ -180,8 +196,8 @@ private class ProofBlock {
     val dimension get() = columns.size + rows.size
 }
 
-private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock> {
-    if (m.toLong() * (numVars + 1L) < MIN_PROOF_PARENT_CELLS || m > 4L * n ||
+private fun LpModel.compactProofBlocks(token: ExecutionControl, tuning: LpBoundingTuning): List<ProofBlock> {
+    if (m.toLong() * (numVars + 1L) < tuning.minProofParentCells || m > 4L * n ||
         doubleView != null || exactState != null
     ) {
         return emptyList()
@@ -204,7 +220,7 @@ private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock
         val count = csc.colPtr[column + 1] - csc.colPtr[column]
         if (count == 0) continue
         val block = blocks.getOrPut(connected.find(column)) { ProofBlock() }
-        if (blocks.size > MAX_PROOF_COMPONENTS) return emptyList()
+        if (blocks.size > tuning.maxProofComponents) return emptyList()
         block.columns.add(column)
         block.entries += count
     }
@@ -213,22 +229,23 @@ private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock
         if (first >= 0) blocks.getValue(connected.find(first)).rows.add(row)
     }
     if (blocks.size < 2 || blocks.values.any { 4L * it.rows.size > 3L * m }) return emptyList()
-    return blocks.values.filter { isCompactProofBlock(it.rows.size, it.columns.size) }
+    return blocks.values.filter { isCompactProofBlock(it.rows.size, it.columns.size, tuning.maxProofDimension) }
         .sortedBy { it.dimension }
 }
 
-private fun isCompactProofBlock(rows: Int, columns: Int): Boolean =
-    rows >= 2 && columns >= 2 && rows.toLong() + columns <= MAX_PROOF_DIMENSION
+private fun isCompactProofBlock(rows: Int, columns: Int, maxProofDimension: Int): Boolean =
+    rows >= 2 && columns >= 2 && rows.toLong() + columns <= maxProofDimension
 
 private fun LpModel.provesContradiction(
     child: LpModel,
     rows: IntArray,
     ray: DoubleArray,
     token: ExecutionControl,
+    engineTuning: LpEngineTuning,
 ): Boolean {
     val scan = csc.colPtr[n].toLong() + numVars + m
     if (!token.reserveProofWork(16L * scan)) return false
-    val childRay = integerFarkasRay(child, ray, cancellation = token) ?: return false
+    val childRay = integerFarkasRay(child, ray, cancellation = token, tuning = engineTuning) ?: return false
     val lifted = LongArray(m)
     for (i in rows.indices) lifted[rows[i]] = childRay[i]
     return sourceFarkasValid(this, lifted) && !token()

@@ -3,60 +3,125 @@ package com.eignex.klause.lp.cut
 // Every tuning constant of cut separation and the cut pool that is not a float margin, in one place so that each can
 // be read against the others. The float margins are in `CutMargins.kt`.
 
-// Cut pool. Exceeding CUT_POOL_MAX_CUTS declines or evicts lowest-activity cuts; exceeding preparation units skips
-// layout/source caching and remaps uncached; cuts nearly parallel below orthogonality are skipped during selection;
-// cuts slack for CUT_POOL_MAX_CONSECUTIVE_INACTIVE observations are retired (re-separable later).
-internal const val CUT_POOL_MAX_CUTS: Int = 2048
-internal const val CUT_POOL_MAX_PREPARATION_UNITS: Long = 262_144L
-internal const val CUT_POOL_MIN_ORTHOGONALITY: Double = 0.05
-internal const val CUT_ACTIVITY_DECAY: Double = 0.8
-internal const val CUT_POOL_MAX_CONSECUTIVE_INACTIVE: Int = 100
-
-// Aggregation MIR. The row cap bounds the `O(rows²)` pair sweep (extra rows are not aggregated); the cut cap ends
-// emission for this round (later rounds can separate more).
-internal const val MAX_AGGREGATION_ROWS: Int = 48
-internal const val MAX_AGGREGATION_CUTS: Int = 16
-
-// Separators over global constraints: exceeding value/variable caps skips that cut family (CP stays complete);
-// exceeding MAX_CIRCUIT_CUTS ends subtour emission for this round.
-internal const val MAX_ASSIGNMENT_VALUES: Int = 512
-internal const val MAX_CIRCUIT_CUTS: Int = 64
-internal const val MAX_GCC_VARS: Int = 4096
-internal const val MAX_GCC_VALUES: Int = 512
-
-// Variables probed when building the cached implication graph; unprobed variables yield no implied-bound cuts.
-internal const val MAX_IMPLIED_BOUND_CANDIDATES: Int = 512
-
-// Largest knapsack capacity the lifting DP of a cover runs on; larger covers emit unlifted minimal cover cuts.
-internal const val MAX_COVER_LIFT_CAPACITY: Long = 4096L
-
-// Per-call work limit and work-flush batch for clique and scheduling-completion separators; exceeding stops the
-// separator for this round and returns cuts found so far.
-internal const val SEPARATOR_WORK_LIMIT: Long = 1_000_000L
+// Work-flush batch for clique and scheduling-completion separators.
 internal const val SEPARATOR_POLL_BATCH: Long = 256L
 
-// Model cuts: separation and selection. Near-parallel cuts above cosine are skipped; rows wider than max row width
-// are skipped; exceeding row, pair, divisor, candidate, cut, or work caps stops that loop for the current call and
-// returns cuts found so far.
-internal const val MODEL_CUT_MAX_COSINE: Double = 0.95
-internal const val MODEL_CUT_MAX_MIR_ROWS: Int = 512
-internal const val MODEL_CUT_MAX_ROW_WIDTH: Int = 128
-internal const val MODEL_CUT_MAX_PAIR_ROWS: Int = 64
-internal const val MODEL_CUT_MAX_DIVISORS_PER_ROW: Int = 4
-internal const val MODEL_CUT_MAX_CANDIDATES: Int = 64
-internal const val MODEL_CUT_MAX_CUTS: Int = 16
-internal const val MODEL_CUT_WORK_LIMIT: Long = 250_000L
+// Immutable heuristic tuning constants for cut separation and the cut pool. Defaults match historical behavior.
+internal data class CutTuning(
+    // Cut pool. Exceeding cutPoolMaxCuts declines or evicts lowest-activity cuts; exceeding preparation units skips
+    // layout/source caching and remaps uncached; cuts nearly parallel below orthogonality are skipped during selection;
+    // cuts slack for cutPoolMaxConsecutiveInactive observations are retired (re-separable later).
+    val cutPoolMaxCuts: Int = 2048,
+    val cutPoolMaxPreparationUnits: Long = 262_144L,
+    val cutPoolMinOrthogonality: Double = 0.05,
+    val cutActivityDecay: Double = 0.8,
+    val cutPoolMaxConsecutiveInactive: Int = 100,
 
-// Model cuts: rows or intermediates exceeding integer coefficient, RHS, or exact bit-width caps skip that cut
-// candidate while keeping the base relaxation sound.
-internal const val MODEL_CUT_MAX_INT_COEFF: Long = 1_000_000_000L
-internal const val MODEL_CUT_MAX_INT_RHS: Long = 1_000_000_000_000L
-internal const val MODEL_CUT_MAX_EXACT_BITS: Int = 128
+    // Aggregation MIR. The row cap bounds the `O(rows²)` pair sweep (extra rows are not aggregated); the cut cap ends
+    // emission for this round (later rounds can separate more).
+    val maxAggregationRows: Int = 48,
+    val maxAggregationCuts: Int = 16,
 
-// Root cut rounds: per-round cut and work caps end one round; total rounds, total cuts, and total work caps finish
-// root cut harvesting and proceed to search.
-internal const val DEFAULT_ROOT_CUT_ROUNDS: Int = 6
-internal const val MAX_ROOT_CUTS_PER_ROUND: Int = 24
-internal const val MAX_ROOT_CUTS: Int = 128
-internal const val ROOT_CUT_WORK_LIMIT: Long = 2_000_000L
-internal const val ROOT_CUT_ROUND_WORK_LIMIT: Long = 400_000L
+    // Separators over global constraints: exceeding value/variable caps skips that cut family (CP stays complete);
+    // exceeding maxCircuitCuts ends subtour emission for this round.
+    val maxAssignmentValues: Int = 512,
+    val maxCircuitCuts: Int = 64,
+    val maxGccVars: Int = 4096,
+    val maxGccValues: Int = 512,
+
+    // Variables probed when building the cached implication graph; unprobed variables yield no implied-bound cuts.
+    val maxImpliedBoundCandidates: Int = 512,
+
+    // Largest knapsack capacity the lifting DP of a cover runs on; larger covers emit unlifted minimal cover cuts.
+    val maxCoverLiftCapacity: Long = 4096L,
+
+    // Per-call work limit for clique and scheduling-completion separators; exceeding stops the separator for this
+    // round and returns cuts found so far.
+    val separatorWorkLimit: Long = 1_000_000L,
+
+    // Model cuts: separation and selection. Near-parallel cuts above cosine are skipped; rows wider than max row width
+    // are skipped; exceeding row, pair, divisor, candidate, cut, or work caps stops that loop for the current call and
+    // returns cuts found so far.
+    val modelCutMaxCosine: Double = 0.95,
+    val modelCutMaxMirRows: Int = 512,
+    val modelCutMaxRowWidth: Int = 128,
+    val modelCutMaxPairRows: Int = 64,
+    val modelCutMaxDivisorsPerRow: Int = 4,
+    val modelCutMaxCandidates: Int = 64,
+    val modelCutMaxCuts: Int = 16,
+    val modelCutWorkLimit: Long = 250_000L,
+
+    // Model cuts: rows or intermediates exceeding integer coefficient, RHS, or exact bit-width caps skip that cut
+    // candidate while keeping the base relaxation sound.
+    val modelCutMaxIntCoeff: Long = 1_000_000_000L,
+    val modelCutMaxIntRhs: Long = 1_000_000_000_000L,
+    val modelCutMaxExactBits: Int = 128,
+
+    // Root cut rounds: per-round cut and work caps end one round; total rounds, total cuts, and total work caps finish
+    // root cut harvesting and proceed to search.
+    val defaultRootCutRounds: Int = 6,
+    val maxRootCutsPerRound: Int = 24,
+    val maxRootCuts: Int = 128,
+    val rootCutWorkLimit: Long = 2_000_000L,
+    val rootCutRoundWorkLimit: Long = 400_000L,
+
+    // Measured cut separation float margins; defaults live in `CutMargins.kt`.
+    val minCutEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
+    val cutTailingOffRelative: Double = DEFAULT_CUT_TAILING_OFF_RELATIVE,
+    val modelCutMinFractionalPart: Double = DEFAULT_MODEL_CUT_MIN_FRACTIONAL_PART,
+    val schedulingCompletionMinGap: Double = DEFAULT_SCHEDULING_COMPLETION_MIN_GAP,
+) {
+    init {
+        require(cutPoolMaxCuts >= 0) { "cutPoolMaxCuts must be >= 0" }
+        require(cutPoolMaxPreparationUnits >= 0L) { "cutPoolMaxPreparationUnits must be >= 0" }
+        require(cutPoolMinOrthogonality.isFinite() && cutPoolMinOrthogonality in 0.0..1.0) {
+            "cutPoolMinOrthogonality must be in [0, 1]"
+        }
+        require(cutActivityDecay.isFinite() && cutActivityDecay > 0.0 && cutActivityDecay <= 1.0) {
+            "cutActivityDecay must be in (0, 1]"
+        }
+        require(cutPoolMaxConsecutiveInactive >= 1) { "cutPoolMaxConsecutiveInactive must be >= 1" }
+        require(maxAggregationRows >= 0) { "maxAggregationRows must be >= 0" }
+        require(maxAggregationCuts >= 0) { "maxAggregationCuts must be >= 0" }
+        require(maxAssignmentValues >= 0) { "maxAssignmentValues must be >= 0" }
+        require(maxCircuitCuts >= 0) { "maxCircuitCuts must be >= 0" }
+        require(maxGccVars >= 0) { "maxGccVars must be >= 0" }
+        require(maxGccValues >= 0) { "maxGccValues must be >= 0" }
+        require(maxImpliedBoundCandidates >= 0) { "maxImpliedBoundCandidates must be >= 0" }
+        require(maxCoverLiftCapacity >= 0L) { "maxCoverLiftCapacity must be >= 0" }
+        require(separatorWorkLimit >= 0L) { "separatorWorkLimit must be >= 0" }
+        require(modelCutMaxCosine.isFinite() && modelCutMaxCosine in 0.0..1.0) {
+            "modelCutMaxCosine must be in [0, 1]"
+        }
+        require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
+        require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
+        require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }
+        require(modelCutMaxDivisorsPerRow >= 0) { "modelCutMaxDivisorsPerRow must be >= 0" }
+        require(modelCutMaxCandidates >= 0) { "modelCutMaxCandidates must be >= 0" }
+        require(modelCutMaxCuts >= 0) { "modelCutMaxCuts must be >= 0" }
+        require(modelCutWorkLimit >= 0L) { "modelCutWorkLimit must be >= 0" }
+        require(modelCutMaxIntCoeff >= 1L) { "modelCutMaxIntCoeff must be >= 1" }
+        require(modelCutMaxIntRhs >= 1L) { "modelCutMaxIntRhs must be >= 1" }
+        require(modelCutMaxExactBits >= 1) { "modelCutMaxExactBits must be >= 1" }
+        require(defaultRootCutRounds >= 0) { "defaultRootCutRounds must be >= 0" }
+        require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
+        require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
+        require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
+        require(rootCutRoundWorkLimit >= 0L) { "rootCutRoundWorkLimit must be >= 0" }
+        require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }
+        require(cutTailingOffRelative.isFinite() && cutTailingOffRelative >= 0.0) {
+            "cutTailingOffRelative must be >= 0"
+        }
+        require(modelCutMinFractionalPart.isFinite() && modelCutMinFractionalPart > 0.0 &&
+            modelCutMinFractionalPart < 0.5) {
+            "modelCutMinFractionalPart must be in (0, 0.5)"
+        }
+        require(schedulingCompletionMinGap.isFinite() && schedulingCompletionMinGap >= 0.0) {
+            "schedulingCompletionMinGap must be >= 0"
+        }
+    }
+
+    companion object {
+        val DEFAULT: CutTuning = CutTuning()
+    }
+}

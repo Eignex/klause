@@ -28,6 +28,7 @@ internal class CutContext(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val onWork: (Long) -> Unit = {},
     val feasibilityTolerance: Double = problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance(),
+    val tuning: CutTuning = CutTuning.DEFAULT,
 ) {
     fun primalOf(col: Int): Double = if (col in primal.indices) primal[col] else 0.0
 

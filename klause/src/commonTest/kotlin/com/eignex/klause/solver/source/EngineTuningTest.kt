@@ -4,7 +4,11 @@ import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBoundingTuning
+import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.presolve.PresolveTuning
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -236,9 +240,99 @@ class EngineTuningTest {
     }
 
     @Test
-    fun `artificial bound ceiling below floor should be rejected`() {
-        assertFailsWith<PipelineConfigException> {
-            EngineTuning.parse(listOf("lp.artificial-bound-floor=1e8", "lp.artificial-bound-ceiling=1e5"))
+    fun `parsing model facing lp tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "lp.max-table-tuples=512",
+                "lp.obbt-max-side-solves=64",
+                "lp.fbbt-max-passes=8",
+                "lp.max-refutation-rounds=32",
+                "lp.source-lp-work-quantum=10000000",
+                "lp.ladder-warmup=32",
+                "lp.ladder-reprobe-base=16",
+                "lp.ladder-reprobe-max=1024",
+                "lp.min-node-work-ops=5000",
+                "lp.max-node-work-ops=50000000",
+                "lp.initial-node-work-ops=500000",
+                "lp.work-budget-degenerate-share=0.4",
+                "lp.gated-update-limit=200",
+                "lp.cut-pool-rounds=4",
+                "lp.shave-max-iters=32",
+                "lp.lp-harvest-max-relaxation-cost=100000",
+                "lp.cut-pool-max-cuts=1024",
+                "lp.cut-activity-decay=0.75",
+                "lp.max-cover-lift-capacity=2048",
+                "lp.model-cut-max-cosine=0.9",
+                "lp.default-root-cut-rounds=4",
+                "lp.max-root-cuts-per-round=16",
+                "lp.max-root-cuts=64",
+                "lp.min-cut-efficacy=1e-4",
+                "lp.model-cut-min-fractional-part=1e-4",
+                "lp.max-circuit-arcs=512",
+                "lp.max-ti-horizon=256",
+                "lp.makespan-link-rounds=32",
+            ),
+        )
+
+        val expected = LpTuning.DEFAULT.copy(
+            maxTableTuples = 512,
+            obbtMaxSideSolves = 64,
+            fbbtMaxPasses = 8,
+            maxRefutationRounds = 32,
+            sourceLpWorkQuantum = 10_000_000L,
+            bounding = LpBoundingTuning.DEFAULT.copy(
+                ladderWarmup = 32,
+                ladderReprobeBase = 16,
+                ladderReprobeMax = 1024,
+                minNodeWorkOps = 5_000L,
+                maxNodeWorkOps = 50_000_000L,
+                initialNodeWorkOps = 500_000L,
+                workBudgetDegenerateShare = 0.4,
+                gatedUpdateLimit = 200,
+                cutPoolRounds = 4,
+                shaveMaxIters = 32,
+                lpHarvestMaxRelaxationCost = 100_000L,
+            ),
+            cut = CutTuning.DEFAULT.copy(
+                cutPoolMaxCuts = 1024,
+                cutActivityDecay = 0.75,
+                maxCoverLiftCapacity = 2048L,
+                modelCutMaxCosine = 0.9,
+                defaultRootCutRounds = 4,
+                maxRootCutsPerRound = 16,
+                maxRootCuts = 64,
+                minCutEfficacy = 1e-4,
+                modelCutMinFractionalPart = 1e-4,
+            ),
+            relaxation = LpRelaxationTuning.DEFAULT.copy(
+                maxCircuitArcs = 512,
+                maxTiHorizon = 256,
+                makespanLinkRounds = 32L,
+            ),
+        )
+        assertEquals(expected, parsed.lp)
+        assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
+        assertEquals(151, LP_TUNING_SCHEMA.keys.size)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `cross field lp tuning violations should be rejected`() {
+        val invalidPairs = listOf(
+            listOf("lp.artificial-bound-floor=1e8", "lp.artificial-bound-ceiling=1e5"),
+            listOf("lp.min-node-work-ops=5000000", "lp.max-node-work-ops=1000000"),
+            listOf("lp.min-node-work-ops=50000", "lp.initial-node-work-ops=10000"),
+            listOf("lp.max-node-work-ops=500000", "lp.initial-node-work-ops=1000000"),
+            listOf("lp.ladder-reprobe-base=128", "lp.ladder-reprobe-max=64"),
+            listOf("lp.ladder-reprobe-base=128", "lp.separator-gate-reprobe-max=64"),
+            listOf("lp.ladder-warmup=128", "lp.max-query-delay=64"),
+            listOf("lp.max-root-cuts=16", "lp.max-root-cuts-per-round=32"),
+            listOf("lp.root-cut-work-limit=100000", "lp.root-cut-round-work-limit=200000"),
+        )
+        for (pair in invalidPairs) {
+            assertFailsWith<PipelineConfigException>("expected failure for $pair") {
+                EngineTuning.parse(pair)
+            }
         }
     }
 
@@ -362,6 +456,27 @@ class EngineTuningTest {
             "lp.default-dual-scale-bits=-1",
             "lp.default-dual-scale-bits=41",
             "lp.max-unadmitted-component-owners=0",
+            "lp.max-table-tuples=-1",
+            "lp.obbt-neighborhood-rows=0",
+            "lp.max-refutation-row-terms=0",
+            "lp.source-lp-work-quantum=0",
+            "lp.ladder-warmup=0",
+            "lp.work-budget-degenerate-share=1.5",
+            "lp.gated-update-limit=0",
+            "lp.min-row-generation-batch=0",
+            "lp.min-proof-parent-cells=0",
+            "lp.cut-pool-min-orthogonality=1.5",
+            "lp.cut-activity-decay=0.0",
+            "lp.cut-activity-decay=1.5",
+            "lp.cut-pool-max-consecutive-inactive=0",
+            "lp.model-cut-max-cosine=1.5",
+            "lp.model-cut-max-int-coeff=0",
+            "lp.model-cut-max-exact-bits=0",
+            "lp.min-cut-efficacy=-0.1",
+            "lp.model-cut-min-fractional-part=0.0",
+            "lp.model-cut-min-fractional-part=0.5",
+            "lp.min-makespan-cover=0",
+            "lp.makespan-link-rounds=-1",
         )
         for (entry in invalid) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {

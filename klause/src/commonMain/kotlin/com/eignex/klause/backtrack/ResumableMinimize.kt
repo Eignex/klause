@@ -493,11 +493,11 @@ internal class ResumableMinimize(
             sink.search.rootPropagationNanos = { it.session.rootPropagationNanos }
         }
         yield(Unit)
-        val lpParams = if (pureContinuousLeaf) {
+        val lpParams = (if (pureContinuousLeaf) {
             params.copy(lpConfig = null, lpPlan = LpPlan()).lpParams()
         } else {
             params.lpParams()
-        }
+        }).withTuning(solver.lpTuning)
         lpEngine = resources.own(
             LpEngine(
                 problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,

@@ -1,6 +1,10 @@
 package com.eignex.klause.lp.bounding
 
-internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
+internal class LpNodeQueryFunding(
+    private val opsPerNode: Long,
+    warmup: Int,
+    private val tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+) {
     private val capacity = if (opsPerNode <= 0L) 0L else {
         val count = warmup.coerceAtLeast(1).toLong()
         if (opsPerNode > Long.MAX_VALUE / count) Long.MAX_VALUE else opsPerNode * count
@@ -53,12 +57,12 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
     // Small assemblies are cheap enough to keep the ordinary cadence. Compare by division
     // because a configured per-node allowance can be close to Long.MAX_VALUE.
     fun recordPreparation(missed: Boolean, work: Long) {
-        if (!missed || opsPerNode <= 0L || work / opsPerNode < MIN_QUERY_PREPARATION_NODES) {
+        if (!missed || opsPerNode <= 0L || work / opsPerNode < tuning.minQueryPreparationNodes) {
             delay = 0
             remaining = 0
             return
         }
         remaining = delay
-        delay = if (delay == 0) LADDER_WARMUP else minOf(delay * 2, MAX_QUERY_DELAY)
+        delay = if (delay == 0) tuning.ladderWarmup else minOf(delay * 2, tuning.maxQueryDelay)
     }
 }

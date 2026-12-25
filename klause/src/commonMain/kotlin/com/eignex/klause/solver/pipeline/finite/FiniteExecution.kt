@@ -378,6 +378,7 @@ private fun FiniteSolveRequest.preparationRequest(
         sourcePreparation = sourcePreparation,
         numericalLp = lpSolveContext.numericalDeductions,
         solutionCoverage = shape.callerObjective != null,
+        lpTuning = executionOptions.tuning.lp,
     )
 }
 

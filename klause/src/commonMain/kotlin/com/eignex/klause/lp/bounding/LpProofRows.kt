@@ -17,7 +17,7 @@ internal class LpProofRows private constructor(val source: LpProofRowIndex?, val
             source: LpModel,
             transformed: LpModel,
             cancellation: ExecutionControl,
-            maxPrimitiveBytes: Long = MAX_PROOF_ROW_BYTES,
+            maxPrimitiveBytes: Long = LpBoundingTuning.DEFAULT.maxProofRowBytes,
         ): LpProofRows {
             val sourceShape = proofRowShape(source, cancellation)
             val transformedShape = proofRowShape(transformed, cancellation)

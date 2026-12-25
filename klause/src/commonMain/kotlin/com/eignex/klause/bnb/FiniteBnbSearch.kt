@@ -140,6 +140,7 @@ internal class FiniteBnbSearch(
                     },
                     stop = stop,
                     tuning = bnbConfig.tuning,
+                    lpTuning = bnbConfig.lpTuning,
                 )) {
                     is FiniteBnbAdapter.OpenOutcome.Ready -> {
                         adapter = opened.adapter
@@ -154,7 +155,7 @@ internal class FiniteBnbSearch(
                     FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                         // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
                         fallback = com.eignex.klause.backtrack.BacktrackSolver(
-                            problem, solveContext, tuning = backtrackTuning,
+                            problem, solveContext, tuning = backtrackTuning, lpTuning = bnbConfig.lpTuning,
                         ).resumable(objective, params.copy(objectiveBoundSupplier = ::externalBound))
                     }
                 }

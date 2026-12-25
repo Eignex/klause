@@ -35,6 +35,7 @@ internal fun exactBoundsInfeasible(
     openBounds: Array<OpenIntBounds>,
     constraints: List<Linear>,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    tuning: LpTuning = LpTuning.DEFAULT,
 ): Boolean {
     val n = openBounds.size
     if (n == 0 || constraints.isEmpty()) return false
@@ -46,7 +47,7 @@ internal fun exactBoundsInfeasible(
     }
     val mutableRows = constraints.mapNotNull { rowOf(it, n) }.toMutableList()
     if (mutableRows.isEmpty()) return false
-    eliminateOpenDefinitions(mutableRows, lo, hi, cancellation)
+    eliminateOpenDefinitions(mutableRows, lo, hi, cancellation, tuning)
     val rows = ArrayList<SparseIntRow>(mutableRows.size)
     for (row in mutableRows) {
         if (cancellation()) return false
@@ -56,7 +57,7 @@ internal fun exactBoundsInfeasible(
         if (canonical.index.isNotEmpty()) rows.add(canonical)
     }
     mutableRows.clear()
-    return propagateToEmpty(rows, lo, hi, cancellation)
+    return propagateToEmpty(rows, lo, hi, cancellation, tuning.maxRefutationRounds)
 }
 
 private fun zeroRowFails(row: SparseIntRow): Boolean {
@@ -99,8 +100,9 @@ private fun eliminateOpenDefinitions(
     lo: Array<BigInt?>,
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
+    tuning: LpTuning,
 ) {
-    var budget = MAX_REFUTATION_ELIMINATIONS
+    var budget = tuning.maxRefutationEliminations
     while (budget-- > 0) {
         if (cancellation()) return
         var chosenRow = -1
@@ -118,7 +120,7 @@ private fun eliminateOpenDefinitions(
         }
         if (chosenRow < 0) return
         val definition = rows.removeAt(chosenRow)
-        if (!substitute(rows, definition, chosenVar, cancellation)) return
+        if (!substitute(rows, definition, chosenVar, cancellation, tuning.maxRefutationRowTerms)) return
     }
 }
 
@@ -128,6 +130,7 @@ private fun substitute(
     definition: MutableRow,
     target: Int,
     cancellation: ExecutionControl,
+    maxRowTerms: Int,
 ): Boolean {
     val c = definition.coeffs.getValue(target)
     // |c| = 1, so dividing by c is multiplying by c.
@@ -147,7 +150,7 @@ private fun substitute(
             val merged = (row.coeffs[v] ?: BIG_ZERO) + k * ci
             if (merged.isZero()) row.coeffs.remove(v) else row.coeffs[v] = merged
         }
-        if (row.coeffs.size > MAX_REFUTATION_ROW_TERMS) return false
+        if (row.coeffs.size > maxRowTerms) return false
     }
     return true
 }
@@ -157,8 +160,9 @@ private fun propagateToEmpty(
     lo: Array<BigInt?>,
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
+    maxRounds: Int,
 ): Boolean {
-    repeat(MAX_REFUTATION_ROUNDS) {
+    repeat(maxRounds) {
         var changed = false
         for (row in rows) {
             if (cancellation()) return false

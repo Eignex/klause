@@ -73,20 +73,23 @@ internal object ModelCutSeparator {
         primal: DoubleArray,
         numericalMode: Boolean,
         globalBoundsOnly: Boolean,
-        maxCuts: Int = MODEL_CUT_MAX_CUTS,
-        workLimit: Long = MODEL_CUT_WORK_LIMIT,
+        maxCuts: Int? = null,
+        workLimit: Long? = null,
         stop: ExecutionControl = ExecutionControl.Never,
         onWork: (Long) -> Unit = {},
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+        tuning: CutTuning = CutTuning.DEFAULT,
     ): List<ModelCut> {
-        if (maxCuts <= 0 || exactModel.n == 0 || exactModel.m == 0 || stop()) return emptyList()
+        val cutLimit = maxCuts ?: tuning.modelCutMaxCuts
+        val maxWork = workLimit ?: tuning.modelCutWorkLimit
+        if (cutLimit <= 0 || exactModel.n == 0 || exactModel.m == 0 || stop()) return emptyList()
         val integralityTol = lpIntegralityTolerance(feasibilityTolerance)
-        val efficacyFloor = minCutEfficacy(feasibilityTolerance)
+        val efficacyFloor = minCutEfficacy(feasibilityTolerance, tuning.minCutEfficacy)
         var spent = 0L
         fun charge(amount: Long): Boolean {
             spent += amount
             onWork(amount)
-            return spent < workLimit && !stop()
+            return spent < maxWork && !stop()
         }
 
         val candidates = ArrayList<ModelCut>()
@@ -98,9 +101,9 @@ internal object ModelCutSeparator {
                 basis = basis,
                 primal = primal,
                 request = TableauCutRequest(
-                    gomoryCuts = maxOf(4, maxCuts / 2),
-                    mirCuts = maxOf(4, maxCuts / 2),
-                    cancellation = ExecutionControl { stop() || spent >= workLimit },
+                    gomoryCuts = maxOf(4, cutLimit / 2),
+                    mirCuts = maxOf(4, cutLimit / 2),
+                    cancellation = ExecutionControl { stop() || spent >= maxWork },
                     charge = { w ->
                         spent += w
                         onWork(w)
@@ -118,22 +121,22 @@ internal object ModelCutSeparator {
             separateRowMir(
                 exactModel, primal, numericalMode, globalBoundsOnly, candidates,
                 integralityTol = integralityTol, efficacyFloor = efficacyFloor,
-                charge = ::charge,
+                tuning = tuning, charge = ::charge,
             )
         }
 
         // 3. Pairwise {0, 1/2}-Chvátal-Gomory cuts on integer rows sharing a fractional column.
-        if (candidates.size < MODEL_CUT_MAX_CANDIDATES && charge(1L)) {
+        if (candidates.size < tuning.modelCutMaxCandidates && charge(1L)) {
             separateZeroHalfPairs(
                 exactModel, primal, numericalMode, globalBoundsOnly, candidates,
                 integralityTol = integralityTol, efficacyFloor = efficacyFloor,
-                charge = ::charge,
+                tuning = tuning, charge = ::charge,
             )
         }
 
         if (candidates.isEmpty()) return emptyList()
         candidates.sortByDescending { it.efficacy }
-        return selectNonparallelCuts(candidates, maxCuts, MODEL_CUT_MAX_COSINE, cosine = ::cutCosine)
+        return selectNonparallelCuts(candidates, cutLimit, tuning.modelCutMaxCosine, cosine = ::cutCosine)
     }
 
     private fun toModelCut(
@@ -194,11 +197,13 @@ internal object ModelCutSeparator {
         val pureInteger: Boolean,
     )
 
+    @Suppress("LongParameterList")
     private fun extractRows(
         model: ExactLpModel,
         primal: DoubleArray,
         numericalMode: Boolean,
         integralityTol: Double,
+        tuning: CutTuning,
         charge: (Long) -> Boolean,
     ): List<RowData> {
         val m = model.m
@@ -229,11 +234,11 @@ internal object ModelCutSeparator {
         }
         val out = ArrayList<RowData>()
         for (r in 0 until m) {
-            if (out.size >= MODEL_CUT_MAX_MIR_ROWS) break
+            if (out.size >= tuning.modelCutMaxMirRows) break
             if (!charge(1L)) break
             if (rowInvalid[r]) continue
             val cols = rowCols[r]
-            if (cols.size < 2 || cols.size > MODEL_CUT_MAX_ROW_WIDTH) continue
+            if (cols.size < 2 || cols.size > tuning.modelCutMaxRowWidth) continue
             val rhsExact = model.rhs(r).value
             val rhsVal = model.rhs(r).approximation
             if (!rhsVal.isFinite()) continue
@@ -260,7 +265,7 @@ internal object ModelCutSeparator {
             if (!hasFracInt) continue
             val rowGlobal = model.row(r).global
             val intCoeffsPos = if (pureInt) {
-                extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = false)
+                extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = false, tuning.modelCutMaxIntCoeff)
             } else null
             // Row is A_r x + s_r = b_r, with slackLo <= s_r <= slackHi:
             // s_r >= slackLo  =>  A_r x <= b_r - slackLo
@@ -268,7 +273,7 @@ internal object ModelCutSeparator {
                 val leRhs = (rhsVal - slackLo).nextUp()
                 val leExact = if (!numericalMode) rhsExact - slackLoExact else null
                 val leIntRhs = if (intCoeffsPos != null) {
-                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode)
+                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode, tuning.modelCutMaxIntRhs)
                 } else null
                 if (leRhs.isFinite()) {
                     out.add(
@@ -281,16 +286,16 @@ internal object ModelCutSeparator {
                 }
             }
             // s_r <= slackHi  =>  -A_r x <= slackHi - b_r
-            if (slackHi.isFinite() && slackHiExact != null && out.size < MODEL_CUT_MAX_MIR_ROWS) {
+            if (slackHi.isFinite() && slackHiExact != null && out.size < tuning.modelCutMaxMirRows) {
                 val negVals = DoubleArray(valArr.size) { -valArr[it] }
                 val geRhs = (slackHi - rhsVal).nextUp()
                 val geExactCoeffs = exactArr?.map { it.negated() }
                 val geExactRhs = if (!numericalMode) slackHiExact - rhsExact else null
                 val intCoeffsNeg = if (pureInt) {
-                    extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = true)
+                    extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = true, tuning.modelCutMaxIntCoeff)
                 } else null
                 val geIntRhs = if (intCoeffsNeg != null) {
-                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode)
+                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode, tuning.modelCutMaxIntRhs)
                 } else null
                 if (geRhs.isFinite()) {
                     out.add(
@@ -311,14 +316,15 @@ internal object ModelCutSeparator {
         exactVals: List<BigFraction>?,
         numericalMode: Boolean,
         negate: Boolean,
+        maxIntCoeff: Long,
     ): LongArray? {
         val out = LongArray(vals.size)
         for (i in vals.indices) {
             val l = if (!numericalMode && exactVals != null) {
-                exactIntLong(exactVals[i], MODEL_CUT_MAX_INT_COEFF) ?: return null
+                exactIntLong(exactVals[i], maxIntCoeff) ?: return null
             } else {
                 val d = vals[i]
-                if (!d.isFinite() || d != floor(d) || abs(d) > MODEL_CUT_MAX_INT_COEFF.toDouble()) return null
+                if (!d.isFinite() || d != floor(d) || abs(d) > maxIntCoeff.toDouble()) return null
                 d.toLong()
             }
             out[i] = if (negate) -l else l
@@ -326,17 +332,19 @@ internal object ModelCutSeparator {
         return out
     }
 
+    @Suppress("LongParameterList")
     private fun exactIntDiff(
         a: Double,
         b: Double,
         aExact: BigFraction,
         bExact: BigFraction,
         numericalMode: Boolean,
+        maxIntRhs: Long,
     ): Long? {
-        if (!numericalMode) return exactIntLong(aExact - bExact, MODEL_CUT_MAX_INT_RHS)
+        if (!numericalMode) return exactIntLong(aExact - bExact, maxIntRhs)
         if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
-        if (abs(a) > MODEL_CUT_MAX_INT_RHS.toDouble() || abs(b) > MODEL_CUT_MAX_INT_RHS.toDouble()) return null
-        return (a.toLong() - b.toLong()).takeIf { abs(it) <= MODEL_CUT_MAX_INT_RHS }
+        if (abs(a) > maxIntRhs.toDouble() || abs(b) > maxIntRhs.toDouble()) return null
+        return (a.toLong() - b.toLong()).takeIf { abs(it) <= maxIntRhs }
     }
 
     private fun exactIntLong(value: BigFraction, limit: Long): Long? {
@@ -357,18 +365,25 @@ internal object ModelCutSeparator {
         out: MutableList<ModelCut>,
         integralityTol: Double,
         efficacyFloor: Double,
+        tuning: CutTuning,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, numericalMode, integralityTol, charge)
+        val rows = extractRows(model, primal, numericalMode, integralityTol, tuning, charge)
         if (rows.isEmpty()) return
 
         if (!numericalMode) {
-            separateRowMirExact(model, rows, primal, globalBoundsOnly, out, integralityTol, efficacyFloor, charge)
+            separateRowMirExact(
+                model, rows, primal, globalBoundsOnly, out, integralityTol, efficacyFloor, tuning, charge,
+            )
             return
         }
 
+        val maxCandidates = tuning.modelCutMaxCandidates
+        val maxDivisors = tuning.modelCutMaxDivisorsPerRow
+        val maxIntRhsD = tuning.modelCutMaxIntRhs.toDouble()
+        val minFrac = tuning.modelCutMinFractionalPart
         for (row in rows) {
-            if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
+            if (out.size >= maxCandidates || !charge(row.cols.size.toLong())) break
             val k = row.cols.size
             // Shift variables to nonnegative z_j >= 0 using declared/live bounds.
             val shiftUpper = BooleanArray(k)
@@ -433,7 +448,7 @@ internal object ModelCutSeparator {
             // Try divisors from the magnitudes of coefficients on fractional integer variables (up to 4 per row).
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= MODEL_CUT_MAX_DIVISORS_PER_ROW || out.size >= MODEL_CUT_MAX_CANDIDATES) break
+                if (divisorsTried >= maxDivisors || out.size >= maxCandidates) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
@@ -446,12 +461,12 @@ internal object ModelCutSeparator {
 
                 val bScaled = (shiftedRhs / d).nextUp()
                 val floorB = floor(bScaled)
-                if (!floorB.isFinite() || abs(floorB) > MODEL_CUT_MAX_INT_RHS.toDouble()) continue
+                if (!floorB.isFinite() || abs(floorB) > maxIntRhsD) continue
                 val f0 = bScaled - floorB
-                if (f0 <= MODEL_CUT_MIN_FRACTIONAL_PART || f0 >= 1.0 - MODEL_CUT_MIN_FRACTIONAL_PART) continue
+                if (f0 <= minFrac || f0 >= 1.0 - minFrac) continue
                 val oneMinusF0Up = (1.0 - f0).nextUp()
                 val oneMinusF0Down = (1.0 - f0).nextDown()
-                if (oneMinusF0Down <= MODEL_CUT_MIN_FRACTIONAL_PART) continue
+                if (oneMinusF0Down <= minFrac) continue
 
                 // Construct MIR cut in z-space: sum alpha_j z_j <= floor(b/d)
                 // For integer z_j: alpha_j = floor(a_j/d) + max(0, frac(a_j/d) - f0) / (1 - f0)
@@ -568,10 +583,14 @@ internal object ModelCutSeparator {
         out: MutableList<ModelCut>,
         integralityTol: Double,
         efficacyFloor: Double,
+        tuning: CutTuning,
         charge: (Long) -> Boolean,
     ) {
+        val maxCandidates = tuning.modelCutMaxCandidates
+        val maxDivisors = tuning.modelCutMaxDivisorsPerRow
+        val maxExactBits = tuning.modelCutMaxExactBits
         for (row in rows) {
-            if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
+            if (out.size >= maxCandidates || !charge(row.cols.size.toLong())) break
             val exactCoeffs = row.exactCoeffs ?: continue
             val exactRhs = row.exactRhs ?: continue
             val k = row.cols.size
@@ -610,7 +629,7 @@ internal object ModelCutSeparator {
                     }
                 }
                 val bnd = if (useUpper) checkNotNull(hiExact) else checkNotNull(loExact)
-                if (!withinBitBudget(bnd)) {
+                if (!withinBitBudget(bnd, maxExactBits)) {
                     validShift = false
                     break
                 }
@@ -619,7 +638,7 @@ internal object ModelCutSeparator {
                 val a = exactCoeffs[i]
                 shiftedCoeff[i] = if (useUpper) a.negated() else a
                 shiftedRhs = shiftedRhs - a * bnd
-                if (!withinBitBudget(shiftedRhs)) {
+                if (!withinBitBudget(shiftedRhs, maxExactBits)) {
                     validShift = false
                     break
                 }
@@ -628,7 +647,7 @@ internal object ModelCutSeparator {
 
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= MODEL_CUT_MAX_DIVISORS_PER_ROW || out.size >= MODEL_CUT_MAX_CANDIDATES) break
+                if (divisorsTried >= maxDivisors || out.size >= maxCandidates) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
@@ -636,7 +655,7 @@ internal object ModelCutSeparator {
                 if (pf <= integralityTol || pf >= 1.0 - integralityTol) continue
                 val rawD = shiftedCoeff[pivot]
                 val d = if (rawD.signum() < 0) rawD.negated() else rawD
-                if (d.isZero || !withinBitBudget(d)) continue
+                if (d.isZero || !withinBitBudget(d, maxExactBits)) continue
                 divisorsTried++
                 if (!charge(k.toLong())) break
 
@@ -645,7 +664,7 @@ internal object ModelCutSeparator {
                 val floorBLong = bScaled.floorLongOrNull() ?: continue
                 val floorB = BigFraction.ofLong(floorBLong)
                 val f0 = bScaled - floorB
-                if (f0 <= BigFraction.ZERO || f0 >= BigFraction.ONE || !withinBitBudget(f0)) continue
+                if (f0 <= BigFraction.ZERO || f0 >= BigFraction.ONE || !withinBitBudget(f0, maxExactBits)) continue
                 val oneMinusF0Inv = (BigFraction.ONE - f0).reciprocal()
 
                 val outCols = IntArrayList(k)
@@ -670,7 +689,7 @@ internal object ModelCutSeparator {
                     } else {
                         if (scaled.signum() < 0) scaled * oneMinusF0Inv else BigFraction.ZERO
                     }
-                    if (!withinBitBudget(alphaZ)) {
+                    if (!withinBitBudget(alphaZ, maxExactBits)) {
                         ok = false
                         break
                     }
@@ -682,7 +701,7 @@ internal object ModelCutSeparator {
                         unshiftedRhs + alphaZ * boundVal[i]
                     }
                     val coeffD = coeffX.toDouble()
-                    if (!coeffD.isFinite() || !withinBitBudget(unshiftedRhs)) {
+                    if (!coeffD.isFinite() || !withinBitBudget(unshiftedRhs, maxExactBits)) {
                         ok = false
                         break
                     }
@@ -717,7 +736,7 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun withinBitBudget(value: BigFraction): Boolean = value.maxBitLength() <= MODEL_CUT_MAX_EXACT_BITS
+    private fun withinBitBudget(value: BigFraction, maxExactBits: Int): Boolean = value.maxBitLength() <= maxExactBits
 
     @Suppress("LongParameterList")
     private fun separateZeroHalfPairs(
@@ -728,25 +747,29 @@ internal object ModelCutSeparator {
         out: MutableList<ModelCut>,
         integralityTol: Double,
         efficacyFloor: Double,
+        tuning: CutTuning,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, numericalMode, integralityTol, charge)
+        val maxCandidates = tuning.modelCutMaxCandidates
+        val maxIntCoeff = tuning.modelCutMaxIntCoeff
+        val maxIntRhs = tuning.modelCutMaxIntRhs
+        val rows = extractRows(model, primal, numericalMode, integralityTol, tuning, charge)
             .filter { it.pureInteger && it.exactIntCoeffs != null && it.exactIntRhs != null }
-            .take(MODEL_CUT_MAX_PAIR_ROWS)
+            .take(tuning.modelCutMaxPairRows)
         if (rows.size < 2) return
         val agg = MutableIntLongMap()
         for (i in rows.indices) {
-            if (out.size >= MODEL_CUT_MAX_CANDIDATES) break
+            if (out.size >= maxCandidates) break
             val r1 = rows[i]
             val c1 = r1.exactIntCoeffs ?: continue
             val b1 = r1.exactIntRhs ?: continue
-            val lo1 = extractIntLowers(model, r1.cols, numericalMode) ?: continue
+            val lo1 = extractIntLowers(model, r1.cols, numericalMode, maxIntCoeff) ?: continue
             pairs@ for (j in i + 1 until rows.size) {
-                if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(1L)) break
+                if (out.size >= maxCandidates || !charge(1L)) break
                 val r2 = rows[j]
                 val c2 = r2.exactIntCoeffs ?: continue
                 val b2 = r2.exactIntRhs ?: continue
-                val lo2 = extractIntLowers(model, r2.cols, numericalMode) ?: continue
+                val lo2 = extractIntLowers(model, r2.cols, numericalMode, maxIntCoeff) ?: continue
                 agg.clear()
                 var rhsY = b1 + b2
                 for (second in 0..1) {
@@ -757,7 +780,7 @@ internal object ModelCutSeparator {
                         val a = row[t]
                         rhsY -= a * lowers[t]
                         val next = agg.getOrDefault(cols[t], 0L) + a
-                        if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) continue@pairs
+                        if (abs(next) > maxIntCoeff || abs(rhsY) > maxIntRhs) continue@pairs
                         agg.put(cols[t], next)
                     }
                 }
@@ -772,13 +795,13 @@ internal object ModelCutSeparator {
                 agg.forEach { col, sum ->
                     val cHalf = floorDiv2(sum)
                     if (cHalf != 0L) {
-                        val lo = exactColumnLowerLong(model, col, numericalMode)
+                        val lo = exactColumnLowerLong(model, col, numericalMode, maxIntCoeff)
                         if (lo == null) {
                             overflow = true
                             return@forEach
                         }
                         val delta = cHalf * lo
-                        if (abs(rhsX) > MODEL_CUT_MAX_INT_RHS - abs(delta)) {
+                        if (abs(rhsX) > maxIntRhs - abs(delta)) {
                             overflow = true
                             return@forEach
                         }
@@ -827,25 +850,35 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun extractIntLowers(model: ExactLpModel, cols: IntArray, numericalMode: Boolean): LongArray? {
+    private fun extractIntLowers(
+        model: ExactLpModel,
+        cols: IntArray,
+        numericalMode: Boolean,
+        maxIntCoeff: Long,
+    ): LongArray? {
         val out = LongArray(cols.size)
         for (i in cols.indices) {
-            out[i] = exactColumnLowerLong(model, cols[i], numericalMode) ?: return null
+            out[i] = exactColumnLowerLong(model, cols[i], numericalMode, maxIntCoeff) ?: return null
         }
         return out
     }
 
-    private fun exactColumnLowerLong(model: ExactLpModel, col: Int, numericalMode: Boolean): Long? {
+    private fun exactColumnLowerLong(
+        model: ExactLpModel,
+        col: Int,
+        numericalMode: Boolean,
+        maxIntCoeff: Long,
+    ): Long? {
         val lower = model.column(col).bounds.lower ?: return null
         if (lower.strict) return null
         return if (!numericalMode) {
             val ceiled = lower.number.value.ceilLongOrNull() ?: return null
-            if (abs(ceiled) <= MODEL_CUT_MAX_INT_COEFF) ceiled else null
+            if (abs(ceiled) <= maxIntCoeff) ceiled else null
         } else {
             val d = lower.number.approximation
             if (!d.isFinite()) return null
             val ceiled = ceil(d)
-            if (!ceiled.isFinite() || abs(ceiled) > MODEL_CUT_MAX_INT_COEFF.toDouble()) return null
+            if (!ceiled.isFinite() || abs(ceiled) > maxIntCoeff.toDouble()) return null
             ceiled.toLong()
         }
     }

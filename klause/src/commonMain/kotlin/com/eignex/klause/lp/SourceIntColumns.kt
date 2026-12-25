@@ -38,6 +38,7 @@ internal fun Problem.statesLowerBoundAtLeast(v: Int, floor: Long): Boolean =
 internal class RootBoxes(
     val problem: Problem,
     private val domains: Array<IntDomain> = problem.rootDomainsOf(),
+    val tuning: LpTuning = LpTuning.DEFAULT,
 ) {
 
     fun domain(v: Int): IntDomain = domains[v]
@@ -47,7 +48,10 @@ internal class RootBoxes(
     fun statesBothBounds(vars: IntArray): Boolean = problem.statesBothBounds(vars)
 }
 
-internal suspend fun SequenceScope<Unit>.prepareRootBoxes(problem: Problem): RootBoxes {
+internal suspend fun SequenceScope<Unit>.prepareRootBoxes(
+    problem: Problem,
+    tuning: LpTuning = LpTuning.DEFAULT,
+): RootBoxes {
     val domains = arrayOfNulls<IntDomain>(problem.numIntVars)
     yield(Unit)
     for (v in domains.indices) {
@@ -55,7 +59,7 @@ internal suspend fun SequenceScope<Unit>.prepareRootBoxes(problem: Problem): Roo
         if ((v + 1) % 256 == 0) yield(Unit)
     }
     @Suppress("UNCHECKED_CAST")
-    return RootBoxes(problem, domains as Array<IntDomain>)
+    return RootBoxes(problem, domains as Array<IntDomain>, tuning)
 }
 
 internal suspend fun SequenceScope<Unit>.prepareStatesBothBounds(problem: Problem, vars: IntArray): Boolean {

@@ -17,7 +17,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.optimization.checkWitness
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
@@ -63,7 +63,7 @@ internal class RationalTheoryDescent(
         context.semantics?.effective?.optimalityTolerance
     } else source.semantics.effective.optimalityTolerance,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val external: () -> Pair<Sample, BigFraction>? = { null },
 ) : ResumableSearch {
     init {
@@ -86,8 +86,9 @@ internal class RationalTheoryDescent(
     private var linear = context?.let {
         LinearAuthorityInvocation(it, params, external = { external()?.first }, state = state,
             gapTolerance = gapTolerance,
-            solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
-            bnbTuning = bnbTuning)
+            solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
+            bnbTuning = bnbTuning,
+            lpTuning = lpTuning)
     }
     private var proofDeclined = false
     private var checkedIncumbent: Sample? = null
@@ -248,7 +249,7 @@ internal class RationalTheoryDescent(
                 }
                 val engine = OpenTheoryEngine(
                     model, route, PresolveConfig.NONE, true, ExecutionControl.Never, null,
-                    lpEngineTuning = lpEngineTuning,
+                    lpTuning = lpTuning,
                 )
                 ResumableOpenTheory(
                     engine,

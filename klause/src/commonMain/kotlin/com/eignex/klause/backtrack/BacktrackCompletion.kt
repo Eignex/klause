@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
@@ -81,10 +82,11 @@ internal sealed interface BacktrackCompletion {
             solveContext: LpSolveContext,
             cancellation: ExecutionControl = params.cancellation,
             slice: TraversalSlice? = null,
+            lpTuning: LpTuning = LpTuning.DEFAULT,
         ): BacktrackCompletion = if (problem.numRealVars == 0) {
             Discrete
         } else {
-            ResidualReal(ResidualRealComponent(problem, cp, params, sink, solveContext, cancellation, slice))
+            ResidualReal(ResidualRealComponent(problem, cp, params, sink, solveContext, cancellation, slice, lpTuning))
         }
     }
 }
@@ -98,6 +100,7 @@ internal class LpFeasibilityComponent(
     private val params: BacktrackParams,
     sink: SolveStatsSink?,
     solveContext: LpSolveContext,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : LpSearchResource {
     private var preparationToken: ExecutionControl? = null
     private val cancellation = cancelledWhen(
@@ -115,7 +118,7 @@ internal class LpFeasibilityComponent(
             cancellation = cancellation,
             solveBudgetMillis = params.solveBudgetMillis,
             randomSeed = params.randomSeed,
-        ),
+        ).withTuning(lpTuning),
         sink ?: SolveStatsSink(backend = "backtrack"),
         solveContext,
         feasibilityOnly = true,
@@ -172,6 +175,7 @@ private class ResidualRealComponent(
     solveContext: LpSolveContext,
     private val cancellation: ExecutionControl,
     private val slice: TraversalSlice?,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : SearchComponent,
     LpSearchResource {
     private val toleranceCheck = params.toleranceCheck
@@ -193,7 +197,7 @@ private class ResidualRealComponent(
             cancellation = cancellation,
             solveBudgetMillis = params.solveBudgetMillis,
             randomSeed = params.randomSeed,
-        ),
+        ).withTuning(lpTuning),
         sink ?: SolveStatsSink(backend = "backtrack"),
         solveContext,
     )

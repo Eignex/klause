@@ -18,7 +18,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.localSearchSupports
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
@@ -105,7 +105,7 @@ internal class OpenPortfolio(
     private val completeOnly: Boolean = false,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
@@ -165,7 +165,7 @@ internal class OpenPortfolio(
                 nodeBudget = theoryParams.nodeBudget,
             ),
             PortfolioEvidence(identity, openWitnessVerifier(sourceModel, null, null, stop,
-                preparedPlan, theoryParams.nodeBudget, lpEngineTuning) { witnessProjection })
+                preparedPlan, theoryParams.nodeBudget, lpTuning.engine) { witnessProjection })
                 .bindInvocation(binding, lifetime.includingStop( cancellation),
                 ),
         ) { workers ->
@@ -262,7 +262,7 @@ internal class OpenPortfolio(
                                 publicationInvocation = binding,
                                 gapTolerance = request.gapTolerance,
                                 bnbTuning = bnbTuning,
-                                lpEngineTuning = lpEngineTuning,
+                                lpTuning = lpTuning,
                             ) {
                                 incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
                             }
@@ -290,7 +290,7 @@ internal class OpenPortfolio(
         }
         val boundFactories = factories.boundTo(binding)
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
-            preparedPlan, theoryParams.nodeBudget, lpEngineTuning) { witnessProjection }
+            preparedPlan, theoryParams.nodeBudget, lpTuning.engine) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
         val profile = problemProfileOf(model, optimizing = true)
         val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
@@ -350,7 +350,7 @@ internal class OpenPortfolio(
     // The theory exactly as the default open route decides it.
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
         (OpenTheoryPipeline.execute(
-            request, params, FiniteEngine.FIXED, 1, null, bnbTuning, lpEngineTuning = lpEngineTuning,
+            request, params, FiniteEngine.FIXED, 1, null, bnbTuning, lpTuning = lpTuning,
         )
             as OpenTheoryExecution.Satisfy).result
 
@@ -391,7 +391,7 @@ internal class OpenPortfolio(
         invocation: () -> EngineInvocation?,
     ): ResumableSolve = object : ResumableSolve {
         private val search = ResumableOpenTheory(
-            OpenTheoryPipeline.engineFor(request, lpEngineTuning), params,
+            OpenTheoryPipeline.engineFor(request, lpTuning), params,
             automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
                 params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
@@ -492,14 +492,14 @@ internal class OpenPortfolio(
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
         val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
             ExecutionControl.after(OPEN_SEED_BUDGET)
-        val start = model.lpSeed(searchModel.domains, seedStop, lpEngineTuning)
+        val start = model.lpSeed(searchModel.domains, seedStop, lpTuning)
         val profile = problemProfileOf(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
         return recipes.mapIndexed { i, recipe ->
             PortfolioArmFactory(preparedPlan, firstArm + i, ArmFamily.LocalSearch) { slot ->
                 val local = workerParams(slot)
                 val theory = if (model.numRealVars > 0) {
-                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, lpEngineTuning))
+                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, lpTuning.engine))
                 } else null
                 val completion = if (theory != null) {
                     if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {

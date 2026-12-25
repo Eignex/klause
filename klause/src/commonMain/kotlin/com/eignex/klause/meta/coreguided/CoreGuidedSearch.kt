@@ -17,6 +17,7 @@ import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
@@ -84,6 +85,7 @@ internal class CoreGuidedSearch(
     retainQueryLearning: Boolean = true,
     private val nativeWatchProjection: PropagationProblem? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : ResumableSearch,
     ReseedGuard {
     private val opened = timeSource.markNow()
@@ -649,7 +651,7 @@ internal class CoreGuidedSearch(
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
                 sharedIncumbents = if (continuation == null) params.sharedIncumbents else null,
             )
-            val solver = BacktrackSolver(baked, lpSolveContext, tuning = backtrackTuning)
+            val solver = BacktrackSolver(baked, lpSolveContext, tuning = backtrackTuning, lpTuning = lpTuning)
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->

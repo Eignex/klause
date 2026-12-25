@@ -26,7 +26,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
             if (vars.any { ctx.relaxation.intColOf[it] < 0 }) continue
             if (vars.none { intCoef.getOrElse(it) { 0L } != 0L }) continue
 
-            val assignmentMin = assignmentMin(vars, ctx.session) ?: continue
+            val assignmentMin = assignmentMin(vars, ctx.session, ctx.tuning.maxAssignmentValues) ?: continue
             // Cut is over the nonzero-cost columns; zero-cost variables only shaped the assignment.
             val cols = IntArrayList()
             val coeffs = LongArrayList()
@@ -56,13 +56,17 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
         return cuts
     }
 
-    private fun assignmentMin(vars: IntArray, session: PropagationSession): Long? {
+    private fun assignmentMin(
+        vars: IntArray,
+        session: PropagationSession,
+        maxAssignmentValues: Int,
+    ): Long? {
         val valueIndex = MutableLongIntMap()
         val values = LongArrayList()
         var optionCount = 0
         for (v in vars) {
             // Abort before enumerating a domain wider than the cap.
-            val span = session.intDomain(v).spanOrNull(MAX_ASSIGNMENT_VALUES.toLong()) ?: return null
+            val span = session.intDomain(v).spanOrNull(maxAssignmentValues.toLong()) ?: return null
             optionCount += span.size
             span.forEach { value ->
                 if (!valueIndex.containsKey(value)) {
@@ -71,7 +75,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                 }
             }
         }
-        if (values.size > MAX_ASSIGNMENT_VALUES || values.size < vars.size) return null
+        if (values.size > maxAssignmentValues || values.size < vars.size) return null
         return try {
             val assign = MinCostAssignment(vars.size, values.size, optionCount)
             for (i in vars.indices) {

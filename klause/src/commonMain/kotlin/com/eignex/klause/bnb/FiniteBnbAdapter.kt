@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
@@ -14,13 +15,10 @@ import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
-import com.eignex.klause.lp.cut.DEFAULT_ROOT_CUT_ROUNDS
 import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
-import com.eignex.klause.lp.cut.MAX_ROOT_CUTS
-import com.eignex.klause.lp.cut.MAX_ROOT_CUTS_PER_ROUND
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
 import com.eignex.klause.lp.cut.RootCutRound
@@ -104,6 +102,7 @@ internal class FiniteBnbAdapter(
     private val onLocalIncumbent: (Sample, Double) -> Unit,
     private val onDualBound: (Double) -> Unit,
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
@@ -119,7 +118,12 @@ internal class FiniteBnbAdapter(
     private val rcFixingTolerance = reducedCostFixingTolerance(feasibilityTolerance)
     private val rcFixingSafety = reducedCostFixingSafety(feasibilityTolerance)
     private val discreteRows = BnbDiscreteRows(problem, rowTolerance)
-    private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS, feasibilityTolerance = feasibilityTolerance)
+    private val cutPool = CutPool(
+        maxCuts = lpTuning.cut.maxRootCuts,
+        feasibilityTolerance = feasibilityTolerance,
+        tuning = lpTuning.cut,
+        maxColumnLayoutUnits = lpTuning.relaxation.cutColumnLayoutMaxUnits,
+    )
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
     private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
@@ -465,7 +469,7 @@ internal class FiniteBnbAdapter(
         val maxRounds = if (lpConfig.emphasis.ordinal >= com.eignex.klause.lp.bounding.LpEmphasis.AGGRESSIVE.ordinal) {
             tuning.aggressiveRootCutRounds
         } else {
-            DEFAULT_ROOT_CUT_ROUNDS
+            lpTuning.cut.defaultRootCutRounds
         }
         return driver.solver.separateRootCuts(
             initial = rootCutPoint(initial),
@@ -476,6 +480,7 @@ internal class FiniteBnbAdapter(
             nextRowId = ::takeCutRowId,
             separateStructure = { round, point -> separateStructuralCuts(round, point.primal, cutStop) },
             admit = { cut -> cut.integerCut == null || cutPool.add(cut.integerCut) },
+            tuning = lpTuning.cut,
             resolve = { round, point -> resolveRootCuts(node, round, point.basis, cutStop) },
         )
     }
@@ -498,6 +503,7 @@ internal class FiniteBnbAdapter(
             problem, curRel, primal, session, stop,
             onWork = round::charge,
             feasibilityTolerance = feasibilityTolerance,
+            tuning = lpTuning.cut,
         )
         val structural = ArrayList<Cut>()
         for (sep in structuralSeparators) {
@@ -510,7 +516,7 @@ internal class FiniteBnbAdapter(
                 }
             }
         }
-        for (cut in structural.take(MAX_ROOT_CUTS_PER_ROUND / 2)) {
+        for (cut in structural.take(lpTuning.cut.maxRootCutsPerRound / 2)) {
             cutToScopedRow(cut, takeCutRowId())?.let(round.rows::add)
         }
     }
@@ -1108,7 +1114,7 @@ internal class FiniteBnbAdapter(
         add(AggregationMirSeparator())
         add(CliqueCutSeparator())
         if (plan.flowCoverCuts || lpConfig.resolved(LpTechnique.CUTS)) add(FlowCoverSeparator())
-        if (plan.impliedBoundCuts) add(ImpliedBoundSeparator())
+        if (plan.impliedBoundCuts) add(ImpliedBoundSeparator(maxCandidates = lpTuning.cut.maxImpliedBoundCandidates))
         if (plan.cuts) {
             add(AllDifferentSeparator())
             add(GccSeparator())
@@ -1162,6 +1168,7 @@ internal class FiniteBnbAdapter(
             onDualBound: (Double) -> Unit,
             stop: ExecutionControl,
             tuning: BnbTuning = BnbTuning.DEFAULT,
+            lpTuning: LpTuning = LpTuning.DEFAULT,
         ): OpenOutcome {
             if (params.componentFactory != null ||
                 problem.requiresRealCompletionSearch() ||
@@ -1169,7 +1176,7 @@ internal class FiniteBnbAdapter(
             ) {
                 return OpenOutcome.Unsupported
             }
-            val plan = LpAutoConfig.resolve(problem, lpConfig, params.lpPlan, objective)
+            val plan = LpAutoConfig.resolve(problem, lpConfig, params.lpPlan, objective, lpTuning)
             if (!plan.bounding) return OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
             fun decline(outcome: OpenOutcome): OpenOutcome {
@@ -1200,6 +1207,7 @@ internal class FiniteBnbAdapter(
                 coveredFactors = problem.factors.indices.filter { id ->
                     (problem.factors[id] as? Linear)?.let(BnbConditionalRows::isConditional) == true
                 }.toIntArray(),
+                lpTuning = lpTuning,
             )
             val relaxation = try {
                 relaxer.build(session, cancellation = stop)
@@ -1239,6 +1247,7 @@ internal class FiniteBnbAdapter(
                 onLocalIncumbent = onLocalIncumbent,
                 onDualBound = onDualBound,
                 tuning = tuning,
+                lpTuning = lpTuning,
             )
             return OpenOutcome.Ready(adapter)
         }

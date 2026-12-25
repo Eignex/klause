@@ -6,8 +6,11 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 
 // Cheap retained solves can consume the numerical credit without leaving time for native search.
-internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Unit = {}) {
-    private var offers = LADDER_WARMUP
+internal class LpComponentOfferBudget(
+    private val tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
+    private val onDeferredWindow: (Long) -> Unit = {},
+) {
+    private var offers = tuning.ladderWarmup
     private var checks = 0
     private var ordinaryFunding = false
     private var started = false
@@ -37,8 +40,8 @@ internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Un
             session = null
             return true
         }
-        if (offers == LADDER_WARMUP) return false
-        if (++checks == COMPONENT_CHECKS_PER_OFFER) {
+        if (offers == tuning.ladderWarmup) return false
+        if (++checks == tuning.componentChecksPerOffer) {
             checks = 0
             offers++
         }
@@ -64,9 +67,9 @@ internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Un
         if (fundedChecks == 0L) return false
         fundedWindowClosed = true
         deferredWork = saturatedAdd(deferredWork, work)
-        if (++deferredChecks < LADDER_WARMUP) return false
+        if (++deferredChecks < tuning.ladderWarmup) return false
         onDeferredWindow(deferredWork)
-        val exceedsBaseline = deferredWork > COMPONENT_RESTORATION_WORK_PER_CHECK * deferredChecks &&
+        val exceedsBaseline = deferredWork > tuning.componentRestorationWorkPerCheck * deferredChecks &&
             bigIntOf(deferredWork) * bigIntOf(fundedChecks) > bigIntOf(fundedWork) * bigIntOf(2L * deferredChecks)
         deferredChecks = 0
         deferredWork = 0L

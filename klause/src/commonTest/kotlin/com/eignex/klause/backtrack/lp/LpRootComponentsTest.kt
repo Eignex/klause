@@ -5,9 +5,9 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.RootPrimalTargets
-import com.eignex.klause.lp.bounding.SPARSE_LP_MAX_PREPARATION_WORK
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -251,7 +251,7 @@ class LpRootComponentsTest {
             engine.boundRoot()
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             val targets = assertNotNull(engine.rootPrimalTargets)
-            engine.noteNodeOverhead(SPARSE_LP_MAX_PREPARATION_WORK)
+            engine.noteNodeOverhead(LpBoundingTuning.DEFAULT.sparseLpMaxPreparationWork)
             assertTrue(engine.retainedRootRemainingWork() > 0L)
 
             val chosen = engine.pickRootComponent(PropagationSession(problem), ExecutionControl.Never)

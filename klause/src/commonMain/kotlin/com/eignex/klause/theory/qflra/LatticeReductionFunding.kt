@@ -1,6 +1,6 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -10,7 +10,7 @@ import com.eignex.klause.stats.SourceLpWorkStats
 // by at most a constant factor, and a search that splits without end keeps earning a larger attempt.
 internal class LatticeReductionFunding(
     solveContext: () -> LpSolveContext,
-    private val quantum: Long = SOURCE_LP_WORK_QUANTUM,
+    private val quantum: Long = LpTuning.DEFAULT.sourceLpWorkQuantum,
     onWork: (SourceLpWorkStats) -> Unit,
 ) {
     private val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE)

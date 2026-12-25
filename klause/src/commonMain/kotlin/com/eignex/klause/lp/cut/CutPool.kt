@@ -12,6 +12,7 @@ import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
@@ -25,13 +26,15 @@ import kotlin.math.sqrt
 // context; raw cuts belong to their original column layout and are unavailable after remapping. Eviction
 // only loosens a relaxation.
 internal class CutPool(
-    val maxCuts: Int = CUT_POOL_MAX_CUTS,
-    private val maxConsecutiveInactive: Int = CUT_POOL_MAX_CONSECUTIVE_INACTIVE,
+    val maxCuts: Int = CutTuning.DEFAULT.cutPoolMaxCuts,
+    private val maxConsecutiveInactive: Int = CutTuning.DEFAULT.cutPoolMaxConsecutiveInactive,
     private val prepareSources: Boolean = false,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val onPreparationWork: (Long) -> Unit = {},
     private val observe: (CutFamily, String, String) -> Unit = { _, _, _ -> },
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val tuning: CutTuning = CutTuning.DEFAULT,
+    private val maxColumnLayoutUnits: Long = LpRelaxationTuning.DEFAULT.cutColumnLayoutMaxUnits,
 ) {
     private val sourceIntervals = IntervalIndex<ScopedVector>()
     private val activeSourceIntervals = IntervalIndex<ScopedVector>()
@@ -233,10 +236,16 @@ internal class CutPool(
             releaseColumnLayout()
             return null
         }
-        val bound = CutColumnLayout.capture(map, CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits,
-            cancellation, onPreparationWork) ?: return null
+        val maxPreparationUnits = tuning.cutPoolMaxPreparationUnits
+        val bound = CutColumnLayout.capture(
+            map,
+            maxPreparationUnits - preparationStorageUnits,
+            cancellation,
+            maxColumnLayoutUnits,
+            onPreparationWork,
+        ) ?: return null
         val layout = requireNotNull(bound.layoutFor(map))
-        if (layout.storageUnits > CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits || cancellation()) {
+        if (layout.storageUnits > maxPreparationUnits - preparationStorageUnits || cancellation()) {
             return null
         }
         columnLayout = layout
@@ -256,7 +265,7 @@ internal class CutPool(
         val upgrade = columns != null && prepared?.supportsProjection == true && !prepared.projection
         val units = if (upgrade) source.projectedPreparationUnits else SourceCutPreparation.STORAGE_UNITS
         val eligible = prepareSources && entry.mappedOnce && (prepared == null || upgrade)
-        val room = units <= CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits + (prepared?.storageUnits ?: 0L)
+        val room = units <= tuning.cutPoolMaxPreparationUnits - preparationStorageUnits + (prepared?.storageUnits ?: 0L)
         val capture: ((SourceCutPreparation) -> Unit)? = if (eligible && room && source.preparationExtent >= units) {
             { next -> retainPreparation(entry, prepared, next) }
         } else null
@@ -276,7 +285,7 @@ internal class CutPool(
         val family = entry.source?.family ?: CutFamily.UNSPECIFIED
         onPreparationWork(next.storageUnits)
         if (previous != null) onPreparationWork(1L)
-        val available = CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits + (previous?.storageUnits ?: 0L)
+        val available = tuning.cutPoolMaxPreparationUnits - preparationStorageUnits + (previous?.storageUnits ?: 0L)
         if (cancellation() || next.storageUnits > available) {
             observe(family, if (next.projection) "PROJECTION" else "PREPARATION", "CANCELLED")
             return
@@ -332,7 +341,7 @@ internal class CutPool(
             val cut = entry.cut ?: continue
             val active = slack(cut, primal) <= cutActiveTolerance(feasibilityTolerance)
             observe(cut.family, "AGING", if (active) "TIGHT" else "SLACK")
-            entry.activity *= CUT_ACTIVITY_DECAY
+            entry.activity *= tuning.cutActivityDecay
             if (active) {
                 entry.activity += 1.0
                 entry.inactiveCount = 0
@@ -395,8 +404,8 @@ internal class CutPool(
         primal: DoubleArray,
         objective: DoubleArray,
         max: Int,
-        minEfficacy: Double = minCutEfficacy(feasibilityTolerance),
-        minOrthogonality: Double = CUT_POOL_MIN_ORTHOGONALITY,
+        minEfficacy: Double = minCutEfficacy(feasibilityTolerance, tuning.minCutEfficacy),
+        minOrthogonality: Double = tuning.cutPoolMinOrthogonality,
     ): List<Cut> {
         if (max <= 0) return emptyList()
         val objectiveNorm = l2(objective)

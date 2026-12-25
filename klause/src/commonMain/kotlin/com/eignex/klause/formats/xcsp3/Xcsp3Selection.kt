@@ -13,7 +13,7 @@ import com.eignex.klause.lowering.newIntSelection
 import com.eignex.klause.lowering.trueLit
 import com.eignex.util.collections.LongArrayList
 
-// Covers 2D matrices up to 64x64 with STR2 GAC propagation (and up to MAX_TABLE_TUPLES = 1024 with exact LP hull)
+// Covers 2D matrices up to 64x64 with STR2 GAC propagation (and up to 1024 tuples with exact LP hull by default)
 // while larger matrices fall back to the linear flat-index Element decomposition without refusing the model.
 private const val CONSTANT_MATRIX_TABLE_LIMIT: Long = 4096L
 

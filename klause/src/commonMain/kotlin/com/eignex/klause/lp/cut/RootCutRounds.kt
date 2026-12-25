@@ -21,14 +21,19 @@ internal class RootCutPoint<out R>(
     val basis: Basis?,
 ) : RootCutStep<R>
 
-internal class RootCutRound(val model: LpModel, private val previousCuts: Int, previousWork: Long) {
+internal class RootCutRound(
+    val model: LpModel,
+    private val previousCuts: Int,
+    previousWork: Long,
+    private val workLimit: Long = CutTuning.DEFAULT.rootCutWorkLimit,
+) {
     val rows = ArrayList<LpScopedRow>()
     var candidates: Int = 0
     var work: Long = previousWork
         private set
 
     val totalCuts: Int get() = previousCuts + rows.size
-    val workSpent: Boolean get() = work >= ROOT_CUT_WORK_LIMIT
+    val workSpent: Boolean get() = work >= workLimit
 
     fun charge(units: Long) {
         work += units
@@ -52,15 +57,20 @@ internal fun <R> LpScopedSolver.separateRootCuts(
     separateStructure: (RootCutRound, RootCutPoint<R>) -> Unit = { _, _ -> },
     admit: (ModelCut) -> Boolean = { true },
     onModelCutWork: (Long) -> Unit = {},
+    tuning: CutTuning = CutTuning.DEFAULT,
     resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
+    val rootWorkLimit = tuning.rootCutWorkLimit
+    val roundWorkLimit = minOf(tuning.rootCutRoundWorkLimit, rootWorkLimit)
+    val maxRootCuts = tuning.maxRootCuts
+    val maxPerRound = minOf(tuning.maxRootCutsPerRound, maxRootCuts)
     var current = initial
     var work = 0L
     var totalCuts = 0
     var stalledRounds = 0
     for (index in 0 until maxRounds) {
-        if (stop() || work >= ROOT_CUT_WORK_LIMIT || totalCuts >= MAX_ROOT_CUTS) break
-        val round = RootCutRound(state.ownerWorkingModel() ?: break, totalCuts, work)
+        if (stop() || work >= rootWorkLimit || totalCuts >= maxRootCuts) break
+        val round = RootCutRound(state.ownerWorkingModel() ?: break, totalCuts, work, rootWorkLimit)
         separateStructure(round, current)
         if (!round.workSpent) {
             val cuts = ModelCutSeparator.separate(
@@ -70,20 +80,21 @@ internal fun <R> LpScopedSolver.separateRootCuts(
                 primal = current.primal,
                 numericalMode = numericalMode,
                 globalBoundsOnly = true,
-                maxCuts = (MAX_ROOT_CUTS_PER_ROUND - round.rows.size).coerceAtLeast(4),
-                workLimit = (ROOT_CUT_WORK_LIMIT - round.work).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
+                maxCuts = (maxPerRound - round.rows.size).coerceAtLeast(4),
+                workLimit = (rootWorkLimit - round.work).coerceAtMost(roundWorkLimit),
                 stop = stop,
                 onWork = { units ->
                     round.charge(units)
                     onModelCutWork(units)
                 },
                 feasibilityTolerance = feasibilityTolerance,
+                tuning = tuning,
             )
             round.candidates += cuts.size
             for (cut in cuts) {
                 if (!admit(cut)) continue
                 round.rows.add(cut.toScopedRow(nextRowId()))
-                if (round.rows.size >= MAX_ROOT_CUTS_PER_ROUND) break
+                if (round.rows.size >= maxPerRound) break
             }
         }
         if (round.rows.isEmpty()) break
@@ -95,7 +106,7 @@ internal fun <R> LpScopedSolver.separateRootCuts(
         totalCuts = round.totalCuts
         val previous = current.objective
         current = next
-        if (next.objective - previous <= CUT_TAILING_OFF_RELATIVE * maxOf(1.0, abs(previous))) {
+        if (next.objective - previous <= tuning.cutTailingOffRelative * maxOf(1.0, abs(previous))) {
             stalledRounds++
             if (stalledRounds >= 2) break
         } else {

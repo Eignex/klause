@@ -219,7 +219,7 @@ internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, PR
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
-internal class LpNogoodPool(private val cap: Int = LP_NOGOOD_POOL_DEFAULT_CAP) {
+internal class LpNogoodPool(private val cap: Int = LpBoundingTuning.DEFAULT.lpNogoodPoolDefaultCap) {
     class Entry(val literals: IntArray, val registered: Boolean)
 
     private val seen = HashSet<String>()
@@ -572,10 +572,10 @@ internal fun LpEngine.sparseSafePrune(
     if (cutCancellation != null && cutSeparationSupported(boundRel, cutCancellation, root = false)) {
         val localCuts = ArrayList<SourceCut>()
         var rounds = 0
-        while (rounds++ < SEARCH_CUT_ROUNDS && !cutCancellation.pollStop()) {
+        while (rounds++ < boundingTuning.searchCutRounds && !cutCancellation.pollStop()) {
             val ctx = CutContext(
                 problem, boundRel, boundRes.primal, session, cutCancellation, ::noteNodeOverhead,
-                solveContext.feasibilityTolerance,
+                solveContext.feasibilityTolerance, cutTuning,
             )
             val fresh = ArrayList<Cut>()
             for (i in lpSeparators.indices) {

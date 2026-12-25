@@ -22,15 +22,17 @@ internal fun circuitFlowTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBI
 
 // Minimum distance, in units of the cut's norm, by which a cut must separate the LP point to be kept:
 // fixed-node MIP A/B (1e-5..1e-3, 3 seeds) tied verdicts and objectives with 1e-4 giving the lowest time.
-internal const val MIN_CUT_EFFICACY: Double = 1e-4
+internal const val DEFAULT_MIN_CUT_EFFICACY: Double = 1e-4
 
 // Effective cut efficacy floor: never below the LP's own cut-violation noise.
-internal fun minCutEfficacy(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
-    maxOf(MIN_CUT_EFFICACY, cutViolationTolerance(feasibilityTolerance))
+internal fun minCutEfficacy(
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    minEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
+): Double = maxOf(minEfficacy, cutViolationTolerance(feasibilityTolerance))
 
 // Root cut rounds stop when the bound gains no more than this share of its scale: fixed-node MIP A/B
 // (1e-6..1e-4, 3 seeds) lost objective quality on 6/42 cases at 1e-4 and tied at 1e-6 with slightly higher time.
-internal const val CUT_TAILING_OFF_RELATIVE: Double = 1e-5
+internal const val DEFAULT_CUT_TAILING_OFF_RELATIVE: Double = 1e-5
 
 // Coefficient range of a numerical model cut: smallest and largest magnitude and max ratio (<=1e8 dynamism
 // keeps row conditioning well inside binary64's ~16-digit precision above the 1e-7 feasibility tolerance).
@@ -41,7 +43,7 @@ internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8
 // Numerical c-MIR pivot divisor floor and RHS fractionality margin: pivots or fractional parts inside these margins
 // are skipped to avoid ill-conditioned division.
 internal const val MODEL_CUT_MIN_DIVISOR: Double = 1e-9
-internal const val MODEL_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
+internal const val DEFAULT_MODEL_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
 
 // Minimum normalized gap required to emit a scheduling completion cut; smaller gaps are not separated.
-internal const val SCHEDULING_COMPLETION_MIN_GAP: Double = 1e-6
+internal const val DEFAULT_SCHEDULING_COMPLETION_MIN_GAP: Double = 1e-6
