@@ -14,12 +14,11 @@ class WideIntDigitsTest {
     private fun big(s: String) = parseBigInt(s)
 
     @Test
-    fun `digits should round-trip a value past Long and cover its magnitude`() {
-        val v = big("18446744073709551616") // 2^64
+    fun `digits should split a value past Long and cover its magnitude`() {
+        val v = big("55340232251193425925") // 5 + 7 * 2^32 + 3 * 2^64
         val w = 32
         val n = WideIntDigits.digitCount(v, w)
-        assertTrue(n >= 3, "2^64 needs at least three 32-bit digits, got $n")
-        assertEquals(v, WideIntDigits.recompose(WideIntDigits.digitsOf(v, w, n), w))
+        assertEquals(listOf(5L, 7L, 3L), WideIntDigits.digitsOf(v, w, n).toList())
     }
 
     @Test
@@ -58,6 +57,6 @@ class WideIntDigitsTest {
 
     @Test
     fun `zero should encode as a single zero digit`() {
-        assertEquals(BIG_ZERO, WideIntDigits.recompose(WideIntDigits.digitsOf(BIG_ZERO, 16, 1), 16))
+        assertEquals(listOf(0L), WideIntDigits.digitsOf(BIG_ZERO, 16, 1).toList())
     }
 }

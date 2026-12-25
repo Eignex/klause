@@ -1,13 +1,11 @@
 package com.eignex.klause.lowering
 
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.signum
@@ -55,12 +53,6 @@ internal object WideIntDigits {
             rest /= radix
             d.toLongExact()
         }
-    }
-
-    fun recompose(digits: LongArray, width: Int): BigInt {
-        var acc = BIG_ZERO
-        for (i in digits.indices.reversed()) acc = acc * pow2(width) + bigIntOf(digits[i])
-        return acc
     }
 
     fun pow2(k: Int): BigInt = BIG_ONE.shl(k)
