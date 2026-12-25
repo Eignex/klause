@@ -20,16 +20,7 @@ internal fun finiteWitnessVerifier(
     objective: LinearObjective?,
     cancellation: ExecutionControl = ExecutionControl.Never,
     toleranceCheck: ((Sample) -> Boolean)? = null,
-): CandidateVerifier<Sample, Double?> = finiteWitnessVerifier(
-    problem, objective, Assumptions.None, cancellation, toleranceCheck,
-)
-
-internal fun finiteWitnessVerifier(
-    problem: BakedProblem,
-    objective: LinearObjective?,
-    assumptions: Assumptions,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    toleranceCheck: ((Sample) -> Boolean)? = null,
+    assumptions: Assumptions = Assumptions.None,
 ): CandidateVerifier<Sample, Double?> {
     val points = FinitePointCheck(problem)
     return CandidateVerifier { candidate ->

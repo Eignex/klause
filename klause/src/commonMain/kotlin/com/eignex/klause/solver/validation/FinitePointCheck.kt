@@ -49,14 +49,7 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
         candidate: Candidate<Sample, V>,
         cancellation: ExecutionControl,
         assumptions: Assumptions = Assumptions.None,
-        onWork: (Long) -> Unit = {},
-    ): Verification<Sample, V> = check(candidate, cancellation, assumptions, null, onWork)
-
-    fun <V> check(
-        candidate: Candidate<Sample, V>,
-        cancellation: ExecutionControl,
-        assumptions: Assumptions,
-        onPropagationWork: ((() -> Long) -> Unit)?,
+        onPropagationWork: ((() -> Long) -> Unit)? = null,
         onWork: (Long) -> Unit = {},
     ): Verification<Sample, V> {
         val sample = candidate.assignment

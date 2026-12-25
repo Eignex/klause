@@ -13130,13 +13130,9 @@ public final class com/eignex/klause/solver/plan/ComponentPlan {
 }
 
 public final class com/eignex/klause/solver/plan/ComponentPlanKt {
-	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;Z)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;ZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 }
 
@@ -13330,14 +13326,10 @@ public final class com/eignex/klause/solver/plan/PreparedSourcePlan {
 public final class com/eignex/klause/solver/plan/PreparedSourcePlanKt {
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/NonlinearIntegerProblem;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/PolynomialRealProblem;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZ)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZ)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 }

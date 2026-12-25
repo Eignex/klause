@@ -36,13 +36,10 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal fun verifyRealCoordinates(model: Problem, sample: Sample): Verification<Sample, Unit> =
-    verifyRealCoordinates(model, sample, ExecutionControl.Never)
-
 internal fun verifyRealCoordinates(
     model: Problem,
     sample: Sample,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): Verification<Sample, Unit> {
     if (cancellation.stoppedAfter()) return Verification.Indeterminate("source coordinate check cancelled")
     if (model.factors.any { it is AllDifferent } &&

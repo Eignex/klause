@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
@@ -225,19 +224,7 @@ internal object LpExplanation {
         relaxation: LpRelaxation,
         ray: LongArray,
         session: PropagationSession,
-    ): IntArray? = infeasibilityClause(relaxation, ray, session, null)
-
-    fun infeasibilityClause(
-        relaxation: LpRelaxation,
-        refutation: LpComponentRefutation,
-        session: PropagationSession,
-    ): IntArray? = infeasibilityClause(relaxation, refutation.ray, session, refutation.columns)
-
-    private fun infeasibilityClause(
-        relaxation: LpRelaxation,
-        ray: LongArray,
-        session: PropagationSession,
-        componentColumns: IntArray?,
+        componentColumns: IntArray? = null,
     ): IntArray? {
         val model = relaxation.model
         if (ray.size != model.m) return null

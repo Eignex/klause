@@ -441,22 +441,7 @@ fun Problem.prepareExecutionPlan(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
     preferFinite: Boolean = false,
-): PreparedSourcePlan = prepareExecutionPlan(objective, maximize, preferFinite, ExecutionControl.Never)
-
-/** Capture per-invocation factor mechanisms before selecting source ownership and admission. */
-fun Problem.prepareExecutionPlan(
-    providers: FactorProjectionProviders,
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    preferFinite: Boolean = false,
-): PreparedSourcePlan = prepareExecutionPlan(providers, objective, maximize, preferFinite, ExecutionControl.Never)
-
-/** Prepare source ownership and completion without running a solver or inventing finite bounds. */
-fun Problem.prepareExecutionPlan(
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan = prepareExecutionPlan(this, objective, maximize, preferFinite, cancellation = cancellation)
 
 /** Capture per-invocation factor mechanisms before selecting source ownership and admission. */
@@ -465,7 +450,7 @@ fun Problem.prepareExecutionPlan(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
     preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan = prepareExecutionPlan(
     this,
     objective,

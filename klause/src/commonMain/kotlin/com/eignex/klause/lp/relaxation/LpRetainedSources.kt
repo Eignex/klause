@@ -604,13 +604,7 @@ internal class LpRetainedSources(
     fun relaxation(
         state: LpExactState,
         domains: RelaxationDomains,
-        onWork: ((CutSourceWork) -> Unit)? = null,
-    ): LpRelaxation = relaxation(state, domains, includeSourceMap = true, onWork = onWork)
-
-    fun relaxation(
-        state: LpExactState,
-        domains: RelaxationDomains,
-        includeSourceMap: Boolean,
+        includeSourceMap: Boolean = true,
         onWork: ((CutSourceWork) -> Unit)? = null,
     ): LpRelaxation = measureCutSourceWork(onWork) { work ->
         require(state.model.n == columns.size)

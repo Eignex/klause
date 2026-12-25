@@ -456,7 +456,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!core.compact(before, remap, cutEdit, edit)) return base
         val state = requireNotNull(core.state)
         val model = requireNotNull(state.ownerWorkingModel())
-        val rebound = source?.relaxation(state, SessionDomains(session), engine::noteSourceWork) ?: base.withModel(
+        val domains = SessionDomains(session)
+        val rebound = source?.relaxation(state, domains, onWork = engine::noteSourceWork) ?: base.withModel(
             model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork), remap = remap,
         )
         val map = rebound.sourceMap?.withCpBounds(model, session, engine::noteSourceWork)
