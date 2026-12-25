@@ -230,7 +230,6 @@ internal fun leafRealFeasibility(
     objective: LinearObjective?,
     sample: Sample,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    componentSplit: Boolean = true,
     sink: LpStatsSink? = null,
     context: LpSolveContext = LpSolveContext.Production,
     pricing: LpPricingOptions = LpPricingOptions(),
@@ -246,7 +245,6 @@ internal fun leafRealFeasibility(
     val certified = solveAndCertify(
         relaxation.model,
         cancellation = cancellation,
-        componentSplit = componentSplit,
         observer = sink?.certificationObserver(LpRoute.STANDALONE),
         context = context,
         pricing = pricing,
@@ -259,7 +257,7 @@ internal fun leafRealFeasibility(
     )
     if (certified.verdict == LpVerdict.INFEASIBLE) {
         val retry = toleranceCheck.openLeafToleranceSolve(
-            { sample }, cancellation, context, pricing, componentSplit, sink,
+            { sample }, cancellation, context, pricing, sink,
         )
         retry?.use { return (it.advance() as LpSolveStep.Completed).value }
     }

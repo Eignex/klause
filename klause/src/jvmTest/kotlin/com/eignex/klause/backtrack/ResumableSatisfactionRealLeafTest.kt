@@ -63,7 +63,7 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
             }
         } else null
         val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMin, toleranceCheck = check,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false, componentSplit = false))
+            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false))
         val baseline = assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))
         var queries = 0
         val context = LpSolveContext(onQuery = { query ->

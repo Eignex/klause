@@ -1219,7 +1219,7 @@ internal class FiniteBnbAdapter(
             )
             val driver = BnbNodeLpDriver(scopedSolver, tuning)
             val leafSolver = if (problem.numRealVars > 0) {
-                LeafRealSolver(problem, objective, plan.componentSplit, sink.lp, solveContext, pricing)
+                LeafRealSolver(problem, objective, sink.lp, solveContext, pricing)
             } else null
             val adapter = FiniteBnbAdapter(
                 problem = problem,

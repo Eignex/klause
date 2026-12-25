@@ -42,7 +42,6 @@ internal val BACKTRACK_EDITS = ExecutionOptionEdits<BacktrackParams>(ExecutionOp
     ExecutionOption.inprocessingGrowth.sets { copy(inprocessingGrowth = it) }
     ExecutionOption.inprocessingCooldown.sets { copy(inprocessingCooldown = it) }
     ExecutionOption.inprocessingWarmupWork.sets { copy(inprocessingWarmupWork = it) }
-    ExecutionOption.lpComponentSplit.sets { copy(lpPlan = lpPlan.copy(componentSplit = it)) }
     ExecutionOption.lpBranching.sets { copy(lpPlan = lpPlan.copy(branching = it)) }
     ExecutionOption.lpRootCuts.sets { copy(lpPlan = lpPlan.copy(rootCutHarvest = it)) }
     ExecutionOption.pbLearning.sets { copy(pbLearning = it) }

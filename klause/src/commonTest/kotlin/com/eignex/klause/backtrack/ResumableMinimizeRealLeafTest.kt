@@ -114,7 +114,7 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(1.0),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false, componentSplit = false),
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false),
             toleranceCheck = { true })
         for (numerical in listOf(false, true)) {
             val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
@@ -294,7 +294,7 @@ class ResumableMinimizeRealLeafTest {
         val params = BacktrackParams(
             randomSeed = 0L,
             valueSelector = IndomainMin,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false, componentSplit = false),
+            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false),
         )
         val offered = ArrayList<Sample>()
         var terminal: MinimizeResult? = null
@@ -358,7 +358,7 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(10.0),
         ).bake()
         val run = ExecutionControl.after(60.seconds)
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false, componentSplit = false))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)), params)
@@ -376,7 +376,7 @@ class ResumableMinimizeRealLeafTest {
             IntDomain(0L, 9L), IntDomain(0L, 9L),
         ).bake()
         val run = ExecutionControl.after(60.seconds)
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, componentSplit = false))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(intCoefficients = longArrayOf(1L, 1L)), params)

@@ -2062,8 +2062,7 @@ internal class LpEngine(
         val relaxation = leafRelaxation(relaxer, session)
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val model = relaxation.model
-        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions, params.lpPlan.componentSplit)
-            .also { leafSolver = it }
+        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
         var refused = false
         val certified = await(solver.openSolve(
@@ -2096,7 +2095,7 @@ internal class LpEngine(
             LpVerdict.INFEASIBLE -> {
                 val tolerant = toleranceCheck.openLeafToleranceSolve(
                     { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
-                    pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                    pricingOptions, sink.lp,
                 )
                 if (tolerant != null) return@LpSolveCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
@@ -2120,7 +2119,7 @@ internal class LpEngine(
                 ) {
                     await(openLeafInteriorPoint(
                         interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
-                        params.cancellation, solveContext, pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                        params.cancellation, solveContext, pricingOptions, sink.lp,
                         onSetupWork = ::noteNodeOverhead,
                     ))
                 } else null
@@ -2140,8 +2139,7 @@ internal class LpEngine(
         val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@LpSolveCursor null
         val relaxation = leafRelaxation(relaxer, session) ?: return@LpSolveCursor null
         val model = relaxation.model
-        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions, params.lpPlan.componentSplit)
-            .also { leafSolver = it }
+        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val float = await(solver.openSolveFloat(
             model,
             params.cancellation,
