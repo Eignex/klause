@@ -24,24 +24,7 @@ import kotlin.test.assertTrue
 class SolveCoreCancellationTest {
     @Test
     fun `source publication cancellation should preserve its original exception without terminal claims`() {
-        val model = Problem.of(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = oneThirdModel(numBoolVars = 2)
         val objective = LinearObjective(boolWeights = longArrayOf(-2, -1), constant = 7)
         val context = RunContext(
             CliOptions(
@@ -74,3 +57,14 @@ class SolveCoreCancellationTest {
         assertNull(output.verdictContext)
     }
 }
+
+// A model of `numBoolVars` free Booleans and one free real that its only row fixes at one third.
+internal fun oneThirdModel(numBoolVars: Int): Problem = Problem.of(
+    numBoolVars,
+    0,
+    emptyArray(),
+    arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0)),
+    numRealVars = 1,
+    realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+    realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+)

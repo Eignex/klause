@@ -49,10 +49,8 @@ class CliModeMpsTest {
             "-e", "cp", "-p", "1",
         )
 
-        assertTrue("s OPTIMUM FOUND" in out.lines(), out)
-        assertTrue("o 0.3333333333333333" in out.lines(), out)
-        assertTrue("v X=0.3333333333333333" in out.lines(), out)
-        assertTrue("c optimizationStatus=attained-optimum" in out.lines(), out)
+        assertPrints(out, "s OPTIMUM FOUND", "o 0.3333333333333333", "v X=0.3333333333333333")
+        assertPrints(out, "c optimizationStatus=attained-optimum")
     }
 
     @Test

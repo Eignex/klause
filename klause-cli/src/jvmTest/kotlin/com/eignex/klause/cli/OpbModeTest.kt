@@ -44,8 +44,7 @@ class OpbModeTest {
                 ),
             )
         }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 4" in out.lines().map { it.trim() }, "expected optimum cost 4: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 4")
     }
 
     @Test
@@ -71,8 +70,7 @@ class OpbModeTest {
     @Test
     fun `a hard-only wbo instance with positive top should prove optimum zero`() {
         val out = captureStdout { main(arrayOf("-e", "bt", opb("soft: 1 ;\n+1 x1 >= 1 ;\n"))) }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 0" in out.lines().map { it.trim() }, "expected optimum cost 0: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 0")
     }
 
     @Test
@@ -84,8 +82,7 @@ class OpbModeTest {
 
         val out = captureStdout { main(arrayOf(opb(source))) }
 
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 9223372036854775808" in out.lines().map { it.trim() }, "expected exact optimum: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 9223372036854775808")
     }
 
     @Test
@@ -98,7 +95,6 @@ class OpbModeTest {
 
         val out = captureStdout { main(arrayOf("-e", "bt", opb(source))) }
 
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 9223372036854775808" in out.lines().map { it.trim() }, "expected exact optimum: $out")
+        assertPrints(out, "s OPTIMUM FOUND", "o 9223372036854775808")
     }
 }

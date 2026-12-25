@@ -47,9 +47,7 @@ class KlauseCommandTest {
     fun `formats subcommand lists all formats including lp and nl`() {
         val out = acceptedCli("formats")
 
-        for (format in listOf("minizinc", "xcsp3", "smtlib", "dimacs", "opb", "wcnf", "mps", "lp", "nl")) {
-            assertTrue(format in out, "missing $format:\n$out")
-        }
+        assertMentions(out, "minizinc", "xcsp3", "smtlib", "dimacs", "opb", "wcnf", "mps", "lp", "nl")
     }
 
     @Test
@@ -157,7 +155,8 @@ class KlauseCommandTest {
     fun `solve help prints defaults for normal options`() {
         val out = acceptedCli("solve", "--help")
 
-        for (expected in listOf(
+        assertMentions(
+            out,
             "default: auto-detect",
             "default: auto",
             "default: 1; unlimited with -a",
@@ -166,9 +165,7 @@ class KlauseCommandTest {
             "default: 1",
             "default: off",
             "default: format-defined",
-        )) {
-            assertTrue(expected in out, "missing `$expected` in:\n$out")
-        }
+        )
     }
 
     @Test
