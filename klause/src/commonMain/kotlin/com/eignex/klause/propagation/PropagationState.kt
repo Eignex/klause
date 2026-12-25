@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.global.AffineMatchingScratch
 import com.eignex.klause.factor.global.internals.HallReasonScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
@@ -105,7 +106,8 @@ class PropagationState private constructor(
             }
         }
         compactRootBools = compact
-        val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
+        val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0 &&
+            projection.basePbCatalog == null
         factorQueue = prepared?.factorQueue ?: PropagationQueue.create(projection, usesNativeSat, compactQueue)
         keepsBoolPinOrder = !compactQueue
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
@@ -188,7 +190,7 @@ class PropagationState private constructor(
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
     private fun enqueue(queue: PropagationQueue, fid: Int) {
-        if (nativeBaseClauseAt(fid)) return
+        if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
         if (retiredLearnedFactor(fid)) {
             work++
             return
@@ -809,11 +811,18 @@ class PropagationState private constructor(
     internal var nativeBaseClauses: NativeSatState? = null
         private set
 
+    // Counter-based trailed-slack store for base long-word PB rows; null when the model has none.
+    internal val basePbRows: BasePbRows? =
+        if (nativeEngine == null && keepsBoolPinOrder) projection.basePbCatalog?.let { BasePbRows(this, it) } else null
+
     // Counter-based trailed-slack store for general-lane learned compact PB rows; null until one is admitted.
     internal var generalPbRows: GeneralPbRows? = null
 
     internal fun nativeBaseClauseAt(fid: Int): Boolean = nativeBaseClauses != null &&
         fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPresolveClausePropagator
+
+    internal fun basePbManagedAt(fid: Int): Boolean = basePbRows != null &&
+        fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPseudoBooleanPropagator
 
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
@@ -1113,6 +1122,7 @@ class PropagationState private constructor(
 
     internal val rootFixpointPending: Boolean
         get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
+            basePbRows?.hasWork == true ||
             generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
 
     private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
@@ -1131,6 +1141,15 @@ class PropagationState private constructor(
             if (native != null && mixedRootWakesPending) {
                 val conflict = advanceMixedRootWakes(native, cancellation)
                 if (conflict != null || mixedRootWakesPending) return conflict
+            }
+            val basePb = basePbRows
+            if (basePb != null && basePb.hasWork && !runCancelled) {
+                val conflict = basePb.propagate(
+                    cancellation, 0, cancelIsPause = true, maxSteps = PROPAGATION_PREPARATION_BATCH_SIZE,
+                )
+                if (conflict != null) return conflict
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+                if (basePb.hasWork) return null
             }
             val pbRows = generalPbRows
             if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
@@ -1242,11 +1261,18 @@ class PropagationState private constructor(
         skipExpensiveBake: Boolean,
     ): IntArray? {
         val native = nativeBaseClauses
+        val basePb = basePbRows
         val pbRows = generalPbRows
         val parities = attachedParities
         do {
             if (native != null && native.bcpHead < boolPinOrder.size && !runCancelled) {
                 val conflict = native.propagate(false, cancellation)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
+            if (basePb != null && basePb.hasWork && !runCancelled) {
+                val conflict = basePb.propagate(cancellation, floor)
                 if (conflict != null) return conflict
                 if (runCancelled) return null
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
@@ -1266,6 +1292,7 @@ class PropagationState private constructor(
                 if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
         } while ((native != null && native.bcpHead < boolPinOrder.size) ||
+            (basePb != null && basePb.hasWork) ||
             (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size)) ||
             (parities != null && (factorQueue.pending || dirtyBools.isNotEmpty())))
         return null
