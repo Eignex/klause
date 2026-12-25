@@ -309,7 +309,7 @@ internal object SolverInvocation {
         }
     }
 
-    private val sourcePolicyFlags = setOf(
+    internal val sourcePolicyFlags = setOf(
         "source-tolerance-envelope",
         "source-absolute-tolerance",
         "source-relative-tolerance",

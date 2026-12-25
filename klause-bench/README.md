@@ -30,7 +30,8 @@ source feasibility tolerance flags.
 `param.source-absolute-optimality-tolerance`, `param.source-relative-optimality-tolerance`,
 `param.source-infinite-bound`, `param.source-small-coefficient` and
 `param.source-large-coefficient` forward the matching CLI source policy flags.
-`param.unbounded-int-lo` and `param.unbounded-int-hi` forward the CLI bounds for undeclared integers;
+`param.unbounded-int-lo` and `param.unbounded-int-hi` forward the CLI bounds for undeclared integers,
+and `param.unbounded-real-lo` and `param.unbounded-real-hi` those for undeclared reals;
 `open` leaves a side without a bound.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
 envelope control; its bounds carry their own `nativeObjectiveBoundScope`.
@@ -430,7 +431,10 @@ family credits must not be summed as independent benefit.
 Inside `bench.request.parameters`, a CLI setting is `param.NAME`. A lab `configs`
 override targets an adapter parameter with its own `param.` prefix, so overriding
 that setting uses `param.param.NAME`. Retain the actual CLI command as the consumed
-configuration; a problem-level case identity can be shared by several arms.
+configuration; a problem-level case identity can be shared by several arms. Planning
+accepts a `NAME` that is a solver option (`klause params` lists them), one of the source
+policy flags named above or a `multiplier-` setting of the root multiplier suite, and
+checks the value of a solver option.
 
 Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
 configuration to compare tiers on the same installed distribution. The adapter
