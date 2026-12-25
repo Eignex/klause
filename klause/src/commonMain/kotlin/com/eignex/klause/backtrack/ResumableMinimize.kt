@@ -118,6 +118,9 @@ internal sealed interface StepEvent {
 // Every integer of at most this magnitude converts to a double exactly.
 private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(MAX_EXACT_INTEGER)
 
+// How far the root work of a run has come. LayoutPending and RoundingPending wait for a later slice.
+private enum class RootStage { Unopened, LayoutPending, RoundingPending, Complete }
+
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.
 // runUntilEvent advances to the next incumbent, terminal verdict or, in pausable mode, slice-boundary pause, and
@@ -155,8 +158,7 @@ internal class ResumableMinimize(
     }
     private val hasPreparation = preparationBudget != null
     override val canReseed: Boolean
-        get() = !preparationPending && clausePrimal?.isDone != false && !rootRoundingPending && !rootLayoutPending &&
-            !realLeaf.pending &&
+        get() = !preparationPending && clausePrimal?.isDone != false && !rootPaused && !realLeaf.pending &&
             (!::run.isInitialized || !(run.learnedPropagationPending || traversal.restartImports.pending))
     override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
     private var initialCandidate = initialCandidate
@@ -326,7 +328,6 @@ internal class ResumableMinimize(
         problem.numRealVars > 0 && params.componentFactory == null
     private lateinit var lpEngine: LpEngine
     private val rootLpDutyCycle = RootLpDutyCycle()
-    private var rootLayoutPending = false
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
@@ -355,8 +356,12 @@ internal class ResumableMinimize(
     private var rootIndeterminate = false
     private var currentAssumptions = params.assumptions
     private val assumptionBinder = RepairAssumptionBinder()
-    private var firstRun = true
-    private var rootRoundingPending = false
+    private var rootStage = RootStage.Unopened
+
+    // Whether a later slice resumes root work this run has begun.
+    private val rootPaused: Boolean
+        get() = rootStage == RootStage.LayoutPending || rootStage == RootStage.RoundingPending
+
     private var rootRoundingAttempted = false
     private var restartRootTargetsPending = false
     private var treeBudgetExhausted = false
@@ -605,7 +610,8 @@ internal class ResumableMinimize(
         slice.inheritPreparation(preparation)
     }
 
-    override val preparationPending: Boolean get() = !closed && (installation != null || rootLayoutPending)
+    override val preparationPending: Boolean
+        get() = !closed && (installation != null || rootStage == RootStage.LayoutPending)
 
     internal val repairInstalled: Boolean get() = installation == null
 
@@ -939,11 +945,9 @@ internal class ResumableMinimize(
         if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
         inprocessing?.reset()
         learnedStoreSchedule.reset()
-        firstRun = true
+        rootStage = RootStage.Unopened
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
-        rootRoundingPending = false
-        rootLayoutPending = false
         restartRootTargetsPending = false
         lpEngine.discardRootLayoutPreparation()
         lpEngine.resetRootBoundSearch()
@@ -972,53 +976,8 @@ internal class ResumableMinimize(
             if (realLeaf.pending || run.learnedPropagationPending || traversal.restartImports.pending) {
                 return traversalEvent()
             }
-            if (!clausePrimalStarted) {
-                clausePrimalStarted = true
-                if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
-                    val remaining = runDeadline()?.let {
-                        (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
-                    } ?: params.solveBudgetMillis
-                    val activeBudget = remaining?.let {
-                        minOf(it / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L)
-                    } ?: CLAUSE_PRIMAL_ACTIVE_MILLIS
-                    clausePrimal = MonotoneClausePrimal.create(
-                        solver, objective, params, runEndToken(), activeBudget,
-                    )?.also { resources.own(it) }
-                    if (clausePrimal != null) sink.search.clausalPrimalStarts++
-                }
-            }
-            clausePrimal?.let { primal ->
-                val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
-                    (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-                } ?: Long.MAX_VALUE
-                val proposal = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
-                sink.search.clausalPrimalTrials = primal.trials
-                sink.search.clausalPrimalModels = primal.models
-                sink.search.clausalPrimalProposals = primal.proposals
-                sink.search.clausalPrimalRejected = primal.rejected
-                sink.search.clausalPrimalInfeasible = primal.infeasible
-                sink.search.clausalPrimalIncomplete = primal.incomplete
-                if (proposal != null && guideBy(proposal)) sink.search.clausalPrimalAccepted++
-                if (!primal.isDone && pausable && sliceCancelled()) return StepEvent.Paused
-                if (primal.isDone) primal.close()
-            }
-            if (firstRun) {
-                val initial = firstRunWork()
-                if (!rootLayoutPending) firstRun = false
-                initial?.let {
-                    return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
-                }
-                if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
-                if (rootLayoutPending) return StepEvent.Paused
-            } else if (rootRoundingPending && !rootRoundingAttempted) {
-                slice.untilWorkExpires { rootPrimalWork(rootLpBudget()) }?.let {
-                    return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
-                }
-            }
-            if (rootRoundingPending) {
-                slice.charge()
-                if (lpEngine.rootRoundingQueryPaused || sliceExpired()) return StepEvent.Paused
-            }
+            advanceClausePrimal()?.let { return it }
+            advanceRoot()?.let { return it }
             unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
             if (treeBudgetExhausted) return terminal(terminalBudget())
             return traversalEvent()
@@ -1026,6 +985,68 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         }
+    }
+
+    // Steps the clause primal beside the root work and the traversal until it is done. Returns Paused when the slice
+    // ends inside it, else null.
+    private fun advanceClausePrimal(): StepEvent? {
+        if (!clausePrimalStarted) {
+            clausePrimalStarted = true
+            if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
+                val remaining = runDeadline()?.let {
+                    (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
+                } ?: params.solveBudgetMillis
+                val activeBudget = remaining?.let {
+                    minOf(it / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L)
+                } ?: CLAUSE_PRIMAL_ACTIVE_MILLIS
+                clausePrimal = MonotoneClausePrimal.create(
+                    solver, objective, params, runEndToken(), activeBudget,
+                )?.also { resources.own(it) }
+                if (clausePrimal != null) sink.search.clausalPrimalStarts++
+            }
+        }
+        clausePrimal?.let { primal ->
+            val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+                (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+            } ?: Long.MAX_VALUE
+            val proposal = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
+            sink.search.clausalPrimalTrials = primal.trials
+            sink.search.clausalPrimalModels = primal.models
+            sink.search.clausalPrimalProposals = primal.proposals
+            sink.search.clausalPrimalRejected = primal.rejected
+            sink.search.clausalPrimalInfeasible = primal.infeasible
+            sink.search.clausalPrimalIncomplete = primal.incomplete
+            if (proposal != null && guideBy(proposal)) sink.search.clausalPrimalAccepted++
+            if (!primal.isDone && pausable && sliceCancelled()) return StepEvent.Paused
+            if (primal.isDone) primal.close()
+        }
+        return null
+    }
+
+    // Runs what is left of the root work. Returns the event that ends this step, or null when the traversal may go on.
+    private fun advanceRoot(): StepEvent? {
+        when (rootStage) {
+            RootStage.Unopened, RootStage.LayoutPending -> {
+                val initial = firstRunWork()
+                if (rootStage == RootStage.Unopened) rootStage = RootStage.Complete
+                initial?.let {
+                    return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
+                }
+                if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
+                if (rootStage == RootStage.LayoutPending) return StepEvent.Paused
+            }
+            RootStage.RoundingPending -> if (!rootRoundingAttempted) {
+                slice.untilWorkExpires { rootPrimalWork(rootLpBudget()) }?.let {
+                    return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
+                }
+            }
+            RootStage.Complete -> Unit
+        }
+        if (rootStage == RootStage.RoundingPending) {
+            slice.charge()
+            if (lpEngine.rootRoundingQueryPaused || sliceExpired()) return StepEvent.Paused
+        }
+        return null
     }
 
     private fun traversalEvent(): StepEvent {
@@ -1333,7 +1354,7 @@ internal class ResumableMinimize(
     // on the first engine step so the live cancellation gates the LP solves; rootLpBudget bounds the root LP by counted
     // work. Interrupted rounding retains its basis for later slices.
     private fun firstRunWork(): MinimizeResult.WithSample? {
-        if (!hasPreparation && !rootLayoutPending) sink.start()
+        if (!hasPreparation && rootStage != RootStage.LayoutPending) sink.start()
         return slice.untilWorkExpires { firstRunWorkBody() }
     }
 
@@ -1383,12 +1404,18 @@ internal class ResumableMinimize(
         return if (token()) decline("CANCELLED") else leaf
     }
 
+    private fun prepareRootLayout(pause: ExecutionControl) {
+        if (!lpEngine.prepareRootLayout(runEndToken(), pause)) rootStage = RootStage.LayoutPending
+    }
+
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
-        rootLayoutPending = false
+        // Reads Unopened while the work runs: the LP allowances test preparationPending, which holds only for a layout
+        // that waits for a later slice.
+        rootStage = RootStage.Unopened
         if (scopedSearch) {
             // The traversal's node LP reads the rebound trail. The source-root primal owners have
             // their own assumptions and allowance, so a private scope has no use for those owners.
-            rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(), runToken(includeSlice = true))
+            prepareRootLayout(runToken(includeSlice = true))
             return null
         }
         if (initialCandidate == null && pausable && !rebindable && externalShared &&
@@ -1405,9 +1432,8 @@ internal class ResumableMinimize(
             return it
         }
         if (unboundedLeaf != null || pureContinuousLeaf) return null
-        rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(),
-            if (pausable) params.cancellation else ExecutionControl.Never)
-        if (rootLayoutPending) return null
+        prepareRootLayout(if (pausable) params.cancellation else ExecutionControl.Never)
+        if (rootStage == RootStage.LayoutPending) return null
         val rootToken = rootLpBudget()
         val admissionStarted = if (lpEngine.lpRelaxer != null || lpEngine.retainedRootEnabled) {
             TimeSource.Monotonic.markNow()
@@ -1449,7 +1475,7 @@ internal class ResumableMinimize(
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
         rootPrimalWork(rootToken)?.let { return it }
-        if (rootRoundingPending) return null
+        if (rootStage == RootStage.RoundingPending) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
             val seed = lpEngine.lbTreeSearch(objective, rootToken, currentAssumptions, params.toleranceCheck,
@@ -1484,7 +1510,7 @@ internal class ResumableMinimize(
     private fun rootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {
         rootRoundingAttempted = true
         if (!lpEngine.params.lpPlan.probe || lpEngine.lpRelaxer == null) {
-            rootRoundingPending = false
+            rootStage = RootStage.Complete
             lpEngine.rootRoundingWarmStart = null
             return null
         }
@@ -1509,8 +1535,8 @@ internal class ResumableMinimize(
         val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
         lpEngine.continuedRootLowerBound?.let(::publishRootLpBound)
         if (handoffRootBound(afterQuery = true)) return installed
-        rootRoundingPending = rounded == null && canResumeRootRounding()
-        if (rootRoundingPending) return null
+        rootStage = if (rounded == null && canResumeRootRounding()) RootStage.RoundingPending else RootStage.Complete
+        if (rootStage == RootStage.RoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
         if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept)
         return installed
@@ -1532,7 +1558,7 @@ internal class ResumableMinimize(
             return false
         }
         // A checked global bound survives retirement of its unfinished numerical cursor.
-        rootRoundingPending = false
+        rootStage = RootStage.Complete
         lpEngine.handoffRootBoundSearch()
         sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "BOUND_SEARCH_HANDOFF", 0L)
         return true
@@ -1601,7 +1627,7 @@ internal class ResumableMinimize(
             }
             return false
         }
-        rootRoundingPending = false
+        rootStage = RootStage.Complete
         lpEngine.rootRoundingInterrupted = false
         lpEngine.rootRoundingWarmStart = null
         sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "SEARCH_HANDOFF", 0L)
@@ -1964,7 +1990,7 @@ internal class ResumableMinimize(
                         PooledGuidanceObservation(PooledGuidanceKind.IMPORT, replay, "resume",
                             it.version, it.objective, local?.objective?.display,
                             local?.objective?.exact?.guidanceText(),
-                            observedExternalCutoff, rootRoundingPending || rootLayoutPending)
+                            observedExternalCutoff, rootPaused)
                     }
                 }
             }
