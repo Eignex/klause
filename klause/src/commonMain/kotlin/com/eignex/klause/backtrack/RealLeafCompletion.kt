@@ -1,0 +1,283 @@
+package com.eignex.klause.backtrack
+
+import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.LeafRealSolver
+import com.eignex.klause.lp.relaxation.provesUnbounded
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.SearchInvocationResources
+import com.eignex.klause.solver.validation.RealCompletionOptimization
+import com.eignex.klause.solver.validation.RealOptimizationResult
+import com.eignex.klause.solver.validation.RealOptimizationStep
+import com.eignex.klause.solver.validation.RealOptimizationStop
+import com.eignex.klause.solver.validation.exactRealCosts
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.theory.AbsRealCompletion
+import com.eignex.klause.theory.requiresRealCompletionSearch
+import com.eignex.klause.theory.statesRealChoices
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+
+// Completes the real coordinates of a discrete leaf: the leaf LP first, then the exact searches for a leaf the LP
+// leaves undecided. In a pausable run both stop at a slice boundary, and the traversal returns to the same leaf until
+// finishLeaf or abandon. Solvers and paused work belong to the run's resources.
+internal class RealLeafCompletion(
+    private val problem: BakedProblem,
+    private val objective: LinearObjective,
+    private val params: BacktrackParams,
+    private val context: LpSolveContext,
+    private val sink: LpStatsSink,
+    private val resources: SearchInvocationResources,
+    private val slice: SliceBudget,
+    private val pausable: Boolean,
+    private val sliceExpired: () -> Boolean,
+    private val runEndToken: () -> ExecutionControl,
+    // Read at each use: it is absent while an exact objective bound is supplied.
+    private val toleranceCheck: () -> ((Sample) -> Boolean)?,
+) {
+    // Work of the exact searches, which the run charges as LP work. The leaf LP reports its own through the sink.
+    var work = 0L
+        private set
+
+    // The last lack of resources that ended an optimization short of a decision.
+    var resourceStop: TerminationReason? = null
+        private set
+
+    private var solver: LeafRealSolver? = null
+    private var pendingSolve: LpSolveCursor<LeafRealResult>? = null
+    private var pendingResult: LeafRealResult? = null
+
+    // A leaf whose objective reads no real coordinate is completed the way a satisfaction leaf is: an exact search
+    // completes a leaf with a disjunction the relaxation leaves undecided. Any completion of such a leaf attains its
+    // objective.
+    private val integralObjective = objective.realCoefficientValues.all { it == 0.0 }
+    private val leafSearch =
+        if (integralObjective && problem.requiresRealCompletionSearch()) AbsRealCompletion(problem) else null
+
+    // The leaf after its searches, cached with the pending leaf so a leaf re-entered after a pause is not searched
+    // again.
+    private var searchedResult: LeafRealResult? = null
+
+    // A leaf whose objective reads a real coordinate and that the leaf LP leaves undecided is minimized exactly over
+    // the choices of its real relations (absolute values, finite memberships, choice products, disjunctions,
+    // disequalities and strict rows). The optimization runs in rounds charged as leaf search work, and a paused one
+    // resumes with the pending leaf.
+    private val realCosts =
+        if (integralObjective) null else exactRealCosts(objective.realCoefficientValues, problem.numRealVars)
+    private val choiceSearch =
+        if (realCosts != null && problem.statesRealChoices()) AbsRealCompletion(problem) else null
+    private var pendingOptimization: RealCompletionOptimization? = null
+    private var stoppedLeaf: LeafRealResult? = null
+
+    // Under a tolerance a leaf keeps what its float LP decides: the exact searches run only where acceptance reads the
+    // source exactly.
+    private val exactLeafSearch: Boolean get() =
+        !context.numericalDeductions && !toleranceCheck().permitsToleranceOptimum()
+
+    init {
+        resources.own(AutoCloseable { clearOptimization() })
+    }
+
+    // Whether a leaf's completion is under way and the traversal must return to it before anything else.
+    val pending: Boolean
+        get() = pendingSolve != null || pendingResult != null || pendingOptimization != null
+
+    // Whether a leaf's real optimization paused at a slice boundary and resumes with its leaf.
+    val optimizationPending: Boolean get() = pendingOptimization != null
+
+    // The leaf LP alone, run to its end.
+    fun complete(sample: Sample, cancellation: ExecutionControl, workLimit: Long = 0L): LeafRealResult =
+        checked(sample, leafSolver().solve(sample, cancellation, toleranceCheck(), workLimit))
+
+    // The leaf after its searches, or null when it paused at a slice boundary.
+    fun search(sample: Sample): LeafRealResult? {
+        val real = if (pausable) advance(sample) ?: return null else complete(sample, runEndToken())
+        return searched(sample, real)
+    }
+
+    // Whether result is the leaf an optimization gave up on for lack of resources.
+    fun stoppedAt(result: LeafRealResult): Boolean = result === stoppedLeaf
+
+    // The traversal is done with the leaf. Its last solve has completed.
+    fun finishLeaf() {
+        pendingResult = null
+        stoppedLeaf = null
+        clearOptimization()
+    }
+
+    // Drops a leaf the traversal does not return to.
+    fun abandon() {
+        val pending = pendingSolve
+        pendingSolve = null
+        pendingResult = null
+        clearOptimization()
+        pending?.close()
+    }
+
+    fun forgetStops() {
+        resourceStop = null
+        stoppedLeaf = null
+    }
+
+    fun releaseSolvers() {
+        solver?.releaseSolvers()
+    }
+
+    private fun leafSolver(): LeafRealSolver = solver ?: LeafRealSolver(
+        problem, objective, params.lpPlan.componentSplit, sink, context,
+        LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L),
+    ).also {
+        resources.own(it)
+        resources.own(AutoCloseable {
+            val pending = pendingSolve
+            pendingSolve = null
+            pendingResult = null
+            pending?.close()
+        })
+        solver = it
+    }
+
+    private fun advance(sample: Sample): LeafRealResult? {
+        pendingResult?.let { return it }
+        val cursor = pendingSolve ?: leafSolver().openSolve(sample, runEndToken(), toleranceCheck())
+            .also { pendingSolve = it }
+        val allowance = slice.remainingLpWork()
+        if (allowance == 0L) return null
+        return when (val step = cursor.advance(allowance ?: 0L, { !slice.workBounded && sliceExpired() })) {
+            LpSolveStep.Paused -> null
+            is LpSolveStep.Completed -> {
+                pendingSolve = null
+                cursor.close()
+                checked(sample, step.value).also { pendingResult = it }
+            }
+        }
+    }
+
+    private fun clearOptimization() {
+        val pending = pendingOptimization
+        pendingOptimization = null
+        pending?.close()
+    }
+
+    // The leaf after its searches, or null when its optimization paused at a slice boundary.
+    private fun searched(sample: Sample, real: LeafRealResult): LeafRealResult? {
+        if (real === searchedResult) return real
+        val costs = realCosts ?: return integralLeaf(sample, real)
+        when (real.verdict) {
+            LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED, LpVerdict.INFEASIBLE ->
+                return real
+            else -> Unit
+        }
+        val optimization = pendingOptimization
+            ?: choiceSearch?.takeIf { exactLeafSearch }?.optimize(sample, costs, context)
+                ?.also { pendingOptimization = it }
+            ?: return real
+        val stop = runEndToken()
+        val before = optimization.work
+        val step = if (pausable) {
+            val allowance = slice.remainingLpWork()
+            if (allowance == 0L) return null
+            optimization.advance(stop, allowance ?: 0L) { !slice.workBounded && sliceExpired() }
+        } else optimization.advance(stop)
+        work += optimization.work - before
+        val result = (step as? RealOptimizationStep.Completed)?.result ?: return null
+        clearOptimization()
+        val searched = optimizedLeaf(sample, real, result)
+        if (!stop()) {
+            val stopReason = when ((result as? RealOptimizationResult.Undecided)?.stop) {
+                RealOptimizationStop.WORK, RealOptimizationStop.PIVOTS -> TerminationReason.BudgetExhausted
+                RealOptimizationStop.ALLOCATION, RealOptimizationStop.DIMENSION, RealOptimizationStop.SCALAR ->
+                    TerminationReason.RepresentationDeclined
+                RealOptimizationStop.TIME -> TerminationReason.Timeout
+                RealOptimizationStop.CANCELLED, null -> null
+            }
+            if (stopReason != null) {
+                resourceStop = stopReason
+                stoppedLeaf = searched
+            }
+            cacheSearched(searched)
+        }
+        return searched
+    }
+
+    // The leaf an optimization decided, with each point checked exactly against the source.
+    private fun optimizedLeaf(sample: Sample, real: LeafRealResult, result: RealOptimizationResult): LeafRealResult {
+        fun completed(reals: List<BigFraction>) =
+            sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
+
+        fun accepted(point: Sample) = verifyRealCoordinates(problem, point) is Verification.Accepted
+
+        // A point without an optimality proof completes the leaf without deciding it.
+        fun incomplete(point: Sample, infimum: BigFraction? = null) =
+            LeafRealResult(LpVerdict.FEASIBLE, point.reals, point.exactReals, unattainedInfimum = infimum)
+
+        return when (result) {
+            RealOptimizationResult.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
+            is RealOptimizationResult.Optimum -> completed(result.reals).takeIf(::accepted)?.let { point ->
+                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
+            } ?: real
+            is RealOptimizationResult.Unbounded -> {
+                val point = completed(result.reals)
+                when {
+                    !accepted(point) -> real
+                    problem.provesUnbounded(objective, point, result.direction) ->
+                        LeafRealResult(LpVerdict.UNBOUNDED, point.reals, result.reals, result.direction)
+                    else -> incomplete(point)
+                }
+            }
+            is RealOptimizationResult.Undecided -> result.incumbent?.let(::completed)?.takeIf(::accepted)
+                ?.let { incomplete(it, result.infimum) } ?: real
+        }
+    }
+
+    private fun integralLeaf(sample: Sample, real: LeafRealResult): LeafRealResult {
+        if (real.verdict != LpVerdict.INDETERMINATE && real.verdict != LpVerdict.CERTIFIED_BOUND) return real
+        val search = leafSearch?.takeIf { exactLeafSearch } ?: return real
+        val stop = runEndToken()
+        val completed = search.complete(sample, stop, null, context)
+        work += completed.work
+        val searched = when (val result = completed.result) {
+            AbsRealCompletion.Result.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
+            AbsRealCompletion.Result.Undecided -> real
+            is AbsRealCompletion.Result.Witness -> {
+                val reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
+                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, reals, result.reals).takeIf {
+                    verifyRealCoordinates(problem, sample.copy(reals = reals, exactReals = result.reals)) is
+                        Verification.Accepted
+                } ?: real
+            }
+        }
+        if (!stop()) cacheSearched(searched)
+        return searched
+    }
+
+    private fun cacheSearched(result: LeafRealResult) {
+        searchedResult = result
+        pendingResult = result
+    }
+
+    private fun checked(sample: Sample, result: LeafRealResult): LeafRealResult {
+        if (problem.factorProjections?.requiresRealSourceCheck != true || result.verdict !in setOf(
+                LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED,
+            )
+        )
+            return result
+        val completed = sample.copy(reals = result.reals, exactReals = result.exactReals)
+        val tolerated = result.toleranceCompletion &&
+            toleranceCheck()?.invoke(completed) == true
+        return if (tolerated || verifyRealCoordinates(problem, completed) is Verification.Accepted)
+            result
+        else
+            LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
+    }
+}
