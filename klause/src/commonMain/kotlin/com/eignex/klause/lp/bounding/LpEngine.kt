@@ -1338,14 +1338,12 @@ internal class LpEngine(
         admitted
     }
 
-    private val automaticComponentReuse: Boolean
-        get() = params.lpPlan.componentReuse && componentReuseFunded
     internal val automaticRootPumpComponents: Boolean
-        get() = automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+        get() = componentReuseFunded && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             problem.numRealVars == 0 && problem.numBoolVars == 0
 
     private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
-        if (automaticComponentReuse && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
+        if (componentReuseFunded && !params.lpPlan.componentOwnership && !params.lpPlan.realResidual &&
             cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
         ) propagator.componentOwnerIdentity else null
 
@@ -1431,7 +1429,7 @@ internal class LpEngine(
     }
 
     private fun fundsComponentOffers(session: PropagationSession): Boolean =
-        session.decisionLevel > 0 && automaticComponentReuse &&
+        session.decisionLevel > 0 && componentReuseFunded &&
             !params.lpPlan.componentOwnership && !params.lpPlan.realResidual
 
     internal fun queryAdmissionFor(session: PropagationSession, strictSourceCheck: Boolean): ((Boolean) -> Boolean)? {
@@ -1479,7 +1477,7 @@ internal class LpEngine(
         val overdrawn = !nodeQueryFunding.available
         val hasBasis = outcome.basis != null
         initialComponentOwner = propagator.componentOwnerIdentity.takeIf {
-            depth == 0 && automaticComponentReuse && numericalDeductions && !params.lpPlan.componentOwnership &&
+            depth == 0 && componentReuseFunded && numericalDeductions && !params.lpPlan.componentOwnership &&
                 !params.lpPlan.realResidual && !outcome.prune && (!hasBasis || overdrawn)
         }
         initialRootOverdrawn = initialComponentOwner != null && overdrawn
@@ -1560,7 +1558,7 @@ internal class LpEngine(
         return startup?.let { minOf(it, scoped) } ?: scoped
     }
 
-    internal fun nodePreparationWorkBudget(): Long = if (automaticComponentReuse && !params.lpPlan.componentOwnership) {
+    internal fun nodePreparationWorkBudget(): Long = if (componentReuseFunded && !params.lpPlan.componentOwnership) {
         val grant = componentReusePreparationWork(lpEffortGovernor.remainingWork())
         scopedNodeAllowance()?.let { minOf(it.coerceAtLeast(1L), grant) } ?: grant
     } else ordinaryNodePreparationWorkBudget()
@@ -1705,7 +1703,7 @@ internal class LpEngine(
         requestedPlan.componentOwnership || rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
 
     private val separateNodePreparation: Boolean get() =
-        (requestedPlan.componentReuse && componentReuseFunded) || ordinarySeparateNodePreparation
+        componentReuseFunded || ordinarySeparateNodePreparation
 
     internal val measuresRootQueries: Boolean get() =
         rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK ||
@@ -1806,10 +1804,10 @@ internal class LpEngine(
                 work = nodePreparationWorkBudget(),
                 trackDegeneracy = true,
                 pricing = pricingOptions,
-                componentSplit = params.lpPlan.componentOwnership || automaticComponentReuse,
-                componentAdmission = if (automaticComponentReuse && !params.lpPlan.componentOwnership)
+                componentSplit = params.lpPlan.componentOwnership || componentReuseFunded,
+                componentAdmission = if (componentReuseFunded && !params.lpPlan.componentOwnership)
                     numericalComponentAdmission else null,
-                monolithicPreparationWork = if (automaticComponentReuse && !params.lpPlan.componentOwnership)
+                monolithicPreparationWork = if (componentReuseFunded && !params.lpPlan.componentOwnership)
                     ordinaryNodePreparationWorkBudget() else null,
             )
         },
@@ -2471,7 +2469,7 @@ internal class LpEngine(
                 observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
             }
         }
-        if (params.lpPlan.bounding && params.lpPlan.componentReuse && !componentReuseFunded &&
+        if (params.lpPlan.bounding && !componentReuseFunded &&
             !params.lpPlan.componentOwnership && !componentFundingDeclineObserved
         ) {
             sink.lp.observeComponentAdmission("FUNDING", 0, 0L)

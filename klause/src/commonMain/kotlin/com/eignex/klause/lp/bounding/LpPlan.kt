@@ -245,8 +245,6 @@ data class LpPlan(
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Permit completion-time separation for unary and cumulative resources within [cuts] rounds. */
     val schedulingCompletionCuts: Boolean = true,
-    /** Automatically admit selective numerical child reuse independently of root guidance and rounding. */
-    val componentReuse: Boolean = true,
 ) {
     /** Whether Gomory integrality cuts run: [gomory] permits them and [cuts] admits separators. */
     val gomoryEnabled: Boolean get() = cuts && gomory
@@ -257,12 +255,9 @@ data class LpPlan(
 
 internal fun LpPlan.hasDefaultNumericalSettings(): Boolean {
     val comparable = if (!cuts && !schedulingCompletionCuts) copy(schedulingCompletionCuts = true) else this
-    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal][if (componentReuse) 1 else 0]
+    return comparable == DefaultNumericalPlans.byPreparation[sourcePreparation.ordinal]
 }
 
 private object DefaultNumericalPlans {
-    val byPreparation = LpSourcePreparation.entries.map {
-        arrayOf(LpPlan(sourcePreparation = it, componentReuse = false),
-            LpPlan(sourcePreparation = it, componentReuse = true))
-    }
+    val byPreparation = LpSourcePreparation.entries.map { LpPlan(sourcePreparation = it) }
 }

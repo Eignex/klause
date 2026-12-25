@@ -115,16 +115,15 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `automatic component points supply value ordering after the first incumbent`() {
-        for ((reuse, ownership, hasIncumbent) in listOf(Triple(true, false, false), Triple(true, false, true),
-            Triple(true, true, false), Triple(false, false, false))) {
-            val expected = if (reuse && !ownership) 0 else 1
+        for ((ownership, hasIncumbent) in listOf(false to false, false to true, true to false)) {
+            val expected = if (ownership) 1 else 0
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
                 List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
             val sink = SolveStatsSink("component-point-hints")
             val hints = RecordedHints()
             LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
                 LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false,
-                    componentReuse = reuse, componentOwnership = ownership)), sink).use { engine ->
+                    componentOwnership = ownership)), sink).use { engine ->
                 if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
                 engine.hasComponentHintIncumbent = { hasIncumbent }
                 val outcome = engine.safePrune(PropagationSession(problem), 1000.0, sink, hints = hints)
@@ -133,8 +132,8 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 assertNotNull(outcome.basis)
                 assertEquals(expected, hints.points.size)
                 assertEquals(expected, hints.objectives.size)
-                assertEquals(if (reuse && !ownership && hasIncumbent) 1 else 0, hints.componentPoints)
-                if (reuse) assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
+                assertEquals(if (!ownership && hasIncumbent) 1 else 0, hints.componentPoints)
+                assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
                     .outcomes.getValue("SOLVED") > 0L)
             }
         }
