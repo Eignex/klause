@@ -6,9 +6,13 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -263,6 +267,35 @@ class AmplNlWitnessCheckerTest {
 
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(3.0), 0.0))
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(3.0)))
+    }
+
+    @Test
+    fun `a constant power past one megabit should still fix row tolerances and respect caller budgets`() {
+        val source = twoVariableRow(body = "o5 n0.5 n1048577", row = "1 1", linear = listOf("1", "0"))
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0, 0.0)))
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(2.0, 0.0)))
+
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 100L }, WorkMeter { work += it })
+        assertFailsWith<CancellationException> {
+            AmplNl.checkWitness(source, doubleArrayOf(0.0, 0.0), cancellation = tight)
+        }
+    }
+
+    @Test
+    fun `zero tolerance witness checking accepts exact decimals past the old scale cap`() {
+        val accepted = twoVariableRow(body = "o2 n1e-100001 v0", row = "4 1e-100001", linear = listOf("0", "0"))
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(accepted, doubleArrayOf(1.0, 0.0), 0.0))
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(accepted, doubleArrayOf(2.0, 0.0), 0.0))
+
+        val huge = twoVariableRow(body = "o2 n1e-5000000 v0", row = "4 1e-5000000", linear = listOf("0", "0"))
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+        assertFailsWith<CancellationException> {
+            AmplNl.checkWitness(huge, doubleArrayOf(1.0, 0.0), 0.0, cancellation = tight)
+        }
     }
 
     private fun assertJudgedAlike(

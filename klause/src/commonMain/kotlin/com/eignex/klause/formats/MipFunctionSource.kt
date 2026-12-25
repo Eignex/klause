@@ -84,7 +84,7 @@ internal fun mipFunctionSource(
         stop.polynomialSourceCheckpoint(1L)
         relation.formula(capture)
     } + expressions?.rows.orEmpty().map { row ->
-        val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
+        val bound = functionConstant(row.bound.toFraction { stop.polynomialSourceCheckpoint(it) })
         TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)
     }
     val affineCost = objective?.let { spec ->

@@ -8,8 +8,11 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.formats.MipQuadraticTerms
+import com.eignex.klause.formats.SourceNumber
+import com.eignex.klause.formats.SourceNumberInterrupted
 import com.eignex.klause.formats.captureMipQuadratics
 import com.eignex.klause.formats.captureSemiRange
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -63,30 +66,30 @@ internal class LpParsedColumn(
     val general: Boolean,
     val declaredBinary: Boolean,
     val semi: Boolean,
-    val lower: BigFraction?,
-    val upper: BigFraction?,
+    val lower: SourceNumber?,
+    val upper: SourceNumber?,
     val hasLower: Boolean,
     val hasUpper: Boolean,
     val guarded: Boolean,
 )
 
-internal data class LpRawTerm(val column: Int, val coefficient: BigFraction)
+internal data class LpRawTerm(val column: Int, val coefficient: SourceNumber)
 
-internal data class LpRawQuadraticTerm(val first: Int, val second: Int, val coefficient: BigFraction)
+internal data class LpRawQuadraticTerm(val first: Int, val second: Int, val coefficient: SourceNumber)
 
 internal class LpParsedRow(
     val label: String?,
     val terms: List<LpRawTerm>,
     val quadraticTerms: List<LpRawQuadraticTerm>,
-    val lower: BigFraction?,
-    val upper: BigFraction?,
+    val lower: SourceNumber?,
+    val upper: SourceNumber?,
     val indicator: LinearSourceIndicator?,
 )
 
 internal class LpParsedObjective(
     val sense: ObjectiveSense,
     val terms: List<LpRawTerm>,
-    val constant: BigFraction,
+    val constant: SourceNumber,
     val quadraticTerms: List<LpRawQuadraticTerm>,
 )
 
@@ -172,8 +175,15 @@ class LpModel internal constructor(
         } else source.prepareQuadratics(embeddedObjectiveSense)
     }
 
-    private fun captureSource(cancellation: ExecutionControl): CapturedLpSource? {
+    private fun captureSource(cancellation: ExecutionControl): CapturedLpSource? = try {
+        captureSourceUnchecked(cancellation)
+    } catch (_: SourceNumberInterrupted) {
+        null
+    }
+
+    private fun captureSourceUnchecked(cancellation: ExecutionControl): CapturedLpSource? {
         if (cancellation()) return null
+        val checkpoint = cancellation.sourceNumberCheckpoint()
         val columnIndices = HashMap<String, Int>(columns.size)
         val variables = ArrayList<LinearSourceVariable>(columns.size)
         val binaryColumns = HashSet<Int>()
@@ -183,7 +193,7 @@ class LpModel internal constructor(
             columnIndices[column.name] = column.index
             val binary = column.declaredBinary || column.guarded
             if (binary) binaryColumns.add(column.index)
-            val declaration = columnDeclaration(column, binary)
+            val declaration = columnDeclaration(column, binary, checkpoint)
             variables += if (column.semi) {
                 declaration.captureSemiRange(column.index, extensions, ::lpError)
             } else declaration
@@ -192,25 +202,25 @@ class LpModel internal constructor(
         val quadraticRows = HashMap<Int, List<QuadraticSourceTerm>>()
         for ((rowIndex, row) in rows.withIndex()) {
             if (cancellation.stoppedAfter()) return null
-            val terms = captureRowTerms(row.terms, cancellation) ?: return null
+            val terms = captureRowTerms(row.terms, cancellation, checkpoint) ?: return null
             linearRows += LinearSourceRow(
-                terms, row.lower?.let { project(it).semantic() },
-                row.upper?.let { project(it).semantic() }, row.indicator,
+                terms, row.lower?.let { project(it.toFraction(checkpoint)).semantic() },
+                row.upper?.let { project(it.toFraction(checkpoint)).semantic() }, row.indicator,
             )
             if (row.quadraticTerms.isNotEmpty()) {
-                val quadTerms = coalesceQuadraticTerms(row.quadraticTerms, cancellation) ?: return null
+                val quadTerms = coalesceQuadraticTerms(row.quadraticTerms, cancellation, checkpoint) ?: return null
                 if (quadTerms.isNotEmpty()) quadraticRows[rowIndex] = quadTerms
             }
         }
         val capturedObjective = objective ?: if (expressions?.objective != null) {
-            LpParsedObjective(ObjectiveSense.MINIMIZE, emptyList(), BigFraction.ZERO, emptyList())
+            LpParsedObjective(ObjectiveSense.MINIMIZE, emptyList(), SourceNumber.ZERO, emptyList())
         } else null
         val linearObjective = capturedObjective?.let { parsed ->
-            val terms = coalesceLinearTerms(parsed.terms, cancellation) ?: return null
-            LinearSourceObjective(terms, project(parsed.constant).semantic(), parsed.sense)
+            val terms = coalesceLinearTerms(parsed.terms, cancellation, checkpoint) ?: return null
+            LinearSourceObjective(terms, project(parsed.constant.toFraction(checkpoint)).semantic(), parsed.sense)
         }
         val quadraticObjective = if (capturedObjective != null && capturedObjective.quadraticTerms.isNotEmpty()) {
-            coalesceQuadraticTerms(capturedObjective.quadraticTerms, cancellation) ?: return null
+            coalesceQuadraticTerms(capturedObjective.quadraticTerms, cancellation, checkpoint) ?: return null
         } else emptyList()
         if (!captureExtensions(columnIndices, extensions, cancellation)) return null
         if (cancellation()) return null
@@ -230,13 +240,17 @@ class LpModel internal constructor(
         return true
     }
 
-    private fun columnDeclaration(column: LpParsedColumn, binary: Boolean): LinearSourceVariable {
-        if (!binary) return nonbinaryDeclaration(column)
+    private fun columnDeclaration(
+        column: LpParsedColumn,
+        binary: Boolean,
+        checkpoint: (Long) -> Unit,
+    ): LinearSourceVariable {
+        if (!binary) return nonbinaryDeclaration(column, checkpoint)
         val integerDeclaration = if (column.general && !column.declaredBinary) {
-            nonbinaryDeclaration(column)
+            nonbinaryDeclaration(column, checkpoint)
         } else null
-        val lower = integerDeclaration?.lower ?: column.lower?.semantic()
-        val upper = integerDeclaration?.upper ?: column.upper?.semantic()
+        val lower = integerDeclaration?.lower ?: column.lower?.toFraction(checkpoint)?.semantic()
+        val upper = integerDeclaration?.upper ?: column.upper?.toFraction(checkpoint)?.semantic()
         return LinearSourceVariable(
             column.name,
             true,
@@ -245,10 +259,18 @@ class LpModel internal constructor(
         )
     }
 
-    private fun nonbinaryDeclaration(column: LpParsedColumn): LinearSourceVariable {
+    private fun nonbinaryDeclaration(
+        column: LpParsedColumn,
+        checkpoint: (Long) -> Unit,
+    ): LinearSourceVariable {
         val integer = column.general
         if (column.hasLower || column.hasUpper) {
-            return LinearSourceVariable(column.name, integer, column.lower?.semantic(), column.upper?.semantic())
+            return LinearSourceVariable(
+                column.name,
+                integer,
+                column.lower?.toFraction(checkpoint)?.semantic(),
+                column.upper?.toFraction(checkpoint)?.semantic(),
+            )
         }
         val policy = semantics.effective
         return if (integer) {
@@ -268,27 +290,35 @@ class LpModel internal constructor(
     private fun captureRowTerms(
         raw: List<LpRawTerm>,
         cancellation: ExecutionControl,
+        checkpoint: (Long) -> Unit,
     ): List<LinearSourceTerm>? {
         if (raw.isEmpty()) return emptyList()
         val result = ArrayList<LinearSourceTerm>(raw.size)
         for (term in raw) {
             if (cancellation.stoppedAfter()) return null
-            val coefficient = project(term.coefficient)
+            val coefficient = project(term.coefficient.toFraction(checkpoint))
             if (!coefficient.isZero) result += LinearSourceTerm(term.column, coefficient.semantic())
         }
         return result
     }
 
-    private fun coalesceLinearTerms(raw: List<LpRawTerm>, cancellation: ExecutionControl): List<LinearSourceTerm>? =
-        coalesceTerms(raw, cancellation, { it.column }, { it.coefficient }) { column, coefficient ->
-            LinearSourceTerm(column, coefficient)
-        }
+    private fun coalesceLinearTerms(
+        raw: List<LpRawTerm>,
+        cancellation: ExecutionControl,
+        checkpoint: (Long) -> Unit,
+    ): List<LinearSourceTerm>? = coalesceTerms(
+        raw, cancellation, { it.column }, { it.coefficient.toFraction(checkpoint) },
+    ) { column, coefficient -> LinearSourceTerm(column, coefficient) }
 
     private fun coalesceQuadraticTerms(
         raw: List<LpRawQuadraticTerm>,
         cancellation: ExecutionControl,
+        checkpoint: (Long) -> Unit,
     ): List<QuadraticSourceTerm>? = coalesceTerms(
-        raw, cancellation, { minOf(it.first, it.second) to maxOf(it.first, it.second) }, { it.coefficient },
+        raw,
+        cancellation,
+        { minOf(it.first, it.second) to maxOf(it.first, it.second) },
+        { it.coefficient.toFraction(checkpoint) },
     ) { pair, coefficient -> QuadraticSourceTerm(pair.first, pair.second, coefficient) }
 
     private inline fun <T, K, R> coalesceTerms(

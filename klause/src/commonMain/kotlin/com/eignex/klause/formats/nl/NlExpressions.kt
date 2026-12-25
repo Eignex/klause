@@ -110,7 +110,7 @@ internal class NlExpressions(
         foldTree(root, ::step, { (it as? NlSyntaxExpr.Op)?.operands.orEmpty() }) { node, operands ->
             LocatedValue(node.line, when (node) {
                 is NlSyntaxExpr.Const -> NlExpressionValue.Number(
-                    constant(node.value),
+                    constant(node.value.toFraction { cancellation.polynomialSourceCheckpoint(it) }),
                     negativeZero = PolynomialRealFormula.Constant(node.negativeZero),
                 )
 

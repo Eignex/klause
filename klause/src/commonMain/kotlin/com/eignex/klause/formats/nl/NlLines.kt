@@ -1,8 +1,25 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.formats.ParsedDecimal
+import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.util.numbers.BigFraction
+
+internal sealed interface NlNumber {
+    val isZero: Boolean
+    fun toFraction(checkpoint: (Long) -> Unit = {}): BigFraction
+
+    data class Exact(val value: BigFraction) : NlNumber {
+        override val isZero: Boolean get() = value.isZero
+        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value
+    }
+
+    data class Decimal(val value: ParsedDecimal) : NlNumber {
+        override val isZero: Boolean get() = value.isZero
+        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value.toBigFraction(checkpoint)
+    }
+}
 
 internal interface NlRecords {
     fun next(): NlLine?
@@ -64,15 +81,33 @@ internal class NlLine(
         return value.toInt()
     }
 
-    fun fraction(offset: Int, exact: Boolean): BigFraction {
+    fun fraction(offset: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): BigFraction {
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { return checkNotNull(BigFraction.ofDouble(it)) }
         val text = fields.getOrNull(offset) ?: error("missing numeric field")
-        return fraction(text, exact)
+        return fraction(text, exact, checkpoint)
     }
 
-    fun taggedFraction(exact: Boolean): BigFraction =
+    fun number(offset: Int, exact: Boolean): NlNumber {
+        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let {
+            return NlNumber.Exact(checkNotNull(BigFraction.ofDouble(it)))
+        }
+        val text = fields.getOrNull(offset) ?: error("missing numeric field")
+        return number(text, exact)
+    }
+
+    fun taggedFraction(exact: Boolean, checkpoint: (Long) -> Unit = {}): BigFraction =
         binaryNumbers.firstOrNull()?.let { checkNotNull(BigFraction.ofDouble(it)) }
-            ?: fraction(fields.first().substring(1), exact)
+            ?: fraction(fields.first().substring(1), exact, checkpoint)
+
+    fun taggedNumber(exact: Boolean): NlNumber =
+        binaryNumbers.firstOrNull()?.let { NlNumber.Exact(checkNotNull(BigFraction.ofDouble(it))) }
+            ?: number(fields.first().substring(1), exact)
+
+    fun validateNumber(offset: Int, exact: Boolean) {
+        if (binaryNumbers.getOrNull(offset - firstBinaryNumber) != null) return
+        val text = fields.getOrNull(offset) ?: error("missing numeric field")
+        number(text, exact)
+    }
 
     fun taggedNegative(): Boolean =
         binaryNumbers.firstOrNull()?.let { it.toRawBits() < 0 } ?: fields.first().startsWith("n-")
@@ -81,12 +116,23 @@ internal class NlLine(
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { it.toRawBits() < 0 }
             ?: fields[offset].startsWith('-')
 
-    private fun fraction(text: String, exact: Boolean): BigFraction {
+    private fun fraction(text: String, exact: Boolean, checkpoint: (Long) -> Unit): BigFraction {
         if (!DECIMAL.matches(text)) error("invalid number '$text'")
         if (!exact) return text.toDoubleOrNull()?.let(BigFraction::ofDouble) ?: error("nonfinite number '$text'")
-        val value = unsignedDecimalFraction(text.removePrefix("-").removePrefix("+"))
+        val value = unsignedDecimalFraction(text.removePrefix("-").removePrefix("+"), checkpoint)
             ?: error("unsupported decimal '$text'")
         return if (text.startsWith('-')) value.negated() else value
+    }
+
+    private fun number(text: String, exact: Boolean): NlNumber {
+        if (!DECIMAL.matches(text)) error("invalid number '$text'")
+        if (!exact) {
+            val value = text.toDoubleOrNull()?.let(BigFraction::ofDouble) ?: error("nonfinite number '$text'")
+            return NlNumber.Exact(value)
+        }
+        val parsed = parseUnsignedDecimal(text.removePrefix("-").removePrefix("+"))
+            ?: error("unsupported decimal '$text'")
+        return NlNumber.Decimal(if (text.startsWith('-')) parsed.negated() else parsed)
     }
 
     fun size(expected: Int) {

@@ -4,7 +4,9 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.unaryMinus
@@ -47,18 +49,24 @@ internal sealed interface MipFunctionalConstraint {
         private val kind: MipFunctionKind,
         private val input: String?,
         private val result: String,
-        private val parameter: BigFraction? = null,
-        private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
+        private val parameter: SourceNumber? = null,
+        private val polynomial: List<Pair<SourceNumber, SourceNumber>> = emptyList(),
+        private val projectPolynomial: ((BigFraction) -> BigFraction)? = null,
     ) : MipFunctionalConstraint {
-        fun exponential(): MipAnalyticFunction? = when (kind) {
+        private fun SourceNumber.materialize(stop: ExecutionControl): BigFraction =
+            toFraction { stop.polynomialSourceCheckpoint(it) }
+
+        fun exponential(stop: ExecutionControl): MipAnalyticFunction? = when (kind) {
             MipFunctionKind.EXP -> MipAnalyticFunction(requireNotNull(input), result)
-            MipFunctionKind.EXPA -> MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter))
+            MipFunctionKind.EXPA ->
+                MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
             else -> null
         }
 
-        fun logarithm(): MipAnalyticFunction? = when (kind) {
+        fun logarithm(stop: ExecutionControl): MipAnalyticFunction? = when (kind) {
             MipFunctionKind.LOG -> MipAnalyticFunction(requireNotNull(input), result)
-            MipFunctionKind.LOGA -> MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter))
+            MipFunctionKind.LOGA ->
+                MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
             else -> null
         }
 
@@ -75,16 +83,16 @@ internal sealed interface MipFunctionalConstraint {
             return MipCircularFunction(requireNotNull(input), result, function)
         }
 
-        fun rationalPower(): MipRationalPower? {
+        fun rationalPower(stop: ExecutionControl): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
-            return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter))
+            return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
         }
 
-        fun polynomial(): MipPolynomialFunction? {
+        fun polynomial(stop: ExecutionControl): MipPolynomialFunction? {
             val coefficients = when (kind) {
-                MipFunctionKind.POLY -> polynomial
+                MipFunctionKind.POLY -> materializePolynomial(stop)
                 MipFunctionKind.POW -> {
-                    val exponent = requireNotNull(parameter)
+                    val exponent = requireNotNull(parameter).materialize(stop)
                     if (!exponent.isInteger || exponent.signum() < 0) return null
                     mapOf(exponent.num to BigFraction.ONE)
                 }
@@ -93,14 +101,30 @@ internal sealed interface MipFunctionalConstraint {
             return MipPolynomialFunction(input, result, coefficients)
         }
 
+        private fun materializePolynomial(stop: ExecutionControl): Map<BigInt, BigFraction> {
+            val sums = LinkedHashMap<BigInt, BigFraction>()
+            for ((rawDegree, rawCoeff) in polynomial) {
+                stop.polynomialSourceCheckpoint(1L)
+                val degree = rawDegree.materialize(stop).num
+                val coeff = rawCoeff.materialize(stop)
+                sums[degree] = (sums[degree] ?: BigFraction.ZERO) + coeff
+            }
+            val project = projectPolynomial ?: return sums
+            return sums.mapValues { project(it.value) }
+        }
+
         override fun formula(capture: MipExactExpressionCapture): TranscendentalFormula {
+            val stop = capture.stop
             val column = capture.column
             val y = column(result)
             val x = input?.let(column) ?: ZERO
             fun fn(function: TranscendentalFunction, value: TranscendentalExpression = x) =
                 TranscendentalExpression.Function(function, value)
             fun apply(function: TranscendentalFunction) = functionEquality(y, fn(function))
-            fun logBase() = fn(TranscendentalFunction.LOG, functionConstant(requireNotNull(parameter)))
+            fun logBase() = fn(
+                TranscendentalFunction.LOG,
+                functionConstant(requireNotNull(parameter).materialize(stop)),
+            )
             return when (kind) {
                 MipFunctionKind.EXP -> apply(TranscendentalFunction.EXP)
                 MipFunctionKind.LOG -> apply(TranscendentalFunction.LOG)
@@ -121,10 +145,13 @@ internal sealed interface MipFunctionalConstraint {
                         functionEquality(product(y, cosine), fn(TranscendentalFunction.SIN))))
                 }
 
-                MipFunctionKind.POLY -> functionEquality(y, TranscendentalExpression.Sum(polynomial.map { (degree, c) ->
-                    product(functionConstant(c), widePower(x, degree))
-                }))
-                MipFunctionKind.POW -> rationalPower(y, x, requireNotNull(parameter))
+                MipFunctionKind.POLY -> functionEquality(
+                    y,
+                    TranscendentalExpression.Sum(materializePolynomial(stop).map { (degree, c) ->
+                        product(functionConstant(c), widePower(x, degree))
+                    }),
+                )
+                MipFunctionKind.POW -> rationalPower(y, x, requireNotNull(parameter).materialize(stop))
             }
         }
     }
@@ -143,15 +170,18 @@ internal data class MipAnalyticFunction(val input: String, val result: String, v
 internal data class MipCircularFunction(val input: String, val result: String, val function: CircularFunction)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
-internal fun validateMipFunctionBase(base: BigFraction, logarithm: Boolean, error: (String) -> Nothing) {
-    if (base.signum() <= 0 || (logarithm && base == BigFraction.ONE)) {
+internal fun validateMipFunctionBase(base: SourceNumber, logarithm: Boolean, error: (String) -> Nothing) {
+    if (base.sign <= 0 || (logarithm && base.smallIntOrNull() == 1L)) {
         error("invalid base for a MIP function constraint")
     }
 }
 
-internal fun validateMipFunctionMode(value: BigFraction, error: (String) -> Nothing) {
-    if (value == BigFraction.ZERO) error("piecewise approximation of function constraints is unsupported")
-    if (value != BigFraction.ONE && value != BigFraction.MINUS_ONE) error("invalid FuncNonlinear value")
+internal fun validateMipFunctionMode(value: SourceNumber, error: (String) -> Nothing) {
+    when (value.smallIntOrNull()) {
+        0L -> error("piecewise approximation of function constraints is unsupported")
+        1L, -1L -> Unit
+        else -> error("invalid FuncNonlinear value")
+    }
 }
 
 private fun product(left: TranscendentalExpression, right: TranscendentalExpression): TranscendentalExpression =
@@ -203,7 +233,7 @@ internal fun mipFunctionalNorm(
     return MipFunctionalConstraint.EuclideanNorm(result, inputs)
 }
 
-internal fun mipPolynomialDegree(value: BigFraction, error: (String) -> Nothing): BigInt {
-    if (!value.isInteger || value.signum() < 0) error("POLY requires nonnegative integer powers")
-    return value.num
+internal fun validateMipPolynomialDegree(value: SourceNumber, error: (String) -> Nothing): SourceNumber {
+    if (!value.isInteger || value.sign < 0) error("POLY requires nonnegative integer powers")
+    return value
 }

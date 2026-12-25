@@ -2,7 +2,11 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.minizinc.OznParseException
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.parseBigInt
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -59,5 +63,16 @@ class OznApplierTest {
 
         val usedOut = OznApplier("array[1..1] of set of int: labels; output [show(labels)];").render(program, sample)
         assertEquals("[-2147483648..2147483647]\n----------\n", usedOut)
+    }
+
+    @Test
+    fun `ozn applier should forward caller cancellation to output rendering`() {
+        val program = parseFlatZinc("var 0..0: x; solve satisfy;")
+        val sample = Sample(BooleanArray(0), longArrayOf(0L))
+        val applier = OznApplier("int: x; output [show([i | i in 1..1000001])];")
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+
+        assertFailsWith<CancellationException> { applier.render(program, sample, cancellation = tight) }
     }
 }

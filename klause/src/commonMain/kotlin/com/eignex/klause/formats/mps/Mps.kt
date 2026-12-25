@@ -1,9 +1,10 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
-import com.eignex.klause.formats.MAX_EXACT_DECIMAL_SCALE
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.isUnsignedDecimalLiteral
+import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
@@ -12,7 +13,8 @@ import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 /** Raised when an MPS file is malformed or uses a construct outside the supported subset. */
@@ -147,7 +149,7 @@ object Mps {
                 if (section == Section.NLCONS) {
                     if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
                     nonlinearRows = MpsNonlinearRows(varByName::containsKey) {
-                        parseNum(it, "nonlinear constraint number", keepDecimals).fraction
+                        parseNum(it, "nonlinear constraint number", keepDecimals).toSourceNumber()
                     }
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
@@ -198,23 +200,23 @@ object Mps {
                 Section.SOS -> checkNotNull(orderedSets).read(
                     fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
                 ) {
-                    parseNum(it, "SOS weight", keepDecimals = true).fraction
+                    parseNum(it, "SOS weight", keepDecimals = true).toSourceNumber()
                 }
 
                 Section.GENCONS -> checkNotNull(general).read(
                     fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
-                    number = { parseNum(it, "general constraint constant", keepDecimals).fraction },
-                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).fraction },
+                    number = { parseNum(it, "general constraint constant", keepDecimals).toSourceNumber() },
+                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).toSourceNumber() },
                 )
 
                 Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
                     checkNotNull(quadratics).read(fields, varByName::containsKey) {
-                        parseNum(it, "quadratic coefficient", keepDecimals).fraction
+                        parseNum(it, "quadratic coefficient", keepDecimals).toSourceNumber()
                     }
 
                 Section.NLOBJ -> {
                     checkNotNull(nonlinearObjective).readMpsExpressionNode(fields, varByName::containsKey) {
-                        parseNum(it, "nonlinear objective constant", keepDecimals).fraction
+                        parseNum(it, "nonlinear objective constant", keepDecimals).toSourceNumber()
                     }
                 }
 
@@ -417,9 +419,9 @@ object Mps {
         }
         val row = rowByName[rest[0]] ?: mpsError("INDICATORS references unknown row '${rest[0]}'")
         val v = varByName[rest[1]] ?: mpsError("INDICATORS references unknown column '${rest[1]}'")
-        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).fraction) {
-            BigFraction.ONE -> true
-            BigFraction.ZERO -> false
+        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
+            1L -> true
+            0L -> false
             else -> mpsError("INDICATORS value must be 0 or 1, got '${rest[2]}'")
         }
         mpsErrorIf(row.indicator != null) { "INDICATORS has more than one entry for row '${row.name}'" }
@@ -653,35 +655,20 @@ object Mps {
         val normalized = token.replace('D', 'E').replace('d', 'E')
         val projection = normalized.toDoubleOrNull()?.takeIf { it.isFinite() || (marker && !it.isNaN()) }
             ?: invalidNumber(role, token)
-        val exponentAt = normalized.indexOfFirst { it == 'e' || it == 'E' }
-        val mantissa = if (exponentAt < 0) normalized else normalized.substring(0, exponentAt)
-        val exponent = if (exponentAt < 0) {
-            0L
+        val negative = normalized.startsWith('-')
+        val unsigned = normalized.removePrefix("-").removePrefix("+")
+        if (!keepDecimals) {
+            if (!isUnsignedDecimalLiteral(unsigned)) invalidNumber(role, token)
+            return MpsSourceNumber.binaryProjection(projection)
+        }
+        val parsed = parseUnsignedDecimal(unsigned) ?: invalidNumber(role, token)
+        if (parsed.isZero) return MpsSourceNumber.decimal(0L, 0, projection)
+        val signed = if (negative) -parsed.significand else parsed.significand
+        return if (signed.magnitudeBitLength() < Long.SIZE_BITS) {
+            MpsSourceNumber.decimal(signed.toLongExact(), parsed.scale, projection)
         } else {
-            normalized.substring(exponentAt + 1).toLongOrNull()
-                ?: invalidNumber(role, token)
+            MpsSourceNumber.decimal(signed, parsed.scale, projection)
         }
-        val negative = mantissa.startsWith('-')
-        val unsigned = mantissa.removePrefix("-").removePrefix("+")
-        val dot = unsigned.indexOf('.')
-        val digits = if (dot < 0) unsigned else unsigned.removeRange(dot, dot + 1)
-        if (digits.isEmpty() || digits.any { it !in '0'..'9' }) {
-            invalidNumber(role, token)
-        }
-        if (!keepDecimals) return MpsSourceNumber.binaryProjection(projection)
-        val significand = if (dot < 0) mantissa.toLongOrNull() else digits.toLongOrNull()?.let {
-            if (negative) -it else it
-        }
-        if (significand == 0L) return MpsSourceNumber.decimal(0L, 0, projection)
-        val decimalPlaces = if (dot < 0) 0L else (unsigned.length - dot - 1).toLong()
-        if (exponent < Long.MIN_VALUE + decimalPlaces) invalidNumber(role, token)
-        val scale = exponent - decimalPlaces
-        if (scale !in -MAX_EXACT_DECIMAL_SCALE.toLong()..MAX_EXACT_DECIMAL_SCALE.toLong()) {
-            invalidNumber(role, token)
-        }
-        if (significand != null) return MpsSourceNumber.decimal(significand, scale.toInt(), projection)
-        val wide = parseBigInt(digits)
-        return MpsSourceNumber.decimal(if (negative) -wide else wide, scale.toInt(), projection)
     }
 
     private fun invalidNumber(role: String, token: String): Nothing =

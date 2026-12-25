@@ -36,10 +36,10 @@ internal class NlReader(
     private val commonRecords = ArrayList<NlCommonRecord>()
     private val bodyRecords = LinkedHashMap<Int, NlSyntaxExpr>()
     private val logicalRecords = LinkedHashMap<Int, NlSyntaxExpr>()
-    private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
-    private var gradient: List<LinearSourceTerm>? = null
-    private var variableBounds: List<NlBounds>? = null
-    private var rowBounds: List<NlBounds>? = null
+    private val jacobian = HashMap<Int, List<NlSyntaxTerm>>()
+    private var gradient: List<NlSyntaxTerm>? = null
+    private var variableBounds: List<NlSyntaxBounds>? = null
+    private var rowBounds: List<NlSyntaxBounds>? = null
     private var objectiveSense: ObjectiveSense? = null
     private var objectiveRecord: NlSyntaxExpr? = null
     private var hasColumnCounts = false
@@ -130,7 +130,7 @@ internal class NlReader(
                 if (line.tag != 'n' && line.fields.first().substring(1).toLongOrNull() == null) {
                     line.error("invalid integral NL constant")
                 }
-                val value = line.taggedFraction(exact)
+                val value = line.taggedNumber(exact)
                 val negativeZero = value.isZero && line.taggedNegative()
                 NlSyntaxExpr.Const(line, value, negativeZero)
             }
@@ -147,10 +147,10 @@ internal class NlReader(
         }
     }
 
-    private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlBounds> {
+    private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlSyntaxBounds> {
         segment.size(1)
         if (segment.fields.first().length != 1) segment.error("invalid bounds record")
-        val bounds = ArrayList<NlBounds>()
+        val bounds = ArrayList<NlSyntaxBounds>()
         repeat(count) {
             val bound = lines.read("bound record", NlRecordKind.BOUND)
             val code = bound.fields.first()
@@ -165,7 +165,7 @@ internal class NlReader(
                 }
                 else -> bound.error("unknown bound code '$code'")
             }
-            val sides = checkNotNull(bound.readBounds(code.toInt(), exact))
+            val sides = checkNotNull(bound.readSyntaxBounds(code.toInt(), exact))
             val pair = sides.complementarity
             if (pair != null && pair.column !in 0 until header.variables) {
                 bound.error("invalid complementary variable id")
@@ -234,7 +234,7 @@ internal class NlReader(
         commonAllowed: Boolean = false,
         jacobianOffsets: Boolean = false,
         negativeZeros: MutableSet<Int>? = null,
-    ): List<LinearSourceTerm> {
+    ): List<NlSyntaxTerm> {
         val seen = HashSet<Int>()
         return lines.readTerms(count, header.binary != null, jacobianOffsets) { term, coefficientField ->
             term.size(coefficientField + 1)
@@ -244,11 +244,11 @@ internal class NlReader(
             if (coefficientField == 2 && term.longCount(1) >= header.jacobianEntries) {
                 term.error("Jacobian offset is outside the declared range")
             }
-            val coefficient = term.fraction(coefficientField, exact)
+            val coefficient = term.number(coefficientField, exact)
             if (negativeZeros != null && coefficient.isZero && term.negative(coefficientField)) {
                 negativeZeros += index
             }
-            LinearSourceTerm(index, coefficient.semantic())
+            NlSyntaxTerm(index, coefficient)
         }
     }
 
@@ -287,6 +287,17 @@ internal class NlLowerer(
     )
     private var objectiveExpression: NlExpressionValue.Number? = null
 
+    private fun materialize(number: NlNumber): BigFraction =
+        number.toFraction { cancellation.polynomialSourceCheckpoint(it) }
+
+    private fun materializeBounds(bounds: NlSyntaxBounds): NlBounds =
+        NlBounds(bounds.lower?.let(::materialize), bounds.upper?.let(::materialize), bounds.complementarity)
+
+    private fun materializeTerms(terms: List<NlSyntaxTerm>?): List<LinearSourceTerm> = terms.orEmpty().map { term ->
+        cancellation.polynomialSourceCheckpoint(1L)
+        LinearSourceTerm(term.column, materialize(term.coefficient).semantic())
+    }
+
     fun lower(): NlLoweredSource {
         cancellation.polynomialSourceCheckpoint()
         for (record in document.commonRecords) {
@@ -310,9 +321,10 @@ internal class NlLowerer(
 
     private fun lowerCommon(record: NlCommonRecord) {
         val value = expressions.number(record.body)
-        val combined = combineNlTerms(value.expression, record.affine)
-        val negativeZero = if (record.affine.isEmpty()) value.negativeZero
-        else commonNegativeZero(value, record.affine, record.negativeCoefficients)
+        val affine = materializeTerms(record.affine)
+        val combined = combineNlTerms(value.expression, affine)
+        val negativeZero = if (affine.isEmpty()) value.negativeZero
+        else commonNegativeZero(value, affine, record.negativeCoefficients)
         if (!exact) {
             common[record.id] = value.copy(expression = combined, negativeZero = negativeZero)
             return
@@ -321,7 +333,7 @@ internal class NlLowerer(
         val coordinate = PolynomialExpression.Variable(SourceRealId(record.id))
         val domain = buildList {
             add(value.domain)
-            for (term in record.affine) {
+            for (term in affine) {
                 if (term.coefficient != SemanticRational.ZERO) common[term.column]?.let { add(it.domain) }
             }
             add(relation(coordinate, PolynomialRelation.EQ, combined))
@@ -331,8 +343,9 @@ internal class NlLowerer(
 
     private fun capture(): NlLoweredSource {
         val binaryColumns = header.binaryColumns.toSet()
-        val declarations = document.variableBounds.mapIndexed { index, range ->
+        val declarations = document.variableBounds.mapIndexed { index, rawRange ->
             cancellation.polynomialSourceCheckpoint(1L)
+            val range = materializeBounds(rawRange)
             val lower = range.lower?.semantic()
             val upper = range.upper?.semantic()
             if (index in binaryColumns) LinearSourceVariable(
@@ -341,7 +354,11 @@ internal class NlLowerer(
                 minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE),
             ) else LinearSourceVariable("x$index", header.isInteger(index), lower, upper)
         }
-        for (range in document.rowBounds) {
+        val rowBounds = document.rowBounds.map { rawRange ->
+            cancellation.polynomialSourceCheckpoint(1L)
+            materializeBounds(rawRange)
+        }
+        for (range in rowBounds) {
             cancellation.polynomialSourceCheckpoint(1L)
             val complementarity = range.complementarity ?: continue
             complementarity.validate(declarations[complementarity.column])
@@ -352,15 +369,15 @@ internal class NlLowerer(
             nlFormatError("nonconstant expression in an affine NL model")
         }
         expressions.validateVariablePowerBases(declarations)
-        if (!header.affine || document.rowBounds.any { it.complementarity != null }) {
-            if (!exact) return captureNumericalPolynomial(declarations, binaryColumns, document.rowBounds)
-            return capturePolynomial(declarations, document.rowBounds)
+        if (!header.affine || rowBounds.any { it.complementarity != null }) {
+            if (!exact) return captureNumericalPolynomial(declarations, binaryColumns, rowBounds)
+            return capturePolynomial(declarations, rowBounds)
         }
-        val rows = document.rowBounds.mapIndexed { index, range ->
+        val rows = rowBounds.mapIndexed { index, range ->
             cancellation.polynomialSourceCheckpoint(1L)
             val offset = bodies[index]?.let { requireNotNull(expressions.affineConstant(it)) } ?: BigFraction.ZERO
             LinearSourceRow(
-                document.jacobian[index].orEmpty(),
+                materializeTerms(document.jacobian[index]),
                 range.lower?.let { (it - offset).semantic() },
                 range.upper?.let { (it - offset).semantic() },
             )
@@ -368,7 +385,7 @@ internal class NlLowerer(
         val objective = if (header.objectives == 0) null else {
             val sense = document.objectiveSense ?: nlFormatError("missing objective definition")
             val constant = requireNotNull(objectiveExpression?.let(expressions::affineConstant))
-            LinearSourceObjective(document.gradient.orEmpty(), constant.semantic(), sense)
+            LinearSourceObjective(materializeTerms(document.gradient), constant.semantic(), sense)
         }
         return NlLoweredSource(
             LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
@@ -396,13 +413,15 @@ internal class NlLowerer(
             if (sides.lower != null || sides.upper != null || sides.complementarity != null) {
                 bodies[id]?.let { constrainedBodies[id] = it.numericalPolynomial() }
             }
-            LinearSourceRow(document.jacobian[id].orEmpty(), sides.lower?.semantic(), sides.upper?.semantic())
+            LinearSourceRow(materializeTerms(document.jacobian[id]), sides.lower?.semantic(), sides.upper?.semantic())
         }
         val numericalObjective = objectiveExpression?.numericalPolynomial()
         val definitions = activeNumericalCommonDefinitions(
             bounds, constrainedBodies.values, logicalRows, numericalObjective,
         )
-        val affineCost = document.objectiveSense?.let { LinearSourceObjective(document.gradient.orEmpty(), sense = it) }
+        val affineCost = document.objectiveSense?.let {
+            LinearSourceObjective(materializeTerms(document.gradient), sense = it)
+        }
         val affine = LinearSourceProblem(declarations, rows, affineCost, semantics, binaryColumns)
         val source = NlNumericalPolynomialSource(
             affine, definitions, constrainedBodies, complementaryRows, logicalRows,
@@ -486,7 +505,7 @@ internal class NlLowerer(
             recordsById[id]?.let { record ->
                 visitSyntax(record.body)
                 for (term in record.affine) {
-                    if (term.coefficient != SemanticRational.ZERO) requireCommon(term.column)
+                    if (!term.coefficient.isZero) requireCommon(term.column)
                 }
             }
             val numerical = common.getValue(id).numericalPolynomial()
@@ -510,7 +529,7 @@ internal class NlLowerer(
             val expression = bodies[index]
             expression?.let { model.addLogical(it.domain) }
             val body = combineNlTerms(
-                expression?.expression ?: constant(BigFraction.ZERO), document.jacobian[index].orEmpty(),
+                expression?.expression ?: constant(BigFraction.ZERO), materializeTerms(document.jacobian[index]),
             )
             model.addRow(body, range)
         }
@@ -520,7 +539,9 @@ internal class NlLowerer(
         }
         val objective = objectiveExpression?.let {
             model.addLogical(it.domain)
-            val terms = document.gradient?.filterNot { term -> term.coefficient == SemanticRational.ZERO }.orEmpty()
+            val terms = materializeTerms(document.gradient).filterNot { term ->
+                term.coefficient == SemanticRational.ZERO
+            }
             combineNlTerms(it.expression, terms)
         }
         if (functions.hasFunctions) {

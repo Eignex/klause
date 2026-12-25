@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.SourceNumberInterrupted
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.SemanticRational
@@ -49,9 +51,21 @@ internal fun MpsModel.effectiveVariableBounds(
     numbers: MpsSourceNumbers?,
     cancellation: ExecutionControl,
     binaryNames: Set<String>,
+): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? = try {
+    effectiveVariableBoundsUnchecked(policy, numbers, cancellation, binaryNames)
+} catch (_: SourceNumberInterrupted) {
+    null
+}
+
+private fun MpsModel.effectiveVariableBoundsUnchecked(
+    policy: EffectiveSourceSemantics,
+    numbers: MpsSourceNumbers?,
+    cancellation: ExecutionControl,
+    binaryNames: Set<String>,
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? {
     val bounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(variables.size)
     val infinite = policy.effectiveMpsMagnitudes().infiniteBound.fraction()
+    val checkpoint = cancellation.sourceNumberCheckpoint()
     val origins = sourceBinaryRanges()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
@@ -76,8 +90,8 @@ internal fun MpsModel.effectiveVariableBounds(
             range.lower?.let { MpsSourceNumber.bound(BigFraction.of(it.numerator, it.denominator)) } to
                 range.upper?.let { MpsSourceNumber.bound(BigFraction.of(it.numerator, it.denominator)) }
         }
-        bounds += if (original.first.finiteMps(infinite) == replacement.first?.fraction &&
-            original.second.finiteMps(infinite) == replacement.second?.fraction
+        bounds += if (original.first.finiteMps(infinite, checkpoint) == replacement.first?.fraction &&
+            original.second.finiteMps(infinite, checkpoint) == replacement.second?.fraction
         ) original else replacement
     }
     return bounds.takeUnless { cancellation() }

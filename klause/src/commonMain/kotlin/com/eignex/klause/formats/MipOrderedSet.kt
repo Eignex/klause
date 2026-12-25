@@ -8,25 +8,38 @@ import com.eignex.util.numbers.BigFraction
 internal data class MipOrderedSet(
     val name: String,
     val adjacentPair: Boolean,
-    val members: List<Pair<String, BigFraction?>>,
+    val members: List<Pair<String, SourceNumber?>>,
     val explicitWeights: Boolean = true,
 ) : MipGeneralRelation {
     override fun capture(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
+    ): LinearSourceExtension.OrderedSet? = try {
+        captureUnchecked(column, cancellation, error)
+    } catch (_: SourceNumberInterrupted) {
+        null
+    }
+
+    private fun captureUnchecked(
+        column: (String) -> Int,
+        cancellation: ExecutionControl,
+        error: (String) -> Nothing,
     ): LinearSourceExtension.OrderedSet? {
         if (cancellation()) return null
         if (members.isEmpty()) error("ordered set '$name' has no members")
+        val checkpoint = cancellation.sourceNumberCheckpoint()
         val seen = HashSet<String>(members.size)
-        for ((member, _) in members) {
+        val materialized = ArrayList<Pair<String, BigFraction?>>(members.size)
+        for ((member, weight) in members) {
             if (cancellation.stoppedAfter()) return null
             if (!seen.add(member)) error("ordered set '$name' repeats a column")
+            materialized.add(member to weight?.toFraction(checkpoint))
         }
         val ordered = if (!explicitWeights) {
-            members
+            materialized
         } else {
-            mergeSortByWeight(members, cancellation) ?: return null
+            mergeSortByWeight(materialized, cancellation) ?: return null
         }
         val columns = ArrayList<Int>(ordered.size)
         var previousWeight: BigFraction? = null

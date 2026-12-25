@@ -2,13 +2,19 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.shl
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class SmtFixedModelTest {
     private val unreadValues = modelValues { error(it) }
@@ -298,5 +304,60 @@ class SmtFixedModelTest {
         val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
 
         assertEquals("a1", matched)
+    }
+
+    @Test
+    fun `integer power above the old exponent ceiling evaluates exactly and respects caller budgets`() {
+        val term = SExprReader("(** 2 100001)").readAll().single()
+        val openModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val result = openModel.evaluate(term)
+
+        assertEquals(BIG_ONE shl 100_001, parseBigInt(result))
+
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 500L }, WorkMeter { work += it })
+        val boundedModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, tight)
+        assertFailsWith<CancellationException> { boundedModel.evaluate(term) }
+    }
+
+    @Test
+    fun `model evaluation past the old work ceiling succeeds under an open budget and cancels under a tight one`() {
+        val term = SExprReader("(_ bv5 100005)").readAll().single()
+        val openModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val result = openModel.evaluate(term)
+
+        assertEquals("#b" + "0".repeat(100_002) + "101", result)
+
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+        val boundedModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, tight)
+        assertFailsWith<CancellationException> { boundedModel.evaluate(term) }
+    }
+
+    @Test
+    fun `floor evaluation translates arithmetic interruption to cancellation`() {
+        val term = SExprReader("(to_int (exp 1.0))").readAll().single()
+        val openModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+        assertEquals("2", openModel.evaluate(term))
+
+        var polls = 0
+        val tight = ExecutionControl { ++polls >= 30 }
+        val boundedModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, tight)
+        assertFailsWith<CancellationException> { boundedModel.evaluate(term) }
+    }
+
+    @Test
+    fun `wide symbolic real power evaluates without flattening products`() {
+        val power = SExprReader("(^ (exp 1.0) 2147483648)").readAll().single()
+        val equality = SExprReader("(= (^ (exp 1.0) 2147483648) (^ (exp 1.0) 2147483648))").readAll().single()
+        val model = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val rendered = model.evaluate(power)
+
+        assertTrue(rendered.contains("(^ "))
+        assertTrue(rendered.length < 1_000)
+        assertEquals("true", model.evaluate(equality))
     }
 }

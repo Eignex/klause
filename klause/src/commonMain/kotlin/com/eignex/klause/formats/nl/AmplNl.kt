@@ -152,7 +152,10 @@ object AmplNl {
         values: DoubleArray,
         absoluteTolerance: Double = 1e-7,
         relativeTolerance: Double = 0.0,
-    ): AmplNlWitnessCheck = AmplNlWitnessChecker.check(text, values, absoluteTolerance, relativeTolerance)
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): AmplNlWitnessCheck = AmplNlWitnessChecker.check(
+        text, values, absoluteTolerance, relativeTolerance, cancellation,
+    )
 
     /**
      * Independently check candidate coordinate values directly against the original ASCII or binary
@@ -167,7 +170,10 @@ object AmplNl {
         values: DoubleArray,
         absoluteTolerance: Double = 1e-7,
         relativeTolerance: Double = 0.0,
-    ): AmplNlWitnessCheck = AmplNlWitnessChecker.checkBytes(bytes, values, absoluteTolerance, relativeTolerance)
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): AmplNlWitnessCheck = AmplNlWitnessChecker.checkBytes(
+        bytes, values, absoluteTolerance, relativeTolerance, cancellation,
+    )
 
     private fun parse(input: NlInput, overrides: SemanticOverrides): AmplNlModel {
         val semantics = semantics(overrides, binary = input.header.binary != null)

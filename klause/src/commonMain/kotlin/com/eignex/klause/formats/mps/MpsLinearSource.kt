@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.SourceNumberInterrupted
 import com.eignex.klause.formats.captureSemiRange
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -66,8 +68,18 @@ fun LinearSourceProblem.checkMpsWitness(
 internal fun MpsModel.captureLinearSource(
     policy: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
+): CapturedMpsLinearSource? = try {
+    captureLinearSourceUnchecked(policy, cancellation)
+} catch (_: SourceNumberInterrupted) {
+    null
+}
+
+private fun MpsModel.captureLinearSourceUnchecked(
+    policy: EffectiveSourceSemantics,
+    cancellation: ExecutionControl,
 ): CapturedMpsLinearSource? {
     if (cancellation()) return null
+    val checkpoint = cancellation.sourceNumberCheckpoint()
     val numbers = sourceNumbers()
     val binaryNames = buildSet {
         extensions?.binaryColumns?.let(::addAll)
@@ -84,9 +96,9 @@ internal fun MpsModel.captureLinearSource(
     for ((index, variable) in variables.withIndex()) {
         if (cancellation.stoppedAfter()) return null
         val (lower, upper) = bounds[index]
-        val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        val lowerValue = lower.finiteMps(infinite, checkpoint)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
-        else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        else upper.finiteMps(infinite, checkpoint)?.let(SemanticRational::fromFraction)
         val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
         declarations += when (variable.name) {
             in binaryNames -> {
@@ -113,7 +125,8 @@ internal fun MpsModel.captureLinearSource(
         val terms = ArrayList<LinearSourceTerm>(row.indices.size)
         for (entry in row.indices.indices) {
             if (cancellation.stoppedAfter()) return null
-            val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
+            val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction()
+            else decimals[entry].fraction(checkpoint)
             val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name)
             if (coefficient == null) {
                 droppedCoefficients++
@@ -123,9 +136,9 @@ internal fun MpsModel.captureLinearSource(
         }
         val (lower, upper) = numbers?.constraintBounds?.get(index)
             ?: (row.lower.toRowBoundSource() to row.upper.toRowBoundSource())
-        val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        val lowerValue = lower.finiteMps(infinite, checkpoint)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
-        else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
+        else upper.finiteMps(infinite, checkpoint)?.let(SemanticRational::fromFraction)
         rows += LinearSourceRow(
             terms, lowerValue, upperValue,
             row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) },
@@ -138,11 +151,11 @@ internal fun MpsModel.captureLinearSource(
         val terms = ArrayList<LinearSourceTerm>(original.indices.size)
         for (entry in original.indices.indices) {
             if (cancellation.stoppedAfter()) return null
-            val fraction = numbers?.objectiveCoefficients?.get(entry)?.fraction
+            val fraction = numbers?.objectiveCoefficients?.get(entry)?.fraction(checkpoint)
                 ?: original.coeffs[entry].binaryMpsFraction()
             terms += LinearSourceTerm(original.indices[entry], SemanticRational.fromFraction(fraction))
         }
-        val constant = numbers?.objectiveConstant?.fraction ?: original.constant.binaryMpsFraction()
+        val constant = numbers?.objectiveConstant?.fraction(checkpoint) ?: original.constant.binaryMpsFraction()
         LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null

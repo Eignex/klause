@@ -15,7 +15,7 @@ internal class MipExactExpressionCapture(
     private val firstAuxiliary: Int,
     val column: (String) -> TranscendentalExpression,
     private val fixedColumn: (String) -> BigFraction?,
-    private val stop: ExecutionControl,
+    internal val stop: ExecutionControl,
     private val columnLower: (Int) -> BigFraction? = { null },
 ) {
     val domains = ArrayList<TranscendentalFormula>()
@@ -25,7 +25,7 @@ internal class MipExactExpressionCapture(
     fun capture(tree: MipExpressionTree): TranscendentalExpression = tree.fold(
         { value ->
             stop.polynomialSourceCheckpoint(1L)
-            functionConstant(value)
+            functionConstant(value.toFraction { stop.polynomialSourceCheckpoint(it) })
         },
         { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)
@@ -49,7 +49,7 @@ internal class MipExactExpressionCapture(
             MipExpressionOpcode.MINUS -> sum(listOf(first(), negate(second())))
             MipExpressionOpcode.MULTIPLY -> product(operands)
             MipExpressionOpcode.DIVIDE -> {
-                excludeNearZero(second())
+                domains += relation(second(), PolynomialRelation.NE, ZERO)
                 divide(first(), second())
             }
             MipExpressionOpcode.UMINUS -> negate(first())
@@ -119,8 +119,8 @@ internal class MipExactExpressionCapture(
         val negative = exponent.signum() < 0
         val integer = exponent.isInteger
         if (integer && !negative) return widePower(base, exponent.num)
-        if (integer) excludeNearZero(base)
-        else domains += relation(base, PolynomialRelation.GE, if (negative) DOMAIN_MARGIN else ZERO)
+        if (integer) domains += relation(base, PolynomialRelation.NE, ZERO)
+        else domains += relation(base, if (negative) PolynomialRelation.GT else PolynomialRelation.GE, ZERO)
         val result = auxiliary()
         val basePower = widePower(base, if (negative) -exponent.num else exponent.num)
         val resultPower = widePower(result, exponent.den)
@@ -131,7 +131,7 @@ internal class MipExactExpressionCapture(
     }
 
     private fun logarithm(argument: TranscendentalExpression, opcode: MipExpressionOpcode): TranscendentalExpression {
-        domains += relation(argument, PolynomialRelation.GE, DOMAIN_MARGIN)
+        domains += relation(argument, PolynomialRelation.GT, ZERO)
         val natural = function(TranscendentalFunction.LOG, argument)
         val base = when (opcode) {
             MipExpressionOpcode.LOG2 -> TWO
@@ -168,13 +168,6 @@ internal class MipExactExpressionCapture(
         return TranscendentalExpression.Conditional(isZero, ZERO, signed)
     }
 
-    private fun excludeNearZero(divisor: TranscendentalExpression) {
-        domains += TranscendentalFormula.Or(listOf(
-            relation(divisor, PolynomialRelation.LT, negate(DOMAIN_MARGIN)),
-            relation(divisor, PolynomialRelation.GT, DOMAIN_MARGIN),
-        ))
-    }
-
     private fun divide(
         numerator: TranscendentalExpression,
         divisor: TranscendentalExpression,
@@ -193,7 +186,6 @@ private val ZERO = functionConstant(BigFraction.ZERO)
 private val ONE = functionConstant(BigFraction.ONE)
 private val TWO = functionConstant(BigFraction.ofLong(2L))
 private val HALF = BigFraction.ofLong(2L).reciprocal()
-private val DOMAIN_MARGIN = functionConstant(mipExpressionDomainMargin)
 
 private fun relation(left: TranscendentalExpression, operation: PolynomialRelation, right: TranscendentalExpression) =
     TranscendentalFormula.Atom(left, operation, right)
