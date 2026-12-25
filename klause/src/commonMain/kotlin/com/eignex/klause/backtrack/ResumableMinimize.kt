@@ -334,7 +334,6 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars,
                 observe = sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice,
                 committed = sink.lp::observeCheckedVariableCommit,
                 numericalCheckedHistory = solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
@@ -467,7 +466,7 @@ internal class ResumableMinimize(
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-                it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
+                it.configureIntegerRowAdmission(params.integerRowAdmission)
                 it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,

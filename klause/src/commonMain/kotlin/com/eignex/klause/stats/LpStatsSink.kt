@@ -19,8 +19,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
-    private var changedCommits = 0L
-    private var withheldCommits = 0L
+    private var variableCommits = 0L
     private var standalonePointWork = 0L
     private var componentDeferredBeforePreparation = 0L
     private var componentDeferredAfterPreparation = 0L
@@ -174,11 +173,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         }
     }
 
-    internal fun observeCheckedVariableCommit(outcome: CheckedVariableCommit) {
-        when (outcome) {
-            CheckedVariableCommit.Changed -> changedCommits++
-            CheckedVariableCommit.Withheld -> withheldCommits++
-        }
+    internal fun observeCheckedVariableCommit() {
+        variableCommits++
     }
 
     fun observeDirectionalBranch(outcome: String) {
@@ -656,8 +652,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         exactInputAttempts = SumResult(exactInputAttempts.toDouble()),
         exactInputRejections = SumResult(exactInputRejections.toDouble()),
     ).also {
-        if (changedCommits != 0L || withheldCommits != 0L || standalonePointWork != 0L) {
-            it.recordScheduling(LpSchedulingStats(changedCommits, withheldCommits, standalonePointWork))
+        if (variableCommits != 0L || standalonePointWork != 0L) {
+            it.recordScheduling(LpSchedulingStats(variableCommits, standalonePointWork))
         }
     }
 

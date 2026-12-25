@@ -42,17 +42,13 @@ internal val BACKTRACK_EDITS = ExecutionOptionEdits<BacktrackParams>(ExecutionOp
     ExecutionOption.inprocessingGrowth.sets { copy(inprocessingGrowth = it) }
     ExecutionOption.inprocessingCooldown.sets { copy(inprocessingCooldown = it) }
     ExecutionOption.inprocessingWarmupWork.sets { copy(inprocessingWarmupWork = it) }
-    ExecutionOption.lpAutoOffReprobe.sets { copy(lpPlan = lpPlan.copy(autoOffReprobe = it)) }
     ExecutionOption.lpComponentSplit.sets { copy(lpPlan = lpPlan.copy(componentSplit = it)) }
     ExecutionOption.lpComponentReuse.sets { copy(lpPlan = lpPlan.copy(componentReuse = it)) }
-    ExecutionOption.lpAdaptiveWork.sets { copy(lpPlan = lpPlan.copy(boundAdaptiveWork = it)) }
     ExecutionOption.lpBranching.sets { copy(lpPlan = lpPlan.copy(branching = it)) }
-    ExecutionOption.lpDirectionalAdvice.sets { copy(lpDirectionalAdvice = it) }
     ExecutionOption.lpRootCuts.sets { copy(lpPlan = lpPlan.copy(rootCutHarvest = it)) }
     ExecutionOption.pbLearning.sets { copy(pbLearning = it) }
     ExecutionOption.integerRowLearning.sets { copy(integerRowLearning = it) }
     ExecutionOption.integerRowAdmission.sets { copy(integerRowAdmission = it) }
-    ExecutionOption.integerRowReuse.sets { copy(integerRowReuse = it) }
     ExecutionOption.arithmeticLearningWork.sets(::requireLearningAllowance) { copy(arithmeticLearningWork = it) }
     ExecutionOption.arithmeticLearningAllocationBytes.sets(::requireLearningAllowance) {
         copy(arithmeticLearningAllocationBytes = it)

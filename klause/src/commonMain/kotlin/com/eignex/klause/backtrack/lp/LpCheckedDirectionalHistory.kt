@@ -9,17 +9,15 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
-import com.eignex.klause.stats.CheckedVariableCommit
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 internal class LpCheckedDirectionalHistory(
-    private val apply: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
-    private val committed: (CheckedVariableCommit) -> Unit,
+    private val committed: () -> Unit,
 ) {
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
     private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
@@ -103,11 +101,10 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         if (cancelled()) return
-        if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (decision === expected) report("SIDE_COMMIT_CHANGED")
         if (variableAlternatives?.any { decision === it } == true) {
-            val outcome = if (apply && APPLY_VARIABLE) CheckedVariableCommit.Changed else CheckedVariableCommit.Withheld
-            committed(outcome)
-            report(outcome.label)
+            committed()
+            report("VARIABLE_COMMIT_CHANGED")
         }
     }
 
@@ -150,10 +147,9 @@ internal class LpCheckedDirectionalHistory(
         if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
             return baseline
         }
-        val selected = if (apply && APPLY_VARIABLE) best else baseline
-        proposedVariable = selected
+        proposedVariable = best
         report("VARIABLE_PROPOSAL")
-        return selected
+        return best
     }
 
     private fun initializeChallenger(
@@ -255,8 +251,8 @@ internal class LpCheckedDirectionalHistory(
         }
         if (duplicate) return alternatives
         report("SIDE_PROPOSAL")
-        expectedFirst = if (apply) second else first
-        return if (apply) listOf(second, first) else alternatives
+        expectedFirst = second
+        return listOf(second, first)
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
@@ -414,8 +410,4 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
-
-    private companion object {
-        const val APPLY_VARIABLE = true
-    }
 }

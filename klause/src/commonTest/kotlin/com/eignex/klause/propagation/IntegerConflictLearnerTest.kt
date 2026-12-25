@@ -178,26 +178,14 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
     fun `retained arithmetic rows should supply both seeds and reusable endpoint reasons`() {
         for (retainedSeed in listOf(false, true)) {
-            val (native, conflict) = conflictUsingRetainedRow(retainedSeed, reuse = true)
+            val (native, conflict) = conflictUsingRetainedRow(retainedSeed)
 
             native.admitLearnedRow(assertIs(conflict.learnedClause))
             assertEquals(1L, native.intDomain(0).max)
         }
     }
 
-    @Test
-    fun `disabled arithmetic reuse should keep retained row deductions with clause analysis`() {
-        for (retainedSeed in listOf(false, true)) {
-            val (_, conflict) = conflictUsingRetainedRow(retainedSeed, reuse = false)
-
-            assertTrue(assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause).asserting)
-        }
-    }
-
-    private fun conflictUsingRetainedRow(
-        retainedSeed: Boolean,
-        reuse: Boolean,
-    ): Pair<PropagationSession, PropagationResult.Unsat> {
+    private fun conflictUsingRetainedRow(retainedSeed: Boolean): Pair<PropagationSession, PropagationResult.Unsat> {
         val original = if (retainedSeed)
             Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0) else
             Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0)
@@ -207,7 +195,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val native = PropagationSession(intProblem(original, IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
             pbLearning = false).apply {
             enableIntegerRowLearning()
-            configureIntegerRowAdmission(enabled = true, reuse = reuse)
         }
         assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(retained, 3))
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))

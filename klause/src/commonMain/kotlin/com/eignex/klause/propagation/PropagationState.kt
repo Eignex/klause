@@ -322,7 +322,6 @@ class PropagationState private constructor(
 
     internal var integerRowLearning = false
     internal var integerRowAdmission = true
-    internal var integerRowReuse = true
     internal var integerRowsDerived = 0L
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L

@@ -37,11 +37,10 @@ import com.eignex.util.numbers.unaryMinus
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
         is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
-        is ElementPropagator, is LinearIntervalPropagator -> true
+        is ElementPropagator, is LinearIntervalPropagator, is LearnedIntegerPropagator -> true
         IndexedPseudoBooleanPropagator, is ExactPseudoBooleanPropagator,
         is ReifiedPseudoBooleanPropagator, is CardinalityPropagator,
         is PseudoBooleanPropagator -> factorId < baseFactorCount
-        is LearnedIntegerPropagator -> integerRowReuse
         is ObjectiveCutoffPropagator -> factor.bound != null
         else -> false
     }
@@ -156,7 +155,6 @@ internal class GuardedIntegerSource(
                 }
                 return decline("objective-cutoff-unbound", factorId)
             }
-            if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
             if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)

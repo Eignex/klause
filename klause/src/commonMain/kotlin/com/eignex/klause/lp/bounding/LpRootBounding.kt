@@ -223,7 +223,7 @@ private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation:
     val rowGenLimit = if (params.lpPlan.probe) {
         rootSliceWorkAllowance()?.let { offered ->
             if (offered <= 0L) return Double.NaN
-            if (workLimit > 0L) minOf(workLimit, offered) else offered
+            minOf(workLimit, offered)
         } ?: workLimit
     } else workLimit
     LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
@@ -249,15 +249,9 @@ private fun LpEngine.resumableStandaloneRootBound(
     if (offered == 0L || cancellation.pollStop()) return Double.NaN
     val rootRemaining = rootPrimalRemainingWork()
     if (rootRemaining != null && rootRemaining <= 0L) return Double.NaN
-    val quantum = when {
-        workLimit <= 0L && offered == null -> rootRemaining ?: 0L
-        workLimit <= 0L -> minOf(checkNotNull(offered), rootRemaining ?: Long.MAX_VALUE)
-        offered == null -> if (rootRemaining != null) minOf(workLimit, rootRemaining) else workLimit
-        else -> minOf(workLimit, offered, rootRemaining ?: Long.MAX_VALUE)
-    }
-    if (quantum <= 0L && (workLimit > 0L || offered != null || rootRemaining != null)) return Double.NaN
+    val quantum = minOf(workLimit, offered ?: Long.MAX_VALUE, rootRemaining ?: Long.MAX_VALUE)
     val invocation = MutableExecutionControl(cancellation)
-    val simplex = dualSimplex(relaxation.model, invocation, workLimit = if (quantum > 0L) quantum else workLimit)
+    val simplex = dualSimplex(relaxation.model, invocation, workLimit = quantum)
     fun conclude(result: FloatLpResult?, termination: LpFloatTermination?): Double {
         val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
         if (result?.optimal == true) {

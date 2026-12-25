@@ -119,7 +119,8 @@ internal fun LpEngine.dualSimplex(
 ): TableauCutSolver {
     requireOpen()
     if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
-        model, cancellation, iterationLimit, workLimit, adaptiveWork, solveContext.engineFactory, pricingOptions,
+        model, cancellation, iterationLimit, workLimit, trackDegeneracy = true, solveContext.engineFactory,
+        pricingOptions,
         numericalDeductions = numericalDeductions,
         feasibilityTolerance = solveContext.feasibilityTolerance,
     )
@@ -128,7 +129,7 @@ internal fun LpEngine.dualSimplex(
         cancellation,
         iterationLimit = iterationLimit,
         workLimit = workLimit,
-        trackDegeneracy = adaptiveWork,
+        trackDegeneracy = true,
         pricing = pricingOptions,
         factory = solveContext.engineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,
@@ -176,7 +177,7 @@ internal fun LpEngine.solveNode(
         cancellation,
         iterationLimit = 0,
         workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
-        trackDegeneracy = adaptiveWork,
+        trackDegeneracy = true,
         pricing = pricingOptions,
         factory = solveContext.engineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,

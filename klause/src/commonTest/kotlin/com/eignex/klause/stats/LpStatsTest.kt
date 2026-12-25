@@ -22,16 +22,14 @@ import kotlin.test.assertTrue
 class LpStatsTest {
     @Test
     fun `a checked variable commit should survive merging and replacing diagnostics`() {
-        for (outcome in CheckedVariableCommit.entries) {
-            val sink = LpStatsSink()
-            val before = sink.snapshot()
-            sink.observeCheckedVariableCommit(outcome)
+        val sink = LpStatsSink()
+        val before = sink.snapshot()
+        sink.observeCheckedVariableCommit()
 
-            val combined = before.mergedWith(sink.snapshot()).withPhases(emptyMap())
+        val combined = before.mergedWith(sink.snapshot()).withPhases(emptyMap())
 
-            assertFalse(before.scheduling.hasVariableCommit)
-            assertTrue(combined.scheduling.hasVariableCommit)
-        }
+        assertFalse(before.scheduling.hasVariableCommit)
+        assertTrue(combined.scheduling.hasVariableCommit)
     }
 
     @Test
