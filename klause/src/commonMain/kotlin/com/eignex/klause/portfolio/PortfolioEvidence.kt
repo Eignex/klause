@@ -13,6 +13,7 @@ import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.util.ExecutionControl
 
@@ -55,11 +56,8 @@ internal class PortfolioEvidence(
         val candidate = Candidate(sample, value)
         val certificate = sample.witnessCertificate?.takeIf { it.publication != null }
         val evidence = ModelEvidence.Witness(identity, candidate, certificate)
-        return when (val verdict = verifier.verify(evidence, sourceScope, invocation, scopeCancellation)) {
-            is Verification.Accepted -> Verification.Accepted(candidate)
-            is Verification.Rejected -> verdict
-            is Verification.Indeterminate -> verdict
-        }
+        return verifier.verify(evidence, sourceScope, invocation, scopeCancellation).refusal()
+            ?: Verification.Accepted(candidate)
     }
 
     fun proof(
@@ -89,13 +87,7 @@ internal class PortfolioEvidence(
         val minimized = completion as? CompletedEngineResult.Minimize
         val pointValue = minimized?.result?.objectiveValue
         val value = if (kind == EvidenceKind.Bound) minimized?.executionBound else pointValue
-        if (sample != null) {
-            when (val checked = witness(worker, sample, pointValue)) {
-                is Verification.Rejected -> return checked
-                is Verification.Indeterminate -> return checked
-                is Verification.Accepted -> Unit
-            }
-        }
+        if (sample != null) witness(worker, sample, pointValue).refusal()?.let { return it }
         val weighted = worker.weightedClauseProof
         return if (weighted != null && minimized != null) weighted.verify(kind, minimized)
         else proof(identity, worker.certificateFor(kind, completion), kind, sample, value)
@@ -116,11 +108,7 @@ internal class PortfolioEvidence(
             )
             EvidenceKind.Witness -> error("a witness is checked separately")
         }
-        val verdict = verifier.verify(evidence, sourceScope, invocation, scopeCancellation)
-        return when (verdict) {
-            is Verification.Accepted -> Verification.Accepted(Candidate(Unit, Unit))
-            is Verification.Rejected -> verdict
-            is Verification.Indeterminate -> verdict
-        }
+        return verifier.verify(evidence, sourceScope, invocation, scopeCancellation).refusal()
+            ?: Verification.Accepted(Candidate(Unit, Unit))
     }
 }

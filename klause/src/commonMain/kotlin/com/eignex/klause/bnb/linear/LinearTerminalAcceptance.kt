@@ -3,7 +3,6 @@ package com.eignex.klause.bnb.linear
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
@@ -12,6 +11,7 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.util.ExecutionControl
@@ -40,11 +40,7 @@ internal fun LinearOptimizationResult.verifyTerminal(
         }
         for (claim in listOf(SourceEvidence(scope, SourceClaim.Witness(point), SourceDerivation.SourceWitness),
             checkedBound)) {
-            when (val checked = verifier.verify(claim, cancellation)) {
-                SourceEvidenceCheck.Checked -> Unit
-                is SourceEvidenceCheck.Rejected -> return Verification.Rejected(checked.reason)
-                is SourceEvidenceCheck.Unavailable -> return Verification.Indeterminate(checked.reason)
-            }
+            verifier.verify(claim, cancellation).refusal()?.let { return it }
         }
         if (original.linearValue(point, cancellation) != exact || cancellation()) {
             return Verification.Indeterminate("linear gap objective check unavailable")
@@ -52,9 +48,5 @@ internal fun LinearOptimizationResult.verifyTerminal(
         return Verification.Accepted(Candidate(Unit, Unit))
     }
     val completed = terminal ?: return Verification.Indeterminate("linear completion has no terminal claim")
-    return when (val checked = verifier.verify(completed, cancellation)) {
-        SourceEvidenceCheck.Checked -> Verification.Accepted(Candidate(Unit, Unit))
-        is SourceEvidenceCheck.Rejected -> Verification.Rejected(checked.reason)
-        is SourceEvidenceCheck.Unavailable -> Verification.Indeterminate(checked.reason)
-    }
+    return verifier.verify(completed, cancellation).refusal() ?: Verification.Accepted(Candidate(Unit, Unit))
 }
