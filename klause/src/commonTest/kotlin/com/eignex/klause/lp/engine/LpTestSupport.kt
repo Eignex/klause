@@ -90,10 +90,10 @@ internal fun singleRowLp(
 }.build(Sense.MINIMIZE)
 
 // One column per cost and one row per neighbouring pair of columns, the last pair wrapping around.
-internal fun pairCovers(vararg costs: Long, upper: Long = 1L, rowScale: Long = 1L): LpModel = LpBuilder().apply {
+internal fun pairCovers(vararg costs: Long, upper: Long = 1L): LpModel = LpBuilder().apply {
     for (cost in costs) addVar(0L, upper, cost = cost)
     for (column in costs.indices) {
-        addRow(intArrayOf(column, (column + 1) % costs.size), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
+        addRow(intArrayOf(column, (column + 1) % costs.size), longArrayOf(1L, 1L), Relation.GE, 1L)
     }
 }.build(Sense.MINIMIZE)
 

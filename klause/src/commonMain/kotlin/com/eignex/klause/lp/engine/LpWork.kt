@@ -4,8 +4,6 @@ package com.eignex.klause.lp.engine
 // the same on a loaded machine. Each kernel charges the entries it touches (nnz for a solve through the
 // factorization, m per eta application or dense pass), a reproducible proxy proportional to real cost.
 internal class LpWork {
-    private var limit = 0L
-
     var ops: Long = 0L
         private set
 
@@ -15,15 +13,10 @@ internal class LpWork {
 
     fun add(n: Long) {
         require(n >= 0)
-        if (limit > 0L && n > limit - ops) throw LpWorkExhausted()
         ops = if (n > Long.MAX_VALUE - ops) Long.MAX_VALUE else ops + n
     }
 
-    fun reset(limit: Long = 0L) {
-        require(limit >= 0L)
+    fun reset() {
         ops = 0L
-        this.limit = limit
     }
 }
-
-internal class LpWorkExhausted : RuntimeException()

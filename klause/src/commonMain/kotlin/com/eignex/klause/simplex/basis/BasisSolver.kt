@@ -137,7 +137,6 @@ internal interface BasisSolver : AutoCloseable {
     val kernel: BasisKernel? get() = null
     val basisWork: BasisWork? get() = null
     val basisOperationWork: BasisOperationWork? get() = null
-    val orderHintDimension: Int? get() = null
     val factorCopy: BasisFactorCopy? get() = null
 
     fun refactorize(basicIndex: IntArray): Boolean
@@ -157,6 +156,5 @@ internal interface BasisSolver : AutoCloseable {
     }
 
     fun ordering(): BasisOrdering? = null
-    fun orderHint(): SymbolicLu? = null
     override fun close() {}
 }

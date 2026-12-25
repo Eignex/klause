@@ -645,53 +645,6 @@ internal class LpScopedSolver(
             conflictSupport = continued.support.takeIf { conflict != null }, continuation = continued.metrics)
     }
 
-    fun directionalGains(
-        pointModel: LpModel,
-        columns: IntArray,
-        splits: LongArray,
-        allowance: Long,
-        token: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? {
-        probeDecline(pointModel, token)?.let { return declinedProbe(it, observe) }
-        val current = solver as? LpDirectionalProbeSolver ?: return declinedProbe(LpProbeDecline.OWNER, observe)
-        val values = current.directionalGains(
-            pointModel, columns, splits, allowance, token, observe,
-        )
-        if (values != null) {
-            val changed = when {
-                token() -> LpProbeDecline.CANCELLED
-                closed || solver !== current -> LpProbeDecline.OWNER
-                state !== pointModel.exactState -> LpProbeDecline.STALE_POINT
-                workingActive || pendingFloat != null -> LpProbeDecline.BUSY
-                else -> null
-            }
-            if (changed != null) return declinedProbe(changed, observe)
-        }
-        return values
-    }
-
-    fun directionalValues(
-        source: LpProbeSource,
-        columns: IntArray,
-        splits: LongArray,
-        allowance: Long,
-        token: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalValues>? {
-        probeDecline(source.model, token)?.let { return declinedProbe(it, observe) }
-        val current = solver as? LpDirectionalValueSolver ?: return declinedProbe(LpProbeDecline.OWNER, observe)
-        return current.directionalValues(source, columns, splits, allowance, token, observe)
-    }
-
-    private fun probeDecline(point: LpModel, token: ExecutionControl): LpProbeDecline? = when {
-        token() -> LpProbeDecline.CANCELLED
-        closed -> LpProbeDecline.OWNER
-        workingActive || pendingFloat != null -> LpProbeDecline.BUSY
-        state !== point.exactState -> LpProbeDecline.STALE_POINT
-        else -> null
-    }
-
     fun directionalCosts(
         pointModel: LpModel,
         columns: IntArray,
@@ -708,7 +661,7 @@ internal class LpScopedSolver(
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
-        val current = solver as? LpDirectionalValueSolver ?: return null
+        val current = solver as? LpDirectionalBoundSolver ?: return null
         fun currentPoint(): Boolean = context.numericalDeductions && !closed && !workingActive &&
             pendingFloat == null && current === solver && state === point.exactState && !token()
         if (!currentPoint()) return null

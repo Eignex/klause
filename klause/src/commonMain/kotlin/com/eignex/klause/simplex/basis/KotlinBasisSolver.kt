@@ -24,7 +24,6 @@ internal class KotlinBasisSolver private constructor(
     private val reusePivotOrder: Boolean = true,
     private val denseDimensionLimit: Int = 6,
     private val denseMinimumDensity: Double = 0.5,
-    initialOrder: SymbolicLu? = null,
     retainedBuilder: BasisFactors? = null,
 ) : BasisSolver {
     constructor(
@@ -36,9 +35,8 @@ internal class KotlinBasisSolver private constructor(
         reusePivotOrder: Boolean = true,
         denseDimensionLimit: Int = 6,
         denseMinimumDensity: Double = 0.5,
-        initialOrder: SymbolicLu? = null,
     ) : this(BasisSource(matrix), policy, updateLimit, fillFactor, densityThreshold, reusePivotOrder,
-        denseDimensionLimit, denseMinimumDensity, initialOrder)
+        denseDimensionLimit, denseMinimumDensity)
 
     private val sourcePointers = ownedSource.pointers
     private val sourceRows = ownedSource.rows
@@ -54,7 +52,7 @@ internal class KotlinBasisSolver private constructor(
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
-    private var retainedOrder: SymbolicLu? = initialOrder?.let { copyOrderProposal(it, n) }
+    private var retainedOrder: SymbolicLu? = null
     private var closed = false
     private var repairActive = false
     private var generation = 0L
@@ -563,7 +561,6 @@ internal class KotlinBasisSolver private constructor(
         get() = cache?.takeIf { !closed && !singular && !repairActive }?.let { FactorCopy(it, generation) }
 
     private inner class FactorCopy(private val observed: BasisSolveCache, private val version: Long) : BasisFactorCopy {
-        override val sharesSource: Boolean = true
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
@@ -606,15 +603,6 @@ internal class KotlinBasisSolver private constructor(
                 if (!published) copied.close()
             }
         }
-    }
-
-    override val orderHintDimension: Int?
-        get() = n.takeIf { !closed && !singular && !repairActive && retainedOrder != null }
-
-    // A proposal may outlive FT updates; replay validates it without supplying exact-order authority.
-    override fun orderHint(): SymbolicLu? {
-        if (orderHintDimension == null) return null
-        return retainedOrder?.let { copyOrderProposal(it, n) }
     }
 
     override fun ordering(): BasisOrdering? {

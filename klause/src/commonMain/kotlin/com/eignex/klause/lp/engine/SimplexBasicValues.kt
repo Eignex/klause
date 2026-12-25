@@ -25,15 +25,6 @@ internal class SimplexBasicValues {
         unpriced = false
     }
 
-    fun seed(model: LpModel, numerical: LpScalingView, values: DoubleArray, status: Array<VarStatus>) {
-        this.values = values
-        this.model = model
-        this.numerical = numerical
-        this.status = status
-        primalOnly = false
-        unpriced = false
-    }
-
     fun retain(
         model: LpModel,
         numerical: LpScalingView,
