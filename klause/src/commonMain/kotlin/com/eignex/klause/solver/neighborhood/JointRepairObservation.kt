@@ -22,6 +22,7 @@ internal data class JointRepairObservation(
     val proposalRound: Long? = null,
     val requestedCount: Int? = null,
     val effectiveCount: Int? = null,
+    val centerKind: String? = null,
     val centers: Map<Int, BigFraction> = emptyMap(),
     val bools: Map<Int, Boolean> = emptyMap(),
     val lower: Map<Int, BigFraction> = emptyMap(),
