@@ -6,6 +6,7 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -130,7 +131,7 @@ class DiffnOrderScopeTest {
     }
 
     // Rectangle i starts at column i and origins(i), with its width in column i + 10 and its height in i + 15.
-    private fun linkedSides(origins: IntArray, vararg pairs: Pair<Int, Int>): Problem {
+    private fun linkedSides(origins: IntArray, vararg pairs: Pair<Int, Int>): BakedProblem {
         val factors = pairs.map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(origins[left], origins[right]), longArrayOf(), longArrayOf(),
