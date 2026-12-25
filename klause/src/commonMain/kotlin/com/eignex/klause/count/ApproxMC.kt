@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.ceil
@@ -22,11 +23,18 @@ internal object ApproxMC {
         count(problem, config).copy(semantics = problem.semantics)
 
     private fun count(problem: BakedProblem, config: ApproxCountConfig): Count {
-        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet)
+        val cancellation = config.cancellation
+        if (cancellation()) {
+            return Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+        }
+        val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation)
+        if (cancellation()) {
+            return Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+        }
         val eps = config.epsilon
         val thresh = threshold(eps)
 
-        val base = cellCount(ctx, hashes = emptyList(), cap = thresh)
+        val base = cellCount(ctx, hashes = emptyList(), cap = thresh, cancellation = cancellation)
         if (base.complete) {
             val c = base.count.toLong()
             return Count(estimate = c, lower = c, upper = c, exact = true, confidence = 1.0)
@@ -42,11 +50,11 @@ internal object ApproxMC {
         // Seed each iteration's m-search from the previous iteration's transition point (ApproxMC2).
         var prevM = 1
         for (i in 0 until t) {
-            val res = core(ctx, thresh, seed = baseSeed + i.toLong(), startM = prevM)
-            if (res != null) {
-                estimates.add(res.estimate)
-                prevM = res.mStar
-            }
+            if (cancellation()) break
+            val res = core(ctx, thresh, seed = baseSeed + i.toLong(), startM = prevM, cancellation = cancellation)
+                ?: break
+            estimates.add(res.estimate)
+            prevM = res.mStar
         }
         if (estimates.size < t) {
             // Dropping interrupted iterations changes both the sample size and its distribution, so
@@ -67,15 +75,28 @@ internal object ApproxMC {
     // bisection search seeded from the previous transition finds the smallest fitting m in O(log n) solves. An
     // empty (over-split) cell recovers with thresh · 2^(m-1) rather than discarding the run, which would bias the
     // median upward. Null when no prefix fits or a cell was interrupted.
-    private fun core(ctx: CellContext, thresh: Int, seed: Long, startM: Int): CoreResult? {
+    private fun core(
+        ctx: CellContext,
+        thresh: Int,
+        seed: Long,
+        startM: Int,
+        cancellation: ExecutionControl,
+    ): CoreResult? {
         val n = ctx.hashDomain.size
+        if (n == 0 || cancellation()) return null
         val allHashes = XorHashFamily(ctx.hashDomain, seed).draw(n)
         val cache = MutableIntObjectMap<CellResult>()
-        fun cellAt(m: Int): CellResult = cache.getOrPut(m) { cellCount(ctx, allHashes.subList(0, m), cap = thresh) }
+        fun cellAt(m: Int): CellResult = cache.getOrPut(m) {
+            cellCount(ctx, allHashes.subList(0, m), cap = thresh, cancellation = cancellation)
+        }
 
         // fits(m): the m-hash cell holds ≤ thresh projections; fits(0) is false (caller checked base).
         var interrupted = false
         fun fits(m: Int): Boolean {
+            if (cancellation()) {
+                interrupted = true
+                return false
+            }
             val cell = cellAt(m)
             if (!cell.complete && !cell.capped) interrupted = true
             return cell.complete
@@ -85,7 +106,9 @@ internal object ApproxMC {
         val pivot = startM.coerceIn(1, n)
         val lo: Int
         var hi: Int
-        if (fits(pivot)) {
+        val pivotFits = fits(pivot)
+        if (interrupted) return null
+        if (pivotFits) {
             hi = pivot
             var step = 1
             var probe = pivot - 1
@@ -94,17 +117,19 @@ internal object ApproxMC {
                 step *= 2
                 probe -= step
             }
+            if (interrupted) return null
             lo = probe.coerceAtLeast(0)
         } else {
             var probe = pivot
             var step = 1
             hi = pivot + 1
             while (hi <= n && !fits(hi)) {
+                if (interrupted) return null
                 probe = hi
                 step *= 2
                 hi += step
             }
-            if (hi > n) return null // finest cell still over thresh
+            if (interrupted || hi > n) return null // finest cell still over thresh
             lo = probe
         }
         // Bisect (lo, hi]: !fits(lo), fits(hi).
@@ -112,9 +137,10 @@ internal object ApproxMC {
         var high = hi
         while (high - low > 1) {
             val mid = low + (high - low) / 2
-            if (fits(mid)) high = mid else low = mid
+            val midFits = fits(mid)
+            if (interrupted) return null
+            if (midFits) high = mid else low = mid
         }
-        if (interrupted) return null
         val mStar = high
 
         val cell = cellAt(mStar)

@@ -34,7 +34,7 @@ data class LocalSearchParams(
     /** Variables pinned for this call: set on every restart and never changed by a move. */
     override val assumptions: Assumptions = Assumptions.None,
     /** Cooperative cancellation predicate; see [ExecutionControl]. */
-    val cancellation: ExecutionControl = ExecutionControl.Never,
+    override val cancellation: ExecutionControl = ExecutionControl.Never,
     /** Live-event listener, called inline on the search thread at coarse points such as new incumbents. */
     val onEvent: ((SearchEvent) -> Unit)? = null,
     /** How minimization combines violations with the objective for greedy descent. */

@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -226,6 +227,26 @@ class AnytimeCounterTest {
             assertEquals(0L, report.lower)
             assertEquals(Long.MAX_VALUE, report.upper)
             assertFalse(report.exact)
+        }
+    }
+
+    @Test
+    fun `caller cancellation should stop exact counting with sound interval bounds`() {
+        val solver = BacktrackSolver(boolProblem(4).bake())
+        var polls = 0
+
+        val reports = solver.exactCount(
+            ExactCountConfig(reportEvery = 1L, cancellation = ExecutionControl { ++polls > 5 }),
+        ).toList()
+        val last = reports.last()
+
+        assertFalse(last.exact)
+        assertEquals(1.0, last.confidence)
+        assertTrue(last.lower <= 16L && last.upper >= 16L)
+        assertTrue(last.lower < last.upper)
+        for ((previous, next) in reports.zipWithNext()) {
+            assertTrue(next.lower >= previous.lower)
+            assertTrue(next.upper <= previous.upper)
         }
     }
 }

@@ -7,10 +7,10 @@ import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
-import com.eignex.klause.count.combineCounts
-import com.eignex.klause.count.countingScope
 import com.eignex.klause.count.scopedApproximateCount
+import com.eignex.klause.count.scopedCount
 import com.eignex.klause.count.scopedExactCount
+import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -271,29 +271,29 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
 
     private fun qualitySamples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samplesScoped(params)
-        SampleQuality.ACCURATE -> solver.problem.countingScope(params.assumptions).accurateSamples(config)
+        SampleQuality.ACCURATE -> solver.problem.accurateSamples(
+            params.assumptions,
+            config.withEffectiveCancellation(params.cancellation),
+        )
     }
 
     override fun approximateCount(config: ApproxCountConfig): Count {
         ensureAvailable()
         return if (stack.isEmpty()) solver.approximateCount(config)
-        else solver.problem.countingScope(mergedStack()).scopedApproximateCount(config)
+        else solver.problem.scopedApproximateCount(mergedStack(), config)
     }
 
     override fun exactCount(config: ExactCountConfig): Sequence<Count> {
         ensureAvailable()
         val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else solver.problem.countingScope(mergedStack()).scopedExactCount(config)
+        else solver.problem.scopedExactCount(mergedStack(), config)
         return guarded(sequence)
     }
 
     override fun count(config: CountConfig): Count {
         ensureAvailable()
-        if (stack.isEmpty()) return solver.count(config)
-        val scope = solver.problem.countingScope(mergedStack())
-        return combineCounts(scope.scopedExactCount(config.toExactConfig()).last()) {
-            scope.scopedApproximateCount(config.toApproxConfig())
-        }
+        return if (stack.isEmpty()) solver.count(config)
+        else solver.problem.scopedCount(mergedStack(), config)
     }
 
     override fun minimize(objective: Objective, params: P): MinimizeResult =
@@ -320,7 +320,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun openExactCount(config: ExactCountConfig): SearchStream<Count> {
         ensureAvailable()
         val sequence = if (stack.isEmpty()) solver.exactCount(config)
-        else solver.problem.countingScope(mergedStack()).scopedExactCount(config)
+        else solver.problem.scopedExactCount(mergedStack(), config)
         return own(sequence.asSearchStream())
     }
 

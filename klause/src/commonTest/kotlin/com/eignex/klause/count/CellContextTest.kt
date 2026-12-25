@@ -18,6 +18,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -153,6 +154,18 @@ class CellContextTest {
         val context = CellContext.resolve(model, intArrayOf(0, 1), null)
 
         val cell = context.countCell(emptyList(), cap = 4, maxDecisions = 0)
+
+        assertFalse(cell.complete)
+        assertFalse(cell.capped)
+    }
+
+    @Test
+    fun `cancelled projected cell should stay undecided without claiming exhaustion`() {
+        val model = Problem(4, 0, emptyArray<IntDomain>(), emptyArray()).bake()
+        val context = CellContext.resolve(model, intArrayOf(0, 1, 2, 3), null)
+        var polls = 0
+
+        val cell = context.countCell(emptyList(), cap = 16, cancellation = ExecutionControl { ++polls > 2 })
 
         assertFalse(cell.complete)
         assertFalse(cell.capped)

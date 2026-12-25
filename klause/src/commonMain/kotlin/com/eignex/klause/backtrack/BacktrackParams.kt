@@ -281,7 +281,7 @@ data class BacktrackParams(
      */
     val optimalityGap: OptimalityGap? = null,
     /** Cooperative cancellation predicate; see [ExecutionControl]. */
-    val cancellation: ExecutionControl = ExecutionControl.Never,
+    override val cancellation: ExecutionControl = ExecutionControl.Never,
     /**
      * Per-call fire floor before propagation polls [cancellation]; see [PROPAGATION_CANCEL_FLOOR]. Overridable so a
      * test can force the runaway-fixpoint deadline path deterministically.

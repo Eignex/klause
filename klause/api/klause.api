@@ -103,7 +103,7 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun getArithmeticLearningWork ()J
 	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
 	public final fun getBranchObserver ()Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;
-	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
+	public fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getClauseExchange ()Lcom/eignex/klause/propagation/ClauseExchange;
 	public final fun getComponentFactory ()Lkotlin/jvm/functions/Function0;
 	public final fun getCostAwarePropagation ()Z
@@ -658,6 +658,7 @@ public final class com/eignex/klause/brute/BruteForceParams : com/eignex/klause/
 	public static synthetic fun copy$default (Lcom/eignex/klause/brute/BruteForceParams;Ljava/lang/Long;IIJLjava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/brute/BruteForceParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
+	public fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getMaxInstructions ()Ljava/lang/Long;
 	public final fun getMaxSteps ()J
 	public final fun getMinHammingDistance ()I
@@ -901,16 +902,18 @@ public final class com/eignex/klause/config/PipelineConfigExceptionKt {
 
 public final class com/eignex/klause/count/ApproxCountConfig {
 	public fun <init> ()V
-	public fun <init> (DD[I[ILjava/lang/Long;)V
-	public synthetic fun <init> (DD[I[ILjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (DD[I[ILjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> (DD[I[ILjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()D
 	public final fun component2 ()D
 	public final fun component3 ()[I
 	public final fun component4 ()[I
 	public final fun component5 ()Ljava/lang/Long;
-	public final fun copy (DD[I[ILjava/lang/Long;)Lcom/eignex/klause/count/ApproxCountConfig;
-	public static synthetic fun copy$default (Lcom/eignex/klause/count/ApproxCountConfig;DD[I[ILjava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/count/ApproxCountConfig;
+	public final fun component6 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun copy (DD[I[ILjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/count/ApproxCountConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/count/ApproxCountConfig;DD[I[ILjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/count/ApproxCountConfig;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getDelta ()D
 	public final fun getEpsilon ()D
 	public final fun getIntSamplingSet ()[I
@@ -945,8 +948,8 @@ public final class com/eignex/klause/count/Count {
 
 public final class com/eignex/klause/count/CountConfig {
 	public fun <init> ()V
-	public fun <init> ([I[IJJDDLjava/lang/Long;)V
-	public synthetic fun <init> ([I[IJJDDLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> ([I[IJJDDLjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> ([I[IJJDDLjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()[I
 	public final fun component2 ()[I
 	public final fun component3 ()J
@@ -954,9 +957,11 @@ public final class com/eignex/klause/count/CountConfig {
 	public final fun component5 ()D
 	public final fun component6 ()D
 	public final fun component7 ()Ljava/lang/Long;
-	public final fun copy ([I[IJJDDLjava/lang/Long;)Lcom/eignex/klause/count/CountConfig;
-	public static synthetic fun copy$default (Lcom/eignex/klause/count/CountConfig;[I[IJJDDLjava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/count/CountConfig;
+	public final fun component8 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun copy ([I[IJJDDLjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/count/CountConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/count/CountConfig;[I[IJJDDLjava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/count/CountConfig;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getDelta ()D
 	public final fun getEpsilon ()D
 	public final fun getExactBudget ()J
@@ -970,16 +975,18 @@ public final class com/eignex/klause/count/CountConfig {
 
 public final class com/eignex/klause/count/ExactCountConfig {
 	public fun <init> ()V
-	public fun <init> ([I[IJJJ)V
-	public synthetic fun <init> ([I[IJJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> ([I[IJJJLcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> ([I[IJJJLcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()[I
 	public final fun component2 ()[I
 	public final fun component3 ()J
 	public final fun component4 ()J
 	public final fun component5 ()J
-	public final fun copy ([I[IJJJ)Lcom/eignex/klause/count/ExactCountConfig;
-	public static synthetic fun copy$default (Lcom/eignex/klause/count/ExactCountConfig;[I[IJJJILjava/lang/Object;)Lcom/eignex/klause/count/ExactCountConfig;
+	public final fun component6 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun copy ([I[IJJJLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/count/ExactCountConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/count/ExactCountConfig;[I[IJJJLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/count/ExactCountConfig;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getIntSamplingSet ()[I
 	public final fun getMaxChecks ()J
 	public final fun getMaxDecisionsPerCheck ()J
@@ -999,8 +1006,8 @@ public final class com/eignex/klause/count/SampleQuality : java/lang/Enum {
 
 public final class com/eignex/klause/count/SamplingConfig {
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDD)V
-	public synthetic fun <init> (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDLcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDLcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/count/SampleQuality;
 	public final fun component2 ()[I
 	public final fun component3 ()[I
@@ -1008,9 +1015,11 @@ public final class com/eignex/klause/count/SamplingConfig {
 	public final fun component5 ()D
 	public final fun component6 ()D
 	public final fun component7 ()D
-	public final fun copy (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDD)Lcom/eignex/klause/count/SamplingConfig;
-	public static synthetic fun copy$default (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDILjava/lang/Object;)Lcom/eignex/klause/count/SamplingConfig;
+	public final fun component8 ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun copy (Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/count/SamplingConfig;
+	public static synthetic fun copy$default (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/count/SampleQuality;[I[ILjava/lang/Long;DDDLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/count/SamplingConfig;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getCountDelta ()D
 	public final fun getCountEpsilon ()D
 	public final fun getIntSamplingSet ()[I
@@ -1648,6 +1657,7 @@ public final class com/eignex/klause/engine/Solver$DefaultImpls {
 
 public abstract interface class com/eignex/klause/engine/SolverParams {
 	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
+	public fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
@@ -1655,6 +1665,7 @@ public abstract interface class com/eignex/klause/engine/SolverParams {
 
 public final class com/eignex/klause/engine/SolverParams$DefaultImpls {
 	public static fun getAssumptions (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/solution/Assumptions;
+	public static fun getCancellation (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/util/ExecutionControl;
 	public static fun withAssumptions (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
 	public static fun withCancellation (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 	public static fun withLifetimeCancellation (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
@@ -6466,7 +6477,7 @@ public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/
 	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/LocalSearchParams;JLjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/localsearch/CostShaping;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/incumbent/IncumbentExchange;IZZZLcom/eignex/klause/localsearch/ObjectiveGuidance;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
-	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
+	public fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getCostShaping ()Lcom/eignex/klause/localsearch/CostShaping;
 	public final fun getInitialAssignment ()Lcom/eignex/klause/solution/Sample;
 	public final fun getLsObjective ()Lcom/eignex/klause/solver/objective/IncrementalObjective;

@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
@@ -33,8 +34,12 @@ internal object AnytimeCounter {
 
     fun run(problem: BakedProblem, config: ExactCountConfig): Sequence<Count> = sequence {
         val budget = CountCheckBudget(config.maxChecks)
-        val components = BooleanCountComponents.partition(problem, config)
-        val intervals = components?.run(config, budget) ?: traverse(problem, config, budget)
+        val intervals = if (config.cancellation()) {
+            traverse(problem, config, budget)
+        } else {
+            val components = BooleanCountComponents.partition(problem, config)
+            components?.run(config, budget) ?: traverse(problem, config, budget)
+        }
         for (interval in intervals) yield(interval.snapshot(problem))
     }
 
@@ -65,7 +70,8 @@ internal object AnytimeCounter {
             suffix[d] = sizeAtD * suffix[d + 1]
         }
 
-        if (!budget.take()) {
+        val cancellation = config.cancellation
+        if (cancellation.stoppedAfter() || !budget.take()) {
             yield(ExactCountInterval(BIG_ZERO, suffix[0]))
             return@sequence
         }
@@ -94,7 +100,8 @@ internal object AnytimeCounter {
         yield(snapshot())
 
         var sinceReport = 0L
-        while (stack.isNotEmpty() && budget.available) {
+        var cancelled = false
+        while (stack.isNotEmpty() && budget.available && !cancelled) {
             val node = stack.removeLast()
             val d = node.depth
             val isBool = d < boolVars.size
@@ -102,6 +109,10 @@ internal object AnytimeCounter {
             val values = if (isBool) sequenceOf(0L, 1L) else valuesOf(problem, varId)
 
             for (raw in values) {
+                if (cancellation.stoppedAfter()) {
+                    cancelled = true
+                    break
+                }
                 if (!budget.take()) break
                 val childBools = if (isBool) node.bools + (varId to (raw == 1L)) else node.bools
                 val childInts = if (isBool) node.ints else node.ints + (varId to raw)
@@ -132,7 +143,9 @@ internal object AnytimeCounter {
         yield(snapshot())
     }
 
-    private fun checkParams(config: ExactCountConfig, assumptions: Assumptions) = BacktrackPresets.satOptimized().copy(
+    private fun checkParams(config: ExactCountConfig, assumptions: Assumptions) = BacktrackPresets.satOptimized(
+        cancellation = config.cancellation,
+    ).copy(
         assumptions = assumptions,
         maxDecisions = config.maxDecisionsPerCheck,
     )

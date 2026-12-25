@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -304,5 +305,21 @@ class BooleanCountComponentsTest {
         assertEquals(AnytimeCounter.monolithic(problem, config).last(), result)
         assertTrue(result.exact)
         assertEquals(3L, result.lower)
+    }
+
+    @Test
+    fun `caller cancellation should stop component counting with sound bounds`() {
+        val problem = disjointClauses().bake()
+        var polls = 0
+
+        val result = AnytimeCounter.run(
+            problem,
+            ExactCountConfig(cancellation = ExecutionControl { ++polls > 4 }),
+        ).last()
+
+        assertFalse(result.exact)
+        assertEquals(1.0, result.confidence)
+        assertTrue(result.lower <= 9L && result.upper >= 9L)
+        assertTrue(result.lower < result.upper)
     }
 }

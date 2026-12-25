@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
-import com.eignex.klause.count.countingScope
+import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -142,7 +142,7 @@ class LocalSearchSolver(
         when (config.quality) {
             SampleQuality.CHEAP -> engine.openSamples(params, warm)
             SampleQuality.ACCURATE -> engine.openSamples {
-                problem.countingScope(params.assumptions).accurateSamples(config)
+                problem.accurateSamples(params.assumptions, config.withEffectiveCancellation(params.cancellation))
             }
         }
 
