@@ -769,6 +769,7 @@ internal object ModelCutSeparator {
                 var rhsX = floorRhsY
                 var lhs = 0.0
                 var normSq = 0.0
+                var overflow = false
                 agg.forEach { col, sum ->
                     val cHalf = floorDiv2(sum)
                     if (cHalf != 0L) {
