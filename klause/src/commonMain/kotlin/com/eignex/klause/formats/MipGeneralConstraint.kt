@@ -51,16 +51,6 @@ internal data class MipGeneralConstraint(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
-    ): LinearSourceExtension? = try {
-        captureUnchecked(column, cancellation, error)
-    } catch (_: SourceNumberInterrupted) {
-        null
-    }
-
-    private fun captureUnchecked(
-        column: (String) -> Int,
-        cancellation: ExecutionControl,
-        error: (String) -> Nothing,
     ): LinearSourceExtension? {
         if (cancellation()) return null
         if (type == MipGeneralType.ABS && arguments.size != 1) error("ABS requires one column")
