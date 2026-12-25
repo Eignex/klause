@@ -12,7 +12,7 @@ internal class RealDifferenceEdge(
     val domainBound: Boolean = false,
 ) {
     internal companion object {
-        const val ALWAYS: Int = -1
+        const val ALWAYS: Int = DifferenceEdge.ALWAYS
     }
 }
 

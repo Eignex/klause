@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 
 // Incremental real difference-logic propagator discharging pure QF_RDL conflicts, guard implications
@@ -37,8 +36,7 @@ internal class RealDifferencePropagation private constructor(
     private var activeDiseqChecked = false
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
-    private val conflictSeen = IntHashSet()
-    private val conflictLits = IntArrayList()
+    private val premises = GuardPremises()
 
     fun retract(decisionLevel: Int, newBoolTrailSize: Int) {
         engine.retractTo(decisionLevel)
@@ -155,16 +153,9 @@ internal class RealDifferencePropagation private constructor(
 
     private fun cycleConflict(cycleEdges: IntArray, stop: ExecutionControl): SearchExplanation? {
         if (stop.stoppedAfter(cycleEdges.size.toLong() + 1L)) return null
-        conflictSeen.clear()
-        conflictLits.clear()
-        for (edge in cycleEdges) {
-            val guard = fragment.edges[edge].guard
-            if (guard != RealDifferenceEdge.ALWAYS) {
-                val negated = Lit.negate(guard)
-                if (conflictSeen.add(negated)) conflictLits.add(negated)
-            }
-        }
-        return if (stop()) null else SearchExplanation(conflictLits.toIntArray())
+        premises.clear()
+        for (edge in cycleEdges) premises.add(fragment.edges[edge].guard)
+        return if (stop()) null else premises.explanation()
     }
 
     private fun disequalityConflict(
@@ -174,27 +165,11 @@ internal class RealDifferencePropagation private constructor(
         stop: ExecutionControl,
     ): SearchExplanation? {
         if (stop.stoppedAfter((pathBack.size + pathForward.size).toLong() + 2L)) return null
-        conflictSeen.clear()
-        conflictLits.clear()
-        if (diseqGuard != RealDifferenceEdge.ALWAYS) {
-            val negated = Lit.negate(diseqGuard)
-            if (conflictSeen.add(negated)) conflictLits.add(negated)
-        }
-        for (edge in pathBack) {
-            val guard = fragment.edges[edge].guard
-            if (guard != RealDifferenceEdge.ALWAYS) {
-                val negated = Lit.negate(guard)
-                if (conflictSeen.add(negated)) conflictLits.add(negated)
-            }
-        }
-        for (edge in pathForward) {
-            val guard = fragment.edges[edge].guard
-            if (guard != RealDifferenceEdge.ALWAYS) {
-                val negated = Lit.negate(guard)
-                if (conflictSeen.add(negated)) conflictLits.add(negated)
-            }
-        }
-        return if (stop()) null else SearchExplanation(conflictLits.toIntArray())
+        premises.clear()
+        premises.add(diseqGuard)
+        for (edge in pathBack) premises.add(fragment.edges[edge].guard)
+        for (edge in pathForward) premises.add(fragment.edges[edge].guard)
+        return if (stop()) null else premises.explanation()
     }
 
     @Suppress("ReturnCount")

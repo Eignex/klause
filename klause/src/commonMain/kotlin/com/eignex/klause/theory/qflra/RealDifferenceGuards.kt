@@ -13,7 +13,6 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 // Theory propagation of open real-difference guards whose edge would close a negative cycle (or whose
 // disequality is refuted by entailed equality), following Cotton and Maler, "Fast and Flexible
@@ -33,8 +32,7 @@ internal class RealDifferenceGuards private constructor(
     private val openEdges = IntArrayList()
     private val violatedEdges = IntArrayList()
     private val scratch = RealDifferencePathScratch(base.numNodes)
-    private val reasonSeen = IntHashSet()
-    private val reasonLits = IntArrayList()
+    private val premises = GuardPremises()
     private var cursor = 0
     private var sweptSinceChange = 0
     private var diseqSwept = false
@@ -189,22 +187,14 @@ internal class RealDifferenceGuards private constructor(
         stop.charge(path.size * 2L + 1L)
         if (stop.forcePoll()) return null
         if (!engine.verifyNegativeCycle(edge, path, stop)) return null
-        reasonSeen.clear()
-        reasonLits.clear()
-        val impliedLit = Lit.negate(base.edges[edge].guard)
-        reasonSeen.add(impliedLit)
-        reasonLits.add(impliedLit)
+        premises.clear()
+        premises.add(base.edges[edge].guard)
         for (step in path) {
             if (stop.stoppedAfter()) return null
-            val guard = base.edges[step].guard
-            if (guard != RealDifferenceEdge.ALWAYS) {
-                if (context.boolValue(Lit.variable(guard)) != Lit.isPositive(guard)) return null
-                val negated = Lit.negate(guard)
-                if (reasonSeen.add(negated)) reasonLits.add(negated)
-            }
+            if (!premises.addHeld(base.edges[step].guard, context)) return null
         }
-        stop.charge(reasonLits.size.toLong())
-        return if (stop.forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
+        stop.charge(premises.size.toLong())
+        return if (stop.forcePoll()) null else premises.explanation()
     }
 
     private fun disequalityReason(
@@ -216,16 +206,13 @@ internal class RealDifferenceGuards private constructor(
     ): SearchExplanation? {
         stop.charge((pathBack.size + pathForward.size) * 2L + 1L)
         if (stop.forcePoll()) return null
-        reasonSeen.clear()
-        reasonLits.clear()
-        val impliedLit = Lit.negate(diseqGuard)
-        reasonSeen.add(impliedLit)
-        reasonLits.add(impliedLit)
+        premises.clear()
+        premises.add(diseqGuard)
         if (!collectPathPremises(pathBack, context, stop) || !collectPathPremises(pathForward, context, stop)) {
             return null
         }
-        stop.charge(reasonLits.size.toLong())
-        return if (stop.forcePoll()) null else SearchExplanation(reasonLits.toIntArray())
+        stop.charge(premises.size.toLong())
+        return if (stop.forcePoll()) null else premises.explanation()
     }
 
     private fun collectPathPremises(
@@ -236,12 +223,7 @@ internal class RealDifferenceGuards private constructor(
         for (step in path) {
             stop.charge(1)
             if (stop() || step !in base.edges.indices || !engine.isActive(step)) return false
-            val guard = base.edges[step].guard
-            if (guard != RealDifferenceEdge.ALWAYS) {
-                if (context.boolValue(Lit.variable(guard)) != Lit.isPositive(guard)) return false
-                val negated = Lit.negate(guard)
-                if (reasonSeen.add(negated)) reasonLits.add(negated)
-            }
+            if (!premises.addHeld(base.edges[step].guard, context)) return false
         }
         return true
     }
