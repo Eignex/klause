@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.engine.ResumableSearch
@@ -59,6 +60,7 @@ internal class RationalTheoryDescent(
     private val gapTolerance: OptimalityTolerance? = if (context != null) {
         context.semantics?.effective?.optimalityTolerance
     } else source.semantics.effective.optimalityTolerance,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val external: () -> Pair<Sample, BigFraction>? = { null },
 ) : ResumableSearch {
     init {
@@ -80,7 +82,7 @@ internal class RationalTheoryDescent(
     private val state = OpenTheorySolveState(params)
     private var linear = context?.let {
         LinearAuthorityInvocation(it, params, external = { external()?.first }, state = state,
-            gapTolerance = gapTolerance)
+            gapTolerance = gapTolerance, bnbTuning = bnbTuning)
     }
     private var proofDeclined = false
     private var checkedIncumbent: Sample? = null

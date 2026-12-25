@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -43,7 +44,16 @@ fun OpenTheoryPipeline.minimize(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
-): PolynomialOptimizationExecution = minimizePolynomial(request, objective, params, engine, cores)
+): PolynomialOptimizationExecution = minimize(request, objective, params, engine, cores, BnbTuning.DEFAULT)
+
+internal fun OpenTheoryPipeline.minimize(
+    request: PolynomialTheoryRequest,
+    objective: LinearObjective,
+    params: PolynomialTheoryParams,
+    engine: FiniteEngine,
+    cores: Int,
+    bnbTuning: BnbTuning,
+): PolynomialOptimizationExecution = minimizePolynomial(request, objective, params, engine, cores, bnbTuning)
     .withSourceSemantics(request.preparedPlan.sourceSemantics)
 
 private fun minimizePolynomial(
@@ -52,6 +62,7 @@ private fun minimizePolynomial(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialOptimizationExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -66,7 +77,7 @@ private fun minimizePolynomial(
     }
     val shared = request.resolvedModel()
     val scope = PolynomialInvocationScope(
-        shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED,
+        shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED, bnbTuning = bnbTuning,
     )
     val gap = request.gapTolerance?.takeUnless { it.isExact }
     val strategy = if (gap == null) params.strategy else params.strategy.copy(
@@ -122,7 +133,15 @@ fun OpenTheoryPipeline.execute(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
-): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores)
+): PolynomialTheoryExecution = execute(request, params, engine, cores, BnbTuning.DEFAULT)
+
+internal fun OpenTheoryPipeline.execute(
+    request: PolynomialTheoryRequest,
+    params: PolynomialTheoryParams,
+    engine: FiniteEngine,
+    cores: Int,
+    bnbTuning: BnbTuning,
+): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores, bnbTuning)
     .withSourceSemantics(request.preparedPlan.sourceSemantics)
 
 internal fun executePolynomial(
@@ -130,6 +149,7 @@ internal fun executePolynomial(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -151,8 +171,9 @@ internal fun executePolynomial(
         return incomplete(TerminationReason.Unsupported, PolynomialTheoryStats(), SolveStats.EMPTY)
     }
     val shared = request.resolvedModel()
-    val scope =
-        PolynomialInvocationScope(shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
+    val scope = PolynomialInvocationScope(
+        shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED, bnbTuning = bnbTuning,
+    )
     val solved = PolynomialStrategyAdapters(request.preparedPlan, shared, scope, params.strategy, stop, cores)
         .solve(engine)
     val result = solved.withStats(request.preparationStats(solved.stats))
@@ -166,7 +187,7 @@ internal fun executePolynomial(
     }
     return when (result) {
         is SolveResult.Sat -> {
-            val sample = request.reconstructSource(result.assignment, params, scope.cancellation)
+            val sample = request.reconstructSource(result.assignment, params, scope.cancellation, bnbTuning)
             stats = scope.stats
             if (sample == null) return incomplete(
                 params.sourceVerificationReason(scope.cancellation), stats, result.stats,

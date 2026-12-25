@@ -16681,6 +16681,7 @@ final class com.eignex.klause.solver.source/ExecutionOptions { // com.eignex.kla
         final fun <get-explicitArms>(): kotlin/Boolean // com.eignex.klause.solver.source/ExecutionOptions.explicitArms.<get-explicitArms>|<get-explicitArms>(){}[0]
 
     final fun withNumericalCompletion(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withNumericalCompletion|withNumericalCompletion(){}[0]
+    final fun withTuning(kotlin.collections/List<kotlin/String>): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withTuning|withTuning(kotlin.collections.List<kotlin.String>){}[0]
 
     final object Companion { // com.eignex.klause.solver.source/ExecutionOptions.Companion|null[0]
         final fun parse(kotlin.collections/List<kotlin/String>): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.Companion.parse|parse(kotlin.collections.List<kotlin.String>){}[0]

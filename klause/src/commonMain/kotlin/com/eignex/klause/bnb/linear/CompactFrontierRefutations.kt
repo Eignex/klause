@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceEvidence
@@ -20,7 +21,10 @@ internal class CompactFrontierRefutations(
     private val budget: SourceLpBudget,
     private val funding: SourceLpFunding,
     private val stop: ExecutionControl,
+    tuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
+    private val maxEntries = tuning.frontierRefutationMaxEntries
+    private val maxWork = tuning.frontierRefutationMaxWork
     private class Entry(
         val bounds: CompactRefutation.Bounds,
         val proof: SourceEvidence,
@@ -103,7 +107,7 @@ internal class CompactFrontierRefutations(
             retain(bounds, proof)
             return
         }
-        if (entries.size == FRONTIER_REFUTATION_MAX_ENTRIES) evict()
+        if (entries.size == maxEntries) evict()
         pending = Pending(bounds, origin, proof)
         firstProducers++
     }
@@ -218,7 +222,7 @@ internal class CompactFrontierRefutations(
     }
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {
-        if (stop() || units >= funding.availableWork / 8L || units > FRONTIER_REFUTATION_MAX_WORK - work ||
+        if (stop() || units >= funding.availableWork / 8L || units > maxWork - work ||
             bytes > funding.remainingAllocation / 8L
         ) return false
         budget.observe(conflictCertification = units)

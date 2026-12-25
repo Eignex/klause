@@ -14,6 +14,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.AttachedSourceFormula
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptionReader
 import com.eignex.klause.solver.source.ExecutionOptionScope
@@ -38,6 +39,7 @@ internal class SourceExecutionControls(
     val nodeBudget: NodeBudget?,
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
+    val tuning: EngineTuning = EngineTuning.DEFAULT,
 )
 
 internal fun bindSourceExecutionControls(
@@ -126,6 +128,7 @@ internal fun bindSourceExecutionControls(
             budget,
             resolvedPresolve,
             prepareOnly,
+            options.tuning,
         )
     }
     reader[ExecutionOption.portfolioProgress]
@@ -227,7 +230,7 @@ internal fun bindSourceExecutionControls(
     }
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
-        theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly,
+        theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly, options.tuning,
     )
 }
 

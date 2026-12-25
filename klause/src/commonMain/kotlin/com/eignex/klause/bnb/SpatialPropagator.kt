@@ -176,7 +176,10 @@ internal object SpatialPropagator {
         operatorAbsTol: Double = 0.0,
         operatorRelTol: Double = 0.0,
         stop: ExecutionControl = ExecutionControl.Never,
+        tuning: BnbTuning = BnbTuning.DEFAULT,
     ): SpatialPropagationResult {
+        val maxSteps = tuning.spatialMaxPropagationSteps
+        val minImprovement = tuning.spatialMinImprovement
         val n = graph.numColumns
         val inQueue = BooleanArray(n)
         val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
@@ -214,7 +217,7 @@ internal object SpatialPropagator {
             val nextStrictLo = if (next.lower > old.lower) false else strictLower[col]
             val nextStrictHi = if (next.upper < old.upper) false else strictUpper[col]
             if (next.isEmpty || (next.isPoint && (nextStrictLo || nextStrictHi))) return false
-            if (isMeaningfulTightening(old, next)) {
+            if (isMeaningfulTightening(old, next, minImprovement)) {
                 premiseLog?.recordMoved(col, next.lower > old.lower, next.upper < old.upper) {
                     addOperator(opIdx, graph.ops[opIdx])
                 }
@@ -248,7 +251,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < SPATIAL_MAX_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < maxSteps && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
@@ -259,7 +262,7 @@ internal object SpatialPropagator {
                 if (stop()) break
                 val conflictCol = propagateLinearRowNumerical(
                     graph, graph.linearRows[rowIdx], rowIdx, boxes, strictLower, strictUpper,
-                    premiseLog, integralityTol, ::enqueue, touched,
+                    premiseLog, integralityTol, ::enqueue, touched, minImprovement,
                 )
                 if (conflictCol >= 0) {
                     return premiseLog.conflict(conflictCol, true, stop) {
@@ -275,7 +278,7 @@ internal object SpatialPropagator {
                     if (col !in gRow.columns) continue
                     val conflictCol = propagateLinearRowNumerical(
                         graph, gRow, -1, boxes, strictLower, strictUpper,
-                        premiseLog, integralityTol, ::enqueue, touched,
+                        premiseLog, integralityTol, ::enqueue, touched, minImprovement,
                     )
                     if (conflictCol >= 0) {
                         val rowHasReal = gRow.columns.any { graph.columns[it].kind == BnbColumnKind.REAL }
@@ -364,6 +367,7 @@ internal object SpatialPropagator {
         integralityTol: Double,
         enqueue: (Int) -> Unit,
         touched: BooleanArray,
+        minImprovement: Double,
     ): Int {
         val m = row.columns.size
         if (m == 0) return -1
@@ -501,7 +505,7 @@ internal object SpatialPropagator {
             val nextStrictLo = if (loMoved) impStrictLo else (strictLower[col] || impStrictLo)
             val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
             if (next.isPoint && (nextStrictLo || nextStrictHi)) return col
-            if (isMeaningfulTightening(boxes[col], next)) {
+            if (isMeaningfulTightening(boxes[col], next, minImprovement)) {
                 if (rowIdx >= 0) premiseLog?.recordMoved(col, loMoved, hiMoved) { addLinearRow(rowIdx, row) }
                 strictLower[col] = nextStrictLo
                 strictUpper[col] = nextStrictHi
@@ -533,7 +537,10 @@ internal object SpatialPropagator {
         terms: Int = 8,
         pointOnlyTranscendentalOps: Boolean = false,
         stop: ExecutionControl = ExecutionControl.Never,
+        tuning: BnbTuning = BnbTuning.DEFAULT,
     ): SpatialPropagationResult {
+        val maxSteps = tuning.spatialMaxExactPropagationSteps
+        val minExactImprovement = tuning.spatialMinExactImprovement
         val n = graph.numColumns
         val inQueue = BooleanArray(n)
         val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
@@ -557,7 +564,7 @@ internal object SpatialPropagator {
         fun narrow(col: Int, next: ExactBox, opIdx: Int): Boolean {
             if (next.isEmpty) return false
             val old = boxes[col]
-            if (isExactTightening(old, next)) {
+            if (isExactTightening(old, next, minExactImprovement)) {
                 premiseLog?.recordMoved(col, next.lower != old.lower, next.upper != old.upper) {
                     addOperator(opIdx, graph.ops[opIdx])
                 }
@@ -583,7 +590,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < SPATIAL_MAX_EXACT_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < maxSteps && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
@@ -600,6 +607,7 @@ internal object SpatialPropagator {
                         enqueue(changedCol)
                     },
                     touched,
+                    minExactImprovement,
                 )
                 if (conflictCol >= 0) {
                     return premiseLog.conflict(conflictCol, false, stop) {
@@ -643,7 +651,7 @@ internal object SpatialPropagator {
                         if (nextArg.isEmpty) {
                             return premiseLog.conflict(argCol, false, stop) { addOperator(opIdx, op) }
                         }
-                        if (isExactTightening(boxes[argCol], nextArg)) {
+                        if (isExactTightening(boxes[argCol], nextArg, minExactImprovement)) {
                             boxes[argCol] = nextArg
                             touched[argCol] = true
                             markOpsDirty(argCol, excludeOp = opIdx)
@@ -689,6 +697,7 @@ internal object SpatialPropagator {
         premiseLog: SpatialPremiseLog?,
         enqueue: (Int) -> Unit,
         touched: BooleanArray,
+        minExactImprovement: Double,
     ): Int {
         val row = graph.linearRows[rowIdx]
         val m = row.columns.size
@@ -744,7 +753,7 @@ internal object SpatialPropagator {
             }
             val next = tightenDiscreteExact(graph.columns[col].kind, boxes[col].intersect(implied))
             if (next.isEmpty) return col
-            if (isExactTightening(boxes[col], next)) {
+            if (isExactTightening(boxes[col], next, minExactImprovement)) {
                 premiseLog?.recordMoved(col, next.lower != boxes[col].lower, next.upper != boxes[col].upper) {
                     addLinearRow(rowIdx, row)
                 }
@@ -821,32 +830,32 @@ internal object SpatialPropagator {
 
     // A bound that leaves zero counts at any size: an operand kept off zero bounds what it divides, and a large operand
     // can turn the smallest one into a conflict. Each side leaves zero once, so this adds no slow convergence.
-    private fun isMeaningfulTightening(old: RealBox, next: RealBox): Boolean {
+    private fun isMeaningfulTightening(old: RealBox, next: RealBox, minImprovement: Double): Boolean {
         if ((old.lower <= 0.0 && next.lower > 0.0) || (old.upper >= 0.0 && next.upper < 0.0)) return true
         if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
         val loImproved = (!old.lower.isFinite() && next.lower.isFinite()) ||
-            (next.lower > old.lower && (next.lower - old.lower) > SPATIAL_MIN_IMPROVEMENT * maxOf(1.0, abs(old.lower)))
+            (next.lower > old.lower && (next.lower - old.lower) > minImprovement * maxOf(1.0, abs(old.lower)))
         val hiImproved = (!old.upper.isFinite() && next.upper.isFinite()) ||
-            (next.upper < old.upper && (old.upper - next.upper) > SPATIAL_MIN_IMPROVEMENT * maxOf(1.0, abs(old.upper)))
+            (next.upper < old.upper && (old.upper - next.upper) > minImprovement * maxOf(1.0, abs(old.upper)))
         return loImproved || hiImproved
     }
 
-    private fun isExactTightening(old: ExactBox, next: ExactBox): Boolean {
+    private fun isExactTightening(old: ExactBox, next: ExactBox, minExactImprovement: Double): Boolean {
         if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
         val loImproved = (old.lower == null && next.lower != null) ||
             (old.lower != null && next.lower != null && next.lower > old.lower &&
-                significantExactMove(old.lower, next.lower))
+                significantExactMove(old.lower, next.lower, minExactImprovement))
         val hiImproved = (old.upper == null && next.upper != null) ||
             (old.upper != null && next.upper != null && next.upper < old.upper &&
-                significantExactMove(old.upper, next.upper))
+                significantExactMove(old.upper, next.upper, minExactImprovement))
         return loImproved || hiImproved
     }
 
-    private fun significantExactMove(old: BigFraction, next: BigFraction): Boolean {
+    private fun significantExactMove(old: BigFraction, next: BigFraction, minExactImprovement: Double): Boolean {
         val oldD = old.toDouble()
         val nextD = next.toDouble()
         if (!oldD.isFinite() || !nextD.isFinite()) return true
-        return abs(nextD - oldD) > SPATIAL_MIN_EXACT_IMPROVEMENT * maxOf(1.0, abs(oldD))
+        return abs(nextD - oldD) > minExactImprovement * maxOf(1.0, abs(oldD))
     }
 
     private fun roundExactBoxOutward(box: ExactBox, arithmetic: TranscendentalArithmetic): ExactBox {

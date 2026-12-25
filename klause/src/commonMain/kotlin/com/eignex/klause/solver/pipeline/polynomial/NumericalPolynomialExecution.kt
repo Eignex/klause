@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
@@ -73,6 +74,7 @@ internal fun executeNumericalPolynomial(
     params: PolynomialTheoryParams,
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
@@ -87,7 +89,7 @@ internal fun executeNumericalPolynomial(
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
-        model, sink, params, native, publication)
+        model, sink, params, native, publication, bnbTuning)
     return publication.execute {
         val spent = try {
             numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
@@ -114,6 +116,7 @@ private class NumericalPolynomialExecution(
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
     private val costs = objective?.realCoefficientValues?.let { values ->
@@ -180,6 +183,7 @@ private class NumericalPolynomialExecution(
                     relativeGap = relativeGap,
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
+                    tuning = bnbTuning,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
                     val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected

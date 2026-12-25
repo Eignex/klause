@@ -75,8 +75,8 @@ class BnbEngineTest {
     @Test
     fun `pseudocost store retains history past 128 visits and falls back to global average`() {
         val store = PseudocostStore(reliabilityThreshold = 4)
-        assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgDown())
-        assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgUp())
+        assertEquals(BnbTuning.DEFAULT.defaultPseudocost, store.globalAvgDown())
+        assertEquals(BnbTuning.DEFAULT.defaultPseudocost, store.globalAvgUp())
 
         repeat(200) {
             store.observe(column = 0, upper = true, deltaObjective = 2.0, fraction = 0.5)

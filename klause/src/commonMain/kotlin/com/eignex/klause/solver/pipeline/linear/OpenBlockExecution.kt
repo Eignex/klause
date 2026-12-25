@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -46,6 +47,7 @@ internal fun solveOpenBlocks(
     cores: Int,
     values: OpenSourceObjective?,
     publication: SourcePublicationObserver,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): OpenTheoryExecution? {
     val stop = params.cancellation.includingStop(params.timeout)
     // An unattained infimum needs a checked approach in the original source scope.
@@ -91,7 +93,9 @@ internal fun solveOpenBlocks(
     return composeOpenBlocks(request, layout, params, blocks, values, publication) { index, controls ->
         when (val target = targets[index]) {
             is OpenBlockTarget.Finite -> solveIndependentFinite(target.selection, controls)
-            is OpenBlockTarget.Open -> OpenTheoryPipeline.execute(target.request, controls, engine, cores)
+            is OpenBlockTarget.Open -> OpenTheoryPipeline.execute(
+                target.request, controls, engine, cores, null, bnbTuning,
+            )
         }
     }
 }

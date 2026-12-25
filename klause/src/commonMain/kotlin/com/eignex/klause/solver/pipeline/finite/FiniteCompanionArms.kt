@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.portfolio.ArmFamily
@@ -36,6 +37,7 @@ internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val numericalRepairCheck: NumericalRepairValidation? = null,
+    val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -112,7 +114,8 @@ internal class FiniteCompanionArms private constructor(
                     cancellation, eligibility.requirements.construction,
                     onComparison = comparison,
                     onObservation = observation,
-                    reproducible = scenario.reproducible)
+                    reproducible = scenario.reproducible,
+                    bnbTuning = controls.bnbTuning)
             } else null
             val companions = preparation?.companions
             eligibility?.let { reportAdmission(it, companions, onEvent) }
@@ -178,7 +181,8 @@ private class NumericalRepairArm(
             val limits = params.withinCost(cost, slot, cancellation)
             val repair = NumericalJointRepair(model, objective, limits, validation.accept,
                 maximumSliceInstructions = maximumSliceInstructions,
-                leafToleranceModel = validation.leafToleranceModel) {
+                leafToleranceModel = validation.leafToleranceModel,
+                bnbTuning = controls.bnbTuning) {
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
