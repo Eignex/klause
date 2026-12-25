@@ -2,6 +2,8 @@ package com.eignex.klause.bench.source
 
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -166,6 +168,33 @@ class CorpusCacheTest {
         assertFalse(File(root, "idle").exists())
         val sizes = cache.collections().associate { it.id to it.bytes }
         assertEquals(mapOf("tracked" to SIZE + 100L, "untracked" to SIZE + 50L), sizes)
+    }
+
+    @Test
+    fun `concurrent addBytes calls across cache instances preserve every increment`(@TempDir root: File) {
+        collection(root, "col")
+        CorpusCache(root, capBytes = null).recordSize("col")
+        val threads = 4
+        val updatesPerThread = 25
+        val start = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+
+        val workers = List(threads) {
+            Thread {
+                start.await()
+                val cache = CorpusCache(root, capBytes = null)
+                repeat(updatesPerThread) { cache.addBytes("col", 10L) }
+            }.apply {
+                setUncaughtExceptionHandler { _, error -> failure.compareAndSet(null, error) }
+                start()
+            }
+        }
+        start.countDown()
+        workers.forEach { it.join() }
+
+        failure.get()?.let { throw it }
+        val expected = SIZE + threads * updatesPerThread * 10L
+        assertEquals(expected, CorpusCache(root, capBytes = null).collections().single().bytes)
     }
 
     @Test

@@ -3,9 +3,12 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.lab.LabInputs
 import java.io.File
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
 
 // Size and last-use metadata live in `.meta/<id>.properties`, avoiding instance-file walks. Collections in inUse are
 // pinned for the run; evicted collections can be fetched again.
@@ -85,7 +88,9 @@ internal class CorpusCache(
 
     fun markUsed(id: String) {
         val first = synchronized(inUse) { inUse.add(id) }
-        if (first) writeMeta(id, readMeta(id).apply { setProperty(LAST_USED, clock().toString()) })
+        if (first) {
+            withMetaLock(id) { writeMeta(id, readMeta(id).apply { setProperty(LAST_USED, clock().toString()) }) }
+        }
     }
 
     fun markUsedUnder(dir: File) {
@@ -93,7 +98,9 @@ internal class CorpusCache(
     }
 
     fun recordSize(id: String) {
-        writeMeta(id, readMeta(id).apply { setProperty(BYTES, measureSize(File(root, id)).toString()) })
+        withMetaLock(id) {
+            writeMeta(id, readMeta(id).apply { setProperty(BYTES, measureSize(File(root, id)).toString()) })
+        }
     }
 
     fun recordSizesUnder(dir: File) {
@@ -106,14 +113,16 @@ internal class CorpusCache(
 
     fun addBytes(id: String, deltaBytes: Long) {
         if (deltaBytes == 0L) return
-        val meta = readMeta(id)
-        val recorded = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L }
-        val updated = if (recorded != null) {
-            (recorded + deltaBytes).coerceAtLeast(0L)
-        } else {
-            measureSize(File(root, id))
+        withMetaLock(id) {
+            val meta = readMeta(id)
+            val recorded = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L }
+            val updated = if (recorded != null) {
+                (recorded + deltaBytes).coerceAtLeast(0L)
+            } else {
+                measureSize(File(root, id))
+            }
+            writeMeta(id, meta.apply { setProperty(BYTES, updated.toString()) })
         }
-        writeMeta(id, meta.apply { setProperty(BYTES, updated.toString()) })
     }
 
     fun addBytesUnder(file: File, deltaBytes: Long) {
@@ -167,8 +176,11 @@ internal class CorpusCache(
 
     private fun entry(dir: File, pinned: Set<String>): Entry {
         val meta = readMeta(dir.name)
-        val bytes = meta.getProperty(BYTES)?.toLongOrNull() ?: measureSize(dir).also {
-            writeMeta(dir.name, meta.apply { setProperty(BYTES, it.toString()) })
+        val bytes = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L } ?: withMetaLock(dir.name) {
+            val lockedMeta = readMeta(dir.name)
+            lockedMeta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L } ?: measureSize(dir).also {
+                writeMeta(dir.name, lockedMeta.apply { setProperty(BYTES, it.toString()) })
+            }
         }
         val lastUsed = meta.getProperty(LAST_USED)?.toLongOrNull() ?: dir.lastModified()
         return Entry(dir.name, bytes, lastUsed, dir.name in pinned)
@@ -179,7 +191,7 @@ internal class CorpusCache(
         trashDir.mkdirs()
         val trashed = File(trashDir, "$id.${System.nanoTime()}")
         Files.move(File(root, id).toPath(), trashed.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        metaFile(id).delete()
+        withMetaLock(id) { metaFile(id).delete() }
         trashed.deleteRecursively()
     }
 
@@ -209,6 +221,17 @@ internal class CorpusCache(
         return props
     }
 
+    // Serializes metadata read-modify-write across threads and processes so concurrent increments cannot overwrite.
+    private fun <T> withMetaLock(id: String, action: () -> T): T {
+        metaDir.mkdirs()
+        val lock = File(metaDir, "$id$META_LOCK_SUFFIX").canonicalFile
+        return synchronized(metaLocks.computeIfAbsent(lock.path) { Any() }) {
+            FileChannel.open(lock.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+                channel.lock().use { action() }
+            }
+        }
+    }
+
     // Temp file and rename, so a reader never sees a torn file.
     private fun writeMeta(id: String, props: Properties) {
         metaDir.mkdirs()
@@ -231,9 +254,13 @@ internal class CorpusCache(
 
         private const val META_SUFFIX = ".properties"
 
+        private const val META_LOCK_SUFFIX = ".lock"
+
         private const val BYTES = "bytes"
 
         private const val LAST_USED = "lastUsed"
+
+        private val metaLocks = ConcurrentHashMap<String, Any>()
 
         internal fun sizeOf(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
