@@ -136,12 +136,23 @@ The samples are often irrational, which is why the solver needs [algebraic
 numbers](08-numbers.md#algebraic-numbers) with exact comparison. A solution such as `x =
 sqrt(2)` is reported as that root and not as a decimal.
 
-The weakness is size. The number of cells can grow doubly exponentially with the number of
-variables. Klause therefore treats CAD as the last resort in a sequence. It simplifies the
-formula and substitutes variables that an equation defines. It tries simple candidate
-solutions and looks for sign contradictions. It uses the linear envelopes to refute what
-they can. The Boolean structure is searched one region at a time, so CAD sees only a
-conjunction. During lifting, a cell that already violates a constraint is abandoned.
+The weakness of projecting every curve up front is size: the number of cells can grow doubly
+exponentially with the number of variables. Klause therefore builds cells lazily and only on
+conflict, following *conflict-driven single-cell CAD* (Jovanovic and de Moura, 2012; Brown and
+Kosta, 2015). Before reaching CAD, it simplifies the formula, substitutes variables defined by
+equations, tries simple candidate solutions, looks for sign contradictions, and uses linear
+envelopes to refute what they can. Boolean structure is searched with conflict-driven clause
+learning, handing each connected conjunction to the algebraic search.
+
+Inside a conjunction, the search constructs a sample point one coordinate at a time, preferring
+simple rationals and checking equations before isolating inequality roots. When a coordinate has no
+feasible value over the current partial point, a minimal covering of the infeasible intervals
+identifies the participating polynomials. Only those polynomials are projected—using exact
+subresultants and point-localized reducta so vanished leading coefficients, nullifications, and
+multiple roots stay exact—to generalize the failing partial point into a single cylindrical cell
+that excludes an entire region around it. The solver records that cell and jumps directly back to
+the highest variable that actually contributed to the conflict, skipping irrelevant coordinates and
+returning the participating constraints as a conflict core to the Boolean search.
 
 In principle the procedure always answers. In practice it has limits on time and on the
 size of its polynomials, and when one is reached the answer is `UNKNOWN`. A refutation is

@@ -49,3 +49,11 @@ internal const val QFNRA_CDCL_LEARNED_LIMIT_GROWTH: Int = 500
 // Maximum entries retained in a ProjectionSubresultantCache shared across B&B nodes; once full, existing root
 // entries stay cached and further results are computed without inserting.
 internal const val MAX_SHARED_SUBRESULTANT_ENTRIES: Int = 16_384
+
+// Cooperative yield interval (in polynomial work units) inside single-cell CAD search; exceeding yields control to
+// QfNraQuery.next() and resumes cleanly on the next step without losing search state.
+internal const val QFNRA_CELL_SEARCH_YIELD_WORK: Long = 4_096L
+
+// Maximum integer span inside an isolated root interval scanned for an exact integer root before keeping the
+// algebraic interval; exceeding retains the exact algebraic representation without loss of soundness.
+internal const val QFNRA_ROOT_SNAP_INTEGER_SPAN: Long = 8L

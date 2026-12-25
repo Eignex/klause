@@ -2,56 +2,65 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
 
-internal fun polynomialVariableOrder(
+// Brown's CAD variable ordering for active coordinates: fixed coordinates come first (levels 0..), followed by
+// descending maximum degree, descending sum of per-polynomial degrees, descending term occurrences, and ascending
+// variable id, so lowest-degree variables sit at the top and are projected first on conflict.
+internal fun singleCellVariableOrder(
     polynomials: List<Polynomial>,
-    variableCount: Int,
+    activeVarFlag: BooleanArray,
+    activeCount: Int,
+    realCount: Int,
+    fixed: Map<Int, BigFraction>,
     arithmetic: PolynomialArithmetic,
 ): IntArray {
-    require(variableCount >= 0)
-    val degrees = LongArray(variableCount) {
-        arithmetic.step()
-        0L
-    }
-    val maximum = IntArray(variableCount) {
-        arithmetic.step()
-        0
-    }
-    val occurrences = LongArray(variableCount) {
-        arithmetic.step()
-        0L
-    }
+    require(realCount >= 0)
+    val maxDeg = IntArray(realCount)
+    val totalDeg = LongArray(realCount)
+    val occurrences = LongArray(realCount)
+    val localDeg = IntArray(realCount)
+    val touched = IntArrayList()
     for (polynomial in polynomials) {
         arithmetic.step()
-        val local = HashMap<Int, Int>()
+        touched.truncateTo(0)
         for (term in polynomial.terms) {
-            for (variable in term.monomial.variables) {
+            for (i in 0 until term.monomial.variableCount) {
                 arithmetic.step()
-                require(variable in 0 until variableCount)
-                val degree = term.monomial.exponent(variable)
-                local[variable] = maxOf(local[variable] ?: 0, degree)
-                if (occurrences[variable] < Long.MAX_VALUE) occurrences[variable]++
+                val v = term.monomial.variableAt(i)
+                val d = term.monomial.degreeAt(i)
+                if (localDeg[v] == 0) touched.add(v)
+                if (d > localDeg[v]) localDeg[v] = d
+                if (occurrences[v] < Long.MAX_VALUE) occurrences[v]++
             }
         }
-        for ((variable, degree) in local) {
+        for (i in 0 until touched.size) {
             arithmetic.step()
-            degrees[variable] += minOf(degree.toLong(), Long.MAX_VALUE - degrees[variable])
-            maximum[variable] = maxOf(maximum[variable], degree)
+            val v = touched[i]
+            val d = localDeg[v]
+            localDeg[v] = 0
+            if (d > maxDeg[v]) maxDeg[v] = d
+            totalDeg[v] += minOf(d.toLong(), Long.MAX_VALUE - totalDeg[v])
         }
     }
-    val order = (0 until variableCount).toMutableList()
-    // Construction eliminates from the end; smaller boundary degrees precede larger families.
-    order.sortWith { left, right ->
+    val boxed = ArrayList<Int>(activeCount)
+    for (v in 0 until realCount) {
         arithmetic.step()
-        val degree = degrees[right].compareTo(degrees[left])
-        val peak = maximum[right].compareTo(maximum[left])
-        val terms = occurrences[right].compareTo(occurrences[left])
-        when {
-            degree != 0 -> degree
-            peak != 0 -> peak
-            terms != 0 -> terms
-            else -> left.compareTo(right)
-        }
+        if (activeVarFlag[v]) boxed.add(v)
     }
-    return order.toIntArray()
+    boxed.sortWith { left, right ->
+        arithmetic.step()
+        val leftFixed = if (left in fixed) 0 else 1
+        val rightFixed = if (right in fixed) 0 else 1
+        if (leftFixed != rightFixed) return@sortWith leftFixed.compareTo(rightFixed)
+        val peak = maxDeg[right].compareTo(maxDeg[left])
+        if (peak != 0) return@sortWith peak
+        val sum = totalDeg[right].compareTo(totalDeg[left])
+        if (sum != 0) return@sortWith sum
+        val occ = occurrences[right].compareTo(occurrences[left])
+        if (occ != 0) return@sortWith occ
+        left.compareTo(right)
+    }
+    return IntArray(activeCount) { boxed[it] }
 }

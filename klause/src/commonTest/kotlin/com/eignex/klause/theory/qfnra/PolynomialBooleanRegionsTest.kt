@@ -405,7 +405,7 @@ class PolynomialBooleanRegionsTest {
     fun `an indeterminate numeric region withholds source exhaustion`() {
         val source = unprobedSource(
             "(declare-const b Bool) " +
-                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (> x0 0) (< x0 0))))",
+                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)) (and b (> x0 0) (< x0 0))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -418,7 +418,8 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `a refused first region permits a later checked numeric witness`() {
         val source = unprobedSource(
-            "(declare-const b Bool) (assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (= x0 3))))",
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)) (and b (= x0 3))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -524,7 +525,9 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `a refused numeric region does not suppress a feasible Boolean alternative`() {
-        val source = unprobedSource("(declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))")
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or b (and (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1))))",
+        )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -567,7 +570,9 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `retracted Boolean pins restore the guarded projection family`() {
-        val source = unprobedSource("(declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))")
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or b (and (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1))))",
+        )
 
         source.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
             assertIs<QfNraResult.Satisfiable>(invocation.check(PolynomialCondition(bools = mapOf(0 to true))))
