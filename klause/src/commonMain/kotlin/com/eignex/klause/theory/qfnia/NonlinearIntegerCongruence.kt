@@ -10,6 +10,9 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -408,19 +411,26 @@ private fun prepareModSystem(
 ): PreparedModSystem? {
     val bigM = bigIntOf(m)
     val allMask = (1L shl m) - 1L
-    val varToLocal = HashMap<Int, Int>()
+    val varToLocal = MutableIntIntMap()
     val localToVar = IntArrayList()
-    fun localVar(coord: Int): Int = varToLocal.getOrPut(coord) {
+    fun localVar(coord: Int): Int {
+        val existing = varToLocal.getOrDefault(coord, -1)
+        if (existing >= 0) return existing
+        val id = localToVar.size
         localToVar.add(coord)
-        localToVar.size - 1
+        varToLocal.put(coord, id)
+        return id
     }
 
+    val seenEqVars = IntHashSet()
+    val eqVars = IntArrayList()
     val constraints = ArrayList<ModConstraint>(equations.size + ranges.size)
     for (eq in equations) {
         arithmetic.step()
         val cMod = modInt(eq.constant, m, bigM)
         val modTerms = ArrayList<ModTerm>(eq.terms.size)
-        val eqVars = LinkedHashSet<Int>()
+        seenEqVars.clear()
+        eqVars.clear()
         for ((monomial, coeff) in eq.terms) {
             arithmetic.step()
             val coeffMod = modInt(coeff, m, bigM)
@@ -431,7 +441,7 @@ private fun prepareModSystem(
                 val lv = localVar(monomial.variableAt(k))
                 vars[k] = lv
                 exps[k] = monomial.degreeAt(k)
-                eqVars.add(lv)
+                if (seenEqVars.add(lv)) eqVars.add(lv)
             }
             modTerms.add(ModTerm(vars, exps, coeffMod))
         }
@@ -454,7 +464,8 @@ private fun prepareModSystem(
         }
         if (allowed == allMask) continue
         val modTerms = ArrayList<ModTerm>(range.terms.size)
-        val eqVars = LinkedHashSet<Int>()
+        seenEqVars.clear()
+        eqVars.clear()
         for ((monomial, coeff) in range.terms) {
             arithmetic.step()
             val coeffMod = modInt(coeff, m, bigM)
@@ -465,7 +476,7 @@ private fun prepareModSystem(
                 val lv = localVar(monomial.variableAt(k))
                 vars[k] = lv
                 exps[k] = monomial.degreeAt(k)
-                eqVars.add(lv)
+                if (seenEqVars.add(lv)) eqVars.add(lv)
             }
             modTerms.add(ModTerm(vars, exps, coeffMod))
         }
@@ -508,12 +519,13 @@ private fun propagateToFixpoint(
     allMask: Long,
     arithmetic: PolynomialArithmetic,
 ): Boolean {
+    val values = IntArray(domains.size)
     var progress = true
     while (progress) {
         progress = false
         for (constraint in constraints) {
             arithmetic.step()
-            val status = propagateConstraint(constraint, domains, m, allMask, arithmetic)
+            val status = propagateConstraint(constraint, domains, values, m, allMask, arithmetic)
             if (status < 0) return false
             if (status > 0) progress = true
         }
@@ -522,10 +534,11 @@ private fun propagateToFixpoint(
 }
 
 // Returns -1 on conflict, 1 if any variable domain shrank, 0 otherwise.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 private fun propagateConstraint(
     constraint: ModConstraint,
     domains: LongArray,
+    values: IntArray,
     m: Int,
     allMask: Long,
     arithmetic: PolynomialArithmetic,
@@ -545,20 +558,18 @@ private fun propagateConstraint(
     }
     if (tupleProduct <= CONGRUENCE_EQUATION_TUPLES) {
         val support = LongArray(constraint.activeVars.size)
-        val assignment = IntArray(constraint.activeVars.size)
-        val unfixedIndices = IntArray(unfixedCount)
+        val unfixedVars = IntArray(unfixedCount)
         var uWrite = 0
-        for (i in constraint.activeVars.indices) {
-            val v = constraint.activeVars[i]
+        for (v in constraint.activeVars) {
             val mask = domains[v]
             if (mask.countOneBits() == 1) {
-                assignment[i] = mask.countTrailingZeroBits()
+                values[v] = mask.countTrailingZeroBits()
             } else {
-                unfixedIndices[uWrite++] = i
+                unfixedVars[uWrite++] = v
             }
         }
         val foundAny = enumerateConstraintSupport(
-            constraint, domains, assignment, unfixedIndices, 0, support, m, arithmetic,
+            constraint, domains, values, unfixedVars, 0, support, m, arithmetic,
         )
         if (!foundAny) return -1
         var shrunk = 0
@@ -640,60 +651,37 @@ private fun propagateConstraint(
 private fun enumerateConstraintSupport(
     constraint: ModConstraint,
     domains: LongArray,
-    assignment: IntArray,
-    unfixedIndices: IntArray,
+    values: IntArray,
+    unfixedVars: IntArray,
     pos: Int,
     support: LongArray,
     m: Int,
     arithmetic: PolynomialArithmetic,
 ): Boolean {
-    if (pos == unfixedIndices.size) {
-        arithmetic.step()
-        val value = evalLocalConstraint(constraint, assignment, m)
-        if ((constraint.allowedMask and (1L shl value)) != 0L) {
-            for (i in assignment.indices) {
-                support[i] = support[i] or (1L shl assignment[i])
+    if (pos == unfixedVars.size) {
+        if (checkAssignedConstraint(constraint, values, m, arithmetic)) {
+            for (i in constraint.activeVars.indices) {
+                support[i] = support[i] or (1L shl values[constraint.activeVars[i]])
             }
             return true
         }
         return false
     }
-    val idx = unfixedIndices[pos]
-    var bits = domains[constraint.activeVars[idx]]
+    val v = unfixedVars[pos]
+    var bits = domains[v]
     var any = false
     while (bits != 0L) {
         val r = bits.countTrailingZeroBits()
         bits = bits and (bits - 1L)
-        assignment[idx] = r
+        values[v] = r
         if (enumerateConstraintSupport(
-                constraint, domains, assignment, unfixedIndices, pos + 1, support, m, arithmetic,
+                constraint, domains, values, unfixedVars, pos + 1, support, m, arithmetic,
             )
         ) {
             any = true
         }
     }
     return any
-}
-
-private fun evalLocalConstraint(constraint: ModConstraint, localValues: IntArray, m: Int): Int {
-    var sum = 0
-    for (term in constraint.terms) {
-        var prod = term.coeff
-        for (k in term.vars.indices) {
-            val v = term.vars[k]
-            var vVal = 0
-            for (i in constraint.activeVars.indices) {
-                if (constraint.activeVars[i] == v) {
-                    vVal = localValues[i]
-                    break
-                }
-            }
-            prod = (prod * modPow(vVal, term.exps[k], m)) % m
-            if (prod == 0) break
-        }
-        sum = (sum + prod) % m
-    }
-    return sum
 }
 
 // Iterative cooperative backtracking over connected components; yields null periodically so callers can interleave
@@ -758,7 +746,7 @@ private suspend fun SequenceScope<Boolean?>.refuteCoupledComponents(
             }
             count
         }
-        val varToCompCons = HashMap<Int, IntArrayList>(compSize * 2)
+        val varToCompCons = MutableIntObjectMap<IntArrayList>(compSize * 2)
         for (c in compConArr.indices) {
             for (v in compConArr[c].activeVars) {
                 if (assigned[v] < 0) {
@@ -826,7 +814,9 @@ private suspend fun SequenceScope<Boolean?>.refuteCoupledComponents(
                 for (i in 0 until touched.size) {
                     val c = touched[i]
                     remainingUnassigned[c]--
-                    if (remainingUnassigned[c] == 0 && ok && !checkAssignedConstraint(compConArr[c], assigned, m)) {
+                    if (remainingUnassigned[c] == 0 && ok &&
+                        !checkAssignedConstraint(compConArr[c], assigned, m, arithmetic)
+                    ) {
                         ok = false
                     }
                 }
@@ -849,9 +839,15 @@ private suspend fun SequenceScope<Boolean?>.refuteCoupledComponents(
     return false
 }
 
-private fun checkAssignedConstraint(constraint: ModConstraint, assigned: IntArray, m: Int): Boolean {
+private fun checkAssignedConstraint(
+    constraint: ModConstraint,
+    assigned: IntArray,
+    m: Int,
+    arithmetic: PolynomialArithmetic,
+): Boolean {
     var sum = 0
     for (term in constraint.terms) {
+        arithmetic.step()
         var prod = term.coeff
         for (k in term.vars.indices) {
             prod = (prod * modPow(assigned[term.vars[k]], term.exps[k], m)) % m
