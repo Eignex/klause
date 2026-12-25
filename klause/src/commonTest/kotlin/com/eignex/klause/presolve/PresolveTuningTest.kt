@@ -73,7 +73,7 @@ class PresolveTuningTest {
         val skipped = Presolver.run(problem, zeroRounds)
         val normal = Presolver.run(problem, PresolveConfig.DEFAULT)
 
-        assertEquals(IntDomain(0, 10), skipped.problem.rootIntDomains()[0])
+        assertEquals(problem.rootIntDomains()[0], skipped.problem.rootIntDomains()[0])
         assertEquals(IntDomain(4, 4), normal.problem.rootIntDomains()[0])
     }
 
