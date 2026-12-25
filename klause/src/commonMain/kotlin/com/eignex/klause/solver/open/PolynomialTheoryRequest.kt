@@ -15,18 +15,16 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.util.ExecutionControl
 
-/** A polynomial request composing exact continuous constraints with finite factors. */
-class PolynomialTheoryRequest internal constructor(
-    /** Original source identities and polynomial formula. */
+// A polynomial request composing exact continuous constraints with finite factors.
+internal class PolynomialTheoryRequest(
     val problem: PolynomialRealProblem,
-    /** Shared source ownership and exact completion used by every strategy. */
     val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
-    internal val sourcePreparation: PreparedSource? = null,
-    internal val originalPlan: PreparedSourcePlan = preparedPlan,
-    internal val gapTolerance: OptimalityTolerance? = preparedPlan.sourceSemantics?.effective?.optimalityTolerance,
-    internal val independentLayout: IndependentLayout? = null,
+    val sourcePreparation: PreparedSource? = null,
+    val originalPlan: PreparedSourcePlan = preparedPlan,
+    val gapTolerance: OptimalityTolerance? = preparedPlan.sourceSemantics?.effective?.optimalityTolerance,
+    val independentLayout: IndependentLayout? = null,
 ) {
-    internal val sharedModel: SharedPolynomialModel?
+    val sharedModel: SharedPolynomialModel?
         get() = preparedPlan.execution.polynomial?.completion
             .takeIf {
                 preparedPlan.originalSource is Problem ||
@@ -139,24 +137,24 @@ enum class PolynomialTheoryResource {
     DegreeOverflow,
 }
 
-/** Common open-theory verdict with separately scoped native polynomial telemetry. */
-data class PolynomialTheoryExecution(
-    /** The same SAT, UNSAT or UNKNOWN surface used by the other complete open theories. */
+// Common open-theory verdict with separately scoped native polynomial telemetry.
+internal data class PolynomialTheoryExecution(
+    // The same SAT, UNSAT or UNKNOWN surface used by the other complete open theories.
     val result: OpenTheoryResult,
-    /** Native polynomial counters, excluding source parsing and frontend publication. */
+    // Native polynomial counters, excluding source parsing and frontend publication.
     val stats: PolynomialTheoryStats,
-    /** Representation resource on an incomplete resource-limited result, otherwise null. */
+    // Representation resource on an incomplete resource-limited result, otherwise null.
     val resource: PolynomialTheoryResource? = null,
-    /** Native owner when the exact source's arithmetic work extends beyond polynomial steps. */
+    // Native owner when the exact source's arithmetic work extends beyond polynomial steps.
     val nativeWorkScope: String? = null,
-    /** Required representation decline reported by that native owner, otherwise null. */
+    // Required representation decline reported by that native owner, otherwise null.
     val nativeResource: String? = null,
 )
 
-/** Finite-objective optimization with exact polynomial witnesses and separately scoped theory work. */
-data class PolynomialOptimizationExecution(
-    /** The strategy's incumbent or proof verdict. */
+// Finite-objective optimization with exact polynomial witnesses and separately scoped theory work.
+internal data class PolynomialOptimizationExecution(
+    // The strategy's incumbent or proof verdict.
     val result: MinimizeResult,
-    /** Native polynomial counters over every conditioned check. */
+    // Native polynomial counters over every conditioned check.
     val stats: PolynomialTheoryStats,
 )

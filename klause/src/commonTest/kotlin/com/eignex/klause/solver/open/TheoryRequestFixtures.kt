@@ -4,9 +4,10 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 
-internal fun NonlinearIntegerProblem.pipelineRequest() = NonlinearIntegerTheoryRequest(this)
+internal fun NonlinearIntegerProblem.pipelineRequest() = NonlinearIntegerTheoryRequest(this, prepareExecutionPlan())
 
 internal fun PolynomialRealProblem.pipelineRequest() = PolynomialTheoryRequest(this)
 

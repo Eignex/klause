@@ -4,10 +4,8 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 
-/** Original exact real function source shared by traversal and heuristic neighborhood execution. */
-class TranscendentalTheoryRequest internal constructor(
-    /** Immutable source declarations, formula and exact function semantics. */
+// Original exact real function source shared by traversal and heuristic neighborhood execution.
+internal class TranscendentalTheoryRequest(
     val problem: TranscendentalProblem,
-    /** Captured native-factor ownership and operation admission. */
     val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
 )
