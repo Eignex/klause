@@ -11,7 +11,6 @@ import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.exactRealValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -20,7 +19,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.checkExactRealSample
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,7 +46,6 @@ class SourceSamplesTest : RuntimeInitializedTest() {
             assertTrue(sample.boolValue(0), value)
             assertEquals(false, sample.boolValue(1), value)
             assertEquals(0, sample.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString(value)), value)
-            assertEquals(true, problem.checkExactRealSample(sample), value)
         }
     }
 
@@ -69,7 +66,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
         val sample = optimum.incumbent.sample
         assertEquals(false, sample.boolValue(0))
         assertTrue(sample.boolValue(1))
-        assertEquals(true, problem.checkExactRealSample(sample))
+        assertEquals(0, sample.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString("""{"pi":{}}""")))
     }
 
     @Test
@@ -89,7 +86,9 @@ class SourceSamplesTest : RuntimeInitializedTest() {
         val expected = ExactRealJson.decodeFromString(root)
         assertEquals(0, expected.compareExactly(optimum.incumbent.value.toExactRealValue()))
         assertEquals(0, expected.compareExactly(optimum.bound.value.toExactRealValue()))
-        assertEquals(true, problem.checkExactRealSample(optimum.incumbent.sample))
+        val sample = optimum.incumbent.sample
+        assertEquals(0, sample.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString("""{"pi":{}}""")))
+        assertEquals(0, sample.exactRealValue(1).compareExactly(expected))
     }
 
     @Test
@@ -109,7 +108,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
             val expected = ExactRealJson.decodeFromString(value)
             assertEquals(0, expected.compareExactly(score), value)
             val sample = assertIs<TranscendentalAssignment>(optimum.assignment).sample
-            assertEquals(true, problem.checkExactRealSample(sample), value)
+            assertEquals(0, sample.exactRealValue(0).compareExactly(expected), value)
         }
     }
 
@@ -153,21 +152,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
                 assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
             assertEquals(0, result.assignment.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString(value)))
             assertTrue(result.assignment.approximateRealValue(0).isFinite())
-            assertEquals(true, problem.checkExactRealSample(result.assignment))
         }
-    }
-
-    @Test
-    fun `native exact sample checking should reject a different symbolic value`() {
-        val problem = ProblemJson.default.decodeFromString("""
-            {"reals":[{}],"factors":[{"exactRealEquality":{"real":0,"value":{"exp":"1"}}}]}
-        """.trimIndent())
-        val pi = ExactRealJson.decodeFromString("""{"pi":{}}""")
-        val sample = Sample(
-            booleanArrayOf(), longArrayOf(), doubleArrayOf(3.141592653589793), symbolicReals = listOf(pi),
-        )
-        assertEquals(false, problem.checkExactRealSample(sample))
-        assertEquals(null, problem.checkExactRealSample(sample, com.eignex.klause.util.ExecutionControl { true }))
     }
 
     @Test
@@ -176,22 +161,5 @@ class SourceSamplesTest : RuntimeInitializedTest() {
             {"reals":[{"upper":2}],"factors":[{"exactRealEquality":{"real":0,"value":{"exp":"1"}}}]}
         """.trimIndent())
         assertIs<SolveResult.Unsat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
-    fun `native exact sample checking should reject an uncertified invalid real coordinate`() {
-        val problem = ProblemJson.default.decodeFromString("""{"reals":[{}],"factors":[]}""")
-        for (invalid in listOf(
-            """{"root":{"coefficients":["1","0","1"],"index":1}}""",
-            """{"log":"-1"}""",
-        )) {
-            val sample = Sample(
-                booleanArrayOf(),
-                longArrayOf(),
-                doubleArrayOf(0.0),
-                symbolicReals = listOf(ExactRealJson.decodeFromString(invalid)),
-            )
-            assertEquals(false, problem.checkExactRealSample(sample))
-        }
     }
 }

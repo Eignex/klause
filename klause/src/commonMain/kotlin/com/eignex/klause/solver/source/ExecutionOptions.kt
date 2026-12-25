@@ -247,7 +247,7 @@ class ExecutionOption<T> private constructor(
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
         val nodeLimit: ExecutionOption<Long?> = allowance(
-            NODE_LIMIT_KEY, CAT_GENERAL, "Shared decision and heuristic instruction allowance.", "unlimited",
+            "node-limit", CAT_GENERAL, "Shared decision and heuristic instruction allowance.", "unlimited",
             SOURCE_BOUNDARY,
         )
 

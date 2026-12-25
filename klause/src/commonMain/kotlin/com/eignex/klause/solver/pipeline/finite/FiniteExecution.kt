@@ -56,7 +56,7 @@ import kotlin.time.Duration
 import kotlin.time.TimeSource
 
 /** Prepare the canonical finite model and optional heuristic view, then execute the selected engine route. */
-fun FinitePipeline.solve(request: FiniteSolveRequest, callbacks: FiniteSolveCallbacks): FiniteSolveResult =
+internal fun FinitePipeline.solve(request: FiniteSolveRequest, callbacks: FiniteSolveCallbacks): FiniteSolveResult =
     solve(request, callbacks, request.lpSolveContext)
 
 internal fun FinitePipeline.solve(request: FiniteSolveRequest, callbacks: FiniteSolveCallbacks,

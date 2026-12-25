@@ -1339,10 +1339,6 @@ abstract fun interface com.eignex.klause.solver.search/SearchUnassignListener { 
     abstract fun onUnassign(kotlin/Int) // com.eignex.klause.solver.search/SearchUnassignListener.onUnassign|onUnassign(kotlin.Int){}[0]
 }
 
-abstract fun interface com.eignex.klause.solver.source/SourceWitnessValidator { // com.eignex.klause.solver.source/SourceWitnessValidator|null[0]
-    abstract fun validate(com.eignex.klause.solver.open/OpenTheoryAssignment, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.solver.source/SourceWitnessValidator.validate|validate(com.eignex.klause.solver.open.OpenTheoryAssignment;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
 abstract fun interface com.eignex.klause.theory/EncoderProvider { // com.eignex.klause.theory/EncoderProvider|null[0]
     abstract fun select(com.eignex.klause.ir/Factor, com.eignex.klause.theory/EncodingTarget): com.eignex.klause.theory/Encoder // com.eignex.klause.theory/EncoderProvider.select|select(com.eignex.klause.ir.Factor;com.eignex.klause.theory.EncodingTarget){}[0]
 }
@@ -15865,86 +15861,6 @@ final class com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest { // 
         final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
 }
 
-final class com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan { // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan|null[0]
-    constructor <init>(com.eignex.klause.backtrack/BacktrackParams, kotlin/Boolean) // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan.<init>|<init>(com.eignex.klause.backtrack.BacktrackParams;kotlin.Boolean){}[0]
-
-    final val dryRun // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan.dryRun|{}dryRun[0]
-        final fun <get-dryRun>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan.dryRun.<get-dryRun>|<get-dryRun>(){}[0]
-    final val params // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan.params|{}params[0]
-        final fun <get-params>(): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan.params.<get-params>|<get-params>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest { // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest|null[0]
-    constructor <init>(com.eignex.klause.backtrack/BacktrackParams?, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Long?, com.eignex.klause.util/ExecutionControl, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?) // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.<init>|<init>(com.eignex.klause.backtrack.BacktrackParams?;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?){}[0]
-    constructor <init>(com.eignex.klause.backtrack/BacktrackParams?, kotlin.collections/List<kotlin/String>, kotlin/Long?, com.eignex.klause.util/ExecutionControl, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?) // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.<init>|<init>(com.eignex.klause.backtrack.BacktrackParams?;kotlin.collections.List<kotlin.String>;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?){}[0]
-
-    final val annotatedParams // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.annotatedParams|{}annotatedParams[0]
-        final fun <get-annotatedParams>(): com.eignex.klause.backtrack/BacktrackParams? // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.annotatedParams.<get-annotatedParams>|<get-annotatedParams>(){}[0]
-    final val cancellation // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val engineParams // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.engineParams|{}engineParams[0]
-        final fun <get-engineParams>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.engineParams.<get-engineParams>|<get-engineParams>(){}[0]
-    final val executionOptions // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.executionOptions|{}executionOptions[0]
-        final fun <get-executionOptions>(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.executionOptions.<get-executionOptions>|<get-executionOptions>(){}[0]
-    final val lpConfig // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.lpConfig|{}lpConfig[0]
-        final fun <get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.lpConfig.<get-lpConfig>|<get-lpConfig>(){}[0]
-    final val nodeBudget // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.nodeBudget|{}nodeBudget[0]
-        final fun <get-nodeBudget>(): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
-    final val onEvent // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.onEvent|{}onEvent[0]
-        final fun <get-onEvent>(): kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>? // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.onEvent.<get-onEvent>|<get-onEvent>(){}[0]
-    final val randomSeed // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.randomSeed|{}randomSeed[0]
-        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
-    final val solveBudgetMillis // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.solveBudgetMillis|{}solveBudgetMillis[0]
-        final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
-    final val zeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.zeroObjectivePricing|{}zeroObjectivePricing[0]
-        final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest { // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest|null[0]
-    constructor <init>(com.eignex.klause.solver.plan/FiniteEngine, kotlin/Boolean, kotlin/Int, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, com.eignex.klause.backtrack/BacktrackParams?, kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.<init>|<init>(com.eignex.klause.solver.plan.FiniteEngine;kotlin.Boolean;kotlin.Int;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.backtrack.BacktrackParams?;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
-    constructor <init>(com.eignex.klause.solver.plan/FiniteEngine, kotlin/Boolean, kotlin/Int, kotlin.collections/List<kotlin/String>, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, com.eignex.klause.backtrack/BacktrackParams?, kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.<init>|<init>(com.eignex.klause.solver.plan.FiniteEngine;kotlin.Boolean;kotlin.Int;kotlin.collections.List<kotlin.String>;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.backtrack.BacktrackParams?;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
-
-    final val annotationArm // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.annotationArm|{}annotationArm[0]
-        final fun <get-annotationArm>(): com.eignex.klause.backtrack/BacktrackParams? // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.annotationArm.<get-annotationArm>|<get-annotationArm>(){}[0]
-    final val cores // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.cores|{}cores[0]
-        final fun <get-cores>(): kotlin/Int // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.cores.<get-cores>|<get-cores>(){}[0]
-    final val defaultArms // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.defaultArms|{}defaultArms[0]
-        final fun <get-defaultArms>(): kotlin/Int // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.defaultArms.<get-defaultArms>|<get-defaultArms>(){}[0]
-    final val engine // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.engine|{}engine[0]
-        final fun <get-engine>(): com.eignex.klause.solver.plan/FiniteEngine // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.engine.<get-engine>|<get-engine>(){}[0]
-    final val engineParams // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.engineParams|{}engineParams[0]
-        final fun <get-engineParams>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.engineParams.<get-engineParams>|<get-engineParams>(){}[0]
-    final val executionOptions // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.executionOptions|{}executionOptions[0]
-        final fun <get-executionOptions>(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.executionOptions.<get-executionOptions>|<get-executionOptions>(){}[0]
-    final val lpCeiling // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.lpCeiling|{}lpCeiling[0]
-        final fun <get-lpCeiling>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.lpCeiling.<get-lpCeiling>|<get-lpCeiling>(){}[0]
-    final val nodeBudget // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.nodeBudget|{}nodeBudget[0]
-        final fun <get-nodeBudget>(): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
-    final val optimize // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.optimize|{}optimize[0]
-        final fun <get-optimize>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.optimize.<get-optimize>|<get-optimize>(){}[0]
-    final val randomSeed // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.randomSeed|{}randomSeed[0]
-        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
-    final val toleranceCheck // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.toleranceCheck|{}toleranceCheck[0]
-        final fun <get-toleranceCheck>(): kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.toleranceCheck.<get-toleranceCheck>|<get-toleranceCheck>(){}[0]
-    final val zeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.zeroObjectivePricing|{}zeroObjectivePricing[0]
-        final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.linear/OpenTheoryEngine { // com.eignex.klause.solver.pipeline.linear/OpenTheoryEngine|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.plan/ProblemPipeline) // com.eignex.klause.solver.pipeline.linear/OpenTheoryEngine.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.ProblemPipeline){}[0]
-
-    final fun solve(com.eignex.klause.solver.open/TheoryParams = ...): com.eignex.klause.solver.open/OpenTheoryResult // com.eignex.klause.solver.pipeline.linear/OpenTheoryEngine.solve|solve(com.eignex.klause.solver.open.TheoryParams){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer { // com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective) // com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective){}[0]
-
-    final val theoryPipeline // com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer.theoryPipeline|{}theoryPipeline[0]
-        final fun <get-theoryPipeline>(): com.eignex.klause.solver.plan/ProblemPipeline // com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer.theoryPipeline.<get-theoryPipeline>|<get-theoryPipeline>(){}[0]
-
-    final fun minimize(com.eignex.klause.solver.open/TheoryParams = ...): com.eignex.klause.solver.open/OpenTheoryOptimum // com.eignex.klause.solver.pipeline.linear/OpenTheoryMinimizer.minimize|minimize(com.eignex.klause.solver.open.TheoryParams){}[0]
-}
-
 final class com.eignex.klause.solver.pipeline.linear/PlannedSearch : kotlin/AutoCloseable { // com.eignex.klause.solver.pipeline.linear/PlannedSearch|null[0]
     final val cp // com.eignex.klause.solver.pipeline.linear/PlannedSearch.cp|{}cp[0]
         final fun <get-cp>(): com.eignex.klause.propagation/CpSearchComponent? // com.eignex.klause.solver.pipeline.linear/PlannedSearch.cp.<get-cp>|<get-cp>(){}[0]
@@ -16785,8 +16701,6 @@ final class com.eignex.klause.solver.source/SourceAttachment : com.eignex.klause
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.source/SourceAttachment.semantics.<get-semantics>|<get-semantics>(){}[0]
     final val settings // com.eignex.klause.solver.source/SourceAttachment.settings|{}settings[0]
         final fun <get-settings>(): com.eignex.klause.ir/ProblemSettings // com.eignex.klause.solver.source/SourceAttachment.settings.<get-settings>|<get-settings>(){}[0]
-
-    final fun withWitnessValidator(com.eignex.klause.solver.source/SourceWitnessValidator): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.solver.source/SourceAttachment.withWitnessValidator|withWitnessValidator(com.eignex.klause.solver.source.SourceWitnessValidator){}[0]
 }
 
 final class com.eignex.klause.solver.source/SourceSetupRequest { // com.eignex.klause.solver.source/SourceSetupRequest|null[0]
@@ -19452,33 +19366,6 @@ sealed class com.eignex.klause.solver.execution/NativeEvidence { // com.eignex.k
     }
 }
 
-sealed class com.eignex.klause.solver.pipeline.finite/PortfolioPlan { // com.eignex.klause.solver.pipeline.finite/PortfolioPlan|null[0]
-    final class BacktrackDryRun : com.eignex.klause.solver.pipeline.finite/PortfolioPlan { // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun|null[0]
-        constructor <init>(kotlin.collections/List<kotlin/Function0<com.eignex.klause.backtrack/BacktrackRecipe>>?, com.eignex.klause.portfolio/Kind, com.eignex.klause.lp.engine/LpZeroObjectivePricing) // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.<init>|<init>(kotlin.collections.List<kotlin.Function0<com.eignex.klause.backtrack.BacktrackRecipe>>?;com.eignex.klause.portfolio.Kind;com.eignex.klause.lp.engine.LpZeroObjectivePricing){}[0]
-
-        final val kind // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.kind|{}kind[0]
-            final fun <get-kind>(): com.eignex.klause.portfolio/Kind // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.kind.<get-kind>|<get-kind>(){}[0]
-        final val pool // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.pool|{}pool[0]
-            final fun <get-pool>(): kotlin.collections/List<kotlin/Function0<com.eignex.klause.backtrack/BacktrackRecipe>>? // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.pool.<get-pool>|<get-pool>(){}[0]
-        final val zeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.zeroObjectivePricing|{}zeroObjectivePricing[0]
-            final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.BacktrackDryRun.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
-    }
-
-    final class Execute : com.eignex.klause.solver.pipeline.finite/PortfolioPlan { // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.Execute|null[0]
-        constructor <init>(com.eignex.klause.portfolio/PortfolioScenario) // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.Execute.<init>|<init>(com.eignex.klause.portfolio.PortfolioScenario){}[0]
-
-        final val scenario // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.Execute.scenario|{}scenario[0]
-            final fun <get-scenario>(): com.eignex.klause.portfolio/PortfolioScenario // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.Execute.scenario.<get-scenario>|<get-scenario>(){}[0]
-    }
-
-    final class LocalSearchDryRun : com.eignex.klause.solver.pipeline.finite/PortfolioPlan { // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.LocalSearchDryRun|null[0]
-        constructor <init>(kotlin.collections/List<kotlin/Function0<com.eignex.klause.localsearch.strategy/LocalSearchRecipe>>?) // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.LocalSearchDryRun.<init>|<init>(kotlin.collections.List<kotlin.Function0<com.eignex.klause.localsearch.strategy.LocalSearchRecipe>>?){}[0]
-
-        final val pool // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.LocalSearchDryRun.pool|{}pool[0]
-            final fun <get-pool>(): kotlin.collections/List<kotlin/Function0<com.eignex.klause.localsearch.strategy/LocalSearchRecipe>>? // com.eignex.klause.solver.pipeline.finite/PortfolioPlan.LocalSearchDryRun.pool.<get-pool>|<get-pool>(){}[0]
-    }
-}
-
 sealed class com.eignex.klause.theory/LinearEncodingFormula { // com.eignex.klause.theory/LinearEncodingFormula|null[0]
     final class And : com.eignex.klause.theory/LinearEncodingFormula { // com.eignex.klause.theory/LinearEncodingFormula.And|null[0]
         constructor <init>(kotlin.collections/List<com.eignex.klause.theory/LinearEncodingFormula>) // com.eignex.klause.theory/LinearEncodingFormula.And.<init>|<init>(kotlin.collections.List<com.eignex.klause.theory.LinearEncodingFormula>){}[0]
@@ -19862,8 +19749,6 @@ final const val com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_LO // com.eignex.
     final fun <get-DEFAULT_UNBOUNDED_INT_LO>(): kotlin/Long // com.eignex.klause.config/DEFAULT_UNBOUNDED_INT_LO.<get-DEFAULT_UNBOUNDED_INT_LO>|<get-DEFAULT_UNBOUNDED_INT_LO>(){}[0]
 final const val com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT // com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT|{}MINIZINC_UNBOUNDED_DEFAULT[0]
     final fun <get-MINIZINC_UNBOUNDED_DEFAULT>(): kotlin/Long // com.eignex.klause.config/MINIZINC_UNBOUNDED_DEFAULT.<get-MINIZINC_UNBOUNDED_DEFAULT>|<get-MINIZINC_UNBOUNDED_DEFAULT>(){}[0]
-final const val com.eignex.klause.solver.source/NODE_LIMIT_KEY // com.eignex.klause.solver.source/NODE_LIMIT_KEY|{}NODE_LIMIT_KEY[0]
-    final fun <get-NODE_LIMIT_KEY>(): kotlin/String // com.eignex.klause.solver.source/NODE_LIMIT_KEY.<get-NODE_LIMIT_KEY>|<get-NODE_LIMIT_KEY>(){}[0]
 
 final val com.eignex.klause.compile/schemaSemantics // com.eignex.klause.compile/schemaSemantics|{}schemaSemantics[0]
     final fun <get-schemaSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.compile/schemaSemantics.<get-schemaSemantics>|<get-schemaSemantics>(){}[0]
@@ -19899,12 +19784,8 @@ final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.sol
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/maximizeSourceObjective // com.eignex.klause.solver.source/maximizeSourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}maximizeSourceObjective[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-maximizeSourceObjective>(): kotlin/Boolean // com.eignex.klause.solver.source/maximizeSourceObjective.<get-maximizeSourceObjective>|<get-maximizeSourceObjective>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
-final val com.eignex.klause.solver.source/sourceLinearObjective // com.eignex.klause.solver.source/sourceLinearObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}sourceLinearObjective[0]
-    final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-sourceLinearObjective>(): com.eignex.klause.ir/LinearSourceObjective? // com.eignex.klause.solver.source/sourceLinearObjective.<get-sourceLinearObjective>|<get-sourceLinearObjective>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/sourceObjective // com.eignex.klause.solver.source/sourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}sourceObjective[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-sourceObjective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.source/sourceObjective.<get-sourceObjective>|<get-sourceObjective>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
-final val com.eignex.klause.solver.source/sourceQuadraticObjective // com.eignex.klause.solver.source/sourceQuadraticObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}sourceQuadraticObjective[0]
-    final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-sourceQuadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.solver.source/sourceQuadraticObjective.<get-sourceQuadraticObjective>|<get-sourceQuadraticObjective>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 
 final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.compile.CompiledSchema){}[0]
 final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver.pipeline/source(com.eignex.klause.ir/Problem): com.eignex.klause.solver.pipeline/SourceStrategy // com.eignex.klause.solver.pipeline/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.ir.Problem){}[0]
@@ -19953,11 +19834,6 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareEx
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;kotlin.Boolean){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/variablePartition(): com.eignex.klause.solver.plan/VariablePartition // com.eignex.klause.solver.plan/variablePartition|variablePartition@com.eignex.klause.ir.Problem(){}[0]
-final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/checkExactRealSample(com.eignex.klause.solution/Sample, com.eignex.klause.util/ExecutionControl = ...): kotlin/Boolean? // com.eignex.klause.solver.source/checkExactRealSample|checkExactRealSample@com.eignex.klause.ir.Problem(com.eignex.klause.solution.Sample;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/pipelineRoute(com.eignex.klause.projection/FactorProjectionProviders, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>? = ...): com.eignex.klause.solver.source/SourceProblemRoute // com.eignex.klause.solver.source/pipelineRoute|pipelineRoute@com.eignex.klause.ir.Problem(com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>?){}[0]
-final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/pipelineRoute(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.source/SourceProblemRoute // com.eignex.klause.solver.source/pipelineRoute|pipelineRoute@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/pipelineRoute(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>): com.eignex.klause.solver.source/SourceProblemRoute // com.eignex.klause.solver.source/pipelineRoute|pipelineRoute@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>){}[0]
-final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/pipelineRoute(com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>? = ...): com.eignex.klause.solver.source/SourceProblemRoute // com.eignex.klause.solver.source/pipelineRoute|pipelineRoute@com.eignex.klause.ir.Problem(com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.projection.FactorProjectionProviders;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>?){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.source/sourceRoute(): com.eignex.klause.solver.plan/ProblemPipeline // com.eignex.klause.solver.source/sourceRoute|sourceRoute@com.eignex.klause.ir.Problem(){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.theory.qflra/supportsExactLra(): kotlin/Boolean // com.eignex.klause.theory.qflra/supportsExactLra|supportsExactLra@com.eignex.klause.ir.Problem(){}[0]
 final fun (com.eignex.klause.ir/SearchHints).com.eignex.klause.backtrack/toBacktrackParams(kotlin/Int, kotlin/Int): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/toBacktrackParams|toBacktrackParams@com.eignex.klause.ir.SearchHints(kotlin.Int;kotlin.Int){}[0]
@@ -20056,10 +19932,6 @@ final fun (com.eignex.klause.solver.objective/LinearObjective).com.eignex.klause
 final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause.formats.smtlib/smtRealValue(kotlin/Int, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtRealValue|smtRealValue@com.eignex.klause.solver.open.OpenTheoryAssignment(kotlin.Int;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause.solver.open/algebraicRealValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.open/algebraicRealValue|algebraicRealValue@com.eignex.klause.solver.open.OpenTheoryAssignment(kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause.solver.open/symbolicRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue? // com.eignex.klause.solver.open/symbolicRealValue|symbolicRealValue@com.eignex.klause.solver.open.OpenTheoryAssignment(kotlin.Int){}[0]
-final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/planFixedBacktrack(com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest): com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan // com.eignex.klause.solver.pipeline.finite/planFixedBacktrack|planFixedBacktrack@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest){}[0]
-final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/planPortfolio(com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest): com.eignex.klause.solver.pipeline.finite/PortfolioPlan // com.eignex.klause.solver.pipeline.finite/planPortfolio|planPortfolio@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest){}[0]
-final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/portfolioExecutor(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.portfolio/PortfolioScenario, com.eignex.klause.solver.objective/LinearObjective?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ...): com.eignex.klause.portfolio/PortfolioExecutor // com.eignex.klause.solver.pipeline.finite/portfolioExecutor|portfolioExecutor@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.portfolio.PortfolioScenario;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?){}[0]
-final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/solve(com.eignex.klause.solver.execution/FiniteSolveRequest, com.eignex.klause.solver.execution/FiniteSolveCallbacks): com.eignex.klause.solver.execution/FiniteSolveResult // com.eignex.klause.solver.pipeline.finite/solve|solve@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.execution.FiniteSolveRequest;com.eignex.klause.solver.execution.FiniteSolveCallbacks){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/execute(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams = ..., com.eignex.klause.solver.plan/FiniteEngine = ...): com.eignex.klause.solver.open/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline.integer/execute|execute@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/execute(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams, com.eignex.klause.solver.plan/FiniteEngine, kotlin/Int): com.eignex.klause.solver.open/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline.integer/execute|execute@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine;kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/minimize(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.ir/QuadraticObjectiveSpec, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams = ..., com.eignex.klause.solver.plan/FiniteEngine = ..., com.eignex.klause.ir/ObjectiveSense = ...): com.eignex.klause.solver.open/QuadraticOptimizationExecution // com.eignex.klause.solver.pipeline.integer/minimize|minimize@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.ir.QuadraticObjectiveSpec;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.ir.ObjectiveSense){}[0]
@@ -20214,7 +20086,6 @@ final fun com.eignex.klause.schema/symmetricAllDifferent(kotlin.collections/List
 final fun com.eignex.klause.schema/table(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<kotlin.collections/List<kotlin/Int>>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/table|table(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<kotlin.collections.List<kotlin.Int>>){}[0]
 final fun com.eignex.klause.schema/valuePrecede(kotlin/Long, kotlin/Long, kotlin.collections/List<com.eignex.klause.model/IntTerm>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/valuePrecede|valuePrecede(kotlin.Long;kotlin.Long;kotlin.collections.List<com.eignex.klause.model.IntTerm>){}[0]
 final fun com.eignex.klause.schema/xor(kotlin/Array<out com.eignex.klause.model/BoolTerm>...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/xor|xor(kotlin.Array<out|com.eignex.klause.model.BoolTerm>...){}[0]
-final fun com.eignex.klause.solver.source/autoArms(kotlin/Int): kotlin/Int // com.eignex.klause.solver.source/autoArms|autoArms(kotlin.Int){}[0]
 final fun com.eignex.klause.solver.source/ineffectiveNumerics(kotlin/String, kotlin.collections/Set<kotlin/String>, kotlin.collections/List<kotlin/String>): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.source/ineffectiveNumerics|ineffectiveNumerics(kotlin.String;kotlin.collections.Set<kotlin.String>;kotlin.collections.List<kotlin.String>){}[0]
 final fun com.eignex.klause.util/ExecutionControl(kotlin/Function0<kotlin/Boolean>): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl|ExecutionControl(kotlin.Function0<kotlin.Boolean>){}[0]
 final inline fun <#A: reified com.eignex.klause.ir/Factor, #B: reified kotlin/Any> com.eignex.klause.factor.codec/factorCodec(kotlin/String, noinline kotlin/Function1<#A, #B>, noinline kotlin/Function1<#B, #A>): com.eignex.klause.factor.codec/FactorCodec<#A, #B> // com.eignex.klause.factor.codec/factorCodec|factorCodec(kotlin.String;kotlin.Function1<0:0,0:1>;kotlin.Function1<0:1,0:0>){0§<com.eignex.klause.ir.Factor>;1§<kotlin.Any>}[0]

@@ -2,11 +2,14 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 
 internal fun prepareSource(
@@ -38,3 +41,81 @@ internal fun prepareSource(
 internal fun freeIntegerSource() = SourceAttachment(
     LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
 )
+
+// Routes the factor model as a mixed-engine invocation would, without executing it.
+internal fun Problem.pipelineRoute(
+    objective: LinearObjective? = null,
+    maximize: Boolean = false,
+    boundCancellation: ExecutionControl = ExecutionControl.Never,
+): SourceProblemRoute = preparedRoute(objective, maximize, boundCancellation, boundCancellation)
+
+internal fun Problem.pipelineRoute(
+    objective: LinearObjective? = null,
+    maximize: Boolean = false,
+    boundCancellation: ExecutionControl = ExecutionControl.Never,
+    onLpStats: (LpStats) -> Unit,
+): SourceProblemRoute = preparedRoute(
+    objective,
+    maximize,
+    boundCancellation,
+    boundCancellation,
+    onLpStats = onLpStats,
+)
+
+internal fun Problem.pipelineRoute(
+    providers: FactorProjectionProviders,
+    objective: LinearObjective? = null,
+    maximize: Boolean = false,
+    boundCancellation: ExecutionControl = ExecutionControl.Never,
+    onLpStats: ((LpStats) -> Unit)? = null,
+): SourceProblemRoute = preparedRoute(
+    objective,
+    maximize,
+    boundCancellation,
+    boundCancellation,
+    providers,
+    onLpStats,
+)
+
+internal fun Problem.pipelineRoute(
+    boundCancellation: ExecutionControl,
+    preparationCancellation: ExecutionControl,
+    objective: LinearObjective? = null,
+    maximize: Boolean = false,
+    providers: FactorProjectionProviders = (this as? BakedProblem)?.projectionProviders
+        ?: FactorProjectionProviders.Default,
+    onLpStats: ((LpStats) -> Unit)? = null,
+): SourceProblemRoute = preparedRoute(
+    objective,
+    maximize,
+    boundCancellation,
+    preparationCancellation,
+    providers,
+    onLpStats,
+)
+
+private fun Problem.preparedRoute(
+    objective: LinearObjective?,
+    maximize: Boolean,
+    boundCancellation: ExecutionControl,
+    preparationCancellation: ExecutionControl,
+    providers: FactorProjectionProviders? = null,
+    onLpStats: ((LpStats) -> Unit)? = null,
+): SourceProblemRoute {
+    val source = SourceAttachment(this)
+    val request = SourceSetupRequest(
+        source,
+        if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+        FiniteEngine.MIXED,
+        objective,
+        maximize,
+        providers ?: source.providers,
+        preparationCancellation,
+        boundCancellation,
+    )
+    return if (onLpStats == null) {
+        SourceSetup.prepare(request).route
+    } else {
+        SourceSetup.prepare(request, onLpStats).route
+    }
+}
