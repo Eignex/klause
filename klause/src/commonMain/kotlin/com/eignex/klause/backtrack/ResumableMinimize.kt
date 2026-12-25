@@ -1190,23 +1190,21 @@ internal class ResumableMinimize(
                 if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
                     val remaining = runDeadline()?.let {
                         (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
-                    } ?: params.solveBudgetMillis ?: CLAUSE_PRIMAL_UNSTATED_MILLIS
+                    } ?: params.solveBudgetMillis
+                    val activeBudget = remaining?.let {
+                        minOf(it / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L)
+                    } ?: CLAUSE_PRIMAL_ACTIVE_MILLIS
                     clausePrimal = MonotoneClausePrimal.create(
-                        solver, objective, params, runEndToken(),
-                        minOf(remaining / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L),
+                        solver, objective, params, runEndToken(), activeBudget,
                     )?.also { resources.own(it) }
                     if (clausePrimal != null) sink.search.clausalPrimalStarts++
                 }
             }
             clausePrimal?.let { primal ->
                 if (clausePrimalCandidate == null) {
-                    val millis = if (params.cancellation.workScheduled()) {
-                        Long.MAX_VALUE
-                    } else {
-                        slice.deadline?.let {
-                            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-                        } ?: CLAUSE_PRIMAL_CALL_MILLIS
-                    }
+                    val millis = slice.deadline?.takeUnless { params.cancellation.workScheduled() }?.let {
+                        (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+                    } ?: Long.MAX_VALUE
                     clausePrimalCandidate = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
                     sink.search.clausalPrimalTrials = primal.trials
                     sink.search.clausalPrimalModels = primal.models

@@ -47,18 +47,13 @@ internal const val PARITY_MAX_LEARNED_BINARY_SCAN: Int = 256
 internal val LP_VERIFY_BUDGET: Duration = 100.milliseconds
 
 // Clause primal: private repairs that propose models of an all-clause problem to the search.
-// The time a run is taken to have left when it states neither a deadline nor a solve budget.
-internal const val CLAUSE_PRIMAL_UNSTATED_MILLIS: Long = 10_000L
-
-// Part of the remaining time the clause primal may use: one over this divisor.
+// Part of the remaining time the clause primal may use: one over this divisor. A run that states neither a deadline
+// nor a solve budget is limited by the active time alone.
 internal const val CLAUSE_PRIMAL_TIME_DIVISOR: Long = 2L
 
 // Caps the clause primal's active time over the whole solve. Once reached the primal ends for good and the traversal
 // keeps the rest of the run. Under work scheduling no clock ends it.
 internal const val CLAUSE_PRIMAL_ACTIVE_MILLIS: Long = 5_000L
-
-// Time one call may take when the slice has no deadline. The primal pauses there and the next call resumes it.
-internal const val CLAUSE_PRIMAL_CALL_MILLIS: Long = 5_000L
 
 // Time one call may take when its caller states none. The primal pauses there and the next call resumes it.
 internal const val CLAUSE_PRIMAL_DEFAULT_CALL_MILLIS: Long = 2_500L
