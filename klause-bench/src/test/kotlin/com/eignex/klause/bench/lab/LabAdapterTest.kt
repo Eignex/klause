@@ -129,7 +129,7 @@ class LabAdapterTest {
         "debug,yes", "exact,yes", "measurement,arbitrary", "heap-mib,511", "gc,arbitrary", "compile-timeout-sec,0",
         "max,no", "lp,invalid", "presolve,invalid", "param.,value", "complete-assignment,yes", "compiler-seed,3",
         "source-staging,arbitrary", "harness-jfr,yes", "verbose,yes", "jvm-tier,invalid",
-        "param.no-such-option,1", "param.arms,many",
+        "param.no-such-option,1", "param.multiplier-nodes,8", "param.arms,many", "param.open-branching,AUTO",
     )
     fun `invalid controls fail validation`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> { LabSettings(mapOf(key to value)) }
@@ -137,9 +137,9 @@ class LabAdapterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "param.arms,2", "param.node-limit,auto", "param.source-absolute-tolerance,1e-6", "param.multiplier-nodes,8",
+        "param.arms,2", "param.node-limit,AUTO", "param.open-branching,auto", "param.source-absolute-tolerance,1e-6",
     )
-    fun `plans accept solver options and source policies and multiplier settings`(key: String, value: String) {
+    fun `plans accept solver options and source policies`(key: String, value: String) {
         assertEquals(value, LabSettings(mapOf(key to value)).caseParameters("default", 1)[key])
     }
 
