@@ -114,19 +114,6 @@ internal class SearchLearning(
         }
     }
 
-    fun onRootReset() {
-        chargeOrdinary(reasons.readWork + 16L)
-        reasons.forEach { _, row ->
-            chargeOrdinary(16L)
-            row.reasonCount--
-            queueRecheck(row)
-        }
-        reasons = LearnedIndex()
-        deferredWatchRechecks.clear()
-        propagatedTrail = 0
-        unitsPending = learned.unitCount > 0
-    }
-
     fun snapshot(): OpenTheoryClauseStats = OpenTheoryClauseStats(
         learnedClauses, relearnedClauses, restarts, reductions, droppedClauses,
         size.toLong(), peakLearnedClauses, releasedWatchVisits + learned.watchVisits,

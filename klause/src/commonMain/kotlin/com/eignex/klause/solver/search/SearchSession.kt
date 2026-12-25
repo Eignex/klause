@@ -682,17 +682,6 @@ class SearchSession(
         return propagate()
     }
 
-    /**
-     * Discard root publications after an owner has rebuilt its native root outside this session, so no
-     * fact from a previous assumption set leaks into the next run.
-     */
-    fun resetRootFacts() {
-        require(atoms == null) { "registered source atoms require a fresh session when rebuilding the root" }
-        require(decisionLevel == 0) { "root facts can only be rebuilt at shared level zero" }
-        trail.resetRoot()
-        learning.onRootReset()
-    }
-
     internal fun recordQueryRootConflict(explanation: SearchExplanation?) {
         if (explanation != null) lastQueryRootConflict = explanation
     }

@@ -175,27 +175,6 @@ internal class SearchTrail {
         if (boolReasons.isEmpty()) boolReasons = MutableIntObjectMap()
     }
 
-    fun resetRoot() {
-        for (position in 0 until boolTrail.size) {
-            val variable = boolTrail[position] ushr 1
-            clearPackedAssignment(variable)
-            clearPublisher(variable)
-        }
-        sparseBoolAssignments?.clear()
-        sparseBoolPublishers?.clear()
-        boolReasons = MutableIntObjectMap()
-        intFacts.clear()
-        priorIntFactsAtLevel.clear()
-        intFactEntries = 0
-        priorIntFactsAtLevel.add(null)
-        pendingAssertions.clear()
-        boolTrail.clear()
-        trailStartAtLevel.clear()
-        trailStartAtLevel.add(0)
-        premiseLevelStamps.clear()
-        premiseLevelStamps.add(++premiseSerial)
-    }
-
     fun publishIntFact(
         decision: SearchDecision,
         premise: SearchAtomPremise,

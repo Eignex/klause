@@ -178,11 +178,6 @@ class ExecutionCapabilities internal constructor(
 ) {
     private val surface = operations.toSet()
 
-    /** Operations installed for this source representation and captured objective. */
-    val supportedOperations: Set<ExecutionOperation> get() = surface.filterTo(mutableSetOf()) {
-        admission(ExecutionStrategy.MIXED, it).runnable
-    }
-
     /** Inspect the actual component requirements of [operation] and [strategy]. */
     fun admission(
         strategy: ExecutionStrategy,

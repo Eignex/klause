@@ -32,12 +32,6 @@ class PairSwapTest {
     }
 
     @Test
-    fun `objective hot-spot var should be -1 when the objective exposes no int gradient`() {
-        val state = LocalSearchState(problem().bake(), Random(1))
-        assertEquals(-1, state.shaping.objectiveHotSpotIntVar(state.rng))
-    }
-
-    @Test
     fun `pair swaps should exchange distinct int values`() {
         val state = prepared(7)
         val sink = MoveSink()

@@ -61,10 +61,7 @@ private fun smtStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pair<String
     out += "smtSourceLpRefinementWork" to "${sourceLp.refinementWork}"
     out += "smtSourceLpBoundCertificationWork" to "${sourceLp.boundCertificationWork}"
     out += "smtSourceLpConflictCertificationWork" to "${sourceLp.conflictCertificationWork}"
-    out += "smtRealGraphOpenings" to "$realGraphOpenings"
-    out += "smtGraphPointHintCaptures" to "$graphPointHintCaptures"
     out += "smtLpPointHintCaptures" to "$lpPointHintCaptures"
-    out += "smtDefaultGraphHintReleases" to "$defaultGraphHintReleases"
     completeSearchBooleanVariables?.let { out += "smtCompleteSearchBooleanVariables" to "$it" }
     completeSearchMinUnassignedBooleans?.let { out += "smtCompleteSearchMinUnassignedBooleans" to "$it" }
     completeSearchLinearChecks?.let { out += "smtCompleteSearchLinearChecks" to "$it" }

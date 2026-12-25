@@ -78,14 +78,8 @@ data class SmtStats(
     val continuation: LpContinuationStats = LpContinuationStats(),
     /** Common-engine source adapter counters. */
     val sourceLp: SourceLpWorkStats = SourceLpWorkStats(),
-    /** Compatibility counter; shared LP openings contribute zero. */
-    val realGraphOpenings: Long = 0L,
-    /** Compatibility counter; shared LP preferences contribute zero. */
-    val graphPointHintCaptures: Long = 0L,
     /** Completed primitive preference tables captured from an existing LP point. */
     val lpPointHintCaptures: Long = 0L,
-    /** Compatibility counter; shared LP consultations contribute zero. */
-    val defaultGraphHintReleases: Long = 0L,
     /** Compiled Boolean count of the complete traversal that observed [completeSearchMinUnassignedBooleans]. */
     val completeSearchBooleanVariables: Int? = null,
     /** Smallest unresolved compiled Boolean count observed by a complete traversal, excluding private queries. */
@@ -125,10 +119,7 @@ data class SmtStats(
             wideWitnessAccepted + other.wideWitnessAccepted,
             continuation.mergedWith(other.continuation),
             sourceLp.mergedWith(other.sourceLp),
-            realGraphOpenings + other.realGraphOpenings,
-            graphPointHintCaptures + other.graphPointHintCaptures,
             lpPointHintCaptures + other.lpPointHintCaptures,
-            defaultGraphHintReleases + other.defaultGraphHintReleases,
             minimum.completeSearchBooleanVariables, minimum.completeSearchMinUnassignedBooleans,
             completeSearchLinearChecks?.let { it + (other.completeSearchLinearChecks ?: 0L) }
                 ?: other.completeSearchLinearChecks,
@@ -264,7 +255,7 @@ internal class SmtStatsSink {
         reductionRequests, reductionCacheHits, reductionAccepted, reductionDeclined, reductionNs,
         witnessCandidates, witnessAccepted, strictWitnessCandidates, strictWitnessAccepted,
         wideWitnessCandidates, wideWitnessAccepted, continuation, sourceLp,
-        0L, 0L, lpPointHintCaptures, 0L,
+        lpPointHintCaptures,
         completeSearchBooleanVariables, completeSearchMinUnassignedBooleans,
         completeSearchLinearChecks, completeSearchLinearPoints, completeSearchLinearOutcomes?.toMap(),
         completeSearchStages?.toMap(),

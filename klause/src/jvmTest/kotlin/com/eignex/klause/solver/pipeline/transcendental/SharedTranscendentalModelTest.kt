@@ -357,7 +357,8 @@ class SharedTranscendentalModelTest {
 
         val plan = source.prepareExecutionPlan()
 
-        assertEquals(setOf(ExecutionOperation.SATISFY), plan.capabilities.supportedOperations)
+        assertEquals(listOf(ExecutionOperation.SATISFY),
+            ExecutionOperation.entries.filter { plan.capabilities.admission(ExecutionStrategy.MIXED, it).runnable })
         assertFalse(plan.capabilities.admission(ExecutionStrategy.COMPLETE, ExecutionOperation.EXACT_COUNT).runnable)
     }
 
