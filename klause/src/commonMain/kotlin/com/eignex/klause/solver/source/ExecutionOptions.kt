@@ -1188,6 +1188,7 @@ internal class BoundExecutionOptions(
             override fun hasAny(scope: ExecutionOptionScope): Boolean = scope.keys.any { it in remaining }
 
             override fun finish(engine: String, valid: String) {
+                remaining.removeAll(CALLER.keys)
                 if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)
             }
         }
