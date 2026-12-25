@@ -5,7 +5,6 @@ import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.defaultLp
-import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
@@ -67,7 +66,6 @@ internal object SolveCore {
         if (reproducible && cores != 1) usageError("reproducible mode requires one core")
         // One invocation deadline covers presolve, LP preparation and search. It must stop the driver, not
         // only the engine, or the driver keeps re-entering arms that cancel at their first poll.
-        val deadline = context.deadlineAtMs
         val deadlineCancel = context.invocationStop
         val (presolveCancel, presolveBudget) = presolveAllowance(context, deadlineCancel)
         val executionOptions = context.params.executionOptions
@@ -77,7 +75,7 @@ internal object SolveCore {
             finiteRequest = { shape ->
                 finiteRequest(
                     shape, context, engine, cores, config, solutionSetSensitive,
-                    presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget,
+                    presolveCancel, presolveBudget, deadlineCancel, nodeBudget,
                 )
             },
             cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
@@ -105,7 +103,7 @@ internal object SolveCore {
 
     // Some backends leave backendTimedOut false, so the shared deadline also identifies timeouts.
     private fun budgetSpent(context: RunContext, backendTimedOut: Boolean): Boolean =
-        backendTimedOut || context.deadlineAtMs?.let { nowMillis() >= it } == true
+        backendTimedOut || context.timeLimitPassed
 
     // The elapsed ceiling reserves time for search when work underprices preparation.
     internal fun presolveAllowance(
@@ -145,7 +143,6 @@ internal object SolveCore {
         presolveCancellation: ExecutionControl,
         presolveBudget: PresolveBudget?,
         cancel: ExecutionControl,
-        deadline: Long?,
         nodeBudget: NodeBudget?,
     ): FiniteSolveRequest {
         val options = context.options
@@ -164,7 +161,7 @@ internal object SolveCore {
             solveBudgetMillis = if (context.reproducible) null else options.timeLimitMs,
             allSolutions = options.allSolutions,
             solutionCap = options.solutionCap,
-            deadlineExceeded = { fixed && deadline != null && nowMillis() > deadline },
+            deadlineExceeded = { fixed && context.timeLimitPassed },
             onEvent = if (fixed) verboseListener(options.verbose, context.diagnostic, context.commentPrefix) else null,
             onPortfolioEvent = if (fixed) {
                 null

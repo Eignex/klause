@@ -3,6 +3,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.stats.RunClock
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -13,6 +14,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class SmtLibSessionCliTest {
     @Test
@@ -30,14 +33,18 @@ class SmtLibSessionCliTest {
     }
 
     @Test
-    fun `a script stopped before its first answer should report its time as parse time`() {
-        val source = sourceFile(".smt2", "(declare-const x Int) (assert (<= 2 x 5)) (check-sat)")
+    fun `a time limit that passes while a script is read should end it as unknown with its time as parse time`() {
+        val time = TestTimeSource()
         val context = RunContext(
-            CliOptions(engine = "cp", parallel = 1, statistics = true, timeLimitMs = 10L),
-            clock = scriptedClock(-1_000L, -975L),
+            CliOptions(engine = "cp", parallel = 1, statistics = true, timeLimitMs = 10L), clock = RunClock(time),
         )
+        val script = "(declare-const x Int) (assert (<= 2 x 5)) (check-sat)"
 
-        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
+        val text = captureStdout {
+            withStdin(script, onRead = { time += 25.milliseconds }) {
+                SmtLibMode.newSession().runCommands("-", context)
+            }
+        }
 
         assertEquals("unknown", text.lines().first())
         assertEquals(listOf("solveTime" to 0L, "parseTime" to 25L, "totalTime" to 25L), printedTimes(text))
