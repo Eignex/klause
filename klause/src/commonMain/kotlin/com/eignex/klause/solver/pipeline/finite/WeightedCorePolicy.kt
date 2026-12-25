@@ -14,6 +14,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import kotlin.math.abs
 
 private const val WEIGHTED_CORE_SCALAR_MAGNITUDE = 9_007_199_254_740_991L
@@ -41,8 +42,7 @@ internal fun weightedCoreDefaultScenario(
     ) return scenario
     var entriesLeft = WEIGHTED_CORE_ENTRIES
     for (factor in problem.factors) {
-        cancellation.charge(1)
-        if (cancellation()) return scenario
+        if (cancellation.stoppedAfter()) return scenario
         val entries = when (factor) {
             is Clause -> factor.literals.size.toLong()
             is Cardinality -> factor.literals.size.toLong()
@@ -66,8 +66,7 @@ internal fun weightedCoreDefaultScenario(
     var first = 0L
     var varied = false
     for (coefficient in objective.boolWeightValues) {
-        cancellation.charge(1)
-        if (cancellation() || coefficient == Long.MIN_VALUE) return scenario
+        if (cancellation.stoppedAfter() || coefficient == Long.MIN_VALUE) return scenario
         val weight = abs(coefficient)
         if (weight > remaining) return scenario
         remaining -= weight

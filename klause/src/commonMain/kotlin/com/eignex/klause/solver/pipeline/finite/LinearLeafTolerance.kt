@@ -17,6 +17,7 @@ import com.eignex.klause.solver.source.withinBinaryDomain
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.unaryMinus
 import kotlin.concurrent.atomics.AtomicReference
@@ -86,8 +87,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
     val indicatorColumns = BooleanArray(variableValues.size)
     for (row in rowValues) row.indicator?.let { indicatorColumns[it.column] = true }
     val variables = variableValues.mapIndexed { id, variable ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val binaryIndicator = cap < BigFraction.ONE && indicatorColumns[id] && variable.integer &&
             variable.lower == SemanticRational.ZERO && variable.upper == SemanticRational.ONE
         if (binaryIndicator) {
@@ -100,8 +100,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
         }
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
     for ((id, row) in rowValues.withIndex()) {
-        stop.charge(1L + row.termValues.size)
-        if (stop()) return null
+        if (stop.stoppedAfter(1L + row.termValues.size)) return null
         if (row.termValues.all { it.coefficient == SemanticRational.ZERO }) {
             rows += row
         } else {

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun realFiniteDomainEncoder(target: EncodingTarget): Encoder = when (target) {
@@ -21,8 +22,7 @@ private val finiteLinearDomain = Encoder(EncoderSupport.EQUIVALENT) { view, enco
     view as RealFiniteDomain
     val alternatives = ArrayList<ExactSearchRow>()
     for (index in 0 until view.size) {
-        encoding.cancellation.charge(1)
-        if (encoding.cancellation()) return@Encoder EncoderDecline.RESOURCE
+        if (encoding.cancellation.stoppedAfter()) return@Encoder EncoderDecline.RESOURCE
         alternatives += ExactSearchRow.of(intArrayOf(Term.ofRealVar(view.variable)), listOf(BigFraction.ONE),
             LinearOp.EQ, requireNotNull(BigFraction.ofDouble(view.valueAt(index))))
     }
@@ -35,8 +35,7 @@ private val finitePolynomialDomain = Encoder(EncoderSupport.EQUIVALENT) { view, 
     view as RealFiniteDomain
     val alternatives = ArrayList<PolynomialRealFormula>()
     for (index in 0 until view.size) {
-        encoding.cancellation.charge(1)
-        if (encoding.cancellation()) return@Encoder EncoderDecline.RESOURCE
+        if (encoding.cancellation.stoppedAfter()) return@Encoder EncoderDecline.RESOURCE
         val value = requireNotNull(BigFraction.ofDouble(view.valueAt(index)))
         alternatives += PolynomialRealFormula.Atom(encoding.real(SourceRealId(view.variable)),
             PolynomialRelation.EQ, PolynomialExpression.Constant.of(value.num, value.den))

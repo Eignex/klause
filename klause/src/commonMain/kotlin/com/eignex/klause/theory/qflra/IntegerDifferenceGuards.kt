@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
@@ -102,8 +103,7 @@ internal class IntegerDifferenceGuards private constructor(
         if (forcePoll()) return finish(ComponentResult.Indeterminate)
         var changed = reset
         for (edge in base.edges.indices) {
-            stop.charge(1)
-            if (stop()) return finish(ComponentResult.Indeterminate)
+            if (stop.stoppedAfter()) return finish(ComponentResult.Indeterminate)
             val guard = base.edges[edge].guard
             val holds = guard == DifferenceEdge.ALWAYS ||
                 context.boolValue(Lit.variable(guard)) == Lit.isPositive(guard)
@@ -111,16 +111,14 @@ internal class IntegerDifferenceGuards private constructor(
             active[edge] = holds
         }
         for (node in 0 until base.numNodes) {
-            stop.charge(1)
-            if (stop()) return finish(ComponentResult.Indeterminate)
+            if (stop.stoppedAfter()) return finish(ComponentResult.Indeterminate)
             val original = if (node == base.zeroNode) fragment.zeroNode else nodeOf(fragment, base.nodes[node], stop)
             if (stop()) return finish(ComponentResult.Indeterminate)
             if (original !in values.indices) return finish(ComponentResult.Consistent)
             potential[node] = values[original]
         }
         for (edge in base.edges.indices) {
-            stop.charge(1)
-            if (stop()) return finish(ComponentResult.Indeterminate)
+            if (stop.stoppedAfter()) return finish(ComponentResult.Indeterminate)
             if (!active[edge]) continue
             val first = addExactOrNull(potential[source[edge]], weights[edge])
                 ?: return finish(ComponentResult.Consistent)
@@ -158,8 +156,7 @@ internal class IntegerDifferenceGuards private constructor(
             needed.clear()
             var open = false
             for (visit in first until end) {
-                stop.charge(1)
-                if (stop()) return ComponentResult.Indeterminate
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
                 val edge = bucketEdge[visit]
                 needed.add(source[edge])
                 if (context.boolValue(Lit.variable(base.edges[edge].guard)) == null) open = true
@@ -175,8 +172,7 @@ internal class IntegerDifferenceGuards private constructor(
                 DifferencePathCompletion.Completed -> Unit
             }
             for (visit in first until end) {
-                stop.charge(1)
-                if (stop()) return ComponentResult.Indeterminate
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
                 val edge = bucketEdge[visit]
                 val guard = base.edges[edge].guard
                 if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(source[edge])) continue
@@ -238,8 +234,7 @@ internal class IntegerDifferenceGuards private constructor(
             var lower = 0
             var upper = fragment.nodes.lastIndex
             while (lower <= upper) {
-                stop.charge(1)
-                if (stop()) return 0
+                if (stop.stoppedAfter()) return 0
                 val middle = (lower + upper) ushr 1
                 val value = fragment.nodes[middle]
                 when {
@@ -261,16 +256,14 @@ internal class IntegerDifferenceGuards private constructor(
             var guarded = false
             val room = Long.MAX_VALUE / (8L * (base.numNodes + 1))
             for (edge in base.edges) {
-                stop.charge(1)
-                if (stop() || edge.bound == Long.MIN_VALUE || edge.bound !in -room..room) return null
+                if (stop.stoppedAfter() || edge.bound == Long.MIN_VALUE || edge.bound !in -room..room) return null
                 if (edge.guard == DifferenceEdge.ALWAYS) continue
                 if (Lit.variable(edge.guard) !in 0 until numBools) return null
                 guarded = true
             }
             if (!guarded) return null
             // Includes owned adjacency/group buffers, query stamps and exact heap arrays and their fills.
-            stop.charge(base.edges.size * 12L + base.numNodes * 16L)
-            if (stop()) return null
+            if (stop.stoppedAfter(base.edges.size * 12L + base.numNodes * 16L)) return null
             val prepared = IntegerDifferenceGuards(base, stop)
             return if (stop()) null else prepared
         }

@@ -7,6 +7,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun verifyProjectedSourceWitness(
@@ -22,8 +23,7 @@ internal fun verifyProjectedSourceWitness(
         sample.numRealVars != source.numRealVars
     ) return Verification.Rejected("assignment does not cover original source coordinates")
     for (id in 0 until source.numIntVars) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("source bounds check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("source bounds check cancelled")
         val value = sample.intValue(id)
         if (value < source.intBounds.lower(id) || value > source.intBounds.upper(id) ||
             source.intDomainOrNull(id)?.let { value !in it } == true
@@ -54,8 +54,7 @@ private fun checkProjectedRealBounds(
     cancellation: ExecutionControl,
 ): Verification<Nothing, Nothing>? {
     for (id in 0 until source.numRealVars) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("source real bounds check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("source real bounds check cancelled")
         val exact = sample.exactReals?.get(id) ?: sample.algebraicReals?.get(id)?.rational
             ?: sample.symbolicReals?.get(id)?.rational
         val policy = source.semantics.effective.feasibilityTolerance

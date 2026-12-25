@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -81,8 +82,7 @@ internal object BoundedVariableElimination {
         val candidates = IntArrayList()
         val degrees = LongArray(nb)
         for (v in 0 until nb) {
-            control.charge(BVE_WORK_WEIGHT)
-            if (control()) return null
+            if (control.stoppedAfter(BVE_WORK_WEIGHT)) return null
             if (!eligible[v]) continue
             val deg = occ.boolDegree(v)
             if (deg == 0) continue
@@ -101,8 +101,7 @@ internal object BoundedVariableElimination {
                 var left = lo
                 var right = mid
                 for (out in lo until hi) {
-                    control.charge(BVE_WORK_WEIGHT)
-                    if (control()) return null
+                    if (control.stoppedAfter(BVE_WORK_WEIGHT)) return null
                     scratch[out] = if (left < mid && (right >= hi || degrees[order[left]] <= degrees[order[right]])) {
                         order[left++]
                     } else {

@@ -32,6 +32,7 @@ import com.eignex.klause.theory.qflra.supportsExactLira
 import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 
 /** Ownership of an integer column selected once before a search begins. */
 enum class IntVariableOwner {
@@ -503,8 +504,7 @@ internal fun Problem.buildComponentPlan(
     // These lists are ordered subsets of the original indices; equal size retains the complete scope.
     val fragment = when {
         !initialResourceDecline && linear != null && kept.size == factors.size -> {
-            stop.charge(1)
-            if (stop()) {
+            if (stop.stoppedAfter()) {
                 preparationStopped = true
                 linearDecline = EncoderDecline.RESOURCE
                 null
@@ -519,8 +519,7 @@ internal fun Problem.buildComponentPlan(
         }
         !customDifference || fragment.exactLinearRoute() != null -> null
         !initialResourceDecline && difference != null && kept.size == factors.size -> {
-            stop.charge(1)
-            if (stop()) {
+            if (stop.stoppedAfter()) {
                 preparationStopped = true
                 differenceDecline = EncoderDecline.RESOURCE
                 null

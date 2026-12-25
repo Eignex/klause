@@ -14,6 +14,7 @@ import com.eignex.klause.solver.validation.checkNumericalSourceWitness
 import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -45,8 +46,7 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
     if (assignment is OpenTheoryAssignment.Difference) return check(assignment.sample, stop)
     var realAssignment = assignment
     while (realAssignment is OpenTheoryAssignment.Rebuilt) {
-        stop.charge(1L)
-        if (stop()) return LinearSourceCheck.Declined
+        if (stop.stoppedAfter()) return LinearSourceCheck.Declined
         realAssignment = realAssignment.base
     }
     val realSample = when (realAssignment) {
@@ -91,8 +91,7 @@ private inline fun PreparedLinearSource.checkColumns(
 ): LinearSourceCheck {
     val values = ArrayList<BigFraction>(view.columns.size)
     for (index in 0 until (quadratic?.originalColumnCount ?: view.columns.size)) {
-        stop.charge(1L)
-        if (stop()) return LinearSourceCheck.Declined
+        if (stop.stoppedAfter()) return LinearSourceCheck.Declined
         values += coordinate(view.columns[index])
     }
     return checkCoordinates(values, stop)
@@ -115,8 +114,7 @@ private fun PreparedLinearSource.checkCoordinates(
     }
     for (definition in quadratic?.definitions.orEmpty()) {
         if (definition.result >= view.source.variableValues.size) break
-        stop.charge(1L)
-        if (stop()) return LinearSourceCheck.Declined
+        if (stop.stoppedAfter()) return LinearSourceCheck.Declined
         check(definition.result == values.size)
         values += when (definition) {
             is QuadraticSourceDefinition.Product ->
@@ -156,8 +154,7 @@ private fun PreparedLinearSource.checkCoordinates(
             is QuadraticSourceDefinition.Extremum -> {
                 var result = values[definition.operands.first()]
                 for (index in 1 until definition.operands.size) {
-                    stop.charge(1L)
-                    if (stop()) return LinearSourceCheck.Declined
+                    if (stop.stoppedAfter()) return LinearSourceCheck.Declined
                     val operand = values[definition.operands[index]]
                     if (if (definition.maximum) operand > result else operand < result) result = operand
                 }
@@ -172,8 +169,7 @@ private fun witnessProduct(left: BigFraction, right: BigFraction, stop: Executio
     if (left.isZero || right.isZero) return BigFraction.ZERO
     val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
         right.numeratorBitLength() + right.denominatorBitLength()
-    stop.charge(width)
-    if (stop() || width > EXACT_WITNESS_POWER_BITS) return null
+    if (stop.stoppedAfter(width) || width > EXACT_WITNESS_POWER_BITS) return null
     return left * right
 }
 

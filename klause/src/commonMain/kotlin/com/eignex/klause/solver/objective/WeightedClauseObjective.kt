@@ -5,6 +5,7 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.ExactIntSum
 
@@ -15,8 +16,7 @@ fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction =
 internal fun WeightedClauseSource.hasUniformWeights(cancellation: ExecutionControl): Boolean? {
     val first = softWeights.firstOrNull() ?: return true
     for (weight in softWeights) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         if (weight != first) return false
     }
     return true
@@ -47,8 +47,7 @@ internal class WeightedClauseObjective(val source: WeightedClauseSource) : Objec
 
     internal inline fun violated(index: Int, cancellation: ExecutionControl, value: (Int) -> Boolean): Boolean? {
         for (literal in source.softLiterals[index]) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (Lit.evaluate(literal, value(Lit.variable(literal)))) return false
         }
         return true

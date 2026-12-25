@@ -42,6 +42,7 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -475,13 +476,11 @@ internal class LiveQfLraSystem(
     }
 
     fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
-        stop.charge(comparison.ordered.size.toLong() + 1L)
-        if (stop()) return null
+        if (stop.stoppedAfter(comparison.ordered.size.toLong() + 1L)) return null
         val slot = preparedAffineSlot(comparison.ordered) ?: return null
         val term = slot.term
         if (term.ordered.size < 2) return null
-        stop.charge(term.ordered.size.toLong() + 1L)
-        if (stop()) return null
+        if (stop.stoppedAfter(term.ordered.size.toLong() + 1L)) return null
         val column = affineColumn(slot) ?: return null
         val state = lp.state ?: return null
         val arithmetic = PartialImplicationArithmetic(stop)

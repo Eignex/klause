@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -45,7 +46,7 @@ private class RelativeIntegerRows(
 
     fun prepareBounds(absolute: BigFraction): Boolean {
         for ((id, variable) in source.variableValues.withIndex()) {
-            if (stopped()) return false
+            if (stop.stoppedAfter()) return false
             fun widened(side: SemanticRational?, upper: Boolean): BigFraction? = side?.fraction()?.let {
                 val slack = larger(absolute, relative * it.magnitude())
                 val value = if (upper) it + slack else it - slack
@@ -83,7 +84,7 @@ private class RelativeIntegerRows(
         val activity = LinkedHashMap<Int, BigFraction>()
         val weights = LinkedHashMap<Int, BigFraction>()
         for (term in row.termValues) {
-            if (stopped()) return false
+            if (stop.stoppedAfter()) return false
             val value = term.coefficient.fraction()
             if (value.isZero) continue
             val column = term.column
@@ -188,7 +189,7 @@ private class RelativeIntegerRows(
         var minimum = BigFraction.ZERO
         var maximum: BigFraction? = BigFraction.ZERO
         for ((column, weight) in weights) {
-            if (stopped()) return null
+            if (stop.stoppedAfter()) return null
             val range = ranges[column]
             val scaledWeight = weight * relative
             minimum += scaledWeight * range.minimumMagnitude()
@@ -202,7 +203,7 @@ private class RelativeIntegerRows(
         val terms = ArrayList<LinearSourceTerm>(weights.size)
         var constant = BigFraction.ZERO
         for ((column, weight) in weights) {
-            if (stopped()) return null
+            if (stop.stoppedAfter()) return null
             val range = ranges[column]
             val scaledWeight = weight * relative
             val fixed = range.lower?.takeIf { it == range.upper }
@@ -258,11 +259,6 @@ private class RelativeIntegerRows(
         rows += LinearSourceRow(terms, lower = bound.semantic(), indicator = guard)
     }
 
-    private fun stopped(): Boolean {
-        stop.charge(1L)
-        return stop()
-    }
-
     fun finish(): LinearSourceProblem? = when {
         stop() -> null
         changed -> LinearSourceProblem(columns, rows, source.objective, source.semantics,
@@ -287,8 +283,7 @@ private class RelativeIntegerRows(
 internal fun Collection<BigFraction>.commonDenominator(stop: ExecutionControl): BigInt? {
     var denominator = BIG_ONE
     for (value in this) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         denominator = denominator / denominator.gcd(value.den) * value.den
     }
     return denominator

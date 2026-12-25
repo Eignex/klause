@@ -14,6 +14,7 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -72,8 +73,7 @@ private fun PreparedFactorProjections.independentFactorGroups(
     if (stop()) return null
     val width = source.numFactors.toLong() + source.numBoolVars + source.numIntVars + source.numRealVars
     if (count != null) count.work = width
-    stop.charge(width)
-    if (stop()) return null
+    if (stop.stoppedAfter(width)) return null
     if (source.numFactors == 0) return emptyList()
     var groups = source.numFactors
     val targets = providers.encodingTargets
@@ -221,8 +221,7 @@ internal fun PreparedFactorProjections.projectBlocks(
         for (block in coordinates) for (id in select(block)) used[id] = true
         return first + used.indices.filterNot { used[it] }.toIntArray()
     }
-    stop.charge(problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars)
-    if (stop()) return null
+    if (stop.stoppedAfter(problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars)) return null
     if (includeUnused) coordinates[0] = IndependentCoordinates(
         withUnused(problem.numBoolVars) { it.bools },
         withUnused(problem.numIntVars) { it.ints },

@@ -32,6 +32,7 @@ import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -232,8 +233,7 @@ internal object SpatialBnbGraphBuilder {
             val policy = tolerancePolicy?.takeUnless { toleranceScope?.isExact(variable) == true }
             val selectors = linkedMapOf<Double, Int>()
             for (index in 0 until count) {
-                stop.charge(1)
-                if (stop()) return false
+                if (stop.stoppedAfter()) return false
                 val value = valueAt(index)
                 val selector = if (count == 1 && choices?.hasGuards != true) null else
                     selectors.getOrPut(value) { addAuxBool() }
@@ -277,8 +277,7 @@ internal object SpatialBnbGraphBuilder {
             val selectors = IntArrayList()
             val positions = IntArrayList()
             for (position in 0 until factor.size) {
-                stop.charge(1)
-                if (stop()) return SpatialBnbGraphResult.Unsupported
+                if (stop.stoppedAfter()) return SpatialBnbGraphResult.Unsupported
                 val value = position.toDouble() + factor.indexOffset
                 if (value < columns[index].lower || value > columns[index].upper) continue
                 val selector = addAuxBool()

@@ -18,6 +18,7 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal class CapturedMpsLinearSource(
@@ -81,8 +82,7 @@ internal fun MpsModel.captureLinearSource(
     val semiColumns = extensions?.semiColumns.orEmpty()
     val binaryColumns = binaryNames.takeIf { it.isNotEmpty() }?.let { HashSet<Int>(it.size) }
     for ((index, variable) in variables.withIndex()) {
-        cancellation.charge(1L)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val (lower, upper) = bounds[index]
         val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
@@ -108,13 +108,11 @@ internal fun MpsModel.captureLinearSource(
     var droppedCoefficients = 0L
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
-        cancellation.charge(1L)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val decimals = numbers?.constraintCoefficients?.get(index)
         val terms = ArrayList<LinearSourceTerm>(row.indices.size)
         for (entry in row.indices.indices) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
             val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name)
             if (coefficient == null) {
@@ -139,8 +137,7 @@ internal fun MpsModel.captureLinearSource(
     ) null else {
         val terms = ArrayList<LinearSourceTerm>(original.indices.size)
         for (entry in original.indices.indices) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val fraction = numbers?.objectiveCoefficients?.get(entry)?.fraction
                 ?: original.coeffs[entry].binaryMpsFraction()
             terms += LinearSourceTerm(original.indices[entry], SemanticRational.fromFraction(fraction))
@@ -166,8 +163,7 @@ private fun MpsModel.captureExtensions(
     val written = extensions ?: return true
     val indices = HashMap<String, Int>(variables.size)
     for ((index, variable) in variables.withIndex()) {
-        cancellation.charge(1L)
-        if (cancellation()) return false
+        if (cancellation.stoppedAfter()) return false
         indices[variable.name] = index
     }
     if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
@@ -182,8 +178,7 @@ private fun MpsModel.captureExtensions(
         target += captured
     }
     for (constraint in written.general) {
-        cancellation.charge(1L)
-        if (cancellation()) return false
+        if (cancellation.stoppedAfter()) return false
         val captured = constraint.capture(
             column = { name -> indices.extensionColumn(name, "general constraint") },
             cancellation = cancellation,

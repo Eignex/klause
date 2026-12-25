@@ -28,6 +28,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -126,8 +127,7 @@ internal class NumericalSourceRays(
             rows += exactRow(terms.mapValues { it.value.negated() }, BigFraction.ZERO)
         }
         for (factor in source.factors) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (factor.references().none(::moves)) continue
             when (factor) {
                 is Product -> {
@@ -228,8 +228,7 @@ private fun simplestFraction(value: Double, stop: ExecutionControl): BigFraction
     var previousNumerator = 0.0
     var previousDenominator = 1.0
     while (true) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val whole = floor(rest)
         val nextNumerator = whole * numerator + previousNumerator
         val nextDenominator = whole * denominator + previousDenominator

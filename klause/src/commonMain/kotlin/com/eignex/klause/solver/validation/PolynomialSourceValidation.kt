@@ -8,6 +8,7 @@ import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -57,8 +58,7 @@ internal fun SourcePolynomialFunction.permitsRecession(
     tolerance: SourceTolerance?,
     stop: ExecutionControl,
 ): Boolean {
-    stop.charge(coefficients.size.toLong())
-    if (stop()) return false
+    if (stop.stoppedAfter(coefficients.size.toLong())) return false
     val base = input
     val baseStep = if (base == null) BigFraction.ZERO else direction[base]
     if (!baseStep.isZero && coefficients.any { (degree, coefficient) ->
@@ -84,8 +84,7 @@ private inline fun <T> SourcePolynomialFunction.evaluate(
 ): T? {
     var sum = zero
     for ((degree, coefficient) in coefficients) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (coefficient.isZero) continue
         val scale = scalar(coefficient) ?: return null
         val power = power(base, degree, one, stop, multiply) ?: return null
@@ -106,8 +105,7 @@ private inline fun <T> power(
     var power = base
     var value = one
     while (!exponent.isZero()) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if ((exponent.toLong() and 1L) != 0L) value = multiply(value, power) ?: return null
         exponent = exponent shr 1
         if (!exponent.isZero()) power = multiply(power, power) ?: return null

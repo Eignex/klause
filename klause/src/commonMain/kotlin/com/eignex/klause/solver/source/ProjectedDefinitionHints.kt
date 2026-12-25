@@ -28,6 +28,7 @@ import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.plan.withAliases
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 
@@ -76,8 +77,7 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
     val intOwner = IntArray(parentIntCount) { -1 }
     val intLocal = IntArray(parentIntCount) { -1 }
     for ((owner, block) in blocks.withIndex()) {
-        stop.charge(block.bools.size.toLong() + block.ints.size)
-        if (stop()) return null
+        if (stop.stoppedAfter(block.bools.size.toLong() + block.ints.size)) return null
         for (parentId in block.bools) boolOwner[parentId] = owner
         for (local in block.ints.indices) {
             val parentId = block.ints[local]
@@ -97,8 +97,7 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
     }
     val perBlockHints = Array<MutableList<DefinitionHint>?>(blocks.size) { null }
     for (hint in hints) {
-        stop.charge(1)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val owner = if (hint is DefinitionHint.Boolean) {
             boolOwner.getOrElse(hint.output) { -1 }
         } else {
@@ -115,8 +114,7 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
     val perBlockFolds = references?.let { Array<MutableList<BoolFoldDefinition>?>(blocks.size) { null } }
     if (references != null && perBlockInts != null && perBlockFolds != null) {
         for (id in references.integers) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val owner = intOwner.getOrElse(id) { -1 }
             if (owner >= 0) {
                 val list = perBlockInts[owner] ?: IntArrayList().also { perBlockInts[owner] = it }
@@ -124,8 +122,7 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
             }
         }
         for (fold in references.folds) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val owner = boolOwner.getOrElse(fold.out) { -1 }
             if (owner >= 0) {
                 val mapped = fold.remapped(remapOf(owner), stop) { return null }
@@ -294,12 +291,10 @@ private fun SourceDefinitionReferences.foldsForMoves(
     val weights = objective.boolWeightValues
     val retained = ArrayList<BoolFoldDefinition>()
     for (fold in folds) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         var priced = true
         for (literal in fold.literalValues) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val id = Lit.variable(literal)
             if (id !in weights.indices || weights[id] == 0L) priced = false
         }

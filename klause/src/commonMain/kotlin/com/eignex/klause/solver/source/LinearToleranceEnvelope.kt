@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -29,14 +30,12 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
         SemanticRational.of(bound.num, bound.den)
     }
     val variables = variableValues.mapIndexed { index, variable ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         variable.copy(lower = shifted(variable.lower, false, absolute), upper = shifted(variable.upper, true, absolute))
             .withinBinaryDomain(index in binaryColumns)
     }
     val rows = rowValues.mapIndexed { index, row ->
-        stop.charge(1L + row.termValues.size)
-        if (stop()) return null
+        if (stop.stoppedAfter(1L + row.termValues.size)) return null
         val slack = scale.absoluteSlack(absolute, scale.exponent(index))
         LinearSourceRow(row.termValues, shifted(row.lower, false, slack), shifted(row.upper, true, slack),
             row.indicator)
@@ -63,8 +62,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     val scale = toleranceRowScale(stop) ?: return null
     var changed = false
     val variables = variableValues.mapIndexed { index, variable ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (!variable.integer) return@mapIndexed variable
         val lower = variable.lower?.withDiscreteSlack(absolute, BIG_ONE, upper = false)
         val upper = variable.upper?.withDiscreteSlack(absolute, BIG_ONE, upper = true)
@@ -76,12 +74,10 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     }
     val rows = buildList {
         for ((index, row) in rowValues.withIndex()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val terms = mutableMapOf<Int, BigFraction>()
             for (term in row.termValues) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val coefficient = term.coefficient
                 if (coefficient == SemanticRational.ZERO) continue
                 terms.add(term.column, coefficient.fraction())
@@ -127,12 +123,10 @@ internal fun LinearSourceProblem.withRelativeToleranceOnConstantRows(stop: Execu
     var changed = false
     val rows = buildList {
         for ((index, row) in rowValues.withIndex()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             // Nonzero terms can contribute to relative magnitude even when their coefficients cancel.
             val constant = row.termValues.all {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 it.coefficient == SemanticRational.ZERO
             }
             val reduced = when {

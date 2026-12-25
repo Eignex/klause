@@ -11,6 +11,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun checkRealFiniteDomains(
@@ -35,8 +36,7 @@ private fun finiteDomainCoordinates(
             ?: sample.symbolicReals?.get(id)?.rational
     }
     for (factor in source.factors) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("finite real membership check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("finite real membership check cancelled")
         if (factor !is RealFiniteDomain) continue
         if (factor.size == 0) return Verification.Rejected("real ${factor.variable} has an empty declared value set")
         val id = factor.variable
@@ -47,8 +47,7 @@ private fun finiteDomainCoordinates(
         }
         var member: BigFraction? = null
         for (index in 0 until factor.size) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("finite real membership check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("finite real membership check cancelled")
             val value = requireNotNull(BigFraction.ofDouble(factor.valueAt(index)))
             val matches = if (exact != null) exact == value else {
                 val root = requireNotNull(algebraic)
@@ -88,8 +87,7 @@ private fun isolatedRationalRoot(
     }
     var residual = BigFraction.ZERO
     for (index in defining.degree downTo 0) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         residual = residual * value + defining[index]
     }
     return if (cancellation()) null else residual.isZero

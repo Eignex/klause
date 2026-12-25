@@ -25,6 +25,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -42,14 +43,12 @@ internal fun verifyRealCoordinates(
     sample: Sample,
     cancellation: ExecutionControl,
 ): Verification<Sample, Unit> {
-    cancellation.charge(1L)
-    if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
+    if (cancellation.stoppedAfter()) return Verification.Indeterminate("source coordinate check cancelled")
     if (model.factors.any { it is AllDifferent } &&
         (sample.numIntVars != model.numIntVars || sample.numBoolVars != model.numBoolVars)
     ) return Verification.Rejected("assignment does not cover distinctness coordinates")
     for ((id, factor) in model.factors.withIndex()) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("source coordinate check cancelled")
         if (!(factor is Abs && !factor.isReal) &&
             !(factor is AllDifferent && factor.variables.reals.isEmpty())
         ) continue
@@ -89,8 +88,7 @@ internal fun verifyRealCoordinates(
     } else sample.exactReals ?: return Verification.Indeterminate("continuous values are not certified")
     if (reals.size != model.numRealVars) return Verification.Rejected("assignment does not cover the real variables")
     for (id in reals.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("source coordinate check cancelled")
         val lower = BigFraction.ofDouble(model.realLower[id])
         val upper = BigFraction.ofDouble(model.realUpper[id])
         if ((lower != null && reals[id] < lower) || (upper != null && reals[id] > upper)) {
@@ -99,8 +97,7 @@ internal fun verifyRealCoordinates(
     }
     val point = ExactRealPoint(sample, reals)
     for ((id, factor) in model.factors.withIndex()) {
-        cancellation.charge(1)
-        if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("source coordinate check cancelled")
         if (factor.variables.reals.isEmpty() || factor is RealFiniteDomain) continue
         checkExactRealRelation(id, factor, point, cancellation)?.let { return it }
     }
@@ -159,8 +156,7 @@ internal fun checkExactRealRelation(
         val choices = factor.finiteChoices ?: return null
         var admitted = false
         for (index in 0 until choices.size) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("source choice check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("source choice check cancelled")
             val matches = reals[choices.operand] == BigFraction.ofDouble(choices.valueAt(index))
             admitted = admitted || matches
             if (choices.hasGuards) {
@@ -181,8 +177,7 @@ internal fun checkExactRealRelation(
     if (factor is ArrayMinMax && factor.isReal) {
         var selected = factor.realConstant?.let { BigFraction.ofDouble(it) } ?: reals[factor.xs[0]]
         for (operand in factor.xs) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("source extrema check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("source extrema check cancelled")
             val value = reals[operand]
             if (if (factor.max) value > selected else value < selected) selected = value
         }
@@ -222,8 +217,7 @@ private fun checkExactRealRows(
 }
 
 private fun ExactRealPoint.holdsExactly(row: LinearRow, cancellation: ExecutionControl): Boolean {
-    cancellation.charge(row.authoredSize.toLong() + 1L)
-    if (cancellation()) return false
+    if (cancellation.stoppedAfter(row.authoredSize.toLong() + 1L)) return false
     return row.exactComparison(reals.size, row.activator == LinearRow.ALWAYS || truth(row.activator), ::truth)
         .holdsAt(this)
 }
@@ -234,8 +228,7 @@ private fun rationalPowerEquals(
     expected: BigFraction,
     cancellation: ExecutionControl,
 ): Boolean? {
-    cancellation.charge(1)
-    if (cancellation()) return null
+    if (cancellation.stoppedAfter()) return null
     val direct = when {
         exponent == 0 || value == BigFraction.ONE -> expected == BigFraction.ONE
         value.isZero -> expected.isZero
@@ -265,8 +258,7 @@ private fun positivePowerEquals(
     var base = value
     var result = BIG_ONE
     while (remaining > 0) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         if (remaining and 1 != 0) {
             val bits = result.magnitudeBitLength().toLong() + base.magnitudeBitLength()
             if (bits - 1L > width) return false

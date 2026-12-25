@@ -18,6 +18,7 @@ import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
@@ -230,8 +231,7 @@ object RootBaker {
         val numIntVars = problem.numIntVars
         val intOccurrences by lazy { PropagationProblem(problem).intOccurrences }
         val scores = DoubleArray(numIntVars) { v ->
-            cancellation.charge(1)
-            if (cancellation()) return@DoubleArray Double.NEGATIVE_INFINITY
+            if (cancellation.stoppedAfter()) return@DoubleArray Double.NEGATIVE_INFINITY
             if (acc.intValueOrNull(v) != null) return@DoubleArray Double.NEGATIVE_INFINITY
             val orig = problem.rootIntDomain(v)
             val lo = acc.deductions.intMinOrNull(v) ?: orig.min
@@ -253,8 +253,7 @@ object RootBaker {
             val sb = scores[b]
             if (sa != sb) sb.compareTo(sa) else tie[a].compareTo(tie[b])
         }
-        cancellation.charge(numIntVars.toLong())
-        if (cancellation()) return IntArray(0)
+        if (cancellation.stoppedAfter(numIntVars.toLong())) return IntArray(0)
         return order
     }
 

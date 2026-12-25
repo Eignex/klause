@@ -9,6 +9,7 @@ import com.eignex.klause.lowering.QuadraticSourceActivities
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 
 internal fun LinearSourceVariable.captureSemiRange(
     index: Int,
@@ -41,8 +42,7 @@ internal fun <T> LinearSourceProblem.captureMipQuadratics(
     val expansion = QuadraticSourceBuilder(this)
     val activities = QuadraticSourceActivities(this, expansion, stop, foldDeclarations)
     val rows = rowValues.mapIndexed { index, row ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val products = terms.row(index) ?: return@mapIndexed row
         activities.row(row, products) { terms.resolve(expansion, index, it) } ?: return null
     }
@@ -59,8 +59,7 @@ internal inline fun <T> List<LinearSourceVariable>.mapMipColumns(
     transform: (String, Int) -> T,
 ): List<T>? {
     return mapIndexed { index, variable ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         transform(variable.name, coordinates[index])
     }
 }
