@@ -563,12 +563,6 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** The `lp-component-split` execution setting. */
-        val lpComponentSplit: ExecutionOption<Boolean> = bool(
-            "lp-component-split", CAT_LP, "Decompose the LP relaxation into disconnected variable components.", "true",
-            BACKTRACK,
-        )
-
         /** The `lp-branching` execution setting. */
         val lpBranching: ExecutionOption<Boolean> = bool(
             "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",

@@ -273,7 +273,7 @@ class LeafRealSolverTest {
         )
         val fresh = leafRealFeasibility(problem, null, sample)
 
-        LeafRealSolver(problem, null, componentSplit = false, context = LpSolveContext(factory)).use { owner ->
+        LeafRealSolver(problem, null, context = LpSolveContext(factory)).use { owner ->
             val actual = owner.solve(sample)
             val reconstructed = solveAndCertify(assertNotNull(captured), componentSplit = false)
 

@@ -131,7 +131,6 @@ internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
     val params = BacktrackParams(
         randomSeed = 0L,
         valueSelector = IndomainMin,
-        lpPlan = LpPlan(componentSplit = false),
     )
 
     fun assertVisitedLeaves(ownersReleased: Boolean = true) {
@@ -391,8 +390,7 @@ class ResumableMinimizeTest {
         ), numRealVars = 1, realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake(FactorProjectionProviders.Default)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true),
-            lpPlan = LpPlan(componentSplit = false))
+        val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true))
 
         val result = BacktrackSolver(problem).resumable(objective, params).use { search ->
             search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 50_000L) { }

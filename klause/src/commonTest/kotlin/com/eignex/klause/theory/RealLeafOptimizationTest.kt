@@ -499,7 +499,7 @@ class RealLeafOptimizationTest {
     fun `minimization should resume a paused leaf optimization across work slices`() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
         val params = BacktrackParams(randomSeed = 0L,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false, componentSplit = false))
+            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false))
         var terminal: MinimizeResult? = null
         var paused = false
         var slices = 0

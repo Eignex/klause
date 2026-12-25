@@ -38,7 +38,6 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
-    componentSplit: Boolean,
     sink: LpStatsSink?,
     workLimit: Long? = null,
     retained: (LeafToleranceModel, Sample) -> LeafRealSolver? = { _, _ -> null },
@@ -59,7 +58,7 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
         }
         val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        LeafRealSolver(pinned, widened.objective, componentSplit, sink, context, pricing).use { solver ->
+        LeafRealSolver(pinned, widened.objective, sink, context, pricing).use { solver ->
             toleranceResult(solver, widened, leaf, pins, check, cancellation, workLimit)
         }
     }
@@ -72,7 +71,6 @@ internal fun openLeafInteriorPoint(
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
-    componentSplit: Boolean,
     sink: LpStatsSink?,
     onSetupWork: (Long) -> Unit,
 ): LpSolveCursor<DoubleArray?> = LpSolveCursor {
@@ -94,7 +92,7 @@ internal fun openLeafInteriorPoint(
     checkpoint(setupWork)
     if (cancellation()) return@LpSolveCursor null
     var restored: DoubleArray? = null
-    LeafRealSolver(pinned, interior.objective, componentSplit, sink, context, pricing).use { solver ->
+    LeafRealSolver(pinned, interior.objective, sink, context, pricing).use { solver ->
         await(solver.openFloatPoint(pins, cancellation, onSetupWork) { point ->
             val reals = interior.restoreReals(pins, point, cancellation) ?: return@openFloatPoint false
             if (!check(leaf.copy(reals = reals, exactReals = null))) return@openFloatPoint false
@@ -153,7 +151,6 @@ private fun Problem.canRetainLeafIntegers(): Boolean =
 internal class LeafRealSolver(
     private val problem: Problem,
     private val objective: LinearObjective?,
-    private val componentSplit: Boolean = true,
     private val sink: LpStatsSink? = null,
     private val context: LpSolveContext = LpSolveContext.Production,
     private val pricing: LpPricingOptions = LpPricingOptions(),
@@ -161,7 +158,7 @@ internal class LeafRealSolver(
     private val encoders by lazy { problem.selectedFactorProjections() }
     private val sources = LpRetainedSources(problem, CpToLpRelaxation(problem, objective, projections = null))
     private var trail = LpBoundTrail(LpRetainedSources.emptyModel())
-    private val solvers = LpSolveSession(context, pricing, componentSplit)
+    private val solvers = LpSolveSession(context, pricing)
     private var integers = arrayOfNulls<IntDomain>(problem.numIntVars)
     private var nextWitness = 0L
     private var closed = false
@@ -190,7 +187,7 @@ internal class LeafRealSolver(
     private fun retainedToleranceSolver(widened: LeafToleranceModel): LeafRealSolver {
         if (toleranceModel === widened && toleranceSolver != null) return requireNotNull(toleranceSolver)
         toleranceSolver?.close()
-        return LeafRealSolver(widened.problem, widened.objective, componentSplit, sink, context, pricing).also {
+        return LeafRealSolver(widened.problem, widened.objective, sink, context, pricing).also {
             toleranceModel = widened
             toleranceSolver = it
         }
@@ -202,7 +199,7 @@ internal class LeafRealSolver(
         toleranceCheck: ((Sample) -> Boolean)?,
         workLimit: Long?,
     ): LpSolveCursor<LeafRealResult>? = toleranceCheck.openLeafToleranceSolve(
-        { sample }, cancellation, context, pricing, componentSplit, sink, workLimit,
+        { sample }, cancellation, context, pricing, sink, workLimit,
     ) { widened, pins ->
         if (pins.fitsLongIntegers() && !cancellation() && widened.problem.canRetainLeafIntegers()) {
             retainedToleranceSolver(widened)

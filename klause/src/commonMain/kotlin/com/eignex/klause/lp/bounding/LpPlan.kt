@@ -157,11 +157,6 @@ data class LpPlan(
     /** Run the [cumulativeFlow] check at one in every this-many pruning checks. Must be positive. */
     val cumulativeFlowEvery: Int = 1,
     /**
-     * Solve a separable LP per column component ([com.eignex.klause.lp.engine.ComponentLpSolver]). The
-     * stitched optimum, point and duals match the monolithic solve.
-     */
-    val componentSplit: Boolean = true,
-    /**
      * AllDifferent Lagrangian bound for a [com.eignex.klause.solver.objective.LinearObjective]: the
      * AllDifferent solved as a min-cost assignment with its linear constraints dualized, pruning when the
      * rounded-up bound reaches the incumbent. Independent of [bounding].

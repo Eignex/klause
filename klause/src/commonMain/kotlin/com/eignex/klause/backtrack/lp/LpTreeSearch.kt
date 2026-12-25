@@ -80,7 +80,7 @@ internal fun LpEngine.lbTreeSearch(
     try {
         return dive.use {
             val leafSolver = if (problem.numRealVars > 0 && complete == null) {
-                LeafRealSolver(problem, objective, params.lpPlan.componentSplit, sink.lp, solveContext, pricingOptions)
+                LeafRealSolver(problem, objective, sink.lp, solveContext, pricingOptions)
             } else null
             leafSolver.use {
                 val relaxer = dive.lpRelaxer ?: return null

@@ -387,7 +387,7 @@ class LpEngineContextTest {
             val engine = LpEngine(
                 problem,
                 LinearObjective(realCoefficients = costs),
-                LpParams(lpPlan = LpPlan(bounding = true, realResidual = true, componentSplit = false)),
+                LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
                 SolveStatsSink(backend = "leaf-unbounded"),
             )
 
@@ -408,7 +408,7 @@ class LpEngineContextTest {
         for (numerical in listOf(false, true)) {
             val context = LpSolveContext(certificationPolicy = decline, numericalDeductions = numerical)
             LpEngine(problem, LinearObjective(realCoefficients = doubleArrayOf(0.0)),
-                LpParams(lpPlan = LpPlan(bounding = true, realResidual = true, componentSplit = false)),
+                LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
                 SolveStatsSink("numerical-leaf-refutation"), context).use { engine ->
                 val result = engine.leafCertify(PropagationSession(problem), toleranceCheck = { true })
 
@@ -428,7 +428,7 @@ class LpEngineContextTest {
         val engine = LpEngine(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LpParams(lpPlan = LpPlan(bounding = true, realResidual = true, componentSplit = false)),
+            LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
             SolveStatsSink(backend = "leaf-tolerance"),
             LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }),
         )
@@ -446,7 +446,7 @@ class LpEngineContextTest {
         val engine = LpEngine(
             problem,
             LinearObjective(intCoefficients = LongArray(problem.numIntVars)),
-            LpParams(lpPlan = LpPlan(bounding = true, realResidual = true, componentSplit = false)),
+            LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
             SolveStatsSink(backend = "leaf-work"),
             LpSolveContext(factory, decline),
             nodeWorkAllowance = { 1L },
