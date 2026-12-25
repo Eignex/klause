@@ -1,14 +1,13 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
@@ -48,9 +47,7 @@ internal fun certifyExactRealEqualities(
             if (stop()) exactRealStopReason(stop) else TerminationReason.Unsupported,
             "exact real function domain could not be certified",
         )
-    } catch (_: PolynomialInterrupted) {
-        ExactRealCertificationOutcome.Declined(exactRealStopReason(stop))
-    } catch (_: TranscendentalInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         ExactRealCertificationOutcome.Declined(exactRealStopReason(stop))
     } catch (_: PolynomialResourceLimit) {
         ExactRealCertificationOutcome.Declined(
