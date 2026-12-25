@@ -19,6 +19,7 @@ import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -282,15 +283,7 @@ private fun exactPower(value: BigInt, exponent: Int, stop: ExecutionControl): Bi
         stop.charge(width)
         return if (stop() || width > Int.MAX_VALUE) null else left * right
     }
-    var result = BIG_ONE
-    var square = value
-    var remaining = exponent
-    while (true) {
-        if (remaining and 1 != 0) result = product(result, square) ?: return null
-        remaining = remaining ushr 1
-        if (remaining == 0) return result
-        square = product(square, square) ?: return null
-    }
+    return powerBySquaring(value, BIG_ONE, exponent, step = {}) { left, right -> product(left, right) ?: return null }
 }
 
 // The product or power over real columns that a factor states. A product with finite choices has an LP form already.
