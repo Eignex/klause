@@ -11174,7 +11174,6 @@ final class com.eignex.klause.localsearch/ObjectiveShaping { // com.eignex.klaus
         final fun <get-objective>(): com.eignex.klause.solver.objective/Objective? // com.eignex.klause.localsearch/ObjectiveShaping.objective.<get-objective>|<get-objective>(){}[0]
     final var shapingLambda // com.eignex.klause.localsearch/ObjectiveShaping.shapingLambda|{}shapingLambda[0]
         final fun <get-shapingLambda>(): kotlin/Double // com.eignex.klause.localsearch/ObjectiveShaping.shapingLambda.<get-shapingLambda>|<get-shapingLambda>(){}[0]
-
 }
 
 final class com.eignex.klause.localsearch/ScoringProjection { // com.eignex.klause.localsearch/ScoringProjection|null[0]
@@ -15576,7 +15575,6 @@ final class com.eignex.klause.solver.plan/CpProblemProjection { // com.eignex.kl
 }
 
 final class com.eignex.klause.solver.plan/ExecutionCapabilities { // com.eignex.klause.solver.plan/ExecutionCapabilities|null[0]
-
     final fun admission(com.eignex.klause.solver.plan/ExecutionStrategy, com.eignex.klause.solver.plan/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/ExecutionCapabilities.admission|admission(com.eignex.klause.solver.plan.ExecutionStrategy;com.eignex.klause.solver.plan.ExecutionOperation){}[0]
 }
 
