@@ -40,7 +40,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BinaryColumnObjectiveTest {
@@ -77,112 +76,26 @@ class BinaryColumnObjectiveTest {
 
     private class ProjectedObjective(val objective: LinearObjective, val numBoolVars: Int)
 
-    private fun project(
-        problem: BakedProblem,
-        objective: LinearObjective,
-        allowMixed: Boolean = false,
-    ): ProjectedObjective {
+    private fun project(problem: BakedProblem, objective: LinearObjective): ProjectedObjective {
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective, foldSingleVar = false))
         val costs = objective.intCoefficients.indices.filter { objective.intCoefficients[it] != 0L }.toSet()
-        BinaryColumnSubstitution.substituteOnMatrix(matrix, costs, allowMixed)
+        BinaryColumnSubstitution.substituteOnMatrix(matrix, costs)
         return ProjectedObjective(checkNotNull(matrix.objective), matrix.numBoolVars)
     }
 
     @Test
-    fun `mixed costs should reuse signed binary channels and retain nonbinary terms`() {
-        for (bound in listOf(0L, 1L)) {
-            val problem = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound))).bake()
-            val original = LinearObjective(longArrayOf(7), longArrayOf(-3, 5), constant = 11)
+    fun `a binary cost should stay on its integer column within a mixed objective`() {
+        val source = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
+            listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)))
+        val original = LinearObjective(intCoefficients = longArrayOf(3, 5), constant = 7)
 
-            val view = project(problem, original, allowMixed = true)
-
-            assertEquals(1, view.numBoolVars)
-            assertEquals(listOf(0L, 5L), view.objective.intCoefficients.toList())
-            assertNull(view.objective.binaryIntegerSource)
-            for (binary in 0L..1L) {
-                for (integer in listOf(0L, 2L, 4L)) {
-                    val sample = Sample(booleanArrayOf(binary == bound), longArrayOf(binary, integer))
-                    assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `mixed binary costs without reusable channels should retain their representation`() {
-        val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)), emptyList()).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(3, 5))
-
-        val view = project(problem, objective, allowMixed = true)
-
-        assertEquals(0, view.numBoolVars)
-        assertEquals(listOf(3L, 5L), view.objective.intCoefficients.toList())
-    }
-
-    @Test
-    fun `unrepresentable mixed binary reuse should retain the integer cost`() {
-        val objectives = listOf(
-            1L to LinearObjective(longArrayOf(Long.MAX_VALUE, 0), longArrayOf(1, 2, 3)),
-            0L to LinearObjective(intCoefficients = longArrayOf(1, 2, 3), constant = Long.MAX_VALUE),
-        )
-        for ((bound, original) in objectives) {
-            val problem = Problem(2, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)), listOf(
-                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            )).bake()
-
-            val view = project(problem, original, allowMixed = true)
-
-            assertEquals(2, view.numBoolVars)
-            assertEquals(listOf(1L, 0L, 3L), view.objective.intCoefficients.toList())
-            for (a in 0L..1L) {
-                for (b in 0L..1L) {
-                    val sample = Sample(booleanArrayOf(a == bound, b == 1L), longArrayOf(a, b, 2))
-                    assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `rewrite cost should reconstruct a projected binary cost within a mixed objective`() {
-        for (order in listOf(AffinePivotOrder.MARKOWITZ, AffinePivotOrder.REWRITE_COST)) {
-            val source = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)))
-            val original = LinearObjective(intCoefficients = longArrayOf(3, 5), constant = 7)
-            val config = PresolveConfig.parse("off,+binary-columns").withAffinePivotOrder(order)
-
-            val prepared = PresolvePipeline.run(source, original, config, false)
-            val objective = prepared.objective ?: original
-
-            val projected = order == AffinePivotOrder.REWRITE_COST
-            assertEquals(if (projected) 0L else 1L, prepared.problem.intDomainOrNull(0)?.max)
-            val sample = Sample(booleanArrayOf(true), longArrayOf(if (projected) 0L else 1L, 2))
-            val rebuilt = prepared.reconstruct(sample)
-            assertEquals(1L, rebuilt.ints[0])
-            assertEquals(2L, rebuilt.ints[1])
-            assertEquals(original.evaluateExact(rebuilt), objective.evaluateExact(sample))
-        }
-    }
-
-    @Test
-    fun `an unprojected mixed binary cost should stay protected during column substitution`() {
-        val source = Problem(2, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)), listOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-        ))
-        val original = LinearObjective(longArrayOf(Long.MAX_VALUE, 0), longArrayOf(1, 2, 3))
-        val config = PresolveConfig.parse("off,+binary-columns").withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
-
-        val prepared = PresolvePipeline.run(source, original, config, false)
-        val point = Sample(booleanArrayOf(true, true), longArrayOf(1, 0, 2))
-        val rebuilt = prepared.reconstruct(point)
+        val prepared = PresolvePipeline.run(source, original, PresolveConfig.parse("off,+binary-columns"), false)
 
         assertEquals(1L, prepared.problem.intDomainOrNull(0)?.max)
-        assertEquals(0L, prepared.problem.intDomainOrNull(1)?.max)
-        assertEquals(listOf(1L, 1L, 2L), rebuilt.ints.toList())
-        assertEquals(original.evaluateExact(rebuilt), checkNotNull(prepared.objective).evaluateExact(point))
+        val sample = Sample(booleanArrayOf(true), longArrayOf(1, 2))
+        val rebuilt = prepared.reconstruct(sample)
+        assertEquals(listOf(1L, 2L), rebuilt.ints.toList())
+        assertEquals(original.evaluateExact(rebuilt), (prepared.objective ?: original).evaluateExact(sample))
     }
 
     @Test
