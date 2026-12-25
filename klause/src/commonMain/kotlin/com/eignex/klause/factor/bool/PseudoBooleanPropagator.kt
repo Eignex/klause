@@ -31,6 +31,7 @@ internal open class PseudoBooleanPropagator(
 }
 
 // The compiled model's factor ID gives the immutable row without another object per row.
+// Session-level propagation runs through [BasePbRows]; direct [propagate] serves isolated propagator calls.
 internal object IndexedPseudoBooleanPropagator : Propagator {
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val source = state.problem.factors[factorId] as PseudoBoolean
@@ -39,10 +40,19 @@ internal object IndexedPseudoBooleanPropagator : Propagator {
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        state.basePbRows?.conflictClause(factorId)?.let { return it }
         val source = state.problem.factors[factorId] as PseudoBoolean
         val words = checkNotNull(source.integerConstants)
         return pbConflictAntecedents(state, words.coefficients, source.literals, source.op, words.bound)
     }
+
+    override fun explain(
+        state: PropagationState,
+        factorId: Int,
+        payload: IntArray,
+        atTrail: Int,
+        atLevel: Int,
+    ): IntArray = checkNotNull(state.basePbRows).explain(payload, atTrail, atLevel)
 }
 
 // An EQ loads the half that forced the literal, or the violated half for a conflict seed.
