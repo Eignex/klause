@@ -12,8 +12,6 @@ internal const val INITIAL_POLYNOMIAL_BOUND_WORK: Long = 65_536L
 // Witness probe and fast refuters: formulas or runs exceeding any cap skip fast refutation/probing and fall through
 // to complete Boolean-region enumeration and Collins CAD.
 internal const val MAX_WITNESS_WORK: Long = 65_536L
-internal const val MAX_WITNESS_REALS: Int = 32
-internal const val MAX_WITNESS_BOOLS: Int = 64
 internal const val MAX_WITNESS_ATOMS: Int = 128
 internal const val MAX_WITNESS_TERMS: Int = 2048
 internal const val MAX_WITNESS_DEGREE: Int = 8

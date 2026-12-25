@@ -11,6 +11,15 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction
 
+// Counted in Long so that a formula over many reals exhausts the probe's work instead of wrapping to no charge.
+internal fun PolynomialArithmetic.chargeSteps(units: Long) {
+    var remaining = units
+    while (remaining > 0) {
+        step()
+        remaining--
+    }
+}
+
 internal fun probeInequalityWitness(
     guides: List<PolynomialAtom>,
     realCount: Int,
@@ -21,7 +30,7 @@ internal fun probeInequalityWitness(
     termCounts: Map<Polynomial, Int>,
     probe: WitnessProbe,
 ): QfNraAssignment? {
-    repeat(terms * (realCount + 1) + realCount + 1) { arithmetic.step() }
+    arithmetic.chargeSteps((terms + 1L) * (realCount + 1L))
     val byCoordinate = Array(realCount) { ArrayList<Pair<PolynomialAtom, Int>>() }
     for (atom in guides) {
         arithmetic.step()
@@ -107,9 +116,7 @@ internal class WitnessProbe(
         check(admittedTerms == null && coupledTerms == null)
         try {
             arithmetic.step()
-            if (realCount > MAX_WITNESS_REALS || boolCount > MAX_WITNESS_BOOLS ||
-                formula.atoms.size > MAX_WITNESS_ATOMS
-            ) return null
+            if (formula.atoms.size > MAX_WITNESS_ATOMS) return null
             var terms = 0
             var nonlinear = false
             val termCounts = HashMap<Polynomial, Int>()
@@ -141,7 +148,7 @@ internal class WitnessProbe(
                 sourceTermCounts.add(count)
                 arithmetic.step()
                 sourcePayloads.add(payload)
-                repeat(count * (realCount + 1) + realCount + 1) { arithmetic.step() }
+                arithmetic.chargeSteps((count + 1L) * (realCount + 1L))
                 if (atom.relation == PolynomialRelation.EQ) {
                     val variables = atom.polynomial.variables.filter { it !in fixed }
                     axes.add(Triple(atom, variables, count))

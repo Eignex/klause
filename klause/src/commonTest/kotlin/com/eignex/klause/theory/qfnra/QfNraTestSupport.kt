@@ -10,10 +10,43 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
-// Parses `commands` after the declarations of the reals x0 to x32, one more than the witness probe admits, so that the
-// complete search decides the source.
-internal fun unprobedSource(commands: String): SmtLibPolynomialProblem =
-    SmtLibPolynomial.parse((0..32).joinToString(" ") { "(declare-const x$it Real)" } + " " + commands)
+// Parses `commands` after the declarations of the reals x0 to x32, for a source the complete search decides alone.
+internal fun unprobedSource(commands: String): UnprobedSource =
+    UnprobedSource(SmtLibPolynomial.parse((0..32).joinToString(" ") { "(declare-const x$it Real)" } + " " + commands))
+
+// Every solve grants the witness probe and its fast refuters no work.
+internal class UnprobedSource(private val problem: SmtLibPolynomialProblem) {
+    val formula get() = problem.formula
+    val boolCount get() = problem.boolCount
+    val realCount get() = problem.realCount
+
+    fun solve(
+        params: QfNraParams = QfNraParams(),
+        condition: PolynomialCondition = PolynomialCondition(),
+    ): QfNraResult = problem.solve(params.unprobed(), condition)
+
+    fun satisfyingAssignment(
+        params: QfNraParams = QfNraParams(),
+        condition: PolynomialCondition = PolynomialCondition(),
+    ): QfNraAssignment = problem.satisfyingAssignment(params.unprobed(), condition)
+
+    fun query(params: QfNraParams = QfNraParams()): QfNraQuery =
+        QfNraQuery(formula, boolCount, realCount, params.unprobed(), PolynomialCondition())
+
+    fun invocation(params: QfNraParams = QfNraParams()): PolynomialTheoryInvocation =
+        PolynomialTheoryService(formula, boolCount, realCount).invocation(params.unprobed())
+
+    fun verifyWitnesses(
+        pins: List<Boolean>,
+        params: QfNraParams = QfNraParams(),
+        verify: (Boolean, QfNraAssignment) -> Unit,
+    ) = problem.verifyWitnesses(pins, params.unprobed(), verify)
+
+    fun conjunctiveAtoms(arithmetic: PolynomialArithmetic = PolynomialArithmetic()): List<PolynomialAtom> =
+        problem.conjunctiveAtoms(arithmetic)
+
+    private fun QfNraParams.unprobed() = copy(witnessWork = 0)
+}
 
 // Solves the parsed formula over all of its declared Booleans and reals.
 internal fun SmtLibPolynomialProblem.solve(

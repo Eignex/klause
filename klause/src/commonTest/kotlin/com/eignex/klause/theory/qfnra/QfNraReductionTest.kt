@@ -187,8 +187,7 @@ class QfNraReductionTest {
     fun `containing cancellation withholds exhaustion of a partial projection`() {
         val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))")
         lateinit var query: QfNraQuery
-        query = QfNraQuery(source.formula, source.boolCount, source.realCount,
-            QfNraParams(cancellation = ExecutionControl { query.stats.liftedCells > 0L }), PolynomialCondition())
+        query = source.query(QfNraParams(cancellation = ExecutionControl { query.stats.liftedCells > 0L }))
         var result: QfNraResult? = null
         while (result == null) result = query.next()
 

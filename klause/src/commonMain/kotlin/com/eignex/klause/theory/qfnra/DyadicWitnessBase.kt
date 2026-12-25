@@ -19,7 +19,7 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
         work: QfNraWork?,
     ): List<BigFraction>? {
         arithmetic.step()
-        if (counts.size != atoms.size || seed.size > MAX_WITNESS_REALS) return null
+        if (counts.size != atoms.size) return null
         repeat(2 * atoms.size + seed.size + 3) { arithmetic.step() }
         val payloads = ArrayList<List<PolynomialTerm>>()
         val selected = IntArray(atoms.size) { -1 }
@@ -34,7 +34,7 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
                 arithmetic.step()
                 it[index]
             } ?: run {
-                repeat(count * (seed.size + 1) + 1) { arithmetic.step() }
+                arithmetic.chargeSteps(count * (seed.size + 1L) + 1L)
                 chargeDyadicSorting(count, seed.size)
                 atom.polynomial.terms
             }
@@ -79,7 +79,7 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
 
     private fun chargeDyadicSorting(count: Int, coordinates: Int) {
         arithmetic.step()
-        require(count in 0..MAX_WITNESS_TERMS && coordinates in 0..MAX_WITNESS_REALS)
+        require(count in 0..MAX_WITNESS_TERMS && coordinates >= 0)
         if (count <= 1) return
         var remaining = count - 1
         var levels = 0L
@@ -89,9 +89,7 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
             remaining = remaining ushr 1
         }
         // Cached monomial comparisons visit at most one entry per original coordinate.
-        val visits = count.toLong() * levels * (coordinates + 1L)
-        check(visits in 0..Int.MAX_VALUE.toLong())
-        repeat(visits.toInt()) { arithmetic.step() }
+        arithmetic.chargeSteps(count * levels * (coordinates + 1L))
     }
 
     private fun dyadicOrientation(relation: PolynomialRelation, terms: List<PolynomialTerm>): Int {

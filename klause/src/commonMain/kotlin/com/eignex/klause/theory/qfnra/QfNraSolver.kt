@@ -25,9 +25,12 @@ internal data class QfNraParams(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val maximumWork: Long? = null,
     val polynomialLimits: PolynomialLimits = PolynomialLimits(),
+    // The complete search's own tests grant the witness probe and its fast refuters no work, to isolate that search.
+    val witnessWork: Long = MAX_WITNESS_WORK,
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
+        require(witnessWork >= 0)
     }
 }
 
@@ -311,13 +314,10 @@ internal class QfNraQuery(
         val reducedFormula = formulaReduction.formula
         var refuted = false
         val witness = work.probe {
-            refuted = realCount <= MAX_WITNESS_REALS && (
-                refutePolynomialSigns(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS) ||
-                    refutePolynomialConsequences(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS,
-                        MAX_WITNESS_BITS) ||
-                    (boolCount <= MAX_WITNESS_BOOLS && reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS,
-                        MAX_WITNESS_TERMS, MAX_WITNESS_BITS))
-                )
+            refuted = refutePolynomialSigns(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS) ||
+                refutePolynomialConsequences(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS,
+                    MAX_WITNESS_BITS) ||
+                reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS, MAX_WITNESS_BITS)
             if (refuted) null else WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
                 .probeWitness(realCount, fixed, work::coupled)
         }
@@ -595,6 +595,7 @@ internal class QfNraQuery(
 
 @Suppress("TooGenericExceptionCaught") // cleanup must retain the primary arithmetic or observer failure
 internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, params.maximumWork) {
+    private val witnessWork = params.witnessWork
     private val containing = params.cancellation
     private val ownPolling = StopPolling()
 
@@ -687,7 +688,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
     fun probe(block: () -> QfNraAssignment?): QfNraAssignment? {
         execution?.flush()
         check(probeEnd == null)
-        val remaining = (MAX_WITNESS_WORK - probeSpent).coerceAtLeast(0)
+        val remaining = (witnessWork - probeSpent).coerceAtLeast(0)
         if (remaining == 0L) return null
         probeStart = spent
         probeEnd = spent + minOf(remaining, Long.MAX_VALUE - spent)
@@ -722,7 +723,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
     fun coupled(block: () -> QfNraAssignment?): QfNraAssignment? {
         execution?.flush()
         check(probeEnd != null && coupledEnd == null)
-        coupledEnd = probeStart + minOf(MAX_WITNESS_WORK / 2, Long.MAX_VALUE - probeStart)
+        coupledEnd = probeStart + minOf(witnessWork / 2, Long.MAX_VALUE - probeStart)
         var failure: Throwable? = null
         return try {
             block()
