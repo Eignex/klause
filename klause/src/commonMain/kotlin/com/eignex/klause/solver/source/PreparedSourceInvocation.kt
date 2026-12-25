@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -144,8 +145,14 @@ class PreparedSourceInvocation internal constructor(
         )
     }
 
-    /** Finite mechanism data retaining this setup's captured providers and plan. */
-    fun finiteShape(): FiniteSolveShape = requireNotNull(finite) { "source setup did not select a finite route" }
+    /** Bounded problem a finite route solves, in source variables. */
+    val finiteProblem: Problem get() = finiteShape().problem
+
+    /** Objective a finite route minimizes, negated for a maximization, or null without a linear one. */
+    val finiteObjective: LinearObjective? get() = finiteShape().linearObjective
+
+    internal fun finiteShape(): FiniteSolveShape =
+        requireNotNull(finite) { "source setup did not select a finite route" }
 
     internal fun requireFiniteExecution(shape: FiniteSolveShape, engine: FiniteEngine, operation: ExecutionOperation) {
         require(shape === finite) { "finite shape belongs to a different source invocation" }

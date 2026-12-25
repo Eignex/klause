@@ -87,7 +87,6 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         if (original is LinearSourceProblem || original is QuadraticSourceProblem) {
             val output = state
             return Solvable(
-                finite = null,
                 render = { error("linear source publication requires its checked original coordinates") },
                 objectiveValue = null,
                 rendering = SourceRendering.LinearSource(invocation) { witness ->

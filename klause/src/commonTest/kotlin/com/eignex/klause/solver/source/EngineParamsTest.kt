@@ -24,6 +24,16 @@ class EngineParamsTest {
     }
 
     @Test
+    fun `numeric settings no selected axis consumes should be ineffective`() {
+        assertEquals(listOf("noise"), ineffectiveNumerics("auto", emptySet(), listOf("noise")))
+        assertTrue(ineffectiveNumerics("cbls", emptySet(), listOf("noise", "smooth-prob", "tabu-tenure")).isEmpty())
+        assertTrue(ineffectiveNumerics("auto", setOf("walksat"), listOf("noise")).isEmpty())
+        assertTrue(ineffectiveNumerics("probsat", emptySet(), listOf("cb")).isEmpty())
+        assertTrue(ineffectiveNumerics("sa", emptySet(), listOf("initial-temp", "cooling-rate", "min-temp")).isEmpty())
+        assertEquals(listOf("tabu-tenure"), ineffectiveNumerics("fjump", emptySet(), listOf("tabu-tenure")))
+    }
+
+    @Test
     fun `row admission should reach workers independently of integer learning`() {
         for (admission in listOf(false, true)) {
             val base = com.eignex.klause.backtrack.BacktrackParams(

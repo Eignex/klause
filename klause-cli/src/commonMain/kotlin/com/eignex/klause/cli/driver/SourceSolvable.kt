@@ -98,7 +98,6 @@ internal fun preparedSourceSolvable(
 ): Solvable {
     if (invocation.executionKind != SourceExecutionKind.FINITE) {
         return Solvable(
-            finite = null,
             render = { error("source arithmetic retains its exact coordinate renderer") },
             objectiveValue = null,
             rendering = SourceRendering.ExactSource(invocation, renderOpen),
@@ -112,7 +111,6 @@ internal fun preparedSourceSolvable(
     val exactObjective = invocation.exactObjectiveValue
         ?: objective?.takeIf { realObjective == null }?.let { linear -> linear::evaluateExact }
     return Solvable(
-        finite = invocation.finiteShape(),
         render = render,
         objectiveValue = objective?.takeIf { realObjective == null }
             ?.let { linear -> { sample -> linear.evaluateLong(sample) } },

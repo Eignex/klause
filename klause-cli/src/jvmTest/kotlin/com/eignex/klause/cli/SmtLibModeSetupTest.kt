@@ -3,12 +3,12 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.source.maximizeSourceObjective
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 
 @RunWith(Parameterized::class)
 class SmtLibModeSetupTest(private val engine: String) {
@@ -31,14 +31,9 @@ class SmtLibModeSetupTest(private val engine: String) {
         val solvable = SmtLibMode.newSession().load(file.absolutePath, context)
 
         val invocation = assertNotNull(solvable.sourceInvocation)
-        val shape = invocation.finiteShape()
-        val plan = shape.preparedPlan
         val sample = Sample(BooleanArray(0), longArrayOf(2, 3, 6))
-        assertSame(shape.problem, solvable.finiteProblem)
-        assertSame(assertNotNull(plan.componentPlan), shape.componentPlan)
-        assertEquals(11L, assertNotNull(plan.objective).evaluateLong(sample))
-        assertEquals(-11L, assertNotNull(shape.linearObjective).evaluateLong(sample))
-        assertEquals(true, plan.maximize)
+        assertEquals(-11L, assertNotNull(invocation.finiteObjective).evaluateLong(sample))
+        assertEquals(true, invocation.maximizeSourceObjective)
         assertEquals(11L, assertNotNull(solvable.objectiveValue)(sample))
     }
 }

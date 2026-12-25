@@ -1,6 +1,5 @@
 package com.eignex.klause.cli.driver
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.RunContext
@@ -18,15 +17,14 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
-import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceFiniteOptions
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
@@ -58,27 +56,18 @@ internal object SolveCore {
         // The pipeline drops solution-set-altering passes for a pure-LS engine unless `--presolve` is explicit.
         val policy = executionPolicy(context, options.presolve != null)
         val config = options.presolve?.let { PresolveConfig.parse(it) } ?: context.config.presolveConfig()
-        // Symmetry breaking collapses symmetric solutions, so it is unsound when a satisfaction run
-        // enumerates (`-a`) or caps several solutions (`-n N`).
-        val solutionSetSensitive = !rawSolvable.optimize && options.enumerate
         val reproducible = context.reproducible
         val cores = options.parallel ?: 1
         if (reproducible && cores != 1) usageError("reproducible mode requires one core")
         // One invocation deadline covers presolve, LP preparation and search. It must stop the driver, not
         // only the engine, or the driver keeps re-entering arms that cancel at their first poll.
-        val deadline = context.deadlineAtMs
         val deadlineCancel = context.invocationStop
         val (presolveCancel, presolveBudget) = presolveAllowance(context, deadlineCancel)
         val executionOptions = context.params.executionOptions
         val nodeBudget = context.nodeBudget
         val sourceControls = SourceExecutionRequest(
             requireNotNull(rawSolvable.sourceInvocation), policy, executionOptions,
-            finiteRequest = { shape ->
-                finiteRequest(
-                    shape, context, engine, cores, config, solutionSetSensitive,
-                    presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget,
-                )
-            },
+            finiteOptions = finiteOptions(context, engine),
             cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
             timeout = deadlineCancel, presolveConfig = config,
             presolveCancellation = presolveCancel, presolveBudget = presolveBudget,
@@ -134,35 +123,13 @@ internal object SolveCore {
         )
     }
 
-    private fun finiteRequest(
-        shape: FiniteSolveShape,
-        context: RunContext,
-        engine: FiniteEngine,
-        cores: Int,
-        presolveConfig: PresolveConfig,
-        solutionSetSensitive: Boolean,
-        presolveCancellation: ExecutionControl,
-        presolveBudget: PresolveBudget?,
-        cancel: ExecutionControl,
-        deadline: Long?,
-        nodeBudget: NodeBudget?,
-    ): FiniteSolveRequest {
+    private fun finiteOptions(context: RunContext, engine: FiniteEngine): SourceFiniteOptions {
         val options = context.options
+        val deadline = context.deadlineAtMs
         val fixed = engine == FiniteEngine.FIXED
-        return SourceExecutionPolicy().finiteRequest(
-            shape = shape,
-            engine = engine,
-            presolveConfig = presolveConfig,
-            solutionSetSensitive = solutionSetSensitive,
-            presolveBudget = presolveBudget,
-            cores = cores,
-            randomSeed = options.randomSeed,
-            cancellation = cancel,
-            presolveCancellation = presolveCancellation,
-            nodeBudget = nodeBudget,
-            solveBudgetMillis = if (context.reproducible) null else options.timeLimitMs,
-            allSolutions = options.allSolutions,
+        return SourceFiniteOptions(
             solutionCap = options.solutionCap,
+            solveBudgetMillis = options.timeLimitMs,
             deadlineExceeded = { fixed && deadline != null && nowMillis() > deadline },
             onEvent = if (fixed) verboseListener(options.verbose, context.diagnostic, context.commentPrefix) else null,
             onPortfolioEvent = if (fixed) {

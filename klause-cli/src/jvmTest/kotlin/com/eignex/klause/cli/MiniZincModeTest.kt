@@ -167,7 +167,6 @@ class MiniZincModeTest(private val direction: String) {
         val solvable = preparedSourceSolvable(invocation, { "" }, { "" }, started, stats)
 
         assertSame(invocation, solvable.sourceInvocation)
-        assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
         assertEquals(10L, assertNotNull(solvable.objectiveValue)(Sample(booleanArrayOf(), longArrayOf(1))))
         assertSame(stats, solvable.routingLpStats)
         assertEquals(started, solvable.started)

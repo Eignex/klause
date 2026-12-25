@@ -49,13 +49,8 @@ internal object JointRepairLpCapture {
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
             maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop))
-        val executionPolicy = SourceExecutionPolicy()
-        val prepared = SourceSetup.execute(SourceExecutionRequest(invocation, executionPolicy,
-            ExecutionOptions.parse(FinitePortfolioLpCapture.parameters(options)),
-            finiteRequest = { shape ->
-                executionPolicy.finiteRequest(shape, FiniteEngine.MIXED,
-                    cancellation = stop, randomSeed = seed, prepareOnly = true)
-            },
+        val prepared = SourceSetup.execute(SourceExecutionRequest(invocation, SourceExecutionPolicy(),
+            ExecutionOptions.parse(FinitePortfolioLpCapture.parameters(options) + "dry-run-presolve=true"),
             randomSeed = seed, timeout = stop, cancellation = stop))
         val preparation = (prepared.evidence as? NativeEvidence.Finite)?.result?.preparation
             ?: error("joint capture requires finite preparation")

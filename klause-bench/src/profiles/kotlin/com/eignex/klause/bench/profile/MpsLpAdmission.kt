@@ -71,7 +71,7 @@ internal object MpsLpAdmission {
             SourceAttachment(original, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
             maximize = original.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop,
         ))
-        val canonical = invocation.finiteShape().problem
+        val canonical = invocation.finiteProblem
         val budget = PresolveBudget(1_650_000_000L)
         val preparation = invocation.prepareFiniteModel(stop, randomSeed = 3L, presolveBudget = budget)
         check(preparation.presolve?.infeasible != true) { "preparation refuted source" }

@@ -181,16 +181,12 @@ class AffineObjectiveTest {
             val invocation = prepareSource(
                 SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
             )
-            val policy = SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true)
 
             val result = assertFinite(
                 SourceSetup.execute(
                     SourceExecutionRequest(
-                        invocation,
+                        invocation, SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true),
                         presolveConfig = PresolveConfig.parse("affine"),
-                        finiteRequest = { shape ->
-                            policy.finiteRequest(shape, FiniteEngine.BACKTRACK, PresolveConfig.parse("affine"))
-                        },
                     ),
                 ),
             )

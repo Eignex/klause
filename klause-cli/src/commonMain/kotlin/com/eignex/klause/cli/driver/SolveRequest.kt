@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.stats.LpStats
@@ -13,7 +12,6 @@ import kotlin.time.TimeMark
 
 // A parsed instance lowered to what the solve driver needs, independent of the mode.
 internal class Solvable(
-    private val finite: FiniteSolveShape?,
     val render: (Sample) -> String,
     // Sign-corrected, in source-model units.
     val objectiveValue: ((Sample) -> Long)?,
@@ -27,7 +25,7 @@ internal class Solvable(
 ) {
     val optimize: Boolean get() = sourceInvocation?.operation == ExecutionOperation.OPTIMIZE
     val maximize: Boolean get() = sourceInvocation?.maximizeSourceObjective == true
-    val finiteProblem: Problem get() = requireNotNull(finite) { "open model was not materialized" }.problem
+    val finiteProblem: Problem get() = requireNotNull(sourceInvocation).finiteProblem
 }
 
 internal sealed interface SourceRendering {

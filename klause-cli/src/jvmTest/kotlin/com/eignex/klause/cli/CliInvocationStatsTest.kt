@@ -21,6 +21,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.RunStats
@@ -170,7 +171,7 @@ class CliInvocationStatsTest {
         assertEquals("declined", invocation.routeName)
         assertEquals("timeout", context.frontendRouting?.outcome)
 
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
 
         assertNull(execution.evidence)
         assertEquals(TerminationReason.Timeout, execution.reason)
@@ -204,7 +205,7 @@ class CliInvocationStatsTest {
         assertEquals(TerminationReason.BudgetExhausted, invocation.declineReason)
         assertEquals("cancelled", context.frontendRouting?.outcome)
 
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
         assertNull(execution.work)
         val open = assertIs<NativeEvidence.Open>(execution.evidence)
         val satisfy = assertIs<OpenTheoryExecution.Satisfy>(open.execution)
