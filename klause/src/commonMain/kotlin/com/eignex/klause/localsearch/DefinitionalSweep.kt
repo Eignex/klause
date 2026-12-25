@@ -18,6 +18,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
@@ -270,11 +271,7 @@ class DefinitionalSweep internal constructor(
                 }
             }
             if (definedHints.isNotEmpty()) {
-                val hinted = BooleanArray(numIntVars)
-                for (v in definedHints) {
-                    if (cancellation.definitionStopped()) return null
-                    if (v in 0 until numIntVars) hinted[v] = true
-                }
+                val hinted = hintedColumns(definedHints, numIntVars, cancellation) ?: return null
                 // A hinted sum is derived only atop a product cone: its sole non-product occurrence is its definer
                 // and every summand is a product result. Otherwise deriving it removes feasibility-critical
                 // decision vars from search and stalls repair.
@@ -431,19 +428,16 @@ class DefinitionalSweep internal constructor(
     ): IncrementalObjective? {
         if (cancellation()) return null
         for (coefficient in objective.realCoefficientValues) {
-            cancellation.charge(1)
-            if (cancellation() || coefficient != 0.0) return null
+            if (cancellation.stoppedAfter() || coefficient != 0.0) return null
         }
         val integers = IntArrayList()
         val booleans = IntArrayList()
         for (id in objective.intCoefficientValues.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (objective.intCoefficientValues[id] != 0L) integers.add(id)
         }
         for (id in objective.boolWeightValues.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (objective.boolWeightValues[id] != 0L) booleans.add(id)
         }
         return functionalObjective(
@@ -497,19 +491,16 @@ class DefinitionalSweep internal constructor(
         val intDefinitions = intOutputs.slots()
         val boolDefinitions = boolOutputs.slots()
         for ((index, node) in nodes.withIndex()) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             (if (node.outIsBool) boolDefinitions else intDefinitions)[node.out] = index
         }
         var defined = false
         for (term in terms) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (intDefinitions[term] >= 0) defined = true
         }
         for (term in boolTerms) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (boolDefinitions[term] >= 0) defined = true
         }
         if (!defined) return null
@@ -520,19 +511,12 @@ class DefinitionalSweep internal constructor(
         val seenLeaves = IntHashSet()
         val seenBoolLeaves = IntHashSet()
         val work = LongArrayList()
-        repeat(terms.size) {
-            cancellation.charge(1)
-            if (cancellation()) return null
-        }
-        repeat(boolTerms.size) {
-            cancellation.charge(1)
-            if (cancellation()) return null
-        }
+        repeat(terms.size) { if (cancellation.stoppedAfter()) return null }
+        repeat(boolTerms.size) { if (cancellation.stoppedAfter()) return null }
         var pendingIntTerms = terms.size
         var pendingBoolTerms = boolTerms.size
         while (work.size > 0 || pendingBoolTerms > 0 || pendingIntTerms > 0) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             // Unread objective roots sit below any descendants on the stack.
             val reference = when {
                 work.size > 0 -> work.last().also { work.truncateTo(work.size - 1) }
@@ -545,44 +529,37 @@ class DefinitionalSweep internal constructor(
             val definition = nodes[index]
             if (!definition.supportsObjective()) return null
             for (input in definition.intInputs) {
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 work.add(input.toLong() shl 1)
             }
             definition.forEachBooleanInput { input ->
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 work.add((input.toLong() shl 1) or 1)
             }
         }
         val compactFolds = compactBooleanObjective?.let { ArrayList<BoolFoldDefinition>(reachable.cardinality()) }
         val cone = ArrayList<SweepNode>(if (compactFolds == null) reachable.cardinality() else 0)
         for (node in nodes) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val selected = (if (node.outIsBool) boolDefinitions else intDefinitions)[node.out]
             if (!reached(selected)) continue
             if (!node.supportsObjective()) return null
             if (compactFolds != null) compactFolds.add((node as SweepNode.BoolFold).definition) else cone.add(node)
             for (input in node.intInputs) {
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 if (!reached(intDefinitions[input]) && seenLeaves.add(input)) leaves.add(input)
             }
             node.forEachBooleanInput { input ->
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 if (!reached(boolDefinitions[input]) && seenBoolLeaves.add(input)) boolLeaves.add(input)
             }
         }
         for (term in terms) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (!reached(intDefinitions[term]) && seenLeaves.add(term)) leaves.add(term)
         }
         for (term in boolTerms) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (!reached(boolDefinitions[term]) && seenBoolLeaves.add(term)) boolLeaves.add(term)
         }
         val deltaTermsFit = compactFolds == null ||
@@ -610,15 +587,13 @@ class DefinitionalSweep internal constructor(
         if (terms.isNotEmpty() || nodes.size !in 1..250_000 || boolTerms.size > 250_000) return null
         val priced = IntHashSet()
         for (i in boolTerms.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (boolTerms[i] !in 0 until 1_000_000) return null
             if (coefficients[i] != 0L) priced.add(boolTerms[i])
         }
         val outputs = IntHashSet()
         for (node in nodes) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (node !is SweepNode.BoolFold || node.out !in priced || !outputs.add(node.out)) return null
         }
         if (outputs.size != priced.size) return null
@@ -626,8 +601,7 @@ class DefinitionalSweep internal constructor(
         for (node in nodes) {
             val fold = node as SweepNode.BoolFold
             for (literal in fold.ins) {
-                cancellation.charge(1)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 val input = Lit.variable(literal)
                 if (input !in 0 until 1_000_000 || input in outputs || ++readers > 2_000_000) return null
             }
