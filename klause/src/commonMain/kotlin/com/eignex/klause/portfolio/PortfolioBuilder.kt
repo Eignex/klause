@@ -160,7 +160,7 @@ object PortfolioBuilder {
         }
         val weighted = weightedSource?.let { source ->
             WeightedClauseWorkers(source, problem, scenario, hasCompletePeers, weightedCancellation) { view ->
-                poolsFor(scenario, view.problem, null, view.objective, clausePeers)
+                poolsFor(scenario, view.problem, null, view.objective, clausePeers, localSearchTuning)
             }
         }
         val pools = if (weighted == null) poolsFor(
@@ -169,6 +169,7 @@ object PortfolioBuilder {
             selectedSweep,
             objective,
             clausePeers = clausePeers,
+            localSearchTuning = localSearchTuning,
             acceptedIncumbents = acceptedIncumbents,
             scorer = scorer,
         ) else null
@@ -351,6 +352,7 @@ object PortfolioBuilder {
         definitionalSweep: DefinitionalSweep?,
         objective: LinearObjective?,
         clausePeers: Boolean,
+        localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         scorer: ObjectiveScorer? = null,
     ): SharedPools? {
@@ -385,7 +387,7 @@ object PortfolioBuilder {
             nativeProjection = nativeProjection,
             localSearchProjection = LocalSearchPreparation(
                 problem,
-                LocalSearchModel.of(problem).domains,
+                LocalSearchModel.of(problem, localSearchTuning.scheduleWindow).domains,
                 Mutex(concurrent),
             ).takeIf { it.shareable },
             localSearchInvariants = InvariantNetworkPreparation(
