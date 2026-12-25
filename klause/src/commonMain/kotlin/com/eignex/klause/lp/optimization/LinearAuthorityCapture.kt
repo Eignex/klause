@@ -129,7 +129,7 @@ internal class LinearAuthorityCapture(
     private fun proofScope(condition: SourceCondition): Boolean {
         val booleans = condition.bools.size
         return spend(1L + booleans, 128L + booleans * 48L) &&
-            (condition.lower.values + condition.upper.values).all(::scalar) && condition.integerRows.all(::row)
+            (condition.lower.values + condition.upper.values).all(::scalar)
     }
 
     private fun proof(value: SourceDerivation, depth: Int = 0): Boolean {

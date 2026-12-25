@@ -8,7 +8,6 @@ import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceInequality
-import com.eignex.klause.evidence.SourceIntegerRowAssumption
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.integerPinBounds
 import com.eignex.klause.ir.ObjectiveSense
@@ -106,10 +105,6 @@ internal class LinearAuthorityQuery private constructor(
                 cited += cut.inequality to cut.derivation
             }
             val condition = source.scope.condition
-            for (row in condition.integerRows) {
-                if (cancellation()) return null
-                cited += row to SourceIntegerRowAssumption(row)
-            }
             for ((upper, bounds) in listOf(false to condition.lower, true to condition.upper)) {
                 val sign = if (upper) BigFraction.ONE else BigFraction.MINUS_ONE
                 for ((id, value) in bounds) {
