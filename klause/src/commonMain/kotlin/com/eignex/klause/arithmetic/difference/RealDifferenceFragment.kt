@@ -38,12 +38,6 @@ internal class RealDifferenceFragment(
     fun nodeOf(endpoint: Int): Int =
         if (endpoint == ZERO) zeroNode else nodes.binarySearchInt(endpoint).coerceAtLeast(-1)
 
-    fun graph(): RealDifferenceGraph {
-        val g = RealDifferenceGraph(numNodes)
-        for (e in edges) g.addEdge(nodeOf(e.source), nodeOf(e.target), e.bound, e.strict)
-        return g
-    }
-
     // Scales every rational bound by a single positive integer denominator when the resulting
     // weights stay inside the safe potential margin, keeping the hot path in primitive Longs.
     @Suppress("ReturnCount")

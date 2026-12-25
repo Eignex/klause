@@ -22,31 +22,6 @@ class RealDifferenceGraphTest {
     }
 
     @Test
-    fun `zero weight weak cycle should be feasible while zero weight strict cycle should conflict`() {
-        for (strict in listOf(false, true)) {
-            val g = RealDifferenceGraph(3)
-            g.addEdge(0, 1, BigFraction.of(3L, 2L), strict = false)
-            g.addEdge(1, 2, BigFraction.of(-1L, 2L), strict = false)
-            g.addEdge(2, 0, BigFraction.ofLong(-1L), strict = strict)
-            var cycle: IntArray? = null
-
-            val result = g.potentials(onNegativeCycle = { cycle = it })
-
-            if (strict) {
-                assertEquals(RealPotentials.Infeasible, result)
-                assertEquals(setOf(0, 1, 2), assertNotNull(cycle).toSet())
-            } else {
-                val found = assertIs<RealPotentials.Found>(result)
-                assertNull(cycle)
-                val witness = assertNotNull(g.extractWitness(found, zeroNode = 0))
-                assertTrue(witness[1] - witness[0] <= BigFraction.of(3L, 2L))
-                assertTrue(witness[2] - witness[1] <= BigFraction.of(-1L, 2L))
-                assertTrue(witness[0] - witness[2] <= BigFraction.ofLong(-1L))
-            }
-        }
-    }
-
-    @Test
     fun `incremental engine should detect zero weight strict cycle and allow weak zero cycle`() {
         for (strict in listOf(false, true)) {
             val edges = listOf(
