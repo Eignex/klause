@@ -19,6 +19,12 @@ internal class SourceWitnessPublication(
 ) {
     private val failure = AtomicReference<TerminationReason?>(null)
     private val accepted = AtomicReference(false)
+
+    // Finite callbacks arrive one at a time: a portfolio reports under the lock that installs its incumbent, every
+    // other engine from the thread that runs it. qualify reads both once the workers have joined.
+    private var published: Sample? = null
+    private var publications = 0L
+
     val failed: Boolean get() = failure.load() != null
     val stop: ExecutionControl = ExecutionControl { failed }
     val reason: TerminationReason get() = failure.load() ?: TerminationReason.RepresentationDeclined
@@ -58,6 +64,19 @@ internal class SourceWitnessPublication(
         return true
     }
 
+    // Streams a finite run's accepted points and keeps the last, which stands whatever ends the run.
+    fun callbacks(original: FiniteSolveCallbacks): FiniteSolveCallbacks = FiniteSolveCallbacks(
+        { sample -> if (publishes(sample)) original.onSample(sample) },
+        { improvement -> if (publishes(improvement.sample)) original.onImprovement(improvement) },
+    )
+
+    private fun publishes(sample: Sample): Boolean = accept(sample).also {
+        if (it) {
+            published = sample
+            publications++
+        }
+    }
+
     fun qualify(result: FiniteSolveResult): FiniteSolveResult {
         val completed = result.outcome as? FiniteSolveOutcome.Completed
         completed?.bestSample?.let(::accept)
@@ -68,8 +87,15 @@ internal class SourceWitnessPublication(
             !accepted.load()
         ) failure.compareAndSet(null, TerminationReason.RepresentationDeclined)
         if (!failed) return result
+        val kept = published
+        val verdict = when {
+            kept == null -> FiniteSolveVerdict.UNKNOWN
+            // An enumeration has no best sample, and its satisfiable verdict would claim that it found every point.
+            completed?.verdict == FiniteSolveVerdict.SAT && completed.bestSample != null -> FiniteSolveVerdict.SAT
+            else -> FiniteSolveVerdict.BEST_FOUND
+        }
         return FiniteSolveResult(result.preparation, result.preparationElapsed, FiniteSolveOutcome.Completed(
-            FiniteSolveVerdict.UNKNOWN, completed?.stats ?: SolveStats.EMPTY, 0L, null, completed?.elapsedMs ?: 0L,
+            verdict, completed?.stats ?: SolveStats.EMPTY, publications, kept, completed?.elapsedMs ?: 0L,
         ).withTerminationReason(reason)).also { it.bindCompleteSearchAdmission(result.completeSearchAdmitted) }
     }
 }

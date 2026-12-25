@@ -188,6 +188,24 @@ class SourceWitnessValidationTest {
     }
 
     @Test
+    fun `an interrupted last check should keep the point a finite run published`() {
+        val source = admitSmt("(declare-const b Bool) (assert b)").source
+            .withWitnessValidator { _, _ -> SourceEvidenceCheck.Checked }
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE,
+            objective = LinearObjective(boolWeights = longArrayOf(1L)))
+        var published = 0
+        val params = BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { published > 0 })
+
+        val result = FinitePipeline.solve(backtrackRequest(invocation.finiteShape(), params),
+            FiniteSolveCallbacks({ published++ }, { published++ }))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(1, published)
+        assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
+        assertEquals(true, outcome.bestSample?.boolValue(0))
+    }
+
+    @Test
     fun `rejecting source checks should withhold finite open and native optimum claims`() {
         for (text in listOf("(declare-const b Bool) (assert b)",
             "(declare-const x Real) (assert (>= x 0.0))",
