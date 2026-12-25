@@ -30,6 +30,7 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
@@ -190,7 +191,7 @@ internal object SmtLibMode : CliMode {
             if (opts.tuningOverrides.isNotEmpty()) return false
             if (opts.engine.equals(FiniteEngine.FIXED.id, ignoreCase = true) && (opts.parallel ?: 1) > 1) return false
             return opts.engineParams.all { entry ->
-                entry.substringBefore('=') == "node-limit" &&
+                entry.substringBefore('=') == ExecutionOption.nodeLimit.id &&
                     entry.substringAfter('=', "").toLongOrNull()?.let { it >= 0L } == true
             }
         }
@@ -207,13 +208,13 @@ internal object SmtLibMode : CliMode {
                 base.options.engineParams.filterNot { entry ->
                     entry.substringBefore('=') in REPRODUCIBLE_LIMIT_PARAMS
                 } + listOf(
-                    "node-limit=$limit",
-                    "presolve-work-limit=$limit",
-                    "reproducible=true",
+                    "${ExecutionOption.nodeLimit.id}=$limit",
+                    "${ExecutionOption.presolveWorkLimit.id}=$limit",
+                    "${ExecutionOption.reproducible.id}=true",
                 )
             } else {
                 // The containing allowance already carries the caller's limit.
-                base.options.engineParams.filterNot { it.substringBefore('=') == "node-limit" }
+                base.options.engineParams.filterNot { it.substringBefore('=') == ExecutionOption.nodeLimit.id }
             }
             val nodeBudget = if (limit > 0L) null else base.nodeBudget.let { snapshot?.nodeBudget(it) ?: it }
             val queryOptions = base.options.copy(
@@ -238,9 +239,9 @@ internal object SmtLibMode : CliMode {
     }
 
     private val REPRODUCIBLE_LIMIT_PARAMS = setOf(
-        "node-limit",
-        "presolve-work-limit",
-        "reproducible",
+        ExecutionOption.nodeLimit.id,
+        ExecutionOption.presolveWorkLimit.id,
+        ExecutionOption.reproducible.id,
     )
 }
 

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.result.TerminationReason
@@ -390,6 +391,38 @@ class SourceExecutionControlsTest {
 
             assertTrue("unknown" in assertNotNull(failure.message))
         }
+    }
+
+    // The settings only the application around a solve reads, given to the library instead.
+    private fun assertRefusesCallerSettings(kind: SourceExecutionKind, text: String) {
+        val invocation = prepareSource(admitSmt(text).source)
+        assertEquals(kind, invocation.executionKind)
+        for (options in listOf(
+            ExecutionOptions(ExecutionOption.openBoundProof(false)),
+            ExecutionOptions(ExecutionOption.presolveWorkLimit(5L)),
+            ExecutionOptions(ExecutionOption.lpPricing(LpZeroObjectivePricing.LARGEST_PIVOT)),
+            ExecutionOptions.parse(listOf("presolve-work-limit=5")),
+        )) {
+            assertFailsWith<PipelineConfigException> {
+                SourceSetup.execute(SourceExecutionRequest(invocation, options))
+            }
+        }
+    }
+
+    @Test
+    fun `finite source execution should refuse the settings of the calling application`() {
+        assertRefusesCallerSettings(SourceExecutionKind.FINITE, "(declare-const b Bool) (assert b)")
+        // Refuted while its route was selected, so no plan is left to notice an unread setting.
+        assertRefusesCallerSettings(
+            SourceExecutionKind.REFUTED,
+            "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
+                "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4)))",
+        )
+    }
+
+    @Test
+    fun `open linear source execution should refuse the settings of the calling application`() {
+        assertRefusesCallerSettings(SourceExecutionKind.LINEAR, "(declare-const x Real) (assert (> x 0))")
     }
 
     @Test
