@@ -299,10 +299,14 @@ class PolynomialProjectionTest {
         val cache = ProjectionSubresultantCache(maxEntries = 1)
 
         val p1 = PolynomialProjection.prepare(listOf(first), 2, arithmetic, subresultantCache = cache)
-        while (p1.next() == null) Unit
+        while (p1.next() == null) {
+            // Drain projection steps.
+        }
         val sizeAfterFirst = cache.size
         val p2 = PolynomialProjection.prepare(listOf(second), 2, arithmetic, subresultantCache = cache)
-        while (p2.next() == null) Unit
+        while (p2.next() == null) {
+            // Drain projection steps.
+        }
 
         assertEquals(1, sizeAfterFirst)
         assertEquals(1, cache.size)

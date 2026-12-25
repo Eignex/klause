@@ -447,7 +447,7 @@ class QfNraSolverTest {
     @Test
     fun `shared subresultant cache and prepared root should survive query close and reconstruct witnesses`() {
         val source = polynomialSource(
-            "(and (= t (+ (* x x) (* y y))) (= (+ (* x x) (* y y)) 5) (> x 0) (> y 0))",
+            "(and (= t (+ (* x x) (* y y))) (= (+ (* x x) (* y y) (- (* x y))) 1) (> (* x y) 0))",
             reals = "x y t",
         )
         val arithmetic = PolynomialArithmetic()
@@ -474,14 +474,17 @@ class QfNraSolverTest {
             }
         }
 
-        val unsat = runWithCondition(PolynomialCondition(lower = mapOf(0 to BigFraction.ofLong(3))))
+        val unsat = runWithCondition(PolynomialCondition(lower = mapOf(0 to BigFraction.ofLong(2))))
         assertIs<QfNraResult.Unsatisfiable>(unsat)
         assertTrue(cache.size > 0)
 
-        val pinOne = PolynomialCondition(lower = mapOf(0 to BigFraction.ONE), upper = mapOf(0 to BigFraction.ONE))
+        val pinOne = PolynomialCondition(
+            lower = mapOf(0 to BigFraction.ONE, 1 to BigFraction.ZERO),
+            upper = mapOf(0 to BigFraction.ONE),
+        )
         val sat = assertIs<QfNraResult.Satisfiable>(runWithCondition(pinOne)).assignment
         assertEquals(BigFraction.ONE, sat.realValue(0).rational)
-        assertEquals(BigFraction.ofLong(2), sat.realValue(1).rational)
-        assertEquals(BigFraction.ofLong(5), sat.realValue(2).rational)
+        assertEquals(BigFraction.ONE, sat.realValue(1).rational)
+        assertEquals(BigFraction.ofLong(2), sat.realValue(2).rational)
     }
 }

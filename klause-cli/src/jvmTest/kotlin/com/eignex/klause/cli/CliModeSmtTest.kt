@@ -205,7 +205,8 @@ class CliModeSmtTest {
     fun `SMT incomplete integer candidate exhaustion should publish unknown`() {
         val output = solveSource(
             ".smt2",
-            "(declare-const n Int) (assert (= (* n n n) 2)) (check-sat)",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y))))) (check-sat)",
             "-e", "cp", "--param", "nia-candidates=2",
         )
 

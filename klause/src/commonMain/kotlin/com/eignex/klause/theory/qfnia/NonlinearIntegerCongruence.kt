@@ -163,7 +163,7 @@ internal fun refuteIntegerCongruences(
                 PolynomialRelation.GT -> PolynomialRelation.LT
                 PolynomialRelation.LE -> PolynomialRelation.GE
                 PolynomialRelation.LT -> PolynomialRelation.GT
-                else -> atom.relation
+                PolynomialRelation.EQ, PolynomialRelation.NE -> atom.relation
             }
             when (effectiveRel) {
                 PolynomialRelation.GE -> {

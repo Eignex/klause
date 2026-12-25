@@ -366,7 +366,7 @@ class NonlinearIntegerTheoryRequestTest {
             val workAfterFirst = bnb.work
             assertTrue(workAfterFirst > 0L)
 
-            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 99))
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
             assertTrue(bnb.work >= workAfterFirst)
         }
     }

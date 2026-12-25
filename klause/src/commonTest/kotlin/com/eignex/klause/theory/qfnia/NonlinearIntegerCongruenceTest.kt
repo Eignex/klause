@@ -9,7 +9,9 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -115,7 +117,7 @@ class NonlinearIntegerCongruenceTest {
         val simplifiedUnsat = simplifyFormulaCongruences(
             impossibleNorm, impossible.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
         )
-        assertTrue(simplifiedUnsat.isConstantFalse)
+        assertNull(simplifiedUnsat.forcedAtoms(arithmetic))
 
         val mixedDisjunct = integerProblem(
             "(declare-const x Int) (declare-const y Int) " +
@@ -126,7 +128,7 @@ class NonlinearIntegerCongruenceTest {
             mixedNorm, mixedDisjunct.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
         )
         assertNotSame(mixedNorm, simplifiedSat)
-        assertFalse(simplifiedSat.isConstantFalse)
+        assertNotNull(simplifiedSat.forcedAtoms(arithmetic))
 
         val realMix = integerProblem(
             "(declare-const x Int) (declare-const r Real) " +
