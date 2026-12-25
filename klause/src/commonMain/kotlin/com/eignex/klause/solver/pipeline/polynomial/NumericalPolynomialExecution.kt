@@ -247,7 +247,7 @@ private class NumericalPolynomialExecution(
                     lpEngineTuning = lpEngineTuning,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
-                    val rawSample = build.toSample(point)
+                    val rawSample = build.toSample(point, config.integralityTolerance)
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     val sample = reconstruct(rawSample)
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
@@ -290,7 +290,7 @@ private class NumericalPolynomialExecution(
                 } else null
                 val rayChecker = logisticRecession?.let { plan ->
                     { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
-                        val leaf = build.toSample(primal)?.let(::reconstruct)
+                        val leaf = build.toSample(primal, config.integralityTolerance)?.let(::reconstruct)
                         if (leaf != null) {
                             val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
                             val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
@@ -301,7 +301,9 @@ private class NumericalPolynomialExecution(
                     }
                 } ?: factorRays?.let { directions ->
                     { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
-                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)?.let(::reconstruct)
+                        val raw = build.roundedPoint(primal, checkStop)
+                            ?.let { build.toSample(it, config.integralityTolerance) }
+                            ?.let(::reconstruct)
                         val anchor = if (raw != null && factorQuadratic != null) {
                             factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                         } else raw

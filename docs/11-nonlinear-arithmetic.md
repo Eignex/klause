@@ -79,8 +79,8 @@ has, but it will not claim that the solution is optimal or that none exists.
 
 Exact mode uses the same machinery with rational enclosures and certified LPs. For
 polynomials it is mainly a fast filter in front of the complete method below. For
-functions such as `exp` it is the main search. Its smallest box is set by the resolution
-of a double and not by a tolerance.
+functions such as `exp` it is the main search. Because its boxes have rational endpoints,
+it has no floating-point width floor and can split any non-point box until the budget ends.
 
 ## Nonlinear integers
 

@@ -54,7 +54,6 @@ class EngineTuningTest {
                 "bnb.frontier-refutation-max-verify-polls=1024",
                 "bnb.compact-refutation-max-depth=16",
                 "bnb.compact-refutation-max-visited=64",
-                "bnb.max-retained-coverage-bytes=1048576",
             ),
         )
 
@@ -88,7 +87,6 @@ class EngineTuningTest {
             frontierRefutationMaxVerifyPolls = 1024L,
             compactRefutationMaxDepth = 16,
             compactRefutationMaxVisited = 64,
-            maxRetainedCoverageBytes = 1_048_576L,
         )
         assertEquals(expected, parsed.bnb)
         assertFalse(parsed.isDefault)
@@ -321,7 +319,6 @@ class EngineTuningTest {
             "bnb.frontier-refutation-max-verify-polls=0",
             "bnb.compact-refutation-max-depth=0",
             "bnb.compact-refutation-max-visited=0",
-            "bnb.max-retained-coverage-bytes=0",
             "presolve.max-presolve-rounds=-1",
             "presolve.rerun-change-fraction=-0.01",
             "presolve.rerun-change-fraction=1.5",

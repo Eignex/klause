@@ -5,7 +5,9 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.rootNode
 import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
@@ -19,7 +21,9 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -27,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
@@ -136,5 +141,69 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
                     (observations[prefix + "ATTAINED_OPTIMUM"] ?: 0L) > 0L,
             )
         }
+    }
+
+    @Test
+    fun `exact linear authority traversal should reserve coverage beyond 512 MiB when funded`() {
+        val (source, funding) = largeConditionTraversalFixture(allocationLimit = Long.MAX_VALUE)
+        LinearAuthorityTraversal(
+            source = source,
+            budget = SourceLpBudget(funding = funding),
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { null },
+        ).use { adapter ->
+            val node = rootNode(id = 0L)
+            repeat(65) {
+                val branch = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+                assertEquals(2, branch.children.size)
+            }
+            assertNull(adapter.allocationStop)
+            assertTrue(funding.allocated > 512L * 1024L * 1024L)
+        }
+    }
+
+    @Test
+    fun `exact linear authority traversal should stop with budget exhausted when funding rejects a split`() {
+        val (source, funding) = largeConditionTraversalFixture(allocationLimit = 10_000_000L)
+        LinearAuthorityTraversal(
+            source = source,
+            budget = SourceLpBudget(funding = funding),
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { null },
+        ).use { adapter ->
+            val node = rootNode(id = 0L)
+            val first = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            assertEquals(2, first.children.size)
+            assertNull(adapter.allocationStop)
+
+            val second = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            assertTrue(second.children.isEmpty())
+            assertEquals(TerminationReason.BudgetExhausted, adapter.allocationStop)
+        }
+    }
+
+    private fun largeConditionTraversalFixture(allocationLimit: Long): Pair<SourceProofContext, SourceLpFunding> {
+        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val reals = List(16_384) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
+        val lower = LinkedHashMap<SourceCoordinate, BigFraction>(reals.size * 2)
+        val upper = LinkedHashMap<SourceCoordinate, BigFraction>(reals.size * 2)
+        for (coord in reals) {
+            lower[coord] = BigFraction.ZERO
+            upper[coord] = BigFraction.ONE
+        }
+        val scope = SourceScope(
+            SourceRevision("coverage-funding", "exact-affine"),
+            condition = SourceCondition(lower = lower, upper = upper),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
+        )
+        val source = SourceProofContext(
+            scope,
+            (listOf(bool) + reals).toSet(),
+            emptyMap(),
+            mapOf(reals[0] to BigFraction.ONE),
+        )
+        return source to SourceLpFunding(Long.MAX_VALUE, allocationLimit)
     }
 }

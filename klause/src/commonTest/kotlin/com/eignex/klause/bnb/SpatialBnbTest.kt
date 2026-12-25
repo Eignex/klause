@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.PropagationSession
@@ -483,17 +484,18 @@ class SpatialBnbTest {
         val ready = assertIs<SpatialBnbGraphResult.Ready>(built)
         val build = ready.build
         val graph = build.graph
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-7,
+            absoluteGap = 1e-7,
+            relativeGap = 1e-4,
+        )
         val adapter = requireNotNull(
             SpatialBnbAdapter.open(
                 graph = graph,
-                config = SpatialBnbConfig(
-                    numericalMode = true,
-                    feasibilityTolerance = 1e-7,
-                    absoluteGap = 1e-7,
-                    relativeGap = 1e-4,
-                ),
+                config = config,
                 witnessChecker = { pt, _, stop ->
-                    val s = build.toSample(pt)
+                    val s = build.toSample(pt, config.integralityTolerance)
                     if (s == null) SpatialWitnessOutcome.Rejected
                     else {
                         val chk = quad.check(s, stop)
@@ -679,5 +681,141 @@ class SpatialBnbTest {
         val violated = relaxationOptimum(objective = 0.0, primal = doubleArrayOf(1.0, 0.0, 0.0))
 
         assertOneTangentRound(graph, checker, violated)
+    }
+
+    @Test
+    fun `exact mode splits sub-ulp rational box to prove infeasibility`() {
+        // x in [-h, h] with h = 2^-54 (width 2^-53 = 0.5 ulp of scale 1.0), z = |x|,
+        // z >= 3*h/4, z + x <= 5*h/4, z - x <= 5*h/4.
+        // Feasible at root (x = 0, z = 3*h/4 under the secant z <= h), infeasible on both halves [-h, 0] and [0, h].
+        val h = BigFraction.ofLong(1L shl 54).reciprocal()
+        val negH = h.negated()
+        val zMin = h * BigFraction.of(3L, 4L)
+        val sumMax = h * BigFraction.of(5L, 4L)
+        fun exactReal(name: String, lo: BigFraction, hi: BigFraction) =
+            SpatialColumnSpec(name, BnbColumnKind.REAL, lo.toOutwardLowerDouble(), hi.toOutwardUpperDouble(), lo, hi)
+        val graph = SpatialExpressionGraph(
+            columns = listOf(exactReal("x", negH, h), exactReal("z", zMin, h)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(1, 0),
+                    coefficients = doubleArrayOf(1.0, 1.0),
+                    exactCoefficients = listOf(BigFraction.ONE, BigFraction.ONE),
+                    upper = sumMax.toOutwardUpperDouble(),
+                    exactUpper = sumMax,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(1, 0),
+                    coefficients = doubleArrayOf(1.0, -1.0),
+                    exactCoefficients = listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
+                    upper = sumMax.toOutwardUpperDouble(),
+                    exactUpper = sumMax,
+                ),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Abs, intArrayOf(0), 1)),
+            objective = null,
+        )
+        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
+        assertEquals(0.0, config.minBoxWidth(negH.toOutwardLowerDouble(), h.toOutwardUpperDouble()))
+
+        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val terminal = engine.run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Infeasible>(terminal)
+            assertEquals(0L, engine.stats.unresolvedLeaves)
+            assertTrue(it.spatialSplits > 0L)
+        }
+    }
+
+    @Test
+    fun `exact mode splits rational box narrower than one binary64 ulp`() {
+        val lo = BigFraction.ONE
+        val hi = lo + BigFraction.ofLong(1L shl 54).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec(
+                    "x",
+                    BnbColumnKind.REAL,
+                    lo.toOutwardLowerDouble(),
+                    hi.toOutwardUpperDouble(),
+                    lo,
+                    hi,
+                ),
+                real("y", 0.0, 4.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = null,
+        )
+        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
+
+        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            assertNull(engine.runSlice(ExecutionControl.Never, sliceNodes = 2L))
+            assertEquals(0L, engine.stats.unresolvedLeaves)
+            assertTrue(it.spatialSplits > 0L)
+        }
+    }
+
+    @Test
+    fun `exact mode leaves non-dyadic point box unresolved without splitting`() {
+        val third = BigFraction.of(1L, 3L)
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec(
+                    "x",
+                    BnbColumnKind.REAL,
+                    third.toOutwardLowerDouble(),
+                    third.toOutwardUpperDouble(),
+                    third,
+                    third,
+                ),
+                real("y", 0.0, 1.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = null,
+        )
+        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
+
+        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 4L)
+            assertIs<BnbTerminal.Stopped>(terminal)
+            assertEquals(0L, it.spatialSplits)
+            assertTrue(engine.stats.unresolvedLeaves > 0L)
+        }
+    }
+
+    @Test
+    fun `graph build toSample should accept integer points within configured integrality tolerance`() {
+        val problem = intProblem(arrayOf(IntDomain(0, 10)))
+        val ready = assertIs<SpatialBnbGraphResult.Ready>(
+            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions.None, null, null, null),
+        )
+        val build = ready.build
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-4, satisfactionOnly = true)
+        assertTrue(config.integralityTolerance > 1e-5)
+
+        val accepted = build.toSample(doubleArrayOf(2.0005), config.integralityTolerance)
+        assertEquals(2L, accepted?.intValue(0))
+        assertNull(build.toSample(doubleArrayOf(2.002), config.integralityTolerance))
+        assertNull(build.toSample(doubleArrayOf(2.0005), 1e-6))
+
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val sample = build.toSample(pt, config.integralityTolerance)
+                ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, sample)
+        }
+        val root = rootNode(id = 0L)
+        openAdapter(build.graph, config, checker).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                relaxationOptimum(objective = 0.0, primal = doubleArrayOf(2.0005)),
+                ExecutionControl.Never,
+            )
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
+        }
     }
 }

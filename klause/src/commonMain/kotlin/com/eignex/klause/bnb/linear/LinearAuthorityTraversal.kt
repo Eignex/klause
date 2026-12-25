@@ -73,8 +73,6 @@ internal class LinearAuthorityTraversal(
     private val onNodeCheck: () -> Boolean = { true },
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
-    private val maxRetainedCoverageBytes = tuning.maxRetainedCoverageBytes
-
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
     private val integerCoordinates = source.coordinates.asSequence()
@@ -127,7 +125,6 @@ internal class LinearAuthorityTraversal(
     private var pending = 1L
     private var peakPending = 1L
     private var retained = 1L
-    private var retainedCoverageBytes = 0L
 
     var allocationStop: TerminationReason? = null
         private set
@@ -866,18 +863,16 @@ internal class LinearAuthorityTraversal(
     private fun reserveSplit(condition: SourceCondition): Boolean {
         if (resourceStopped) return false
         val fixedBytes = 1024L
-        val restrictions = condition.coordinateRestrictionCount
-        val remaining = maxRetainedCoverageBytes - retainedCoverageBytes
-        if (fixedBytes > remaining || restrictions > (remaining - fixedBytes) / 256L) {
-            allocationStop = TerminationReason.RepresentationDeclined
-            return false
+        val restrictions = condition.coordinateRestrictionCount.coerceAtLeast(0L)
+        val bytes = if (restrictions > (Long.MAX_VALUE - fixedBytes) / 256L) {
+            Long.MAX_VALUE
+        } else {
+            fixedBytes + 256L * restrictions
         }
-        val bytes = fixedBytes + 256L * restrictions
         if (budget.funding?.reserveAllocation(bytes) == false) {
             allocationStop = TerminationReason.BudgetExhausted
             return false
         }
-        retainedCoverageBytes += bytes
         pending++
         retained += 2
         peakPending = maxOf(peakPending, pending)
