@@ -38,7 +38,6 @@ import kotlin.random.Random
 internal data class AlnsWorkerConfig(
     val profile: AlnsProfile = AlnsProfile.Default,
     val nodeBudget: NodeBudget? = null,
-    private val numericalCompletion: Boolean = false,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val numericalLp: Boolean = false,
@@ -47,8 +46,6 @@ internal data class AlnsWorkerConfig(
     fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig = copy(toleranceCheck = check)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
-
-    fun withNumericalCompletion(): AlnsWorkerConfig = copy(numericalCompletion = true)
 
     override fun withNumericalLp(): AlnsWorkerConfig = copy(numericalLp = true)
 

@@ -960,7 +960,6 @@ class ExecutionOptions private constructor(
     private val values: Map<String, OptionValue>,
     private val malformed: String?,
     internal val originalPairs: List<String>,
-    internal val numericalCompletion: Boolean,
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
     internal val tuningOverrides: List<String> = emptyList(),
 ) {
@@ -969,12 +968,7 @@ class ExecutionOptions private constructor(
         captureSettings(settings),
         null,
         emptyList(),
-        false,
     )
-
-    /** Restrict finite workers to numerical continuous completion without changing tuning or allowances. */
-    fun withNumericalCompletion(): ExecutionOptions =
-        ExecutionOptions(values, malformed, originalPairs, true, tuning, tuningOverrides)
 
     /**
      * Layer internal engine tuning overrides (`<engine>.<key>=<value>`). Strictly validated once when attached
@@ -984,7 +978,7 @@ class ExecutionOptions private constructor(
         if (overrides.isEmpty()) return this
         val combined = tuningOverrides + overrides
         val parsed = EngineTuning.parse(combined)
-        return ExecutionOptions(values, malformed, originalPairs, numericalCompletion, parsed, combined)
+        return ExecutionOptions(values, malformed, originalPairs, parsed, combined)
     }
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
@@ -1008,7 +1002,6 @@ class ExecutionOptions private constructor(
             values - keys,
             malformed,
             originalPairs.filter { it.substringBefore('=') !in keys },
-            numericalCompletion,
             tuning,
             tuningOverrides,
         )
@@ -1029,7 +1022,6 @@ class ExecutionOptions private constructor(
             values + other.values,
             other.malformed ?: malformed,
             originalPairs + other.originalPairs,
-            numericalCompletion || other.numericalCompletion,
             mergedTuning,
             mergedOverrides,
         )
@@ -1052,7 +1044,6 @@ class ExecutionOptions private constructor(
                         emptyMap(),
                         "malformed engine param `$pair`; expected key=value",
                         captured,
-                        false,
                     )
                 }
                 val key = pair.take(eq)
@@ -1084,7 +1075,7 @@ class ExecutionOptions private constructor(
                     }
                 }
             }
-            return ExecutionOptions(values, null, captured, false)
+            return ExecutionOptions(values, null, captured)
         }
 
         private fun captureSettings(settings: Array<out ExecutionSetting<*>>): Map<String, OptionValue> {

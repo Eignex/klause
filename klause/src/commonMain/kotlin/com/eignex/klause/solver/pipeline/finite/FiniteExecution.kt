@@ -171,7 +171,6 @@ internal fun FinitePipeline.solve(
     }
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
-    val finiteOptions = request.executionOptions
     val permitsToleranceOptimum = invocation == null || invocation.arithmetic == SourceArithmetic.NUMERICAL
     val checkLinearSource: ((Sample, ExecutionControl) -> Boolean)? = linearSource?.let {
         { sample, checking ->
@@ -231,11 +230,7 @@ internal fun FinitePipeline.solve(
             scorer = scorer,
             searchHints = searchHints,
             cores = request.cores,
-            // A source that accepts points within its slack completes numerically in every worker; exact
-            // completion in the incomplete workers would refuse the points the complete ones publish.
-            executionOptions = if (linearSource == null &&
-                (invocation == null || !sourceCheck.permitsToleranceOptimum())
-            ) finiteOptions else finiteOptions.withNumericalCompletion(),
+            executionOptions = request.executionOptions,
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpConfig = request.lpConfig,
