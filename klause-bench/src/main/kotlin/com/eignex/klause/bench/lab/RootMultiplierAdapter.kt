@@ -47,9 +47,7 @@ internal object RootMultiplierAdapter : BenchSuite {
     override fun describe() = BenchDescriptor("root-multipliers", "Paired LP root multiplier producers")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        val ignored = request.parameters.keys - honoredSettings
-        require(ignored.isEmpty()) { "The root multiplier suite ignores $ignored; it reads $honoredSettings" }
-        val own = request.parameters.filterKeys { it in settingKeys }
+        val own = request.parameters.filterKeys { it.startsWith("param.") }
         for ((key, value) in own) {
             require(value.isNotBlank() && value.none(Char::isISOControl)) { "Invalid value for $key" }
         }
