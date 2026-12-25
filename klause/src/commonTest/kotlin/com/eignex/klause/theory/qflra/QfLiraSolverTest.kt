@@ -27,6 +27,7 @@ import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchResult
@@ -696,9 +697,9 @@ class QfLiraSolverTest {
             var privateStopped = false
             val component = ExactLiraSearchComponent(source)
             if (incremental) component.useIncrementalLinearPropagation()
-            component.useOperationAllowance { parent -> parent or ExecutionControl { privateStopped } }
+            val controls = SearchExecutionControlAdapter(allowance = { it or ExecutionControl { privateStopped } })
             component.use { owned ->
-                val session = SearchSession(listOf(owned))
+                val session = SearchSession(listOf(owned), executionControls = controls)
                 assertIs<ComponentResult.Consistent>(session.initialize())
                 assertNull(session.boolValue(0))
                 privateStopped = true

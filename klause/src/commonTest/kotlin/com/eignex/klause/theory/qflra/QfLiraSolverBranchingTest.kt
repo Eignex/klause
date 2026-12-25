@@ -87,10 +87,10 @@ class QfLiraSolverBranchingTest {
     fun `branching should decline when its operation allowance expires`() {
         val model = nonNegativeBinary()
         var spent = false
-        val context = SearchSession(emptyList())
+        val controls = SearchExecutionControlAdapter(allowance = { parent -> ExecutionControl { parent() || spent } })
+        val context = SearchSession(emptyList(), executionControls = controls)
 
         ExactLiraSearchComponent(model).use { component ->
-            component.useOperationAllowance { parent -> ExecutionControl { parent() || spent } }
             assertIs<ComponentResult.Consistent>(component.initialize(context))
             spent = true
 
@@ -104,15 +104,15 @@ class QfLiraSolverBranchingTest {
     @Test
     fun `successful theory assertions and checks should receive fresh operation allowances`() {
         val model = nonNegativeBinary()
-        val context = SearchSession(emptyList())
         var attempts = 0
         var firstSpent = false
+        val controls = SearchExecutionControlAdapter(allowance = { parent ->
+            val attempt = ++attempts
+            ExecutionControl { parent() || (attempt == 1 && firstSpent) }
+        })
+        val context = SearchSession(emptyList(), executionControls = controls)
 
         ExactLiraSearchComponent(model).use { component ->
-            component.useOperationAllowance { parent ->
-                val attempt = ++attempts
-                ExecutionControl { parent() || (attempt == 1 && firstSpent) }
-            }
             assertIs<ComponentResult.Consistent>(component.initialize(context))
             firstSpent = true
 
