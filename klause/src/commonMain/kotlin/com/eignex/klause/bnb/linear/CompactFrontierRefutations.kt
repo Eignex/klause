@@ -83,7 +83,7 @@ internal class CompactFrontierRefutations(
             val priorProducer = pending?.takeIf { it.bounds == refutation.bounds }
             val proof = existing?.proof ?: priorProducer?.proof ?: prove(refutation) ?: return null
             val premises = proof.scope.condition
-            val shape = 1L + premises.coordinateRestrictionCount + premises.integerRowStorageEntries
+            val shape = 1L + premises.coordinateRestrictionCount
             if (!pay(shape, 192L) || !evidence.scope.condition.implies(premises) || stop()) return null
             if (existing == null) confirm(refutation.bounds, evidence.scope.condition, proof, priorProducer)
             producerChecks++
@@ -97,7 +97,7 @@ internal class CompactFrontierRefutations(
         bounds: CompactRefutation.Bounds, origin: SourceCondition, proof: SourceEvidence, priorProducer: Pending?,
     ) {
         if (priorProducer != null) {
-            val comparison = 1L + origin.coordinateRestrictionCount + origin.integerRowStorageEntries
+            val comparison = 1L + origin.coordinateRestrictionCount
             if (!pay(comparison) || priorProducer.origin == origin || stop()) return
             pending = null
             retain(bounds, proof)
@@ -126,7 +126,7 @@ internal class CompactFrontierRefutations(
         val before = work
         try {
             val entry = select(condition, parentMiss, changedSide) ?: return null
-            val workToCheckRoot = 1L + root.coordinateRestrictionCount + root.integerRowStorageEntries
+            val workToCheckRoot = 1L + root.coordinateRestrictionCount
             if (!pay(workToCheckRoot) || !condition.implies(root)) return null
             if (!pay(1L, 192L + 64L * condition.coordinateRestrictionCount)) return null
             cached++

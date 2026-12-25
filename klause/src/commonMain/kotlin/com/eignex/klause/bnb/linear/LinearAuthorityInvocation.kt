@@ -54,7 +54,6 @@ internal class LinearAuthorityInvocation(
     private val funding: SourceLpFunding = borrowedAuthority?.funding
         ?: SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit),
     cuts: Boolean? = null,
-    aggregateBranching: Boolean = false,
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
@@ -124,7 +123,6 @@ internal class LinearAuthorityInvocation(
         useGuidance = boundOrdered || guidance,
         inheritBounds = boundOrdered,
         useCuts = useCuts,
-        aggregateBranching = aggregateBranching,
         gap = gap,
         useSourceGap = useSourceGap,
         gapTolerance = gapTolerance,

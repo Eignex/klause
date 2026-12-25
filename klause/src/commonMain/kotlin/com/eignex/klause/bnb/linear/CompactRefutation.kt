@@ -48,8 +48,8 @@ internal fun compactRefutation(
     val root = source.scope.condition
     val condition = evidence.scope.condition
     val derivation = evidence.derivation as? LinearPinnedRefutation ?: return null
-    if (source.hasBooleanCoordinates || condition.hasIntegerRows ||
-        evidence.claim != SourceClaim.Refutation || source.scope.revision != evidence.scope.revision ||
+    if (source.hasBooleanCoordinates || evidence.claim != SourceClaim.Refutation ||
+        source.scope.revision != evidence.scope.revision ||
         source.scope.objective != evidence.scope.objective ||
         condition.coordinateRestrictionCount <= root.coordinateRestrictionCount ||
         !pay(1L + root.coordinateRestrictionCount + condition.coordinateRestrictionCount, 256L) ||

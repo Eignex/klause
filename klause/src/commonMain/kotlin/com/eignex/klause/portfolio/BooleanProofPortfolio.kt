@@ -85,7 +85,7 @@ internal class BooleanProofPortfolio private constructor(
         require(parameters.size in 1..64)
         require(solvers == null || (solvers.size == parameters.size && solvers.all { it.problem === problem }))
         require(reservations == null || reservations.size == parameters.size)
-        require(condition.lower.isEmpty() && condition.upper.isEmpty() && condition.integerRows.isEmpty())
+        require(condition.lower.isEmpty() && condition.upper.isEmpty())
         require(condition.bools.keys.all { it in 0 until problem.numBoolVars })
         require(parameters.all {
             it.assumptions.numInts == 0 && it.assumptions.deductions.isEmpty &&
@@ -287,7 +287,7 @@ internal class BooleanProofPortfolio private constructor(
                 }) return decline("source-plan-or-objective-ineligible")
             val condition = invocation.executionCondition
             if (condition != invocation.sourceCondition || condition.lower.isNotEmpty() ||
-                condition.upper.isNotEmpty() || condition.integerRows.isNotEmpty())
+                condition.upper.isNotEmpty())
                 return decline("uncaptured-worker-condition")
             val pins = condition.bools
             val params = recipes.map { recipe ->
