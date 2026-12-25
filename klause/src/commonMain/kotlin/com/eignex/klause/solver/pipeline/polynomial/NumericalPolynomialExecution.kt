@@ -17,6 +17,7 @@ import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
@@ -30,6 +31,7 @@ import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -173,16 +175,24 @@ private class NumericalPolynomialExecution(
     fun traverse(backtrack: BacktrackParams): Boolean {
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
         val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
-        val baked = if (!prepared.changed) {
+        val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
+        val baked = if (!prepared.changed && !relaxesDiscreteRows) {
             originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
         } else {
             val providers = invocation.preparedPlan?.factorProjections?.providers ?: FactorProjectionProviders.Default
             val reducedProjections = providers.prepare(reducedSource)
-            val finiteIndices = reducedSource.factors.indices.filter { reducedProjections.hasFinitePeer(it) }
+            val view = quadraticSource?.view
+            val sourceIds = prepared.sourceFactorIds
+            val finiteIndices = reducedSource.factors.indices.filter { idx ->
+                if (!reducedProjections.hasFinitePeer(idx)) return@filter false
+                if (!relaxesDiscreteRows || reducedSource.factors[idx] !is Linear) return@filter true
+                val origIdx = if (sourceIds != null) sourceIds[idx] else if (!prepared.changed) idx else -1
+                view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0
+            }
             val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
             reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
         }
-        val discrete = model.finitePointCheck(originalSelected, stop)
+        val discrete = if (relaxesDiscreteRows) null else model.finitePointCheck(originalSelected, stop)
         val reducedObjective = if (objective != null && objective.boolWeightValues.size < reducedSource.numBoolVars) {
             objective.copy(boolWeights = objective.boolWeightValues.copyOf(reducedSource.numBoolVars))
         } else {
@@ -228,14 +238,19 @@ private class NumericalPolynomialExecution(
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     val sample = reconstruct(rawSample)
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
-                        is Verification.Accepted -> Unit
-                        is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
-                            SpatialWitnessOutcome.Refuted
-                        } else {
-                            SpatialWitnessOutcome.Rejected
+                    if (discrete != null) {
+                        when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
+                            is Verification.Accepted -> Unit
+                            is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
+                                SpatialWitnessOutcome.Refuted
+                            } else {
+                                SpatialWitnessOutcome.Rejected
+                            }
+                            is Verification.Indeterminate ->
+                                return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                         }
-                        is Verification.Indeterminate -> return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    } else if (!assumptionsAdmit(backtrack.assumptions, sample)) {
+                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
                     val before = incumbent
@@ -278,8 +293,9 @@ private class NumericalPolynomialExecution(
                             factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                         } else raw
                         if (anchor != null && directions.admits(anchor) &&
-                            discrete.check(Candidate(anchor, Unit), checkStop, backtrack.assumptions)
-                                is Verification.Accepted &&
+                            (discrete == null || discrete.check(Candidate(anchor, Unit), checkStop,
+                                backtrack.assumptions) is Verification.Accepted) &&
+                            (discrete != null || assumptionsAdmit(backtrack.assumptions, anchor)) &&
                             considerFactorRay(anchor, directions, checkStop)
                         ) {
                             unboundedFactor
@@ -616,6 +632,21 @@ private class NumericalPolynomialExecution(
             nonrationalGapBound = nonrationalBound,
         )))
     }
+}
+
+private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean {
+    for (i in assumptions.boolKeys.indices) {
+        if (sample.boolValue(assumptions.boolKeys[i]) != assumptions.boolValues[i]) return false
+    }
+    for (i in assumptions.intKeys.indices) {
+        if (sample.intValue(assumptions.intKeys[i]) != assumptions.intValues[i]) return false
+    }
+    if (!assumptions.deductions.isEmpty) {
+        for (i in 0 until sample.numIntVars) {
+            if (!assumptions.deductions.admitsInt(i, sample.intValue(i))) return false
+        }
+    }
+    return true
 }
 
 private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Boolean): Double {
