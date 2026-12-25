@@ -142,12 +142,11 @@ internal object SmtLibMode : CliMode {
             val overrides = context.sourceOverrides(smtLibSemantics)
             latestSourceObjective = null
             latestInterpretation = null
-            val parseStart = TimeSource.Monotonic.markNow()
+            val started = TimeSource.Monotonic.markNow()
             val document = snapshot?.parse(overrides) ?: SmtLib.parse(
                 { openInputText(path) },
                 semanticOverrides = overrides,
             )
-            val parseElapsedMs = parseStart.elapsedNow().inWholeMilliseconds
             val stop = context.invocationStop.withBoundedPolling()
             val preparationStop = if (reproducibleLimit > 0L) {
                 ExecutionControl { (context.presolveBudget?.remaining() ?: 1L) <= 0L }
@@ -160,7 +159,7 @@ internal object SmtLibMode : CliMode {
                     checkNotNull(prepared).reconstructSessionModel(assignment, stop)
                         .also { latestInterpretation = it }.render()
                 },
-                parseElapsedMs,
+                started,
                 renderFinite = { sample ->
                     val problem = checkNotNull(prepared)
                     latestSourceObjective = problem.objective?.toLinearObjective()?.evaluateExact(sample)

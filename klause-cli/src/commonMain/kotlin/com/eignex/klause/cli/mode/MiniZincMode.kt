@@ -86,7 +86,7 @@ internal object MiniZincMode : CliMode {
             val objective = original.linearObjective()
             val maximize = original.solve is SolveDirective.Maximize
             val sourceObjective = if (maximize) objective?.negated() else objective
-            val (invocation, lpStats, elapsed) = context.routeSource(
+            val (invocation, lpStats, started) = context.routeSource(
                 prepare = program::prepareSourceExecution,
             ) { stop ->
                 context.sourceRequest(program.sourceAttachment(), stop, sourceObjective, maximize)
@@ -97,7 +97,7 @@ internal object MiniZincMode : CliMode {
                 if (mzn.completeAssignment) withCompleteAssignment(original, text) {
                     writeFlatZincSolution(original.copy(outputItems = null), assignment, true)
                 } else text
-            }, lpStats, elapsed)
+            }, started, lpStats)
         }
 
         private fun withCompleteAssignment(

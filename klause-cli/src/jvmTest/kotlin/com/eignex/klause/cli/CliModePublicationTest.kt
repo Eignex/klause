@@ -59,8 +59,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 
 class CliModePublicationTest {
+    private val started = TestTimeSource().markNow()
+
     private val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
 
     @Test
@@ -89,7 +92,7 @@ class CliModePublicationTest {
             SourceBound(bound.value, bound.strict),
         )
 
-        reportResult(linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output))
+        reportResult(linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output), started)
 
         assertTrue(result.gapClosed)
         assertEquals(Verdict.OPTIMAL, output.verdict)
@@ -277,7 +280,7 @@ class CliModePublicationTest {
                 OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent)),
                 SourceValue.Rational(assertNotNull(result.value)),
             )
-            reportResult(linearStatement(result, answer, render), output, publication)
+            reportResult(linearStatement(result, answer, render), output, publication, started)
         }
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
@@ -309,7 +312,7 @@ class CliModePublicationTest {
             )
         }
         val terminal = captureStdout {
-            reportResult(exactSourceStatement(execution, rendering.render), output, publication)
+            reportResult(exactSourceStatement(execution, rendering.render), output, publication, started)
         }
 
         assertTrue("define-fun x" in progress, progress)
@@ -336,7 +339,7 @@ class CliModePublicationTest {
         captureStdout {
             reportResult(
                 linearStatement(result, answer, { throw CancellationException("deadline") }, receipt),
-                output, publication,
+                output, publication, started,
             )
         }
 
@@ -353,7 +356,8 @@ class CliModePublicationTest {
         val text = captureStdout {
             output.begin(optimize = true, maximize = false)
             reportResult(
-                linearStatement(result, SourceAnswer.Undecided(), { error("no source witness") }), output, publication,
+                linearStatement(result, SourceAnswer.Undecided(), { error("no source witness") }),
+                output, publication, started,
             )
         }
 
@@ -381,7 +385,9 @@ class CliModePublicationTest {
         val answer = SourceAnswer.Unbounded(
             OpenTheoryAssignment.Sampled(ray.sample), SourceValue.Rational(assertNotNull(result.value)),
         )
-        val terminal = captureStdout { reportResult(linearStatement(result, answer, render), output, publication) }
+        val terminal = captureStdout {
+            reportResult(linearStatement(result, answer, render), output, publication, started)
+        }
 
         assertTrue("define-fun x" in progress, progress)
         assertFalse("optimizationStatus" in progress, progress)
@@ -442,7 +448,7 @@ class CliModePublicationTest {
             publication.publish(model, SourceValue.Algebraic(point.value))
         }
         val terminal = captureStdout {
-            reportResult(exactSourceStatement(execution, pipeline.render), output, publication)
+            reportResult(exactSourceStatement(execution, pipeline.render), output, publication, started)
         }
 
         assertPrints(progress, "; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "sat")

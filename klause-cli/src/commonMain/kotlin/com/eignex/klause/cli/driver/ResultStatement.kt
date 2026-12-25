@@ -52,7 +52,6 @@ internal class ResultStatement(
 internal class FiniteRun(
     val verdict: Verdict,
     val solutions: Long,
-    val elapsedMs: Long,
     val recordedReason: TerminationReason?,
 )
 
@@ -136,9 +135,7 @@ internal fun finiteStatement(
 ): ResultStatement = ResultStatement(
     ResultKind.FINITE, result.answer, stats, result.reason, result.completeSearchAdmitted,
     incumbentObjective = incumbentObjective,
-    finite = FiniteRun(
-        outcome.verdict.toCliVerdict(), outcome.solutions, outcome.elapsedMs, outcome.terminationReason,
-    ),
+    finite = FiniteRun(outcome.verdict.toCliVerdict(), outcome.solutions, outcome.terminationReason),
 )
 
 private fun satisfactionStatement(
