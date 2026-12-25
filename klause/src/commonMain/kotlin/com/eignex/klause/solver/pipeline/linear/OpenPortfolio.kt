@@ -16,6 +16,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
@@ -102,6 +103,7 @@ internal class OpenPortfolio(
     preparedSource: PreparedSourcePlan? = null,
     private val completeOnly: Boolean = false,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
@@ -509,6 +511,7 @@ internal class OpenPortfolio(
                     optimizeStrategy = recipe.optimizeStrategy,
                     seedImplicitOnRestart = recipe.seedImplicitOnRestart,
                     completion = completion,
+                    tuning = localSearchTuning,
                 )
                 val declined: () -> Boolean = { theory?.declined == true }
                 val baseStop = local.cancellation or local.timeout

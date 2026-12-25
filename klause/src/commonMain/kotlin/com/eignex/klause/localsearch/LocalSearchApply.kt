@@ -205,7 +205,7 @@ internal fun LocalSearchState.applyRealSet(realVar: Int, newValue: Double) {
         settle = { settleBreakMake(touched, { false }, {}) },
         markMovedVar = {},
     )
-    if (!probe.active && ++realMovesSinceRefresh >= REAL_REFRESH_INTERVAL) refreshRealRows()
+    if (!probe.active && ++realMovesSinceRefresh >= tuning.realRefreshInterval) refreshRealRows()
 }
 
 private fun LocalSearchState.markNeighborConfChange(factorIds: IntArray) {

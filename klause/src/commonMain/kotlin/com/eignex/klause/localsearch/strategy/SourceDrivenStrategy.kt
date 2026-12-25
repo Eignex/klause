@@ -309,7 +309,7 @@ class SourceDrivenStrategy(
         // The acceptance rule only reads the temperature (Metropolis); the driver advances the schedule
         // once per pick that sampled the noise pool, so acceptance stays pure. A Metropolis rule with
         // no temperature schedule falls back to a fixed conservative temperature rather than degenerating.
-        val temperature = schedule.temperature?.temperature ?: DEFAULT_METROPOLIS_TEMPERATURE
+        val temperature = schedule.temperature?.temperature ?: state.tuning.defaultMetropolisTemperature
         val move = chooseFromSinks(
             state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, temperature, useFeasibleObjective,
         )

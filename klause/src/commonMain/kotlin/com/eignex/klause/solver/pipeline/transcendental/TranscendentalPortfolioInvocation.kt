@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -40,6 +41,7 @@ internal class TranscendentalPortfolioInvocation(
     private val engine: FiniteEngine,
     private val cores: Int,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     private val params = params.copy(
         realLower = params.realLower.toMap(),
@@ -81,7 +83,7 @@ internal class TranscendentalPortfolioInvocation(
                     ),
                 )
                 val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
-                    controls, strategy.engine, binding, completion, bnbTuning))
+                    controls, strategy.engine, binding, completion, bnbTuning, localSearchTuning))
                 workers += adapter
                 adapter.worker(strategy, slot)
             }

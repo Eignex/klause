@@ -8,7 +8,6 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.WIDE_DOMAIN_DRAWS
 import com.eignex.klause.localsearch.movesource.PairSwap
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -153,7 +152,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         } else {
             consider(domain.min)
             consider(domain.max)
-            repeat(WIDE_DOMAIN_DRAWS) { consider(domain.randomValue(state.rng)) }
+            repeat(state.tuning.wideDomainDraws) { consider(domain.randomValue(state.rng)) }
         }
         for (i in 0 until filled) sink.addChannelingIntSet(state, variable, targets[i])
         if (filled > 0) return

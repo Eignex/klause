@@ -10,6 +10,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -76,6 +77,7 @@ internal class TranscendentalWorkerAdapter(
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -98,7 +100,7 @@ internal class TranscendentalWorkerAdapter(
     private var strategyStats = SolveStats.EMPTY
     private var decisions = 0L
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
-        composition?.let { FiniteTranscendentalWorker(it, service, params, root, stop, ::capture) }
+        composition?.let { FiniteTranscendentalWorker(it, service, params, root, stop, ::capture, localSearchTuning) }
     }
 
     private fun assumptions(): TranscendentalCondition {

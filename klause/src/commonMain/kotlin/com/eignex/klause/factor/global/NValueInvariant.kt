@@ -159,7 +159,7 @@ internal class NValueInvariant(
                 if (cur !in exceptValues && s.counts.getOrDefault(cur, 0) <= 1) continue
                 val d = state.rootDomains[xs[i]]
                 var pick: Long? = null
-                d.forEachCandidate(state.rng) {
+                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
                     if (pick == null && it != cur && it !in exceptValues && s.counts.getOrDefault(it, 0) == 0) pick = it
                 }
                 val p = pick
@@ -173,7 +173,7 @@ internal class NValueInvariant(
                 if (cur in exceptValues || s.counts.getOrDefault(cur, 0) > 1) continue
                 val d = state.rootDomains[xs[i]]
                 var pick: Long? = null
-                d.forEachCandidate(state.rng) {
+                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
                     if (pick == null && it != cur && (it in exceptValues || s.counts.getOrDefault(it, 0) > 0)) pick = it
                 }
                 val p = pick
@@ -195,7 +195,7 @@ internal class NValueInvariant(
             for (j in xs.indices) if (xs[j] == xs[i] && presentNvInvFn(state, j)) occ++
             val cv = s.counts.getOrDefault(v, 0)
             val vDies = v !in exceptValues && cv - occ == 0
-            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng) { w ->
+            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng, state.tuning.wideDomainDraws) { w ->
                 w != v && vDies == (w !in exceptValues && s.counts.getOrDefault(w, 0) == 0) &&
                     (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)
             }

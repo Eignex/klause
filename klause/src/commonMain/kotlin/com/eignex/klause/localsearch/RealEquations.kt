@@ -240,7 +240,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
 
         // Newton steps on the computed reals. False when one has no finite value at the point.
         fun follow(point: SparseReals, reader: RealReader): Boolean {
-            repeat(REAL_EQUATION_NEWTON_ROUNDS) {
+            repeat(state.tuning.realEquationNewtonRounds) {
                 var settled = true
                 for (e in 0 until computedCount) {
                     val function = checkNotNull(computed[equations[e]])
@@ -273,7 +273,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
                 else if (column in point) drift += weight * (point[column] - state.assignment.realValue(column))
             }
             val value = state.assignment.realValue(real) - drift / own
-            if (abs(own) >= REAL_RESOLVE_WEIGHT * largest && value.isFinite()) point[real] = value
+            if (abs(own) >= state.tuning.realResolveWeight * largest && value.isFinite()) point[real] = value
         }
 
         // Writes the computed reals themselves, because some relations compare them bit for bit.
@@ -381,12 +381,13 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
         private fun choosePivot(row: MutableIntDoubleMap, result: Int): Int {
             var largest = 0.0
             row.forEach { key, weight -> if (key < count) largest = maxOf(largest, abs(weight)) }
-            if (abs(row.getOrDefault(result, 0.0)) > REAL_RESULT_WEIGHT * largest) return result
+            if (abs(row.getOrDefault(result, 0.0)) > state.tuning.realResultWeight * largest) return result
+            val pivotWeight = state.tuning.realPivotWeight
             var best = -1
             var bestRank = Int.MAX_VALUE
             var bestWeight = 0.0
             row.forEach { key, weight ->
-                if (key < count && weight != 0.0 && abs(weight) >= REAL_PIVOT_WEIGHT * largest) {
+                if (key < count && weight != 0.0 && abs(weight) >= pivotWeight * largest) {
                     val rank = (if (read[key]) 2 else 0) + (if (supported[key]) 1 else 0)
                     val heavier = abs(weight) > bestWeight || (abs(weight) == bestWeight && key < best)
                     if (rank < bestRank || (rank == bestRank && heavier)) {

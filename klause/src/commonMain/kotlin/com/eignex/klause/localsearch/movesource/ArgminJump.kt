@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.klause.localsearch.weightedNetDeltaAt
@@ -28,6 +29,8 @@ class ArgminJump(
     /** Cap on domain values evaluated per int variable when the domain is wider than this. */
     private val maxValueTries: Int = DEFAULT_MAX_VALUE_TRIES,
 ) : MoveSource {
+    private var useTuningDefault: Boolean = false
+
     init {
         require(candidateVars >= 1) { "candidateVars >= 1, got $candidateVars" }
         require(maxValueTries >= 1) { "maxValueTries >= 1, got $maxValueTries" }
@@ -44,7 +47,8 @@ class ArgminJump(
         val nBool = state.problem.numBoolVars
         val nInt = state.problem.numIntVars
         val visited = IntHashSet()
-        repeat(candidateVars) {
+        val varsToSample = if (useTuningDefault) state.tuning.defaultArgminVars else candidateVars
+        repeat(varsToSample) {
             val fid = state.violated.random(state.rng)
             val scope = state.problem.factors[fid]
             val reals = scope.variables.reals
@@ -96,7 +100,7 @@ class ArgminJump(
         if (cur < d.max) candidates.addChannelingIntSet(state, v, d.higher(cur))
         if (d.min > BOUND_SENTINEL_MIN && d.min != cur) candidates.addChannelingIntSet(state, v, d.min)
         if (d.max < BOUND_SENTINEL_MAX && d.max != cur) candidates.addChannelingIntSet(state, v, d.max)
-        val remaining = minOf(maxValueTries - candidates.size, ARGMIN_FALLBACK_RANDOM_TRIES)
+        val remaining = minOf(maxValueTries - candidates.size, state.tuning.argminFallbackRandomTries)
         if (remaining > 0) {
             repeat(remaining) {
                 val target = state.randomIntValue(v)
@@ -127,7 +131,7 @@ class ArgminJump(
     ) {
         repeat(2) { pass ->
             val violated = pass == 0
-            val limit = if (violated) maxValueTries else ARGMIN_MAX_SATISFIED_BREAKPOINTS
+            val limit = if (violated) maxValueTries else state.tuning.argminMaxSatisfiedBreakpoints
             var productive = 0
             for (fid in occurrences) {
                 if (productive >= limit) break
@@ -182,6 +186,9 @@ class ArgminJump(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("argmin-jump")
+
+        internal fun tunedDefault(): ArgminJump =
+            ArgminJump(LocalSearchTuning.DEFAULT.defaultArgminVars).also { it.useTuningDefault = true }
 
         /** Default cap on domain values evaluated per wide-domain int variable. */
         const val DEFAULT_MAX_VALUE_TRIES: Int = 16

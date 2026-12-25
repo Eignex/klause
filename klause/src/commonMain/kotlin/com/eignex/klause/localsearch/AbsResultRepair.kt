@@ -2,7 +2,7 @@ package com.eignex.klause.localsearch
 
 internal class AbsResultRepair(private val state: LocalSearchState, private val sink: MoveSink) {
     fun propose(variable: Int, value: Long) {
-        if (sink.absRepairDepth >= REPAIR_MAX_DEPTH) return
+        if (sink.absRepairDepth >= state.tuning.repairMaxDepth) return
         sink.absRepairDepth++
         try {
             propose(variable, value, 0)
@@ -12,7 +12,7 @@ internal class AbsResultRepair(private val state: LocalSearchState, private val 
     }
 
     private fun propose(variable: Int, value: Long, depth: Int) {
-        if (depth >= REPAIR_MAX_DEPTH || value < 0L || value !in state.rootDomains[variable] ||
+        if (depth >= state.tuning.repairMaxDepth || value < 0L || value !in state.rootDomains[variable] ||
             !sink.allowsDefinedInt(variable)
         ) return
         val definition = state.invariants?.intDefinition(variable) as? FunctionalObjective.Abs ?: return

@@ -36,6 +36,7 @@ import kotlin.random.Random
 // Assignments and payloads belong to each draw; strategy and restart policy belong to the engine. A resumable handle
 // owns the engine exclusively until completion, failure or close. Local search never refutes a model whose
 // refutesModel is false.
+@Suppress("LongParameterList")
 internal class LocalSearchEngine(
     val model: LocalSearchModel,
     val strategy: SourceDrivenStrategy = Cbls(),
@@ -46,6 +47,7 @@ internal class LocalSearchEngine(
     val perMoveInvariants: Boolean = false,
     val seedImplicitOnRestart: Boolean = false,
     completion: CandidateCompletion? = null,
+    val tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) {
     private val searchOwned = AtomicBoolean(false)
 
@@ -282,7 +284,9 @@ internal class LocalSearchEngine(
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
         val state = preparedValue(
-            LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared), params, checkpoint,
+            LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared, tuning),
+            params,
+            checkpoint,
         )
         state.phaseTimer = timing
         state.inspectionWork = checkpoint

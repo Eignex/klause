@@ -116,7 +116,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     // Finds a way past limit for base taken in the direction of sign.
     private fun pass(sink: MoveSink, limit: Int, driver: Int, real: Int, sign: Double, scale: Double) {
         if (real >= 0 && limitedByUnread(limit)) {
-            val segment = segments.reach(real, sign > 0.0, REAL_MOVE_OPEN_REACH * scale)
+            val segment = segments.reach(real, sign > 0.0, state.tuning.realMoveOpenReach * scale)
             if (segment != null) {
                 line.clear()
                 val length = abs(segment.values[0])
@@ -275,15 +275,17 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     private fun climb(sink: MoveSink, ahead: Double, behind: Double, scale: Double) {
         if (ahead.isFinite() && ahead > 0.0) step(sink, ahead)
         if (behind.isFinite() && behind > 0.0) step(sink, -behind)
-        val open = REAL_MOVE_OPEN_REACH * scale
+        val tuning = state.tuning
+        val open = tuning.realMoveOpenReach * scale
         val span = (if (ahead.isFinite()) ahead else open) + (if (behind.isFinite()) behind else open)
-        val shortest = REAL_SHORTEST_STEP * minOf(span, scale)
+        val shortest = tuning.realShortestStep * minOf(span, scale)
         if (shortest <= 0.0) return
+        val stepRatio = tuning.realMoveStepRatio
         var length = minOf(span, Double.MAX_VALUE) / 2
         while (length >= shortest) {
             if (length < ahead) step(sink, length)
             if (length < behind) step(sink, -length)
-            length /= REAL_MOVE_STEP_RATIO
+            length /= stepRatio
         }
     }
 

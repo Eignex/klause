@@ -43,8 +43,11 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             nodeBudget = controls.nodeBudget ?: request.nodeBudget,
         )
         val bnbTuning = request.tuning.bnb
+        val localSearchTuning = request.tuning.localSearch
         if (invocation.operation != ExecutionOperation.OPTIMIZE) {
-            val satisfaction = OpenTheoryPipeline.execute(route.request, params, engine, request.cores, bnbTuning)
+            val satisfaction = OpenTheoryPipeline.execute(
+                route.request, params, engine, request.cores, bnbTuning, localSearchTuning,
+            )
             return SourceExecutionResult(
                 invocation, satisfaction.result.sourceAnswer(),
                 NativeEvidence.Open(OpenTheoryExecution.Satisfy(satisfaction.result)),
@@ -57,7 +60,7 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             }
         }
         val result = optimizeTranscendental(
-            route.request, params, engine, run.callbacks.onLinearIncumbent, validate, bnbTuning,
+            route.request, params, engine, run.callbacks.onLinearIncumbent, validate, bnbTuning, localSearchTuning,
         )
         return if (invocation.request.requiresQuadraticCompletion) {
             val quadratic = result.asQuadraticExecution(

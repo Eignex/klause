@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
@@ -38,6 +39,7 @@ internal fun OpenTheoryPipeline.execute(
     engine: FiniteEngine = FiniteEngine.MIXED,
     cores: Int,
     bnbTuning: BnbTuning,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): TranscendentalTheoryExecution {
     require(cores > 0)
     val completion = (request.preparedPlan.execution as? PreparedExecution.Transcendental)?.completion
@@ -51,9 +53,9 @@ internal fun OpenTheoryPipeline.execute(
             } else TerminationReason.Unsupported, SolveStats.EMPTY), 0, false,
         )
     } else if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
-        TranscendentalPortfolioInvocation(request, params, engine, cores, bnbTuning).execute()
+        TranscendentalPortfolioInvocation(request, params, engine, cores, bnbTuning, localSearchTuning).execute()
     } else TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, engine,
-        composition = completion, bnbTuning = bnbTuning).use { it.execute() })
+        composition = completion, bnbTuning = bnbTuning, localSearchTuning = localSearchTuning).use { it.execute() })
         .withSourceSemantics(request.problem.semantics)
 }
 

@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -82,6 +83,7 @@ internal fun FinitePipeline.portfolioExecutor(
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -115,6 +117,7 @@ internal fun FinitePipeline.portfolioExecutor(
         weightedCancellation = cancellation,
         scorer = scorer,
         bnbTuning = bnbTuning,
+        localSearchTuning = localSearchTuning,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

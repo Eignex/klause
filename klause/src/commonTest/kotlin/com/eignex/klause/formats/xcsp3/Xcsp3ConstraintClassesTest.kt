@@ -9,7 +9,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.FactorWeightBook
-import com.eignex.klause.localsearch.IMPLIED_FACTOR_INITIAL_WEIGHT
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
@@ -183,8 +183,9 @@ class Xcsp3ConstraintClassesTest {
 
         val weights = FactorWeightBook(problem).factorWeights
 
+        val expectedImplied = LocalSearchTuning.DEFAULT.impliedFactorInitialWeight
         assertEquals(
-            problem.factors.map { if (it is AllDifferent) 1.0 else IMPLIED_FACTOR_INITIAL_WEIGHT },
+            problem.factors.map { if (it is AllDifferent) 1.0 else expectedImplied },
             weights.toList(),
         )
     }

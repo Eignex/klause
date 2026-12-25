@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -41,9 +42,12 @@ internal data class AlnsWorkerConfig(
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val numericalLp: Boolean = false,
+    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig = copy(toleranceCheck = check)
+
+    fun withLocalSearchTuning(tuning: LocalSearchTuning): AlnsWorkerConfig = copy(localSearchTuning = tuning)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
@@ -81,7 +85,7 @@ internal data class AlnsWorkerConfig(
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
                 completion = completion,
-            ).apply {
+            ).withTuning(localSearchTuning).apply {
                 engine.sharedRootLpPoint = matchedPools?.rootLpPoint
                 matchedPools?.localSearchProjection?.let { engine.projection = it }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
@@ -124,7 +128,9 @@ internal data class AlnsWorkerConfig(
         val pools = site.pools
         val seed = site.seed + site.index
         val meter = SharingMeter()
-        val local = LocalSearchSolver(site.problem).apply { engine.projection = projection }
+        val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply {
+            engine.projection = projection
+        }
         val repair = BacktrackSolver(relaxation.problem, LpSolveContext.finite(false), pools?.nativeProjection)
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -159,7 +165,7 @@ internal data class AlnsWorkerConfig(
             problem,
             definitionalSweep = definitionalSweep,
             perMoveInvariants = definitionalSweep != null,
-        ).apply {
+        ).withTuning(localSearchTuning).apply {
             pools?.localSearchProjection?.let { engine.projection = it }
             pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
         }

@@ -78,7 +78,7 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
             val vId = arr[k + 1 + state.rng.nextInt(arr.size - (k + 1))]
             if (prefix.contains(vId)) return@attemptMoves false
             val cur = state.assignment.intValue(vId)
-            val pick = state.rootDomains[vId].randomCandidate(state.rng) { it != cur }
+            val pick = state.rootDomains[vId].randomCandidate(state.rng, state.tuning.wideDomainDraws) { it != cur }
             sink.addChannelingIntSet(state, vId, pick ?: return@attemptMoves false)
             true
         }

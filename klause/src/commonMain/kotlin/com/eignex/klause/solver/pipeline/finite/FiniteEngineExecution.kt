@@ -338,7 +338,7 @@ private inline fun <T> FiniteExecutionRequest.withLocalSearch(
         LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions)
     } else null
     return try {
-        run(LocalSearchSolver(problem, completion = completion))
+        run(LocalSearchSolver(problem, completion = completion).withTuning(executionOptions.tuning.localSearch))
     } finally {
         completion?.close()
     }
@@ -412,7 +412,7 @@ private fun executeSourceWeightedMinimum(
         is SourceFiniteControls.LocalSearch -> {
             val occurrences = WeightedClauseOccurrences.prepare(objective.source, stop)
                 ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
-            val solver = LocalSearchSolver(request.problem)
+            val solver = LocalSearchSolver(request.problem).withTuning(request.executionOptions.tuning.localSearch)
             val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
             solver.engine.improvements(preparedObjective, controls.params.copy(cancellation = stop)).last()
         }
@@ -735,6 +735,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
         bnbTuning = request.executionOptions.tuning.bnb,
+        localSearchTuning = request.executionOptions.tuning.localSearch,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

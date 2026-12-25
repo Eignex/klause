@@ -22,9 +22,9 @@ internal fun searchWindows(domains: Array<IntDomain>): Array<IntDomain> {
 }
 
 // Schedules favour early starts, so the window opens at the domain's minimum.
-internal fun scheduleWindow(domain: IntDomain): IntDomain {
+internal fun scheduleWindow(domain: IntDomain, window: Long = LocalSearchTuning.DEFAULT.scheduleWindow): IntDomain {
     if (isNarrow(domain)) return domain
-    val hi = domain.min + (SCHEDULE_WINDOW - 1)
+    val hi = domain.min + (window - 1)
     return if (domain.max <= hi) domain else domain.withMaxAtMost(hi)
 }
 
