@@ -62,10 +62,7 @@ internal class ExactMixedEchelonHermite(
         for (entry in row.columns.indices) {
             val source = row.columns[entry]
             val coefficient = row.coefficients[entry]
-            for ((transformed, value) in transformedBySource[source]) {
-                val next = (coefficients[transformed] ?: BigFraction.ZERO) + coefficient * value
-                if (next.isZero) coefficients.remove(transformed) else coefficients[transformed] = next
-            }
+            for ((transformed, value) in transformedBySource[source]) coefficients.add(transformed, coefficient * value)
         }
         return exactRow(coefficients, row.rhs, row.strict)
     }
@@ -265,10 +262,7 @@ internal class ExactMixedTransform(columns: Int) {
 
     fun addMultiple(target: Int, source: Int, factor: BigFraction) {
         if (target == source || factor.isZero) return
-        for ((row, value) in values[source]) {
-            val next = (values[target][row] ?: BigFraction.ZERO) + value * factor
-            if (next.isZero) values[target].remove(row) else values[target][row] = next
-        }
+        for ((row, value) in values[source]) values[target].add(row, value * factor)
     }
 
     fun recover(point: List<BigFraction>): List<BigFraction> {
@@ -354,10 +348,7 @@ private fun composeIntegerTransform(
     val combined = List(integerColumns) { HashMap<Int, BigFraction>() }
     integer.forEachEntry { source, column, factor ->
         val rational = BigFraction.of(factor, BIG_ONE)
-        for ((row, value) in old[source]) {
-            val next = (combined[column][row] ?: BigFraction.ZERO) + value * rational
-            if (next.isZero) combined[column].remove(row) else combined[column][row] = next
-        }
+        for ((row, value) in old[source]) combined[column].add(row, value * rational)
     }
     for (column in 0 until integerColumns) transform.replaceColumn(realColumns + column, combined[column])
 }

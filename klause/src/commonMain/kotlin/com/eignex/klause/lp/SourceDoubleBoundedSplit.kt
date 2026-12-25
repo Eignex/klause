@@ -101,10 +101,7 @@ private fun combinesToZero(
         if (token()) return false
         if (weights[index].isZero) continue
         val row = rows[index]
-        for (entry in row.columns.indices) {
-            val next = (sum[row.columns[entry]] ?: BigFraction.ZERO) + row.coefficients[entry] * weights[index]
-            if (next.isZero) sum.remove(row.columns[entry]) else sum[row.columns[entry]] = next
-        }
+        for (entry in row.columns.indices) sum.add(row.columns[entry], row.coefficients[entry] * weights[index])
     }
     return sum.isEmpty()
 }
