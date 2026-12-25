@@ -432,9 +432,11 @@ Inside `bench.request.parameters`, a CLI setting is `param.NAME`. A lab `configs
 override targets an adapter parameter with its own `param.` prefix, so overriding
 that setting uses `param.param.NAME`. Retain the actual CLI command as the consumed
 configuration; a problem-level case identity can be shared by several arms. Planning
-accepts a `NAME` that is a solver option (`klause params` lists them), one of the source
-policy flags named above or a `multiplier-` setting of the root multiplier suite, and
-checks the value of a solver option.
+refuses a `NAME` that is neither a solver option (`klause params` lists them) nor one of
+the source policy flags named above. It also refuses a solver option value that does not
+parse. Names inside a value, such as a strategy, an arm or an axis, and most numeric
+ranges are checked by the solver. The root multiplier suite runs no CLI and accepts only
+its own `param.multiplier-*` settings.
 
 Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
 configuration to compare tiers on the same installed distribution. The adapter

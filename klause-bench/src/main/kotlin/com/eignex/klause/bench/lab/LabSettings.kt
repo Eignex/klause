@@ -130,19 +130,16 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         internal fun passedThrough(key: String): Boolean =
             key.startsWith("param.") || key.startsWith("tune.") || key in PASSED_THROUGH
 
-        // The three kinds of `param.*` key. A misspelled one would otherwise fail in every case instead of here.
+        // A key the solver does not know would otherwise fail in every case instead of here.
         private fun checkSolverParameter(name: String, value: String) {
+            if (name in SolverInvocation.sourcePolicyFlags) return
             val option = ExecutionOption.entries.firstOrNull { it.id == name }
-            if (option == null) {
-                require(name in SolverInvocation.sourcePolicyFlags || name.startsWith(ROOT_MULTIPLIER_PREFIX)) {
-                    "Unknown solver parameter: param.$name"
-                }
-                return
-            }
-            // `auto` leaves the choice to the solver, so an option that offers it has no value to parse.
-            if (value.equals("auto", ignoreCase = true) && "auto" in option.valueType.split('|')) return
+            require(option != null) { "Unknown solver parameter: param.$name" }
+            // An allowance takes `auto` in any case, which `parse` leaves to the caller.
+            val allowance = option.valueType == ExecutionOption.nodeLimit.valueType
+            if (allowance && value.equals("auto", ignoreCase = true)) return
             val failure = runCatching { option.parse(value) }.exceptionOrNull()
-            require(failure == null) { "Invalid solver parameter: ${failure?.message}" }
+            require(failure == null) { "Invalid value for param.$name: ${failure?.message}" }
         }
 
         internal fun runtimeTags(
@@ -162,8 +159,6 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             return setOf("platform:$platform", "arch:$architecture")
         }
 
-        // Settings that `RootMultiplierAdapter` reads itself.
-        private const val ROOT_MULTIPLIER_PREFIX = "multiplier-"
         private const val DEFAULT_HEAP_MIB = 2560L
         private const val MIN_HEAP_MIB = 512L
         private const val HEADROOM_MIB = 512L

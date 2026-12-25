@@ -24,13 +24,34 @@ import java.time.Instant
 fun main(args: Array<String>) = runLabSuite(args, RootMultiplierAdapter)
 
 internal object RootMultiplierAdapter : BenchSuite {
+    private const val PREFIX = "param.multiplier-"
+
+    private class WorkSetting(val default: Long, val minimum: Long)
+
+    private val workSettings = linkedMapOf(
+        "producer-work" to WorkSetting(32_000_000L, 1L),
+        "check-work" to WorkSetting(64_000_000L, 1L),
+        "warm-work" to WorkSetting(0L, 0L),
+        "nodes" to WorkSetting(4_000L, 1L),
+        "root-ms" to WorkSetting(15_000L, 1L),
+    )
+    private val settingKeys = (listOf("producer", "mps-policy") + workSettings.keys).map { "$PREFIX$it" }.toSet()
+
     override fun describe() = BenchDescriptor("root-multipliers", "Paired LP root multiplier producers")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        val producer = request.parameters["param.multiplier-producer"]
+        val own = request.parameters.filterKeys { it.startsWith("param.") }
+        // This suite runs its own profile instead of the CLI, so a solver option would have no effect.
+        val unread = own.keys - settingKeys
+        require(unread.isEmpty()) { "The root multiplier suite reads only $settingKeys, not $unread" }
+        for ((key, value) in own) {
+            require(value.isNotBlank() && value.none(Char::isISOControl)) { "Invalid value for $key" }
+        }
+        val producer = own["${PREFIX}producer"]
         require(producer in setOf("census", "simplex"))
         val planner = if ("cases" in request.parameters) FrozenSourceSuite else KlauseLabSuite
-        return planner.plan(request).onEach { case ->
+        val ordinary = request.copy(parameters = request.parameters - own.keys)
+        return planner.plan(ordinary).map { it.copy(parameters = own + it.parameters) }.onEach { case ->
             require(case.attributes["format"] in setOf("MPS", "OPB", "XCSP3") && case.resources.cpus == 1)
             require(case.inputs.size == 1 && case.inputs.single().role == "model")
             require(case.parameters["measurement"] == "resources")
@@ -67,17 +88,14 @@ internal object RootMultiplierAdapter : BenchSuite {
             runtimeOptions(environment) + ("javaOptions" to javaOptions.joinToString(" ")),
             System.getProperty("os.name"), System.getProperty("os.arch"), identities.retained,
         )
-        val producer = parameters.getValue("param.multiplier-producer")
-        val settings = mapOf(
-            "producer" to producer,
-            "producer-work" to integerParameter(case, "producer-work", 32_000_000L, 1L),
-            "check-work" to integerParameter(case, "check-work", 64_000_000L, 1L),
-            "warm-work" to integerParameter(case, "warm-work", 0L, 0L),
-            "nodes" to integerParameter(case, "nodes", 4_000L, 1L),
-            "root-ms" to integerParameter(case, "root-ms", 15_000L, 1L),
+        val producer = parameters.getValue("${PREFIX}producer")
+        val work = workSettings.mapValues { (name, setting) ->
+            (parameters["$PREFIX$name"]?.toLong() ?: setting.default).also { require(it >= setting.minimum) }.toString()
+        }
+        val settings = mapOf("producer" to producer) + work + mapOf(
             "seed" to parameters.getValue("seed"),
             "format" to format.name,
-            "mps-policy" to (parameters["param.multiplier-mps-policy"] ?: "exact"),
+            "mps-policy" to (parameters["${PREFIX}mps-policy"] ?: "exact"),
         )
         val baseCommand = listOf(javaHome.resolve("bin/java").absolutePath) + javaOptions + listOf(
             "-cp", (listOf(solver, classes) + libraries).joinToString(File.pathSeparator) { it.absolutePath },
@@ -111,9 +129,6 @@ internal object RootMultiplierAdapter : BenchSuite {
         }
         return KlauseLabSuite.result(case, record, failure, resources, context.artifacts())
     }
-
-    private fun integerParameter(case: BenchCase, name: String, default: Long, minimum: Long): String =
-        (case.parameters["param.multiplier-$name"]?.toLong() ?: default).also { require(it >= minimum) }.toString()
 
     private fun invoke(
         input: File,
