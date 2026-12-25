@@ -35,7 +35,7 @@ internal class BruteForceSolver(override val problem: BakedProblem) : Optimizer<
     override fun enumerate(params: BruteForceParams): Sequence<Sample> = sequence {
         val state = LocalSearchState(problem, Random(0))
         val digits = IntArray(problem.numBoolVars + problem.numIntVars)
-        for (variable in digits.indices) state.assign(variable, 0)
+        for (variable in digits.indices) assign(state, variable, 0)
         var advanced = true
         while (advanced) {
             state.recompute()
@@ -43,7 +43,7 @@ internal class BruteForceSolver(override val problem: BakedProblem) : Optimizer<
             // Count up like an odometer whose lowest variable turns fastest.
             advanced = digits.indices.any { variable ->
                 digits[variable] = if (digits[variable] + 1L < choices(variable)) digits[variable] + 1 else 0
-                state.assign(variable, digits[variable])
+                assign(state, variable, digits[variable])
                 digits[variable] != 0
             }
         }
@@ -52,9 +52,9 @@ internal class BruteForceSolver(override val problem: BakedProblem) : Optimizer<
     private fun choices(variable: Int): Long =
         if (variable < problem.numBoolVars) 2L else problem.rootIntDomain(variable - problem.numBoolVars).valueCount
 
-    private fun LocalSearchState.assign(variable: Int, digit: Int) {
+    private fun assign(state: LocalSearchState, variable: Int, digit: Int) {
         val integer = variable - problem.numBoolVars
-        if (integer < 0) assignment.setBool(variable, digit == 1)
-        else assignment.setInt(integer, problem.rootIntDomain(integer).values.valueAt(digit))
+        if (integer < 0) state.assignment.setBool(variable, digit == 1)
+        else state.assignment.setInt(integer, problem.rootIntDomain(integer).values.valueAt(digit))
     }
 }
