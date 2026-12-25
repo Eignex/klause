@@ -97,7 +97,7 @@ private fun Problem.exactRealProblem(formula: TranscendentalFormula) = Transcend
 )
 
 internal fun Problem.exactRealSource(
-    providers: com.eignex.klause.solver.FactorProjectionProviders,
+    providers: com.eignex.klause.projection.FactorProjectionProviders,
     stop: ExecutionControl,
 ): TranscendentalProblem? {
     val source = this

@@ -19,6 +19,7 @@ import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
@@ -26,7 +27,6 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.evidence.quadraticSourceResultCapture
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.open.OpenTheoryResult

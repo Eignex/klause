@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.projection
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

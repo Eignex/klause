@@ -2,8 +2,8 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.composeBlockModelSignatures
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment

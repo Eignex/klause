@@ -10,9 +10,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest

@@ -17,13 +17,13 @@ import com.eignex.klause.presolve.preparationRefuted
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.presolve.writtenBool
 import com.eignex.klause.presolve.writtenInt
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ComponentPlan

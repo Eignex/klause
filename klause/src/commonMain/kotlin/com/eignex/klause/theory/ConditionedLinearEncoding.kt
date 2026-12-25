@@ -10,7 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearEncodingInterrupted
 import com.eignex.klause.lowering.LinearFormulaLowering
 import com.eignex.klause.lowering.powerBounds
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

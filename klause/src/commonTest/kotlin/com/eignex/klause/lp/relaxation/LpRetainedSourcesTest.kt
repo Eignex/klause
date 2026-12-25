@@ -26,10 +26,10 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

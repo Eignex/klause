@@ -28,6 +28,7 @@ import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.presolvedModelSignature
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
@@ -38,7 +39,6 @@ import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.propagation.inertProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome

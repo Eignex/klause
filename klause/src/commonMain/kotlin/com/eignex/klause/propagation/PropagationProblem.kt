@@ -13,8 +13,8 @@ import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray

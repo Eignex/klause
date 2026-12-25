@@ -38,12 +38,12 @@ import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict

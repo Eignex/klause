@@ -7,8 +7,8 @@ import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState

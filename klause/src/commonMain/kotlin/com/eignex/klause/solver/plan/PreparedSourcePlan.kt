@@ -19,9 +19,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure

@@ -13,6 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
@@ -29,7 +30,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.random.Random

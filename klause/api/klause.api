@@ -6429,9 +6429,9 @@ public final class com/eignex/klause/localsearch/LocalSearchModel {
 public final class com/eignex/klause/localsearch/LocalSearchModel$Companion {
 	public final fun of (Lcom/eignex/klause/propagation/BakedProblem;)Lcom/eignex/klause/localsearch/LocalSearchModel;
 	public final fun open (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/localsearch/LocalSearchModel;
-	public final fun open (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/localsearch/LocalSearchModel;
+	public final fun open (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/localsearch/LocalSearchModel;
 	public final fun open (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/localsearch/LocalSearchModel;
-	public static synthetic fun open$default (Lcom/eignex/klause/localsearch/LocalSearchModel$Companion;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchModel;
+	public static synthetic fun open$default (Lcom/eignex/klause/localsearch/LocalSearchModel$Companion;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchModel;
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchMoveInspection {
@@ -6491,8 +6491,8 @@ public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchProblem {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/ir/IntDomain;)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/ir/IntDomain;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBoolOccurrences ()[[I
@@ -10675,6 +10675,51 @@ public final class com/eignex/klause/presolve/TransformationGuarantees$Companion
 	public final fun getIDENTITY ()Lcom/eignex/klause/presolve/TransformationGuarantees;
 }
 
+public final class com/eignex/klause/projection/FactorExecutionCapabilities {
+	public final fun component1 ()Lcom/eignex/klause/ir/PropagationCapability;
+	public final fun component2 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun component3 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun component4 ()Lcom/eignex/klause/ir/ScoringCapability;
+	public final fun component5 ()Lcom/eignex/klause/ir/RelaxationCapability;
+	public final fun component6 ()Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAssignmentCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun getInertReason ()Ljava/lang/String;
+	public final fun getPropagation ()Lcom/eignex/klause/ir/PropagationCapability;
+	public final fun getPropagationCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun getRelaxation ()Lcom/eignex/klause/ir/RelaxationCapability;
+	public final fun getScoring ()Lcom/eignex/klause/ir/ScoringCapability;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/projection/FactorProjectionProviders {
+	public static final field Companion Lcom/eignex/klause/projection/FactorProjectionProviders$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;)V
+	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)V
+	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getEncoder ()Lcom/eignex/klause/theory/EncoderProvider;
+	public final fun getEncodingTargets ()Ljava/util/Set;
+	public final fun getPropagation ()Lcom/eignex/klause/propagation/PropagationProjectionProvider;
+	public final fun getRelaxation ()Lcom/eignex/klause/lp/RelaxationProjectionProvider;
+	public final fun getScoring ()Lcom/eignex/klause/localsearch/ScoringProjectionProvider;
+	public final fun prepare (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/projection/PreparedFactorProjections;
+}
+
+public final class com/eignex/klause/projection/FactorProjectionProviders$Companion {
+	public final fun getDefault ()Lcom/eignex/klause/projection/FactorProjectionProviders;
+}
+
+public final class com/eignex/klause/projection/PreparedFactorProjections {
+	public final fun capabilities (I)Lcom/eignex/klause/projection/FactorExecutionCapabilities;
+	public final fun encoder-yJKIlq4 (ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
+	public final fun forProblem (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/projection/PreparedFactorProjections;
+	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
+	public final fun getProviders ()Lcom/eignex/klause/projection/FactorProjectionProviders;
+}
+
 public final class com/eignex/klause/propagation/BakedProblem : com/eignex/klause/ir/Problem {
 	public final fun getBakeElapsed-UwyO8pc ()J
 	public final fun rootIntDomain (I)Lcom/eignex/klause/ir/IntDomain;
@@ -10775,11 +10820,11 @@ public final class com/eignex/klause/propagation/NoPropagator : com/eignex/klaus
 }
 
 public final class com/eignex/klause/propagation/ProblemBakingKt {
-	public static final fun bake (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/propagation/BakedProblem;
-	public static final fun bake (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/propagation/BakedProblem;
+	public static final fun bake (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/propagation/BakedProblem;
+	public static final fun bake (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/propagation/BakedProblem;
 	public static final fun bake (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/propagation/BakedProblem;
-	public static synthetic fun bake$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/propagation/BakedProblem;
-	public static synthetic fun bake$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/propagation/BakedProblem;
+	public static synthetic fun bake$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/propagation/BakedProblem;
+	public static synthetic fun bake$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/propagation/BakedProblem;
 	public static synthetic fun bake$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/propagation/BakedProblem;
 	public static final fun getBaked (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/propagation/PropagationResult;
 	public static final fun propagate (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/util/ExecutionControl;Z)Lcom/eignex/klause/propagation/PropagationResult;
@@ -10788,7 +10833,7 @@ public final class com/eignex/klause/propagation/ProblemBakingKt {
 
 public final class com/eignex/klause/propagation/PropagationProblem {
 	public fun <init> (Lcom/eignex/klause/ir/Problem;)V
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;)V
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;)V
 	public final fun getBoolOccurrences ()[[I
 	public final fun getIntOccurrences ()[[I
 	public final fun getNonBoolWatcherBoolOccurrences ()[[I
@@ -11916,51 +11961,6 @@ public final class com/eignex/klause/solution/Sample {
 	public fun hashCode ()I
 	public final fun intValue (I)J
 	public final fun undeterminedReals ()Ljava/util/List;
-}
-
-public final class com/eignex/klause/solver/FactorExecutionCapabilities {
-	public final fun component1 ()Lcom/eignex/klause/ir/PropagationCapability;
-	public final fun component2 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
-	public final fun component3 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
-	public final fun component4 ()Lcom/eignex/klause/ir/ScoringCapability;
-	public final fun component5 ()Lcom/eignex/klause/ir/RelaxationCapability;
-	public final fun component6 ()Ljava/lang/String;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAssignmentCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
-	public final fun getInertReason ()Ljava/lang/String;
-	public final fun getPropagation ()Lcom/eignex/klause/ir/PropagationCapability;
-	public final fun getPropagationCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
-	public final fun getRelaxation ()Lcom/eignex/klause/ir/RelaxationCapability;
-	public final fun getScoring ()Lcom/eignex/klause/ir/ScoringCapability;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/FactorProjectionProviders {
-	public static final field Companion Lcom/eignex/klause/solver/FactorProjectionProviders$Companion;
-	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProjectionProvider;Lcom/eignex/klause/localsearch/ScoringProjectionProvider;Lcom/eignex/klause/lp/RelaxationProjectionProvider;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getEncoder ()Lcom/eignex/klause/theory/EncoderProvider;
-	public final fun getEncodingTargets ()Ljava/util/Set;
-	public final fun getPropagation ()Lcom/eignex/klause/propagation/PropagationProjectionProvider;
-	public final fun getRelaxation ()Lcom/eignex/klause/lp/RelaxationProjectionProvider;
-	public final fun getScoring ()Lcom/eignex/klause/localsearch/ScoringProjectionProvider;
-	public final fun prepare (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/PreparedFactorProjections;
-}
-
-public final class com/eignex/klause/solver/FactorProjectionProviders$Companion {
-	public final fun getDefault ()Lcom/eignex/klause/solver/FactorProjectionProviders;
-}
-
-public final class com/eignex/klause/solver/PreparedFactorProjections {
-	public final fun capabilities (I)Lcom/eignex/klause/solver/FactorExecutionCapabilities;
-	public final fun encoder-yJKIlq4 (ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
-	public final fun forProblem (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/PreparedFactorProjections;
-	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
-	public final fun getProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
 }
 
 public final class com/eignex/klause/solver/SampleExactRealsKt {
@@ -13310,7 +13310,7 @@ public final class com/eignex/klause/solver/pipeline/SourceSamplesKt {
 public final class com/eignex/klause/solver/pipeline/SourceStrategy {
 	public final fun getCompiledSchema ()Lcom/eignex/klause/compile/CompiledSchema;
 	public final fun getEngine ()Lcom/eignex/klause/solver/plan/FiniteEngine;
-	public final fun getProjectionProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
+	public final fun getProjectionProviders ()Lcom/eignex/klause/projection/FactorProjectionProviders;
 	public final fun getSource ()Lcom/eignex/klause/ir/Problem;
 	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
 	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
@@ -13336,7 +13336,7 @@ public final class com/eignex/klause/solver/pipeline/SourceStrategy {
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public final fun withProjectionProviders (Lcom/eignex/klause/solver/FactorProjectionProviders;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public final fun withProjectionProviders (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
 }
 
 public final class com/eignex/klause/solver/pipeline/SourceStrategyFactoriesKt {
@@ -13548,7 +13548,7 @@ public final class com/eignex/klause/solver/pipeline/transcendental/Transcendent
 }
 
 public final class com/eignex/klause/solver/plan/ComponentPlan {
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/solver/plan/IntVariableOwner;[Lcom/eignex/klause/solver/plan/FactorOwner;Lcom/eignex/klause/solver/plan/ProblemPipeline;Lcom/eignex/klause/solver/plan/UnplaceableColumn;Lcom/eignex/klause/solver/PreparedFactorProjections;[ZLcom/eignex/klause/ir/Problem;Lcom/eignex/klause/theory/EncoderDecline;Lcom/eignex/klause/theory/EncoderFailure;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/solver/plan/IntVariableOwner;[Lcom/eignex/klause/solver/plan/FactorOwner;Lcom/eignex/klause/solver/plan/ProblemPipeline;Lcom/eignex/klause/solver/plan/UnplaceableColumn;Lcom/eignex/klause/projection/PreparedFactorProjections;[ZLcom/eignex/klause/ir/Problem;Lcom/eignex/klause/theory/EncoderDecline;Lcom/eignex/klause/theory/EncoderFailure;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun cpProjection (Lcom/eignex/klause/ir/Problem;Ljava/util/Map;)Lcom/eignex/klause/solver/plan/CpProblemProjection;
 	public final fun cpSourceDomains (Lcom/eignex/klause/ir/Problem;)Ljava/util/Map;
 	public final fun factorEncoded (I)Z
@@ -13564,12 +13564,12 @@ public final class com/eignex/klause/solver/plan/ComponentPlan {
 }
 
 public final class com/eignex/klause/solver/plan/ComponentPlanKt {
-	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;Z)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/ComponentPlan;
+	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;Z)Lcom/eignex/klause/solver/plan/ComponentPlan;
+	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static final fun componentPlan (Lcom/eignex/klause/ir/Problem;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;ZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
-	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
+	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
+	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;ZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public static synthetic fun componentPlan$default (Lcom/eignex/klause/ir/Problem;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/ComponentPlan;
 }
@@ -13738,7 +13738,7 @@ public final class com/eignex/klause/solver/plan/PreparedSourcePlan {
 	public final fun getComponentPlan ()Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public final fun getComponents ()Ljava/util/List;
 	public final fun getDecline ()Lcom/eignex/klause/solver/plan/PreparedPlanDecline;
-	public final fun getFactorProjections ()Lcom/eignex/klause/solver/PreparedFactorProjections;
+	public final fun getFactorProjections ()Lcom/eignex/klause/projection/PreparedFactorProjections;
 	public final fun getKind ()Lcom/eignex/klause/solver/plan/PreparedExecutionKind;
 	public final fun getMaximize ()Z
 	public final fun getModel ()Lcom/eignex/klause/ir/Problem;
@@ -13765,16 +13765,16 @@ public final class com/eignex/klause/solver/plan/PreparedSourcePlan {
 public final class com/eignex/klause/solver/plan/PreparedSourcePlanKt {
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/NonlinearIntegerProblem;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/PolynomialRealProblem;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZ)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZ)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZ)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static final fun prepareExecutionPlan (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
-	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
+	public static synthetic fun prepareExecutionPlan$default (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 }
 
 public final class com/eignex/klause/solver/plan/ProblemPipeline : java/lang/Enum {
@@ -15878,14 +15878,14 @@ public final class com/eignex/klause/solver/source/SourceProblemRoute$Unsupporte
 }
 
 public final class com/eignex/klause/solver/source/SourceProblemRouteKt {
-	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
+	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
-	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
-	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
+	public static final fun pipelineRoute (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
+	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
-	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
+	public static synthetic fun pipelineRoute$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public static final fun sourceRoute (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/plan/ProblemPipeline;
 }
 
@@ -15896,14 +15896,14 @@ public final class com/eignex/klause/solver/source/SourceSetup {
 }
 
 public final class com/eignex/klause/solver/source/SourceSetupRequest {
-	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Z)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/ExecutionOperation;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/LinearObjective;ZLcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/SourceAttachment;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBoundCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getCallerObjective ()Lcom/eignex/klause/solver/objective/Objective;
 	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
@@ -15912,7 +15912,7 @@ public final class com/eignex/klause/solver/source/SourceSetupRequest {
 	public final fun getMaximize ()Z
 	public final fun getObjective ()Lcom/eignex/klause/solver/objective/LinearObjective;
 	public final fun getOperation ()Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public final fun getProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
+	public final fun getProviders ()Lcom/eignex/klause/projection/FactorProjectionProviders;
 	public final fun getQuadraticObjective ()Lcom/eignex/klause/ir/QuadraticObjectiveSpec;
 	public final fun getSource ()Lcom/eignex/klause/solver/source/SourceAttachment;
 }
@@ -17755,8 +17755,8 @@ public final class com/eignex/klause/theory/qflra/ExactLiraAssignment {
 }
 
 public final class com/eignex/klause/theory/qflra/ExactLiraSearchComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, com/eignex/klause/solver/search/SourceCoordinateAgreement, java/lang/AutoCloseable {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[ILkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;

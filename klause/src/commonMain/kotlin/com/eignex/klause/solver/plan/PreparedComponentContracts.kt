@@ -15,9 +15,9 @@ import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.lp.finiteRelaxationSupported
 import com.eignex.klause.lp.hasCompleteLpCompletion
-import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.executionCapabilities
-import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.executionCapabilities
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget

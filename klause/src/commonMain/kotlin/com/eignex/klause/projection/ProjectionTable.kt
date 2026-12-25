@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.projection
 
 // Built-in selectors often reuse the same descriptors across millions of factors. Custom
 // selectors and selections with many distinct descriptors keep direct per-factor storage. Large

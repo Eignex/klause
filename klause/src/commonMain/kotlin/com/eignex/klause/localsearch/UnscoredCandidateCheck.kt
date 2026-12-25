@@ -4,12 +4,12 @@ import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.FinitePointCheck

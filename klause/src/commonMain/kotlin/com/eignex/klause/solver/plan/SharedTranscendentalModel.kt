@@ -23,8 +23,8 @@ import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.functionFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.encodingPreparationScope
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution

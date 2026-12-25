@@ -22,12 +22,12 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.ScoringProjectionProvider
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.inertProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenSourcePreparation

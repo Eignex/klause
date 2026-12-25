@@ -2,8 +2,8 @@ package com.eignex.klause.solver.plan
 
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.linearTheoryModel
 

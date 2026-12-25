@@ -44,10 +44,11 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.snapshotValues
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -77,7 +78,6 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
-import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount

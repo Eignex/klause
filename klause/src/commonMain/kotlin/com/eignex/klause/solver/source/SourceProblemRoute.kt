@@ -12,10 +12,11 @@ import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -37,7 +38,6 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.validation.readsToleranceSlack
-import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.LpStatsSink

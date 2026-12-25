@@ -12,11 +12,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline

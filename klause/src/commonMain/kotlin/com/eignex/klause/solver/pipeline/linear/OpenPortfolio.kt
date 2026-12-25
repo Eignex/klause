@@ -33,6 +33,7 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.kind
 import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -61,7 +62,6 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

@@ -11,11 +11,11 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test

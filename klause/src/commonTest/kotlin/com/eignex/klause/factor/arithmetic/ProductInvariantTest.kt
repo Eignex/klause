@@ -12,9 +12,9 @@ import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo

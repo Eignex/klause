@@ -7,14 +7,14 @@ import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.presolveBudget
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
-import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage

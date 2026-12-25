@@ -10,7 +10,7 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

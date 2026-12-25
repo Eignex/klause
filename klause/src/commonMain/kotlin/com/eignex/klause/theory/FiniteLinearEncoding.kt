@@ -3,8 +3,8 @@ package com.eignex.klause.theory
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 
 internal fun PreparedFactorProjections.finiteLinearModel(

@@ -4,8 +4,8 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

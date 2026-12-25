@@ -10,8 +10,8 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.withStorage
-import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
