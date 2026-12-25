@@ -164,7 +164,6 @@ internal class LinearAuthorityCapture(
             }
             is LinearPinnedObjective -> proof(value.bound, depth + 1)
             is LinearPinnedRefutation -> proof(value.conflict, depth + 1)
-            is LinearActiveRefutation -> proof(value.conflict, depth + 1)
             else -> false
         }
     }
@@ -175,7 +174,6 @@ internal class LinearAuthorityCapture(
         template: LinearAuthorityTemplate?,
         point: Map<SourceCoordinate, BigFraction>?,
         result: LinearAuthorityResult,
-        numericSource: SourceProofContext? = null,
     ) {
         if (result.paused) {
             inProgress = false
@@ -188,7 +186,7 @@ internal class LinearAuthorityCapture(
         val open = source.coordinates.any {
             it.kind == SourceCoordinate.Kind.Boolean && it.id !in source.scope.condition.bools
         }
-        val numeric = numericSource ?: template?.numeric ?: source
+        val numeric = template?.numeric ?: source
         for ((id, premise) in source.premises) {
             if (!spend(1L, 96L + id.length * 2L) || !row(premise.inequality) ||
                 !spend(premise.guards.size.toLong(), premise.guards.size * 48L) ||

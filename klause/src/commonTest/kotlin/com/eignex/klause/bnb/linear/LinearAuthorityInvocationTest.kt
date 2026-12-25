@@ -302,21 +302,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `opt in active rows should close a contradiction before any Boolean decision`() {
-        val source = minimizing(bool, "lower" to premise(0L, real to -1L), "upper" to premise(-1L, real to 1L),
-            coordinates = setOf(real, bool))
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(), activeRows = true).runToEnd()
-
-        assertRefuted(source, result)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalPartialConflicts"])
-        assertEquals(0L, result.stats.openTheory.openBoolDecisions)
-        assertNull(stages["numericalChecks"])
-        assertNull(result.incumbent)
-    }
-
-    @Test
     fun `retained frontier should consume checked mixed source cuts`() {
         val source = SourceProofContext(scope, setOf(integer, real), mapOf(
             "mixed" to premise(-3L, integer to -2L, real to -1L),
