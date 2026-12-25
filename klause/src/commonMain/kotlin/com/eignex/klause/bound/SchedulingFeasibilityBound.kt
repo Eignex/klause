@@ -28,5 +28,7 @@ internal interface SchedulingFeasibilityBound {
         session: PropagationSession,
         cancellation: ExecutionControl = ExecutionControl.Never,
         workBudget: Long = Long.MAX_VALUE,
-    ): IntArray? = check(session, cancellation, workBudget).let { if (it.infeasible) it.explanation?.invoke() else null }
+    ): IntArray? = check(session, cancellation, workBudget).let {
+        if (it.infeasible) it.explanation?.invoke() else null
+    }
 }

@@ -73,7 +73,13 @@ class CumulativeFlowBoundTest {
     @Test
     fun `flow bound should detect over-subscription beyond 512 tasks`() {
         val n = 600
-        val p = problem(n, spanHi = 0, durations = LongArray(n) { 2L }, resources = LongArray(n) { 1L }, capacity = 299L)
+        val p = problem(
+            n = n,
+            spanHi = 0,
+            durations = LongArray(n) { 2L },
+            resources = LongArray(n) { 1L },
+            capacity = 299L,
+        )
         assertTrue(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
     }
 

@@ -136,7 +136,11 @@ class Mdd(
         return if (lo == hi) lo in d else d.overlapsRange(lo, hi)
     }
 
-    private inline fun forEachRecord(layer: Int, scan: ScanMeter, visit: (p: Int, src: Int, dst: Int) -> Unit): Boolean {
+    private inline fun forEachRecord(
+        layer: Int,
+        scan: ScanMeter,
+        visit: (p: Int, src: Int, dst: Int) -> Unit,
+    ): Boolean {
         var p = layerStarts[layer]
         val end = layerStarts[layer + 1]
         var pending = 0L

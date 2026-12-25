@@ -5,6 +5,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
@@ -187,14 +188,15 @@ internal class LagrangianBound(
                 varSpans[pos] = span
                 options = saturatedAdd(options, span.size.toLong())
                 var count = 0
-                span.forEach { value ->
-                    if ((++count and 0xFFF) == 0 && !meter.charge(0L)) return@forEach
+                span.forEachValue { value ->
+                    if ((++count and 0xFFF) == 0 && meter.pollCancelled()) {
+                        return LagrangianOutcome(null, completed = false, workSpent = meter.spent)
+                    }
                     if (!index.containsKey(value)) {
                         index.put(value, list.size)
                         list.add(value)
                     }
                 }
-                if (meter.stopped) return LagrangianOutcome(null, completed = false, workSpent = meter.spent)
             }
             val size = blockStart[j + 1] - blockStart[j]
             if (list.size < size) {
@@ -296,16 +298,8 @@ internal class LagrangianBound(
             val lo = blockStart[j]
             val size = blockStart[j + 1] - lo
             val assign = MinCostAssignment(size, blockValueList[j].size, edges)
-            for (idx in 0 until size) {
-                val pos = lo + idx
-                val w = adjustedWeights[pos]
-                val span = checkNotNull(varSpans[pos])
-                if (!meter.charge(span.size.toLong().coerceAtLeast(1L))) {
-                    return Eval(feasible = false, stopped = true, cost = 0L, values = values)
-                }
-                span.forEach { value ->
-                    assign.addOption(idx, blockValueIndex[j].getOrDefault(value, -1), mulExact(w, value))
-                }
+            if (!addBlockOptions(assign, lo, size, blockValueIndex[j], varSpans, adjustedWeights, meter)) {
+                return Eval(feasible = false, stopped = true, cost = 0L, values = values)
             }
             val res = assign.solve { work -> meter.charge(work) }
             if (res.stopped) return Eval(feasible = false, stopped = true, cost = 0L, values = values)
@@ -314,6 +308,30 @@ internal class LagrangianBound(
             for (idx in 0 until size) values[lo + idx] = blockValueList[j][res.assignedValue[idx]]
         }
         return Eval(feasible = true, stopped = false, cost = totalCost, values = values)
+    }
+
+    @Suppress("LongParameterList")
+    private fun addBlockOptions(
+        assign: MinCostAssignment,
+        lo: Int,
+        size: Int,
+        valueIndex: MutableLongIntMap,
+        varSpans: Array<IntSpan?>,
+        adjustedWeights: LongArray,
+        meter: BoundWorkMeter,
+    ): Boolean {
+        for (idx in 0 until size) {
+            val pos = lo + idx
+            val w = adjustedWeights[pos]
+            val span = checkNotNull(varSpans[pos])
+            if (!meter.charge(span.size.toLong().coerceAtLeast(1L))) return false
+            var count = 0
+            span.forEachValue { value ->
+                if ((++count and 0xFFF) == 0 && meter.pollCancelled()) return false
+                assign.addOption(idx, valueIndex.getOrDefault(value, -1), mulExact(w, value))
+            }
+        }
+        return true
     }
 
     private fun subgradientStep(

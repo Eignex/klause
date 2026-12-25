@@ -114,7 +114,7 @@ internal class CumulativeEnergeticBound(
                 val width = subExact(t2, t1)
                 var required = 0L
                 for (i in 0 until activeCount) {
-                    if ((i and 0xFFF) == 0 && i > 0 && !meter.charge(0L)) return null
+                    if ((i and 0xFFF) == 0 && i > 0 && meter.pollCancelled()) return null
                     val overlap = mandatoryOverlap(est[i], lst[i], dur[i], t1, t2)
                     if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
                 }

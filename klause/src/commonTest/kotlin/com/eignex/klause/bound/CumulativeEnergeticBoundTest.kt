@@ -40,7 +40,13 @@ class CumulativeEnergeticBoundTest {
     @Test
     fun `energetic bound should detect over-subscription beyond 256 tasks`() {
         val n = 300
-        val p = problem(n, spanHi = 1, durations = LongArray(n) { 2L }, resources = LongArray(n) { 1L }, capacity = 150L)
+        val p = problem(
+            n = n,
+            spanHi = 1,
+            durations = LongArray(n) { 2L },
+            resources = LongArray(n) { 1L },
+            capacity = 150L,
+        )
         assertTrue(CumulativeEnergeticBound(p).isInfeasible(PropagationSession(p)))
     }
 

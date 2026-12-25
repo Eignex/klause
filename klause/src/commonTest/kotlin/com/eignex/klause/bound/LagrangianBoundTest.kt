@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -161,6 +162,26 @@ class LagrangianBoundTest {
         )
         assertFalse(outcome.completed)
         assertTrue(outcome.result == null || !outcome.result.prune)
+    }
+
+    @Test
+    fun `bound should exit wide domain traversal promptly when cancelled`() {
+        val p = intProblem(
+            arrayOf(IntDomain(0, 1_000_000L), IntDomain(0, 1_000_000L)),
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 1_000_001),
+        )
+        val lb = LagrangianBound(p, LinearObjective(intCoefficients = longArrayOf(1L, 1L)))
+        var polls = 0
+        val outcome = lb.evaluateBound(
+            session = PropagationSession(p),
+            incumbent = Double.POSITIVE_INFINITY,
+            startMultipliers = LongArray(lb.multiplierCount),
+            iterations = 1,
+            cancellation = ExecutionControl { ++polls >= 2 },
+        )
+        assertFalse(outcome.completed)
+        assertEquals(null, outcome.result)
+        assertTrue(polls <= 3)
     }
 
     private fun ceil(a: Long, b: Long): Long {

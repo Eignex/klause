@@ -30,6 +30,11 @@ internal class BoundWorkMeter(
         return true
     }
 
+    fun pollCancelled(): Boolean {
+        if (!stopped && cancellation()) stopped = true
+        return stopped
+    }
+
     fun charge(units: Long = 1L): Boolean {
         if (stopped) return false
         if (units > 0L) spent = saturatedAdd(spent, units)
