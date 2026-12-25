@@ -12,7 +12,6 @@ import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.result.TerminationReason
@@ -28,7 +27,6 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.UnplaceableColumn
-import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.finiteRealCompletionSupported
 import com.eignex.klause.solver.plan.finiteRealFactorSupported
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -135,7 +133,7 @@ internal val SourceProblemRoute.preparationDecline: TerminationReason?
     }
 
 internal fun Problem.pipelineRoute(
-    projections: PreparedFactorProjections,
+    selection: PreparedFactorProjections,
     objective: LinearObjective?,
     maximize: Boolean,
     boundCancellation: ExecutionControl,
@@ -148,44 +146,8 @@ internal fun Problem.pipelineRoute(
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     routeLinearToTheory: Boolean = false,
     spatialSource: QuadraticSourceProblem? = null,
-): SourceProblemRoute = pipelineRouteObserved(
-    objective, maximize, routePureRealToTheory, boundCancellation, onLpStats,
-    routeLinearToTheory,
-    projections.providers, projections, polynomialCancellation = polynomialCancellation,
-    preparationCancellation = preparationCancellation,
-    allowRealSelectors = allowRealSelectors,
-    nominalFloatOperands = nominalFloatOperands,
-    numericalLp = numericalLp,
-    spatialSource = spatialSource,
-)
-
-internal fun Problem.pipelineRoute(
-    projections: PreparedFactorProjections,
-    routePureRealToTheory: Boolean,
-    boundCancellation: ExecutionControl,
-    polynomialCancellation: ExecutionControl = boundCancellation,
-): SourceProblemRoute = pipelineRouteObserved(
-    null, false, routePureRealToTheory, boundCancellation, null, false,
-    projections.providers, projections, polynomialCancellation,
-)
-
-private fun Problem.pipelineRouteObserved(
-    objective: LinearObjective?,
-    maximize: Boolean,
-    routePureRealToTheory: Boolean,
-    boundCancellation: ExecutionControl,
-    onLpStats: ((LpStats) -> Unit)?,
-    routeLinearToTheory: Boolean,
-    providers: FactorProjectionProviders = FactorProjectionProviders.Default,
-    projectionCapture: PreparedFactorProjections? = null,
-    polynomialCancellation: ExecutionControl = boundCancellation,
-    preparationCancellation: ExecutionControl = boundCancellation,
-    allowRealSelectors: Boolean = true,
-    nominalFloatOperands: Boolean = false,
-    numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
-    spatialSource: QuadraticSourceProblem? = null,
 ): SourceProblemRoute {
-    val selection = projectionCapture ?: providers.prepare(this)
+    val providers = selection.providers
     val exactSourceObjective = routeLinearToTheory || requiresExactObjectiveRoute(objective, preparationCancellation)
     if (!exactSourceObjective && nativeFiniteSource(selection, preparationCancellation)) {
         onLpStats?.invoke(LpStatsSink(LpRoute.STANDALONE).snapshot())
@@ -424,13 +386,6 @@ internal fun Problem.probeSourceBounds(
 // assign newly bounded columns to CP without inventing a value set for an open arithmetic column.
 private fun Problem.withProvedDomains(original: Problem): Problem =
     if (this !== original && hasFiniteIntegerRanges()) withIntDomains(finiteIntDomains()) else this
-
-/**
- * Inspect finite and linear component ownership without selecting a source invocation. Prefers finite
- * ownership for bounded integer declarations and performs no source bound closure, unlike
- * [SourceSetup.prepare].
- */
-fun Problem.sourceRoute(): ProblemPipeline = componentPlan(preferFinite = hasFiniteIntegerRanges()).theoryPipeline
 
 // The kind follows the formula this request attached, not one derived from its factors during preparation.
 internal fun SourceSetupRequest.declined(

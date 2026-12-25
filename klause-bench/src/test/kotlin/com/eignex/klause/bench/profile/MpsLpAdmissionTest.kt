@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -66,11 +67,13 @@ class MpsLpAdmissionTest {
                 SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
                 maximize = sense == ObjectiveSense.MAXIMIZE,
             ))
-            val plan = assertNotNull(invocation.preparedPlan)
+            val preparation = invocation.prepareFiniteModel(
+                ExecutionControl.Never, randomSeed = 3L, presolveConfig = PresolveConfig.NONE,
+            )
 
-            val objective = assertNotNull(MpsLpAdmission.preparedObjective(plan))
-
-            assertEquals(expected, objective.evaluateLong(Sample(BooleanArray(0), longArrayOf(1))))
+            val objective = assertNotNull(preparation.objective)
+            val point = Sample(BooleanArray(0), longArrayOf(1))
+            assertEquals(expected, objective.evaluateLong(point))
         }
     }
 }

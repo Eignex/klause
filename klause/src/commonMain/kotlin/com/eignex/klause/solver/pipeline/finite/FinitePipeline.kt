@@ -43,58 +43,40 @@ import com.eignex.util.collections.Bits
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
-/** Inputs the finite orchestration layer needs before selecting and constructing an engine. */
-class FinitePipelineRequest(
-    /** Source finite model to prepare. */
+internal class FinitePipelineRequest(
     val problem: Problem,
-    /** Finite route selected by the caller. */
     val engine: FiniteEngine,
-    /** Objective to preserve through presolve, or null for satisfiability. */
     val objective: LinearObjective? = null,
-    /** Presolve configuration requested by the caller. */
     val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
-    /** True when the caller explicitly selected [presolveConfig], preserving every enabled pass. */
+    // True when the caller explicitly selected presolveConfig, preserving every enabled pass.
     val explicitPresolveConfig: Boolean = false,
-    /** Whether the caller needs the exact solution set rather than only one solution or optimum. */
+    // Whether the caller needs the exact solution set rather than only one solution or optimum.
     val solutionSetSensitive: Boolean = false,
-    /** ExecutionControl shared by preparation and the eventual solve. */
     val cancellation: ExecutionControl = ExecutionControl.Never,
-    /**
-     * The run's own stop, without the presolve allowance [cancellation] may carry. The bake that hands the
-     * prepared model to the engine reads only this, so a spent allowance never leaves the engine a model
-     * baked part way.
-     */
+    // The run's own stop, without the presolve allowance cancellation may carry. The bake that hands the
+    // prepared model to the engine reads only this, so a spent allowance never leaves the engine a model
+    // baked part way.
     val solveCancellation: ExecutionControl = cancellation,
-    /** Optional budget allocated to the presolve phase. */
     val presolveBudget: PresolveBudget? = null,
-    /** Entering-column policy used by zero-objective LP solves during finite presolve. */
     val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    /** Tie-breaking seed used by LP pricing during finite presolve. */
     val randomSeed: Long? = null,
-    /**
-     * Component ownership selected from the untransformed [problem] during routing.
-     *
-     * Preparation re-selects it whenever a source pass rewrote factors, so this is the plan for the model
-     * as the frontend handed it over, not necessarily the one the engine is built from.
-     */
+    // Component ownership selected from the untransformed problem during routing.
+    //
+    // Preparation re-selects it whenever a source pass rewrote factors, so this is the plan for the model
+    // as the frontend handed it over, not necessarily the one the engine is built from.
     componentPlan: ComponentPlan? = null,
-    /** Shared source plan from routing, or captured here for direct finite callers. */
     val preparedPlan: PreparedSourcePlan = if (componentPlan == null) {
         problem.prepareExecutionPlan(objective, preferFinite = true)
     } else {
         problem.preparedWithComponents(componentPlan, objective = objective)
     },
-    /** Source-template policy shared by finite presolve and the consuming LP engines. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
-    /** Whether presolve LP deductions accept float results within tolerances instead of exact certificates. */
+    // Whether presolve LP deductions accept float results within tolerances instead of exact certificates.
     val numericalLp: Boolean = false,
-    /**
-     * Whether reconstruction must reach every source solution, as a caller's score over the source requires. Presolve
-     * then keeps only the reductions that hold for any score.
-     */
+    // Whether reconstruction must reach every source solution, as a caller's score over the source requires. Presolve
+    // then keeps only the reductions that hold for any score.
     val solutionCoverage: Boolean = false,
 ) {
-    /** Finite projection data selected by [preparedPlan]. */
     val componentPlan: ComponentPlan = requireNotNull(preparedPlan.execution.finiteLinear) {
         "finite preparation requires a finite/linear source plan"
     }.ownership
@@ -107,9 +89,8 @@ class FinitePipelineRequest(
     }
 }
 
-/** Owns finite-route presolve policy before a concrete engine is constructed. */
-object FinitePipeline {
-    /** Portfolio composition selected for a finite route that does not use the fixed search annotation. */
+// Owns finite-route presolve policy before a concrete engine is constructed.
+internal object FinitePipeline {
     fun portfolioMix(engine: FiniteEngine): EngineMix = when (engine) {
         FiniteEngine.FIXED -> error("the fixed route does not execute through a portfolio")
         FiniteEngine.BACKTRACK -> EngineMix.BACKTRACK
@@ -118,11 +99,10 @@ object FinitePipeline {
         FiniteEngine.ALNS -> EngineMix.ALNS
     }
 
-    /** Apply finite-route presolve policy and return the model ready for engine construction. */
     fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation =
         prepare(request, optionalEngineBake = false)
 
-    internal fun prepare(
+    fun prepare(
         request: FinitePipelineRequest,
         optionalEngineBake: Boolean,
     ): FinitePipelinePreparation {

@@ -285,7 +285,7 @@ object SourceSetup {
         }
         val linearUnits = units?.takeIf { it.problem === problem }?.objective
         val route = problem.pipelineRoute(
-            projections = projections,
+            selection = projections,
             objective = activeRequest.objective ?: linearUnits,
             maximize = activeRequest.maximize,
             boundCancellation = activeRequest.boundCancellation,

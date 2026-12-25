@@ -4,13 +4,20 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
+
+// The pipeline that owns this model as its frontend declared it, before any source bound is closed.
+internal fun Problem.sourceRoute(): ProblemPipeline =
+    componentPlan(preferFinite = hasFiniteIntegerRanges()).theoryPipeline
 
 internal fun prepareSource(
     source: SourceAttachment,

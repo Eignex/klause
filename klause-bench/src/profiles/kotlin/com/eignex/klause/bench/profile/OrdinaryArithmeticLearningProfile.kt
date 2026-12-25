@@ -21,13 +21,11 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.OperatingSystemMXBean
 import com.sun.management.ThreadMXBean
@@ -127,11 +125,9 @@ internal object OrdinaryArithmeticLearningProfile {
                 val entry = Runners.resolve(ref)
                 val original = entry.problem
                 require(original.numIntVars <= 4096 && original.numBoolVars <= 4096)
-                val prepared = FinitePipeline.prepare(FinitePipelineRequest(
-                    original, FiniteEngine.BACKTRACK, entry.objective,
-                    cancellation = stop, solveCancellation = stop, randomSeed = 3L,
-                    numericalLp = original.semantics.relaxesFeasibility,
-                ))
+                val prepared = prepareFiniteModel(
+                    SourceAttachment(original), entry.objective, stop, randomSeed = 3L,
+                )
                 val label = if (learning) learningKind else "clause"
                 val originalJson = codec.encodeToString(original)
                 val preparedJson = codec.encodeToString(prepared.problem)

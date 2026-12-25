@@ -19,9 +19,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchConflictResolution
@@ -29,6 +26,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.ThreadMXBean
 import kotlinx.serialization.json.JsonArray
@@ -121,10 +119,9 @@ internal object PreparedArithmeticLearningProfile {
         } else parseFlatZinc(sources[source]).problem
         val codec = ProblemJson()
         val originalJson = codec.encodeToString(original)
-        val prepared = if (route == 0) null else FinitePipeline.prepare(FinitePipelineRequest(
-            original, FiniteEngine.BACKTRACK, cancellation = stop, solveCancellation = stop, randomSeed = 3L,
-            numericalLp = original.semantics.relaxesFeasibility,
-        ))
+        val prepared = if (route == 0) null else {
+            prepareFiniteModel(SourceAttachment(original), objective = null, stop, randomSeed = 3L)
+        }
         val problem = prepared?.problem ?: original
         val preparedJson = codec.encodeToString(problem)
         if (stop() || prepared?.presolve?.infeasible == true || (route == 2 && problem !is BakedProblem)) {

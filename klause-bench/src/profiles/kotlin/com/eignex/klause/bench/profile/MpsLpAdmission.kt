@@ -22,12 +22,8 @@ import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
@@ -77,14 +73,8 @@ internal object MpsLpAdmission {
         ))
         val plan = requireNotNull(invocation.preparedPlan)
         val canonical = requireNotNull(plan.model)
-        val sourceObjective = preparedObjective(plan)
         val budget = PresolveBudget(1_650_000_000L)
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-            canonical, FiniteEngine.BACKTRACK, sourceObjective,
-            cancellation = stop, solveCancellation = stop, presolveBudget = budget,
-            randomSeed = 3L, preparedPlan = plan,
-            numericalLp = invocation.arithmetic == SourceArithmetic.NUMERICAL,
-        ))
+        val preparation = invocation.prepareFiniteModel(stop, randomSeed = 3L, presolveBudget = budget)
         check(preparation.presolve?.infeasible != true) { "preparation refuted source" }
         val problem = preparation.problem
         val objective = preparation.objective
@@ -102,7 +92,7 @@ internal object MpsLpAdmission {
             put("preparationCancelled", stop())
             put("preparationMaySolveBounds", true)
             put("canonicalFactors", canonical.factors.size)
-            put("preparedObjectivePresent", sourceObjective != null)
+            put("preparedObjectivePresent", objective != null)
             put("sourceSemantics", original.semantics.toString())
             put("route", invocation.route::class.simpleName)
             put("compiledIntegers", problem.numIntVars)
@@ -133,12 +123,6 @@ internal object MpsLpAdmission {
             "queries=true" -> MpsLpQuery.measure(problem, checkNotNull(objective), out)
             "queries=checkpoint" -> MpsLpCheckpoint.measure(problem, checkNotNull(objective), out)
         }
-    }
-
-    internal fun preparedObjective(plan: PreparedSourcePlan): LinearObjective? {
-        val method = plan.javaClass.methods.single { it.name.startsWith("getWorkingLinearObjective") }
-        val objective = method.invoke(plan) as LinearObjective?
-        return objective?.let { if (plan.maximize) it.negated() else it }
     }
 
     internal fun recipes(problem: BakedProblem, objective: LinearObjective?, mix: EngineMix): JsonObject {
