@@ -2,9 +2,7 @@ package com.eignex.klause.meta.coreguided
 
 // Every tuning constant of core-guided optimization, in one place so that each can be read against the others.
 
-// Core deletion refinement: cores or models outside these bounds, or runs exceeding the work limit, return the
-// unrefined core and continue OLL search.
-internal const val CORE_REFINEMENT_WORK_LIMIT: Long = 32_768L
+// Core deletion refinement: cores or models outside these bounds keep the unrefined core and continue OLL search.
 internal const val CORE_REFINEMENT_MIN_LITERALS: Int = 2
 internal const val CORE_REFINEMENT_MAX_LITERALS: Int = 32
 internal const val CORE_REFINEMENT_MAX_VARS: Long = 4_096L

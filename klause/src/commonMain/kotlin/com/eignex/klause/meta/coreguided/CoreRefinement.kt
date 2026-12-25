@@ -17,12 +17,6 @@ import com.eignex.klause.util.ExecutionControl
 
 /** Bounded private refinement of a completed objective-query core. */
 enum class CoreRefinementMode {
-    /** Use the completed query's certified core. */
-    NONE,
-
-    /** Try bounded member deletion using propagation. */
-    DELETION,
-
     /** Resolve supported conflict reasons to named assumptions. */
     REASONS,
 
@@ -37,7 +31,7 @@ internal object CoreRefinement {
         caller: Assumptions,
         cancellation: ExecutionControl,
         candidates: IntArray = literals,
-        workLimit: Long = CORE_REFINEMENT_WORK_LIMIT,
+        workLimit: Long = CORE_AUTO_REFINEMENT_WORK_LIMIT,
         onProbe: () -> Unit = {},
         charge: (Long) -> Unit,
     ): IntArray {

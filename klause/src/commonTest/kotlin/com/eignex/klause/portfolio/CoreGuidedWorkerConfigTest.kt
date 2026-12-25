@@ -30,26 +30,6 @@ import kotlin.test.assertTrue
 
 class CoreGuidedWorkerConfigTest {
     @Test
-    fun `selected propagation deletion should attain the source optimum through the core worker`() {
-        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
-        val objective = LinearObjective(longArrayOf(1, 100, 100))
-        val worker = CoreGuidedWorkerConfig(coreRefinement = CoreRefinementMode.DELETION) {
-            it.copy(nativeSat = false, randomSeed = 3L)
-        }.materializeAlone(problem, objective, seed = 3L)
-
-        worker.use {
-            requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY },
-                ExecutionControl.Never)).use { handle ->
-                val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-
-                assertEquals(100L, objective.evaluateLong(assertIs<MinimizeResult.Optimal>(result).sample))
-                assertEquals(1L, handle.stats.coreGuided.cores)
-                assertEquals(2, handle.stats.coreGuided.largestCore)
-            }
-        }
-    }
-
-    @Test
     fun `explicit core workers should consume selected seed reason refinement`() {
         val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
         val objective = LinearObjective(longArrayOf(1, 100, 100))
