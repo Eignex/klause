@@ -307,7 +307,6 @@ class ExactLiraSearchComponent internal constructor(
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
     private var solveStop: ExecutionControl? = null
-    private var operationAllowance: ((ExecutionControl) -> ExecutionControl)? = null
     private var operationStop = ExecutionControl.Never
     private var operationAccounting: WorkMeter? = null
     private var parentStop = ExecutionControl.Never
@@ -392,11 +391,6 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useSolveStop(stop: ExecutionControl?) {
         check(context == null)
         solveStop = stop
-    }
-
-    internal fun useOperationAllowance(allowance: (ExecutionControl) -> ExecutionControl) {
-        check(context == null)
-        operationAllowance = allowance
     }
 
     internal val lpMetrics get() = lp.metrics
@@ -1290,8 +1284,7 @@ class ExactLiraSearchComponent internal constructor(
     // These notifications run no arithmetic, so a share of the parent's deadline cannot expire before the parent does.
     // A custom allowance may stop on anything and the last assignment opens complete reasoning; both keep an operation.
     private fun extendsBooleanTrailOnly(decision: SearchDecision, context: SearchContext): Boolean =
-        decision is SearchDecision.Bool && unassignedBooleans > 1 && operationAllowance == null &&
-            context.executionControls.allowanceSharesDeadline
+        decision is SearchDecision.Bool && unassignedBooleans > 1 && context.executionControls.allowanceSharesDeadline
 
     private fun isDeferredDifferenceBranch(decision: SearchDecision.Theory): Boolean {
         if (sourceInstalled) return false
@@ -2205,9 +2198,9 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun beginOperation() {
         operationBudgetExhausted = false
-        context?.executionControls?.beginOperation()
-        operationStop = operationAllowance?.invoke(parentStop)
-            ?: checkNotNull(context).executionControls.operationAllowance(parentStop)
+        val controls = checkNotNull(context).executionControls
+        controls.beginOperation()
+        operationStop = controls.operationAllowance(parentStop)
         operationAccounting = operationStop.accounting
         lpStop.begin()
         hintStop.begin()
