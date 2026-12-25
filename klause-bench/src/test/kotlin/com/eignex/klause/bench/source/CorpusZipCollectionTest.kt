@@ -95,4 +95,26 @@ class CorpusZipCollectionTest {
             allowlisted.paths,
         )
     }
+
+    @Test
+    fun `selective zip fetches plain indexed member paths as stored archives`(@TempDir root: File) {
+        val original = """
+            Minimize
+             x
+            End
+        """.trimIndent().encodeToByteArray()
+        val archive = zipOf("qplib/html/lp/QPLIB_0001.lp" to original)
+        val collection = CorpusZipCollection(
+            URI("https://corpus.invalid/qplib.zip"),
+            "lp",
+            maxFileBytes = null,
+            downloads = rangeDownload(archive),
+            subDir = "qplib/html/lp",
+        )
+
+        val fetched = collection.fetch("qplib/html/lp/QPLIB_0001.lp", root)
+
+        assertEquals("qplib/html/lp/QPLIB_0001.lp.zst", fetched.relativeTo(root).invariantSeparatorsPath)
+        assertContentEquals(original, CorpusFiles.open(fetched).use { it.readBytes() })
+    }
 }
