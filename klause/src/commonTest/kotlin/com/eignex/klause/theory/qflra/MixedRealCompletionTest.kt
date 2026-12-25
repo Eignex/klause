@@ -65,7 +65,12 @@ class MixedRealCompletionTest {
     @Test
     fun `real component completion should admit past one hundred thousand rows and wide scalars`() {
         val tautology = ExactRationalInequality(IntArray(0), emptyList(), BigFraction.of(BIG_ONE shl 5000, BIG_ONE))
-        val active = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true)
+        val active = ExactRationalInequality(
+            intArrayOf(0),
+            listOf(BigFraction.MINUS_ONE),
+            BigFraction.ZERO,
+            strict = true,
+        )
         val rows = List(100_000) { tautology } + active
 
         val point = assertNotNull(completeMixedRealComponents(1, rows, SourceLpBudget(), ExecutionControl.Never))
