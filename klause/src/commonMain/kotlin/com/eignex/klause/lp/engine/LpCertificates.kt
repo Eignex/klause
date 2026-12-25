@@ -71,6 +71,7 @@ internal fun certifyLpBoundAtTarget(
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpBound? {
     if (target == null || !result.optimal || !model.hasContinuous || cancellation()) return rounded
     if (rounded != null && rounded.value >= target) return rounded
@@ -78,7 +79,7 @@ internal fun certifyLpBoundAtTarget(
     if (objective.toDouble() < target.toDouble() - boundTargetTolerance()) return rounded
     val meter = ReconstructionMeter(limits, cancellation)
     val scans = LpScanCount(model)
-    val bound = dualSupportMultipliers(model, result.duals, meter)?.let { y ->
+    val bound = dualSupportMultipliers(model, result.duals, meter, tuning)?.let { y ->
         scans.scan(exactBits(y))
         exactLagrangian(model, y, cancellation)?.let { value ->
             CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
@@ -264,7 +265,7 @@ internal fun exactStateConflict(
     for (integers in candidates) {
         checkedStateFarkas(model, state, integers.map(BigFraction::ofLong), scans)?.let { return it }
     }
-    val multipliers = farkasSupportMultipliers(model, candidate, meter) ?: return null
+    val multipliers = farkasSupportMultipliers(model, candidate, meter, tuning) ?: return null
     return checkedStateFarkas(model, state, multipliers, scans)
 }
 

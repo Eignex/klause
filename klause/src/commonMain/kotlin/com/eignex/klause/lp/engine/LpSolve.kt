@@ -489,7 +489,7 @@ private fun certifyLpResultWithin(
                 ?: certifyLpBound(model, result.duals, observer, policy, cancellation, tuning)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val targeted = certifyLpBoundAtTarget(
-                model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy,
+                model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy, tuning,
             )
             val checked = if (targeted == null && !stopped()) {
                 certifyLpBoundOnly(
