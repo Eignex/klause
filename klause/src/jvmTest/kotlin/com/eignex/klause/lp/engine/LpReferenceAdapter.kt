@@ -19,19 +19,14 @@ internal sealed interface LpReferenceResult {
 internal enum class LpReferenceDecline {
     CANCELLED_OR_PIVOT_LIMIT,
     NON_FINITE_INPUT,
-    PROBE_BOUND_FEASIBILITY,
 }
 
 internal sealed interface LpReferenceObjective {
     class Bound(val lower: BigFraction, val attained: Boolean) : LpReferenceObjective
 
     data object Unbounded : LpReferenceObjective
-
-    data object ProbeBoundDecline : LpReferenceObjective
 }
 
-// A finite probe box can supply a feasible witness but cannot prove infeasibility or a bound for the
-// open model, so those claims decline.
 internal class LpReferenceAdapter(
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val maxPivots: Int = Int.MAX_VALUE,
@@ -87,37 +82,17 @@ internal class LpReferenceAdapter(
         )
     }
 
-    fun accepts(model: LpModel, primalBits: LongArray?, enforcedRows: BooleanArray? = null): Boolean? {
-        if (primalBits == null || primalBits.size < model.n) return false
-        val data = exactData(model, enforcedRows) ?: return null
-        val shifted = List(model.n) { column ->
-            val value = BigFraction.ofDouble(Double.fromBits(primalBits[column])) ?: return null
-            value - data.shifts[column]
-        }
-        return data.accepts(shifted)
-    }
-
-    fun objective(model: LpModel, primalBits: LongArray?, enforcedRows: BooleanArray? = null): BigFraction? {
-        if (primalBits == null || primalBits.size < model.n) return null
-        val data = exactData(model, enforcedRows) ?: return null
-        val shifted = List(model.n) { column ->
-            val value = BigFraction.ofDouble(Double.fromBits(primalBits[column])) ?: return null
-            value - data.shifts[column]
-        }
-        return data.objective(shifted) + data.objectiveConstant
-    }
-
-    fun acceptsExact(model: LpModel, witness: List<BigFraction>, enforcedRows: BooleanArray? = null): Boolean? {
+    fun acceptsExact(model: LpModel, witness: List<BigFraction>): Boolean? {
         if (witness.size != model.n) return false
-        val data = exactData(model, enforcedRows) ?: return null
+        val data = exactData(model, enforcedRows = null) ?: return null
         return data.accepts(
             witness.mapIndexed { column, value -> value - data.shifts[column] },
         )
     }
 
-    fun exactObjective(model: LpModel, witness: List<BigFraction>, enforcedRows: BooleanArray? = null): BigFraction? {
+    fun exactObjective(model: LpModel, witness: List<BigFraction>): BigFraction? {
         if (witness.size != model.n) return null
-        val data = exactData(model, enforcedRows) ?: return null
+        val data = exactData(model, enforcedRows = null) ?: return null
         return data.objective(
             witness.mapIndexed { column, value -> value - data.shifts[column] },
         ) + data.objectiveConstant
