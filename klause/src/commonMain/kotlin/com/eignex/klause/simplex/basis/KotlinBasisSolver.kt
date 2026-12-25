@@ -157,9 +157,7 @@ internal class KotlinBasisSolver private constructor(
             dense = result as LuBuildResult.Rejected
         }
         val sparse = builder.build(basicIndex, IntArray(n) { -1 }, policy, proposedOrder)
-        val report = sparse.report.copy(
-            denseRejection = dense?.reason, denseRejectedWork = dense?.work, selectionUnits = selectionUnits,
-        )
+        val report = sparse.report.copy(denseRejectedWork = dense?.work, selectionUnits = selectionUnits)
         return when (sparse) {
             is LuBuildResult.Built -> LuBuildResult.Built(sparse.factors, sparse.work, report)
             is LuBuildResult.Rejected -> LuBuildResult.Rejected(sparse.reason, sparse.work, report)

@@ -59,7 +59,6 @@ internal data class ExactContinuationMetrics(
     val elapsedNs: Long = 0,
     val phase: ContinuationPhase = ContinuationPhase.INPUT,
     val decline: ContinuationDecline? = null,
-    val retainedPivots: Int = 0,
     val importPosition: Int = 0,
     val resumed: Boolean = false,
     val invalidated: Boolean = false,
@@ -205,7 +204,6 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     val usedWork get() = work
     val usedAllocation get() = allocation
     val usedTimeNs get() = elapsed
-    val usedImportPivots get() = imports
     val normalizedScalarPeak get() = maxOf(scalarHistory, lane?.normalizedScalarPeak ?: 0)
     val canRebind get() = lane?.ready == true
 
@@ -274,7 +272,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         val metrics = ExactContinuationMetrics(
             eligible, builds, imports - oldImports, pivots - oldPivots, repairs, 0,
             budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
-            lane?.pivots ?: 0, lane?.position ?: 0, attempts++ > 0,
+            lane?.position ?: 0, attempts++ > 0,
             workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),
         )
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
@@ -393,8 +391,6 @@ private class RationalContinuationLane(
     private var lower: List<BigFraction?>
     private var upper: List<BigFraction?>
     var position = 0
-        private set
-    var pivots = 0
         private set
     private var ordered = false
     val ready get() = position == input.m && ordered
@@ -536,7 +532,6 @@ private class RationalContinuationLane(
             if (enter == null) return conflict(row, direction, budget)
             beforePivot()
             pivot(row, enter, if (direction > 0) ContinuationStatus.LOWER else ContinuationStatus.UPPER, budget)
-            pivots++
             pivoted()
         }
     }

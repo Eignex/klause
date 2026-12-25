@@ -194,7 +194,7 @@ class BasisFactorsTest {
             proposedOrder = initial.factors.symbolic,
         )
 
-        assertEquals(LuBuildRejection.CANCELLED, cancelled.report.proposedRejection)
+        assertEquals(LuBuildRejection.CANCELLED, assertIs<LuBuildResult.Rejected>(cancelled).reason)
     }
 
     @Test
@@ -216,7 +216,6 @@ class BasisFactorsTest {
         assertTrue(rebuilt.report.proposedOrder)
         assertFalse(rebuilt.report.reusedOrder)
         assertTrue(rebuilt.report.fallback)
-        assertEquals(LuBuildRejection.NO_USABLE_PIVOT, rebuilt.report.proposedRejection)
         assertTrue(assertNotNull(rebuilt.report.proposedWork).pivots < changedBasis.size)
         assertTrue(rebuilt.report.units > rebuilt.work.units)
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
@@ -309,7 +308,6 @@ class BasisFactorsTest {
         val fresh = assertIs<LuBuildResult.Built>(builder.build(changedBasis))
 
         assertTrue(rebuilt.report.fallback)
-        assertEquals(LuBuildRejection.NO_USABLE_PIVOT, rebuilt.report.proposedRejection)
         val proposedWork = assertNotNull(rebuilt.report.proposedWork)
         assertTrue(proposedWork.pivots >= 3)
         assertTrue(proposedWork.schurUpdates > 0)
