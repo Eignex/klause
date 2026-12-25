@@ -193,7 +193,7 @@ class SolveStatsTest {
         for (presolveLp in prepared) {
             val sink = SolveStatsSink("backtrack")
             repeat(2) { sink.lp.observeSolve() }
-            sink.lp.observeDirectionalBranch("PASSIVE_VARIABLE_COMMITTED")
+            sink.lp.observeDirectionalBranch("UP")
             sink.lp.observeTemplateUse(rows = 2, bounds = 3, exactBounds = 1)
             sink.presolve = presolveLp?.let { PresolveStats(lpStats = it) }
             val expected = sink.lp.snapshot().mergedWith(presolveLp ?: LpStats())

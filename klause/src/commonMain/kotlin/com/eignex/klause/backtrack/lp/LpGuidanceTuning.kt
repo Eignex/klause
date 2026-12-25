@@ -11,14 +11,9 @@ internal const val LP_BRANCH_SCAN_CAP: Int = 8192
 internal const val LB_TREE_BUDGET: Long = 256L
 internal const val ROOT_CRASH_WORK_LIMIT: Long = 100_000L
 
-// Directional history: observations beyond depth or candidate/column caps are ignored, keeping baseline ordering.
+// Directional history: observations beyond the depth or candidate cap are ignored, keeping baseline ordering.
 internal const val DIRECTIONAL_HISTORY_MAX_DEPTH: Int = 128
 internal const val DIRECTIONAL_HISTORY_MAX_CANDIDATES: Int = 8192
-
-// Passive directional collection caps per LpHints instance; once exhausted, passive sampling stops for the solve
-// and baseline ordering runs.
-internal const val PASSIVE_COLLECTION_MAX_CHECKS: Int = 128
-internal const val PASSIVE_COLLECTION_MAX_SELECTIONS: Int = 32
 
 // Checked directional history: the divisor of the engine's solve work its probes may spend, the work charged per
 // target and per bound compared, and the least allowance a probe starts with and the most it gets. Exceeding skips

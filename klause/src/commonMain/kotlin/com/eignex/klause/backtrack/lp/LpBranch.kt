@@ -5,16 +5,13 @@ import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 
-// The unassigned variable with the highest reduced-cost × fractionality score. Advisory only: on null the
-// descent uses the configured selector, and any chosen variable is a sound branch. It lives in the search
-// layer because it reads VarRef and the search-owned LpHints; the engine only records LP solutions.
+// The unassigned variable with the most fractional LP value. Advisory only: on null the descent uses the configured
+// selector, and any chosen variable is a sound branch. It lives in the search layer because it reads VarRef and the
+// search-owned LpHints; the engine only records LP solutions.
 internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
     hints ?: return null
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
-    if (hints.hasComponentValues) {
-        hints.selected(null)
-        return null
-    }
+    if (hints.hasComponentValues) return null
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
     var bestScore = LP_BRANCH_MIN_SCORE
@@ -34,13 +31,5 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
             best = VarRef.IntVar(i)
         }
     }
-    if (!hints.hasDirectionalCandidates) return best.also { hints.selected(null) }
-    return hints.pickVariable(best, LP_BRANCH_MIN_SCORE,
-        available = { variable ->
-            when (variable) {
-                is VarRef.Bool -> session.boolValue(variable.varId) == null
-                is VarRef.IntVar -> !session.intDomain(variable.varId).isFixed
-            }
-        },
-        cancelled = { params.cancellation() })
+    return best
 }

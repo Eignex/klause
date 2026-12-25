@@ -11,8 +11,9 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
-    private val integralityTolerance: Double = lpIntegralityTolerance(),
 ) {
+    private val integralityTolerance = lpIntegralityTolerance()
+
     private class Direction {
         var count = 0
         var latest = 0.0
@@ -65,8 +66,6 @@ internal class LpDirectionalHistory(
     private var pointScope: Any? = null
     private var reliableStamp = -1L
     private var valueStamp = -1L
-    private var collectionStamp = -1L
-    private var observed = false
 
     fun beginNode(level: Int) {
         stamp++
@@ -84,10 +83,6 @@ internal class LpDirectionalHistory(
 
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
 
-    val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && stamp - collectionStamp <= maxAge
-
-    val hasObservations: Boolean get() = observed
-
     fun clear(report: Boolean = true) {
         generation++
         val retainedCandidates = candidateCount
@@ -101,8 +96,6 @@ internal class LpDirectionalHistory(
         pointScope = null
         reliableStamp = -1L
         valueStamp = -1L
-        collectionStamp = -1L
-        observed = false
         if (report) observe("RESET")
     }
 
@@ -182,14 +175,6 @@ internal class LpDirectionalHistory(
         direction.latest = normalized
         direction.count = minOf(direction.count + 1, RELIABILITY)
         direction.stamp = stamp
-        observed = true
-        if (history.down.count > 0 && history.up.count > 0 && history.down.count != history.up.count) {
-            val majority = if (history.down.count > history.up.count) history.down else history.up
-            val minority = if (majority === history.down) history.up else history.down
-            if (majority.stable && majority.gain > 0.0) {
-                collectionStamp = maxOf(collectionStamp, minOf(majority.previousStamp, minority.stamp))
-            }
-        }
         if (history.down.count >= RELIABILITY && history.up.count >= RELIABILITY) {
             if (history.down.stable && history.up.stable) {
                 val pairStamp = minOf(history.down.previousStamp, history.up.previousStamp)
@@ -322,16 +307,13 @@ internal class LpDirectionalHistory(
         return score.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
     }
 
-    fun preferGainDirection(variable: VarRef, value: Double, cutoff: Double = Double.POSITIVE_INFINITY): Boolean? {
+    fun preferGainDirection(variable: VarRef, value: Double): Boolean? {
         val history = reliable(variable, value) ?: return null
         val fraction = value - floor(value)
         val down = history.down.gain * fraction
         val up = history.up.gain * (1.0 - fraction)
         if (!down.isFinite() || !up.isFinite() || abs(down - up) <= 1e-9 * maxOf(1.0, down, up)) return null
-        val gap = cutoff - objective
-        if (gap.isNaN() || gap <= 0.0) return null
-        val preferHighGain = maxOf(down, up) >= gap
-        return if (preferHighGain) up > down else up < down
+        return up < down
     }
 
     private fun reliable(variable: VarRef, value: Double): Gains? {
@@ -343,25 +325,6 @@ internal class LpDirectionalHistory(
         val fraction = value - floor(value)
         if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return null
         return history
-    }
-
-    fun preferUnderObservedDirection(variable: VarRef, value: Double): Boolean? {
-        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
-        val history = gains[variable] ?: return null
-        expire(history.down)
-        expire(history.up)
-        val fraction = value - floor(value)
-        if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return null
-        if (history.down.count == 0 || history.up.count == 0) return null
-        if (history.down.count >= RELIABILITY && history.up.count >= RELIABILITY) return null
-        if (history.down.count == history.up.count) return null
-        val sampledDirection = if (history.up.count < history.down.count) history.down else history.up
-        if (!sampledDirection.stable) return null
-        if (sampledDirection.gain <= 0.0) {
-            observe("PASSIVE_COLLECTION_ZERO_GAIN")
-            return null
-        }
-        return history.up.count < history.down.count
     }
 
     private fun expire(direction: Direction) {

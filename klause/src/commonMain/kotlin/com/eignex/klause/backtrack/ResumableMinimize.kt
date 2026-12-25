@@ -332,11 +332,11 @@ internal class ResumableMinimize(
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
         if (params.lpPlan.branching) {
-            LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
-                sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
+            LpHints(problem.numIntVars, problem.numBoolVars,
+                observe = sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 committed = sink.lp::observeCheckedVariableCommit,
-                numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                numericalCheckedHistory = solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
                 feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance)
         } else
@@ -1724,7 +1724,7 @@ internal class ResumableMinimize(
         }
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
-            lpHints?.commit(decision, depth, params.cancellation)
+            lpHints?.commit(decision, depth)
         }
 
         override fun onRestart() {
@@ -1736,10 +1736,7 @@ internal class ResumableMinimize(
 
         override fun pick(session: PropagationSession): VarRef? {
             if (incumbents.current() == null) {
-                lpEngine.pickRootComponent(session, params.cancellation)?.let {
-                    lpHints?.selected(null)
-                    return it
-                }
+                lpEngine.pickRootComponent(session, params.cancellation)?.let { return it }
             }
             return lpEngine.lpBranchPick(session, lpHints)
         }
@@ -1752,10 +1749,8 @@ internal class ResumableMinimize(
             return lpHints?.order(variable, rooted) ?: rooted
         }
 
-        override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            return lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
-        }
+        override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> =
+            lpHints?.orderCheckedHistory(lpEngine, variable, alternatives) ?: alternatives
     }
 
     private inner class LpNodePolicy : SearchNodePolicy {
@@ -1813,7 +1808,7 @@ internal class ResumableMinimize(
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
-            lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            lpHints?.finishNode()
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap
