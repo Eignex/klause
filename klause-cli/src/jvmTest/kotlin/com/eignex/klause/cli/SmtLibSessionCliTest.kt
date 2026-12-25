@@ -447,12 +447,20 @@ class SmtLibSessionCliTest {
     fun `parallel stdin remains interactive without blocking for eof`() {
         val result = runInteractiveSmtTranscript(
             listOf(
-                InteractiveStep("(declare-const x Int)\n(assert (> x 10))\n(check-sat)\n") {
-                    assertEquals(listOf("sat"), it)
-                },
-                InteractiveStep("(push 1)\n(assert (< x 5))\n(check-sat)\n") {
-                    assertEquals(listOf("unsat"), it)
-                },
+                InteractiveStep(
+                    """
+                    (declare-const x Int)
+                    (assert (> x 10))
+                    (check-sat)
+                    """.trimIndent() + "\n",
+                ) { assertEquals(listOf("sat"), it) },
+                InteractiveStep(
+                    """
+                    (push 1)
+                    (assert (< x 5))
+                    (check-sat)
+                    """.trimIndent() + "\n",
+                ) { assertEquals(listOf("unsat"), it) },
                 InteractiveStep("(pop 1)\n(check-sat)\n") {
                     assertEquals(listOf("sat"), it)
                 },
@@ -470,7 +478,13 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `parallel prescan preserves syntax errors and stops at exit`() {
-        val malformed = sourceFile(".smt2", "(echo \"before\")\n)\n")
+        val malformed = sourceFile(
+            ".smt2",
+            """
+            (echo "before")
+            )
+            """.trimIndent() + "\n",
+        )
         val malformedLines = acceptedCli("-p", "2", malformed.absolutePath).trim().lines()
 
         assertEquals(2, malformedLines.size)

@@ -381,7 +381,7 @@ internal fun prescanForParallelSession(
             }
         }
     }
-    return result
+    return checkNotNull(result)
 }
 
 private class SmtPrescanState {
