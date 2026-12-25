@@ -36,11 +36,20 @@ class RootMultiplierAdapterTest {
         assertEquals(setOf("90000"), cases.map { it.parameters["timeout-ms"] }.toSet())
     }
 
+    @Test
+    fun `planned cases carry the requested comparison series`() {
+        val settings = mapOf("param.multiplier-producer" to "census", "comparison-series" to "multipliers-v2")
+
+        val case = RootMultiplierAdapter.plan(request(settings)).single()
+
+        assertEquals("multipliers-v2", case.parameters["comparison-series"])
+    }
+
     @ParameterizedTest
     @CsvSource(
         "param.arms,2", "param.multiplier-node,8", "tune.bnb.default-pseudocost,2.0", "lp,off", "presolve,off",
         "exact,true", "engines,cp", "verbose,true", "debug,false", "complete-assignment,true", "jvm-tier,4",
-        "harness-jfr,true", "source-staging,temporary", "comparison-series,other", "compiler-seed,1",
+        "harness-jfr,true", "source-staging,temporary", "compiler-seed,1",
     )
     fun `planning refuses a setting the suite ignores`(key: String, value: String) {
         val settings = mapOf("param.multiplier-producer" to "census", key to value)
