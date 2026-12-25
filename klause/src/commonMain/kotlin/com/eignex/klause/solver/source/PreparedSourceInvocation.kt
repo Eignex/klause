@@ -123,9 +123,6 @@ class PreparedSourceInvocation internal constructor(
     /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
     val exactObjectiveValue: ((Sample) -> BigFraction)? get() = selection.exactObjectiveValue
 
-    /** Diagnostic detail captured when source preparation declined, if any. */
-    val declineDetail: String? get() = (route as? SourceProblemRoute.Declined)?.detail
-
     internal val canonicalPolynomial: Boolean
         get() = (route as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
 

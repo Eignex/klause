@@ -119,7 +119,6 @@ class SearchAtomRegistryTest {
         assertIs<ComponentResult.Indeterminate>(next.push(SearchDecision.Theory(old.positive)))
         assertIs<ComponentResult.Consistent>(next.push(SearchDecision.Theory(fresh.negative)))
         assertEquals(false, next.boolValue(0))
-        assertFailsWith<IllegalArgumentException> { previous.resetRootFacts() }
     }
 
     @Test
@@ -271,7 +270,7 @@ class SearchAtomRegistryTest {
     }
 
     @Test
-    fun `foreign owners and rebuilt roots should not reuse registered meaning`() {
+    fun `foreign owners should not reuse registered meaning`() {
         val registry = SearchAtomRegistry(1)
         val session = SearchSession(emptyList(), atoms = registry)
         val foreignSession = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
@@ -282,7 +281,6 @@ class SearchAtomRegistryTest {
         assertIs<ComponentResult.Indeterminate>(session.publish(SearchDecision.Theory(foreign.positive)))
         assertNull(session.atomLiteral(SearchDecision.Theory(foreign.positive)))
         assertFailsWith<IllegalStateException> { SearchSession(emptyList(), atoms = registry) }
-        assertFailsWith<IllegalArgumentException> { session.resetRootFacts() }
         assertEquals(true, session.boolValue(0))
         assertEquals(0, session.decisionLevel)
     }

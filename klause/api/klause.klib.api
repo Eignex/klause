@@ -11175,7 +11175,6 @@ final class com.eignex.klause.localsearch/ObjectiveShaping { // com.eignex.klaus
     final var shapingLambda // com.eignex.klause.localsearch/ObjectiveShaping.shapingLambda|{}shapingLambda[0]
         final fun <get-shapingLambda>(): kotlin/Double // com.eignex.klause.localsearch/ObjectiveShaping.shapingLambda.<get-shapingLambda>|<get-shapingLambda>(){}[0]
 
-    final fun objectiveHotSpotIntVar(kotlin.random/Random): kotlin/Int // com.eignex.klause.localsearch/ObjectiveShaping.objectiveHotSpotIntVar|objectiveHotSpotIntVar(kotlin.random.Random){}[0]
 }
 
 final class com.eignex.klause.localsearch/ScoringProjection { // com.eignex.klause.localsearch/ScoringProjection|null[0]
@@ -15577,8 +15576,6 @@ final class com.eignex.klause.solver.plan/CpProblemProjection { // com.eignex.kl
 }
 
 final class com.eignex.klause.solver.plan/ExecutionCapabilities { // com.eignex.klause.solver.plan/ExecutionCapabilities|null[0]
-    final val supportedOperations // com.eignex.klause.solver.plan/ExecutionCapabilities.supportedOperations|{}supportedOperations[0]
-        final fun <get-supportedOperations>(): kotlin.collections/Set<com.eignex.klause.solver.plan/ExecutionOperation> // com.eignex.klause.solver.plan/ExecutionCapabilities.supportedOperations.<get-supportedOperations>|<get-supportedOperations>(){}[0]
 
     final fun admission(com.eignex.klause.solver.plan/ExecutionStrategy, com.eignex.klause.solver.plan/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/ExecutionCapabilities.admission|admission(com.eignex.klause.solver.plan.ExecutionStrategy;com.eignex.klause.solver.plan.ExecutionOperation){}[0]
 }
@@ -16159,7 +16156,6 @@ final class com.eignex.klause.solver.search/SearchSession : com.eignex.klause.so
     final fun registerAtom(com.eignex.klause.solver.search/SearchTheoryDecision, com.eignex.klause.solver.search/SearchTheoryDecision): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.solver.search/SearchSession.registerAtom|registerAtom(com.eignex.klause.solver.search.SearchTheoryDecision;com.eignex.klause.solver.search.SearchTheoryDecision){}[0]
     final fun requestCancellationPoll() // com.eignex.klause.solver.search/SearchSession.requestCancellationPoll|requestCancellationPoll(){}[0]
     final fun requestPropagation() // com.eignex.klause.solver.search/SearchSession.requestPropagation|requestPropagation(){}[0]
-    final fun resetRootFacts() // com.eignex.klause.solver.search/SearchSession.resetRootFacts|resetRootFacts(){}[0]
     final fun restart(): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchSession.restart|restart(){}[0]
     final fun solve(kotlin/Int, com.eignex.klause.solver.search/SearchSolveParams = ..., com.eignex.klause.solver.search/SearchCandidateHints = ..., com.eignex.klause.solver.search/BooleanBranching = ..., com.eignex.klause.solver.search/SearchRunObserver = ...): com.eignex.klause.solver.search/SearchResult // com.eignex.klause.solver.search/SearchSession.solve|solve(kotlin.Int;com.eignex.klause.solver.search.SearchSolveParams;com.eignex.klause.solver.search.SearchCandidateHints;com.eignex.klause.solver.search.BooleanBranching;com.eignex.klause.solver.search.SearchRunObserver){}[0]
     final fun solveBoolean(kotlin/Int): com.eignex.klause.solver.search/BooleanSearchResult // com.eignex.klause.solver.search/SearchSession.solveBoolean|solveBoolean(kotlin.Int){}[0]
@@ -16282,8 +16278,6 @@ final class com.eignex.klause.solver.source/PreparedSourceInvocation { // com.ei
         final fun <get-admission>(): com.eignex.klause.solver.plan/StrategyAdmission? // com.eignex.klause.solver.source/PreparedSourceInvocation.admission.<get-admission>|<get-admission>(){}[0]
     final val arithmetic // com.eignex.klause.solver.source/PreparedSourceInvocation.arithmetic|{}arithmetic[0]
         final fun <get-arithmetic>(): com.eignex.klause.solver.source/SourceArithmetic // com.eignex.klause.solver.source/PreparedSourceInvocation.arithmetic.<get-arithmetic>|<get-arithmetic>(){}[0]
-    final val declineDetail // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail|{}declineDetail[0]
-        final fun <get-declineDetail>(): kotlin/String? // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail.<get-declineDetail>|<get-declineDetail>(){}[0]
     final val declineReason // com.eignex.klause.solver.source/PreparedSourceInvocation.declineReason|{}declineReason[0]
         final fun <get-declineReason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.source/PreparedSourceInvocation.declineReason.<get-declineReason>|<get-declineReason>(){}[0]
     final val deferredMetadata // com.eignex.klause.solver.source/PreparedSourceInvocation.deferredMetadata|{}deferredMetadata[0]
@@ -17877,7 +17871,7 @@ final class com.eignex.klause.stats/SharingStats { // com.eignex.klause.stats/Sh
 }
 
 final class com.eignex.klause.stats/SmtStats { // com.eignex.klause.stats/SmtStats|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/LpContinuationStats = ..., com.eignex.klause.stats/SourceLpWorkStats = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ...) // com.eignex.klause.stats/SmtStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.LpContinuationStats;com.eignex.klause.stats.SourceLpWorkStats;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Int?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.Long>?;kotlin.collections.Map<kotlin.String,kotlin.Long>?){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/LpContinuationStats = ..., com.eignex.klause.stats/SourceLpWorkStats = ..., kotlin/Long = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ...) // com.eignex.klause.stats/SmtStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.LpContinuationStats;com.eignex.klause.stats.SourceLpWorkStats;kotlin.Long;kotlin.Int?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.Long>?;kotlin.collections.Map<kotlin.String,kotlin.Long>?){}[0]
 
     final val completeSearchBooleanVariables // com.eignex.klause.stats/SmtStats.completeSearchBooleanVariables|{}completeSearchBooleanVariables[0]
         final fun <get-completeSearchBooleanVariables>(): kotlin/Int? // com.eignex.klause.stats/SmtStats.completeSearchBooleanVariables.<get-completeSearchBooleanVariables>|<get-completeSearchBooleanVariables>(){}[0]
@@ -17897,16 +17891,10 @@ final class com.eignex.klause.stats/SmtStats { // com.eignex.klause.stats/SmtSta
         final fun <get-conflicts>(): kotlin/Long // com.eignex.klause.stats/SmtStats.conflicts.<get-conflicts>|<get-conflicts>(){}[0]
     final val continuation // com.eignex.klause.stats/SmtStats.continuation|{}continuation[0]
         final fun <get-continuation>(): com.eignex.klause.stats/LpContinuationStats // com.eignex.klause.stats/SmtStats.continuation.<get-continuation>|<get-continuation>(){}[0]
-    final val defaultGraphHintReleases // com.eignex.klause.stats/SmtStats.defaultGraphHintReleases|{}defaultGraphHintReleases[0]
-        final fun <get-defaultGraphHintReleases>(): kotlin/Long // com.eignex.klause.stats/SmtStats.defaultGraphHintReleases.<get-defaultGraphHintReleases>|<get-defaultGraphHintReleases>(){}[0]
     final val explainedConflicts // com.eignex.klause.stats/SmtStats.explainedConflicts|{}explainedConflicts[0]
         final fun <get-explainedConflicts>(): kotlin/Long // com.eignex.klause.stats/SmtStats.explainedConflicts.<get-explainedConflicts>|<get-explainedConflicts>(){}[0]
-    final val graphPointHintCaptures // com.eignex.klause.stats/SmtStats.graphPointHintCaptures|{}graphPointHintCaptures[0]
-        final fun <get-graphPointHintCaptures>(): kotlin/Long // com.eignex.klause.stats/SmtStats.graphPointHintCaptures.<get-graphPointHintCaptures>|<get-graphPointHintCaptures>(){}[0]
     final val lpPointHintCaptures // com.eignex.klause.stats/SmtStats.lpPointHintCaptures|{}lpPointHintCaptures[0]
         final fun <get-lpPointHintCaptures>(): kotlin/Long // com.eignex.klause.stats/SmtStats.lpPointHintCaptures.<get-lpPointHintCaptures>|<get-lpPointHintCaptures>(){}[0]
-    final val realGraphOpenings // com.eignex.klause.stats/SmtStats.realGraphOpenings|{}realGraphOpenings[0]
-        final fun <get-realGraphOpenings>(): kotlin/Long // com.eignex.klause.stats/SmtStats.realGraphOpenings.<get-realGraphOpenings>|<get-realGraphOpenings>(){}[0]
     final val reductionAccepted // com.eignex.klause.stats/SmtStats.reductionAccepted|{}reductionAccepted[0]
         final fun <get-reductionAccepted>(): kotlin/Long // com.eignex.klause.stats/SmtStats.reductionAccepted.<get-reductionAccepted>|<get-reductionAccepted>(){}[0]
     final val reductionCacheHits // com.eignex.klause.stats/SmtStats.reductionCacheHits|{}reductionCacheHits[0]
@@ -17944,16 +17932,13 @@ final class com.eignex.klause.stats/SmtStats { // com.eignex.klause.stats/SmtSta
     final fun component16(): com.eignex.klause.stats/LpContinuationStats // com.eignex.klause.stats/SmtStats.component16|component16(){}[0]
     final fun component17(): com.eignex.klause.stats/SourceLpWorkStats // com.eignex.klause.stats/SmtStats.component17|component17(){}[0]
     final fun component18(): kotlin/Long // com.eignex.klause.stats/SmtStats.component18|component18(){}[0]
-    final fun component19(): kotlin/Long // com.eignex.klause.stats/SmtStats.component19|component19(){}[0]
+    final fun component19(): kotlin/Int? // com.eignex.klause.stats/SmtStats.component19|component19(){}[0]
     final fun component2(): kotlin/Long // com.eignex.klause.stats/SmtStats.component2|component2(){}[0]
-    final fun component20(): kotlin/Long // com.eignex.klause.stats/SmtStats.component20|component20(){}[0]
-    final fun component21(): kotlin/Long // com.eignex.klause.stats/SmtStats.component21|component21(){}[0]
-    final fun component22(): kotlin/Int? // com.eignex.klause.stats/SmtStats.component22|component22(){}[0]
-    final fun component23(): kotlin/Int? // com.eignex.klause.stats/SmtStats.component23|component23(){}[0]
-    final fun component24(): kotlin/Long? // com.eignex.klause.stats/SmtStats.component24|component24(){}[0]
-    final fun component25(): kotlin/Long? // com.eignex.klause.stats/SmtStats.component25|component25(){}[0]
-    final fun component26(): kotlin.collections/Map<kotlin/String, kotlin/Long>? // com.eignex.klause.stats/SmtStats.component26|component26(){}[0]
-    final fun component27(): kotlin.collections/Map<kotlin/String, kotlin/Long>? // com.eignex.klause.stats/SmtStats.component27|component27(){}[0]
+    final fun component20(): kotlin/Int? // com.eignex.klause.stats/SmtStats.component20|component20(){}[0]
+    final fun component21(): kotlin/Long? // com.eignex.klause.stats/SmtStats.component21|component21(){}[0]
+    final fun component22(): kotlin/Long? // com.eignex.klause.stats/SmtStats.component22|component22(){}[0]
+    final fun component23(): kotlin.collections/Map<kotlin/String, kotlin/Long>? // com.eignex.klause.stats/SmtStats.component23|component23(){}[0]
+    final fun component24(): kotlin.collections/Map<kotlin/String, kotlin/Long>? // com.eignex.klause.stats/SmtStats.component24|component24(){}[0]
     final fun component3(): kotlin/Long // com.eignex.klause.stats/SmtStats.component3|component3(){}[0]
     final fun component4(): kotlin/Long // com.eignex.klause.stats/SmtStats.component4|component4(){}[0]
     final fun component5(): kotlin/Long // com.eignex.klause.stats/SmtStats.component5|component5(){}[0]
@@ -17961,7 +17946,7 @@ final class com.eignex.klause.stats/SmtStats { // com.eignex.klause.stats/SmtSta
     final fun component7(): kotlin/Long // com.eignex.klause.stats/SmtStats.component7|component7(){}[0]
     final fun component8(): kotlin/Long // com.eignex.klause.stats/SmtStats.component8|component8(){}[0]
     final fun component9(): kotlin/Long // com.eignex.klause.stats/SmtStats.component9|component9(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/LpContinuationStats = ..., com.eignex.klause.stats/SourceLpWorkStats = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ...): com.eignex.klause.stats/SmtStats // com.eignex.klause.stats/SmtStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.LpContinuationStats;com.eignex.klause.stats.SourceLpWorkStats;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Int?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.Long>?;kotlin.collections.Map<kotlin.String,kotlin.Long>?){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/LpContinuationStats = ..., com.eignex.klause.stats/SourceLpWorkStats = ..., kotlin/Long = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long>? = ...): com.eignex.klause.stats/SmtStats // com.eignex.klause.stats/SmtStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.LpContinuationStats;com.eignex.klause.stats.SourceLpWorkStats;kotlin.Long;kotlin.Int?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.collections.Map<kotlin.String,kotlin.Long>?;kotlin.collections.Map<kotlin.String,kotlin.Long>?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/SmtStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.stats/SmtStats.hashCode|hashCode(){}[0]
     final fun mergedWith(com.eignex.klause.stats/SmtStats): com.eignex.klause.stats/SmtStats // com.eignex.klause.stats/SmtStats.mergedWith|mergedWith(com.eignex.klause.stats.SmtStats){}[0]

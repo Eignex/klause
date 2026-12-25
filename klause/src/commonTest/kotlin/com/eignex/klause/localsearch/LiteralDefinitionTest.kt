@@ -22,13 +22,8 @@ class LiteralDefinitionTest {
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val shaping = ObjectiveShaping()
         shaping.objective = assertNotNull(sweep.functionalObjective(intArrayOf(4), longArrayOf(1), 0, true))
-        val rng = Random(3)
-        val control = Random(3)
-        val sourceInputs = intArrayOf(0, 1, 3)
 
-        repeat(16) {
-            assertEquals(sourceInputs[control.nextInt(sourceInputs.size)], shaping.objectiveHotSpotIntVar(rng))
-        }
+        assertEquals(listOf(0, 1, 3), shaping.objectiveIntVars.toList())
     }
 
     @Test

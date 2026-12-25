@@ -4,7 +4,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import kotlin.random.Random
 
 /**
  * Optimize-phase objective view of a solve: the injected [objective], the shaping [shapingLambda], and the int
@@ -57,11 +56,5 @@ class ObjectiveShaping {
         is ScoredObjectiveGuide -> obj.intVars
 
         else -> emptyIntArray()
-    }
-
-    /** A uniform member of [objectiveIntVars], consuming one RNG int, or `-1` when it is empty. */
-    fun objectiveHotSpotIntVar(rng: Random): Int {
-        val vs = objectiveIntVars
-        return if (vs.isEmpty()) -1 else vs[rng.nextInt(vs.size)]
     }
 }
