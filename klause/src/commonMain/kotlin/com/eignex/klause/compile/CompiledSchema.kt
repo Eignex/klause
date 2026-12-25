@@ -39,8 +39,6 @@ class CompiledSchema internal constructor(
     intVarIdByName: Map<String, Int>,
     nominalIndicators: Map<String, Map<String, Int>>,
     floatDecoders: Map<String, FloatSpec>,
-    /** Default branching params from the schema's `search { … }` annotation, or `null` when it declares none. */
-    val defaultBacktrackParams: BacktrackParams? = null,
     internal val setLayouts: Map<String, SetLayout> = emptyMap(),
     // Universe-index order per nominal-set var.
     setNominalLabels: Map<String, List<String>> = emptyMap(),
@@ -97,8 +95,8 @@ class CompiledSchema internal constructor(
     /** Original real location. */
     fun sourceRealId(handle: FloatHandle): SourceRealId? = sourceBinding.realNames[handle.name]?.let(::SourceRealId)
 
-    /** The schema's declared [defaultBacktrackParams] if any, else [BacktrackPresets.conflictDriven]. */
-    fun backtrackParams(): BacktrackParams = defaultBacktrackParams ?: BacktrackPresets.conflictDriven()
+    /** General-purpose branching params, [BacktrackPresets.conflictDriven]. */
+    fun backtrackParams(): BacktrackParams = BacktrackPresets.conflictDriven()
 
     /**
      * Resolve a helper's exact original-coordinate objective for source execution or evidence capture.
