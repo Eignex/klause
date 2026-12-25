@@ -18,6 +18,7 @@ import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
@@ -68,7 +69,9 @@ import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.exp
@@ -176,7 +179,10 @@ private class NumericalPolynomialExecution(
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
         val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
         val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
-        val baked = if (!prepared.changed && !relaxesDiscreteRows) {
+        val needsReducedBake = prepared.changed || (relaxesDiscreteRows && model.finite.factors.any {
+            it is Linear && linearAdmitsIntegerSlack(it, absoluteFeasibility, relativeFeasibility)
+        })
+        val baked = if (!needsReducedBake) {
             originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
         } else {
             val providers = invocation.preparedPlan?.factorProjections?.providers ?: FactorProjectionProviders.Default
@@ -185,9 +191,11 @@ private class NumericalPolynomialExecution(
             val sourceIds = prepared.sourceFactorIds
             val finiteIndices = reducedSource.factors.indices.filter { idx ->
                 if (!reducedProjections.hasFinitePeer(idx)) return@filter false
-                if (!relaxesDiscreteRows || reducedSource.factors[idx] !is Linear) return@filter true
+                val factor = reducedSource.factors[idx]
+                if (!relaxesDiscreteRows || factor !is Linear) return@filter true
                 val origIdx = if (sourceIds != null) sourceIds[idx] else if (!prepared.changed) idx else -1
-                view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0
+                if (view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0) return@filter true
+                !linearAdmitsIntegerSlack(factor, absoluteFeasibility, relativeFeasibility)
             }
             val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
             reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
@@ -631,6 +639,18 @@ private class NumericalPolynomialExecution(
             nonrationalGapBound = nonrationalBound,
         )))
     }
+}
+
+private fun linearAdmitsIntegerSlack(factor: Linear, absTol: Double, relTol: Double): Boolean {
+    if (absTol >= 0.5 || relTol > 0.0) return true
+    val storage = factor.storage as? LinearStorage.Int64 ?: return true
+    if (storage.lowerDivisor != BIG_ONE || storage.upperDivisor != BIG_ONE) return true
+    var maxAbs = NO_SCALING_MAX_MAGNITUDE
+    for (k in 0 until storage.coefficients.size) {
+        val a = abs(storage.coefficients.at(k).toDouble())
+        if (a > maxAbs) maxAbs = a
+    }
+    return absTol * (2.0 * maxAbs) >= 0.5
 }
 
 private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean {
