@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 
@@ -16,14 +17,10 @@ internal class PropagationIndexes(
 ) {
     companion object {
         fun preparation(problem: Problem, propagators: Array<Propagator>): Sequence<PropagationIndexes?> = sequence {
-            val boolCounts = IntArray(problem.numBoolVars)
-            yield(null)
-            val intCounts = IntArray(problem.numIntVars)
-            yield(null)
-            val nonBoolCounts = IntArray(problem.numBoolVars)
-            yield(null)
-            val nonIntCounts = IntArray(problem.numIntVars)
-            yield(null)
+            val boolCounts = paused(IntArray(problem.numBoolVars))
+            val intCounts = paused(IntArray(problem.numIntVars))
+            val nonBoolCounts = paused(IntArray(problem.numBoolVars))
+            val nonIntCounts = paused(IntArray(problem.numIntVars))
             var watched: Array<IntHashSet?>? = null
             var clausal = problem.numIntVars == 0 && problem.numRealVars == 0 &&
                 problem.numBoolVars > 0 && problem.factors.isNotEmpty()
@@ -63,14 +60,10 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
-            val bools = arrayOfNulls<IntArray>(boolCounts.size)
-            yield(null)
-            val ints = arrayOfNulls<IntArray>(intCounts.size)
-            yield(null)
-            val nonBools = arrayOfNulls<IntArray>(boolCounts.size)
-            yield(null)
-            val nonInts = arrayOfNulls<IntArray>(intCounts.size)
-            yield(null)
+            val bools = paused(arrayOfNulls<IntArray>(boolCounts.size))
+            val ints = paused(arrayOfNulls<IntArray>(intCounts.size))
+            val nonBools = paused(arrayOfNulls<IntArray>(boolCounts.size))
+            val nonInts = paused(arrayOfNulls<IntArray>(intCounts.size))
             // A wakeup row is an ordered subset of the full row. Equal counts allow one shared backing array.
             for (v in bools.indices) {
                 val count = boolCounts[v]

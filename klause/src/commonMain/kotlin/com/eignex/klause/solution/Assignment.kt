@@ -6,6 +6,7 @@ import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.storage.copyWordsFrom
@@ -42,10 +43,8 @@ class Assignment private constructor(
 
     internal companion object {
         fun preparation(numBoolVars: Int, numIntVars: Int, numRealVars: Int): Sequence<Assignment?> = sequence {
-            val bits = Bits(numBoolVars)
-            yield(null)
-            val ints = LongArray(numIntVars)
-            yield(null)
+            val bits = paused(Bits(numBoolVars))
+            val ints = paused(LongArray(numIntVars))
             val reals = if (numRealVars == 0) emptyDoubleArray() else DoubleArray(numRealVars)
             yield(Assignment(numBoolVars, numIntVars, numRealVars, bits, ints, reals))
         }
