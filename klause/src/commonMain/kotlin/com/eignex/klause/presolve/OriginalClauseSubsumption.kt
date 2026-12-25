@@ -18,9 +18,14 @@ internal class ClauseSubsumptionState {
     var activeClauseRef: Clause? = null
     var activeLitIdx: Int = 0
     var activePeerIdx: Int = 0
+    var pendingTouched: IntArray? = null
+    var pendingTouchedIdx: Int = 0
     var interrupted: Boolean = false
 
-    val hasPending: Boolean get() = !initialScanDone || nextQueueIdx < queue.size
+    val hasPending: Boolean
+        get() = !initialScanDone ||
+            (pendingTouched != null && pendingTouchedIdx < pendingTouched!!.size) ||
+            nextQueueIdx < queue.size
 
     fun enqueue(slot: Int) {
         while (inQueue.size <= slot) inQueue.add(false)
@@ -131,19 +136,39 @@ internal object OriginalClauseSubsumption {
             matrix.syncCursor(cursor)
         } else {
             state.initialScanDone = true
-            if (matrix.changeLog.hasPendingSlots(cursor) || matrix.changeLog.hasPendingBoolCols(cursor)) {
-                val touched = matrix.drainChangedSlots(cursor, control)
-                if (control()) {
-                    state.interrupted = true
-                    return MatrixPassResult.INTERRUPTED
-                }
-                for (slot in touched) {
+            val existingTouched = state.pendingTouched
+            if (existingTouched != null) {
+                while (state.pendingTouchedIdx < existingTouched.size) {
                     if (!work.visit()) {
                         state.interrupted = true
                         return MatrixPassResult.INTERRUPTED
                     }
+                    val slot = existingTouched[state.pendingTouchedIdx++]
                     if (ensureSignature(slot) != 0L) state.enqueue(slot)
                 }
+                state.pendingTouched = null
+                state.pendingTouchedIdx = 0
+            }
+            if (matrix.changeLog.hasPendingSlots(cursor) || matrix.changeLog.hasPendingBoolCols(cursor)) {
+                val savedCursor = cursor.copy()
+                val touched = matrix.drainChangedSlots(cursor, control)
+                if (control()) {
+                    cursor.restoreFrom(savedCursor)
+                    state.interrupted = true
+                    return MatrixPassResult.INTERRUPTED
+                }
+                state.pendingTouched = touched
+                state.pendingTouchedIdx = 0
+                while (state.pendingTouchedIdx < touched.size) {
+                    if (!work.visit()) {
+                        state.interrupted = true
+                        return MatrixPassResult.INTERRUPTED
+                    }
+                    val slot = touched[state.pendingTouchedIdx++]
+                    if (ensureSignature(slot) != 0L) state.enqueue(slot)
+                }
+                state.pendingTouched = null
+                state.pendingTouchedIdx = 0
                 matrix.syncCursor(cursor)
             }
         }

@@ -187,6 +187,34 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
+    fun `interrupted incremental drain should retain newly added clauses for the next slice`() {
+        val initial = Problem(6, 0, emptyArray(), listOf(clause(0, 2, 4)))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(initial, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
+
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertFalse(first.changed)
+        assertFalse(first.interrupted)
+
+        matrix.addFactor(clause(0, 6))
+        matrix.addFactor(clause(0, 8))
+        matrix.addFactor(clause(0, 2))
+
+        val tightBudget = PresolveBudget(1L)
+        val interrupted = OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix, cursor, tightBudget.orSpent(ExecutionControl.Never), state,
+        )
+        assertTrue(interrupted.interrupted)
+        assertTrue(matrix.isLive(0))
+
+        val resumed = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertTrue(resumed.changed)
+        assertFalse(resumed.interrupted)
+        assertFalse(matrix.isLive(0))
+    }
+
+    @Test
     fun `cancellation should retain only completed equivalent transformations`() {
         val problem = problem(clause(0, 2), clause(1, 2, 4), clause(2, 4), clause(0, 2, 4))
         val full = PresolveBudget(Long.MAX_VALUE)

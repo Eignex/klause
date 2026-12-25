@@ -7,23 +7,31 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Resumable clause index retained across interrupted BCE rounds on one PresolveMatrix.
+// Resumable clause sequence retained across interrupted BCE rounds on one PresolveMatrix.
 internal class BceResumeState {
+    var pendingSlots: IntArray? = null
     var nextClauseIndex: Int = 0
+    var wrapAfter: Boolean = false
     var slotLogAtStop: Int = -1
     var boolLogAtStop: Int = -1
+
+    val hasPending: Boolean get() = pendingSlots != null
 
     fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
         slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
 
-    fun recordStop(matrix: PresolveMatrix, index: Int) {
+    fun recordStop(matrix: PresolveMatrix, slots: IntArray, index: Int, wrap: Boolean) {
+        pendingSlots = slots
         nextClauseIndex = index
+        wrapAfter = wrap
         slotLogAtStop = matrix.changeLog.slotLogSize
         boolLogAtStop = matrix.changeLog.boolColLogSize
     }
 
     fun clear() {
+        pendingSlots = null
         nextClauseIndex = 0
+        wrapAfter = false
         slotLogAtStop = -1
         boolLogAtStop = -1
     }
@@ -49,7 +57,7 @@ internal object BlockedClauseElimination {
         resume: BceResumeState = BceResumeState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult.UNCHANGED
-        if (resume.nextClauseIndex == 0 &&
+        if (!resume.hasPending &&
             matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)
         ) {
             return MatrixPassResult.UNCHANGED
@@ -65,9 +73,19 @@ internal object BlockedClauseElimination {
             return MatrixPassResult(changed = changed, interrupted = true)
         }
 
-        val slots = scope.clauseSlots
-        val startIdx = resume.nextClauseIndex.coerceIn(0, slots.size)
-        val wrap = startIdx > 0 && !resume.unchangedSinceStop(matrix)
+        val resumingSameSequence = resume.pendingSlots != null && !changed && resume.unchangedSinceStop(matrix)
+        val slots: IntArray
+        val startIdx: Int
+        var wrap: Boolean
+        if (resumingSameSequence) {
+            slots = resume.pendingSlots!!
+            startIdx = resume.nextClauseIndex.coerceIn(0, slots.size)
+            wrap = resume.wrapAfter
+        } else {
+            slots = scope.clauseSlots
+            startIdx = 0
+            wrap = false
+        }
         val removed = ArrayList<Blocked>()
         val work = AttemptWork(control, tuning.bceWorkWeight)
         var stoppedIdx = -1
@@ -79,6 +97,7 @@ internal object BlockedClauseElimination {
                     return false
                 }
                 val slot = slots[i]
+                if (!matrix.isLive(slot)) continue
                 val clause = matrix.factorOrNull(slot) as? Clause ?: continue
                 val blocking = blockingLiteralOnMatrix(matrix, slot, clause.literals, scope.eligible, work, control)
                 if (work.stopped) {
@@ -90,18 +109,27 @@ internal object BlockedClauseElimination {
                 if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
                 removed.add(Blocked(clause.literals, blocking))
                 changed = true
+                if (startIdx > 0) wrap = true
             }
             return true
         }
 
         val completedFirst = scanRange(startIdx, slots.size)
-        val completedAll = completedFirst && (!wrap || scanRange(0, startIdx))
+        val completedAll = if (!completedFirst) {
+            false
+        } else if (wrap) {
+            wrap = false
+            scanRange(0, startIdx)
+        } else {
+            true
+        }
         if (removed.isNotEmpty()) {
             matrix.pushRebuild(removed.asRebuilds())
         }
         if (!completedAll || work.stopped || control()) {
             cursor.restoreFrom(savedCursor)
-            resume.recordStop(matrix, if (stoppedIdx >= 0) stoppedIdx else startIdx)
+            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
+            resume.recordStop(matrix, slots, resumeAt, wrap = wrap || changed)
             return MatrixPassResult(changed = changed, interrupted = true)
         }
         resume.clear()

@@ -256,6 +256,7 @@ class PresolveBudget(
         override fun isCancelled(): Boolean = token().also { stopped ->
             if (stopped) budget.activeInvocation?.interrupted = true
         }
+        override fun nonQuotaCancelled(): Boolean = token.nonQuotaCancelled()
 
         override fun deadline() = token.deadline()
         override val accounting get() = token.accounting
@@ -267,6 +268,7 @@ class PresolveBudget(
         val budget get() = this@PresolveBudget
         override val containingStop get() = outer
         override fun isCancelled(): Boolean = remaining() <= floor || outer()
+        override fun nonQuotaCancelled(): Boolean = outer.nonQuotaCancelled()
 
         override fun deadline() = outer.deadline()
 

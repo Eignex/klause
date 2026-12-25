@@ -75,6 +75,7 @@ internal inline fun Problem.sweepBooleanProbes(
         if (cancellation()) return idx
         val negative = propagate(Assumptions.None.withBool(variable, false), cancellation)
         afterNegative(variable, positive, negative)
+        if (cancellation()) return idx
     }
     return candidates.size
 }

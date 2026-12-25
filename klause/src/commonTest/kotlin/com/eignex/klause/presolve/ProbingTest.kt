@@ -295,6 +295,31 @@ class ProbingTest {
     }
 
     @Test
+    fun `interrupted mid-probe boolean should be retried on resume instead of skipped`() {
+        val clauses = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+        )
+        val problem = Problem(4, 0, emptyArray(), clauses)
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val firstBudget = PresolveBudget(530L)
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
+        assertTrue(first.interrupted)
+        assertFalse(Lit.make(0, false) in pinnedUnits(matrix))
+
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never), resume)
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertTrue(Lit.make(0, false) in pinnedUnits(matrix))
+    }
+
+    @Test
     fun `source preparation and root rows should stop within one metered stride`() {
         val problem = Problem(
             0, 8, Array(8) { IntDomain(0, 1) },

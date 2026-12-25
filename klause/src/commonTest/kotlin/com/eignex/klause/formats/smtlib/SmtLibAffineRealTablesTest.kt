@@ -13,6 +13,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
@@ -226,6 +227,20 @@ class SmtLibAffineRealTablesTest {
         assertEquals("0", constants.exactBound.toString())
         assertEquals(BIG_ONE, constants.exactCoeff(inputs))
         assertEquals(-bigStep, constants.exactCoeff(0))
+    }
+
+    @Test
+    fun `composed metered control preserves containing cancellation during affine table capture`() {
+        var cancelled = false
+        val budget = PresolveBudget(1_000_000L)
+        val composed = budget.orSpent(ExecutionControl.Never) or ExecutionControl { cancelled }
+        val capture = AffineRealTables(composed)
+        capture.declarations(listOf(0, 1))
+        cancelled = true
+
+        assertFailsWith<PolynomialSourceInterrupted> {
+            capture.equality(4, 0, BIG_ONE, BIG_ZERO)
+        }
     }
 
     @Test

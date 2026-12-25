@@ -1038,10 +1038,13 @@ private class MatrixIntervalProbe(
             if (checkStop() || !visit()) return b
             val col = numInts + b
             if (!fixed(col) && incidenceStart[col] != incidenceStart[col + 1]) {
-                if (!probe(col)) return -1
-                if (checkStop() || stopped) return b + 1
+                when (probe(col)) {
+                    PROBE_INFEASIBLE -> return -1
+                    PROBE_INTERRUPTED -> return b
+                }
             }
             b++
+            if (checkStop() || stopped) return b
         }
         if (stopped) return b
         if (wrap && start > 0) {
@@ -1050,10 +1053,13 @@ private class MatrixIntervalProbe(
                 if (checkStop() || !visit()) return w
                 val col = numInts + w
                 if (!fixed(col) && incidenceStart[col] != incidenceStart[col + 1]) {
-                    if (!probe(col)) return -1
-                    if (checkStop() || stopped) return w + 1
+                    when (probe(col)) {
+                        PROBE_INFEASIBLE -> return -1
+                        PROBE_INTERRUPTED -> return w
+                    }
                 }
                 w++
+                if (checkStop() || stopped) return w
             }
             if (stopped) return w
         }
@@ -1061,26 +1067,28 @@ private class MatrixIntervalProbe(
     }
 
     @Suppress("ReturnCount")
-    private fun probe(col: Int): Boolean {
+    private fun probe(col: Int): Int {
         val dMark = trail.size
         val rMark = realTrail.size
         setLo(col, 1L)
         val trueHolds = propagate()
         if (trueHolds && !stopped) recordTouched(dMark, rMark)
         undoTo(dMark, rMark)
-        if (checkStop()) return true
+        if (stopped || checkStop()) return PROBE_INTERRUPTED
         setHi(col, 0L)
         val falseHolds = propagate()
         if (trueHolds && falseHolds && !stopped) collectCommon(dMark, rMark)
         undoTo(dMark, rMark)
-        if (checkStop()) return true
+        if (stopped || checkStop()) return PROBE_INTERRUPTED
         when {
-            !trueHolds && !falseHolds -> return false
+            !trueHolds && !falseHolds -> return PROBE_INFEASIBLE
             !trueHolds -> setHi(col, 0L)
             !falseHolds -> setLo(col, 1L)
             else -> applyPending()
         }
-        return !crossed && propagate()
+        if (crossed) return PROBE_INFEASIBLE
+        if (!propagate()) return PROBE_INFEASIBLE
+        return if (stopped || checkStop()) PROBE_INTERRUPTED else PROBE_COMPLETE
     }
 
     private fun applyPending() {
@@ -1193,5 +1201,11 @@ private class MatrixIntervalProbe(
         // tightening: outward-rounded binary64 endpoints inject 53-bit denominators into exact
         // models and disrupt LP scaling on epigraph real columns without shrinking the relaxation.
         return changed
+    }
+
+    private companion object {
+        const val PROBE_INFEASIBLE = -1
+        const val PROBE_INTERRUPTED = 0
+        const val PROBE_COMPLETE = 1
     }
 }

@@ -110,6 +110,42 @@ class BlockedClauseEliminationTest {
     }
 
     @Test
+    fun `interrupted bce after removing an early clause should not skip the next blocked clause`() {
+        val clauses = listOf(
+            clause(pos(0), pos(1)),
+            clause(pos(2), pos(3)),
+            clause(pos(4), pos(5)),
+            clause(pos(6), pos(7)),
+        )
+        val problem = Problem(8, 0, emptyArray(), clauses)
+        val full = PresolveBudget(Long.MAX_VALUE)
+        val probeMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        BlockedClauseElimination.eliminateOnMatrix(
+            probeMatrix, probeMatrix.newCursor(), control = full.orSpent(ExecutionControl.Never),
+        )
+        var sawPartial = false
+        for (step in 1..20) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val cursor = matrix.newCursor()
+            val resume = BceResumeState()
+            val budget = PresolveBudget(full.spent() * step / 21)
+            val first = BlockedClauseElimination.eliminateOnMatrix(
+                matrix, cursor, control = budget.orSpent(ExecutionControl.Never), resume = resume,
+            )
+            if (first.changed && first.interrupted) {
+                sawPartial = true
+                val second = BlockedClauseElimination.eliminateOnMatrix(
+                    matrix, cursor, control = ExecutionControl.Never, resume = resume,
+                )
+                assertFalse(second.interrupted)
+                assertEquals(0, matrix.liveSlotCount)
+                break
+            }
+        }
+        assertTrue(sawPartial)
+    }
+
+    @Test
     fun `completed blocked checks should remove clauses and reconstruct a satisfying assignment`() {
         val reduced = checkBce(3, listOf(clause(pos(0), pos(1)), clause(neg(0), neg(1), pos(2))))
 

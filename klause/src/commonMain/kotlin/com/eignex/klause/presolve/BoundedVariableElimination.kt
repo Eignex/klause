@@ -7,23 +7,31 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Resumable candidate index retained across interrupted BVE rounds on one PresolveMatrix.
+// Resumable candidate sequence retained across interrupted BVE rounds on one PresolveMatrix.
 internal class BveResumeState {
+    var pendingOrder: IntArray? = null
     var nextCandidateIndex: Int = 0
+    var wrapAfter: Boolean = false
     var slotLogAtStop: Int = -1
     var boolLogAtStop: Int = -1
+
+    val hasPending: Boolean get() = pendingOrder != null
 
     fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
         slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
 
-    fun recordStop(matrix: PresolveMatrix, index: Int) {
+    fun recordStop(matrix: PresolveMatrix, order: IntArray, index: Int, wrap: Boolean) {
+        pendingOrder = order
         nextCandidateIndex = index
+        wrapAfter = wrap
         slotLogAtStop = matrix.changeLog.slotLogSize
         boolLogAtStop = matrix.changeLog.boolColLogSize
     }
 
     fun clear() {
+        pendingOrder = null
         nextCandidateIndex = 0
+        wrapAfter = false
         slotLogAtStop = -1
         boolLogAtStop = -1
     }
@@ -51,7 +59,7 @@ internal object BoundedVariableElimination {
         resume: BveResumeState = BveResumeState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (resume.nextCandidateIndex == 0 &&
+        if (!resume.hasPending &&
             matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)
         ) {
             return MatrixPassResult.UNCHANGED
@@ -67,14 +75,25 @@ internal object BoundedVariableElimination {
             return MatrixPassResult(changed = changed, interrupted = true)
         }
 
-        val order = candidateOrderOnMatrix(matrix, scope.eligible, control)
-        if (order == null) {
-            cursor.restoreFrom(savedCursor)
-            return MatrixPassResult(changed = changed, interrupted = true)
+        val resumingSameSequence = resume.pendingOrder != null && !changed && resume.unchangedSinceStop(matrix)
+        val order: IntArray
+        val startIdx: Int
+        var wrap: Boolean
+        if (resumingSameSequence) {
+            order = resume.pendingOrder!!
+            startIdx = resume.nextCandidateIndex.coerceIn(0, order.size)
+            wrap = resume.wrapAfter
+        } else {
+            val built = candidateOrderOnMatrix(matrix, scope.eligible, control)
+            if (built == null) {
+                cursor.restoreFrom(savedCursor)
+                return MatrixPassResult(changed = changed, interrupted = true)
+            }
+            order = built
+            startIdx = 0
+            wrap = false
         }
 
-        val startIdx = resume.nextCandidateIndex.coerceIn(0, order.size)
-        val wrap = startIdx > 0 && !resume.unchangedSinceStop(matrix)
         val eliminations = ArrayList<VarElim>()
         var stoppedIdx = -1
 
@@ -85,9 +104,13 @@ internal object BoundedVariableElimination {
                     return 0
                 }
                 val v = order[i]
+                if (v >= scope.eligible.size || !scope.eligible[v]) continue
                 val outcome = eliminateVarOnMatrix(v, matrix, eliminations, control)
                 if (outcome == -1) return -1
-                if (outcome == 1) changed = true
+                if (outcome == 1) {
+                    changed = true
+                    if (startIdx > 0) wrap = true
+                }
                 if (outcome == -2) {
                     stoppedIdx = i
                     return 0
@@ -99,7 +122,10 @@ internal object BoundedVariableElimination {
         val firstStatus = scanRange(startIdx, order.size)
         val status = when {
             firstStatus != 1 -> firstStatus
-            wrap -> scanRange(0, startIdx)
+            wrap -> {
+                wrap = false
+                scanRange(0, startIdx)
+            }
             else -> 1
         }
         if (status == -1) {
@@ -114,7 +140,8 @@ internal object BoundedVariableElimination {
         }
         if (status == 0 || control()) {
             cursor.restoreFrom(savedCursor)
-            resume.recordStop(matrix, if (stoppedIdx >= 0) stoppedIdx else startIdx)
+            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
+            resume.recordStop(matrix, order, resumeAt, wrap = wrap || changed)
             return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = true)
         }
         resume.clear()

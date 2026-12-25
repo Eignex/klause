@@ -380,4 +380,57 @@ class BoundedVariableEliminationTest {
 
         assertTrue(reduced.factors.any { f -> f.boolVars.any { it == 0 } })
     }
+
+    @Test
+    fun `interrupted bve after eliminating an early candidate should not skip the next candidate`() {
+        val problem = Problem(
+            6,
+            0,
+            emptyArray(),
+            listOf(
+                clause(pos(0), pos(3)),
+                clause(neg(0), pos(4)),
+                clause(pos(1), pos(4)),
+                clause(neg(1), pos(5)),
+                clause(pos(2), pos(3)),
+                clause(neg(2), pos(5)),
+            ),
+        )
+        val protected = setOf(3, 4, 5)
+        val matrix = unseededMatrix(problem)
+        val cursor = matrix.newCursor()
+        val resume = BveResumeState()
+
+        val full = PresolveBudget(Long.MAX_VALUE)
+        val probeMatrix = unseededMatrix(problem)
+        BoundedVariableElimination.eliminateOnMatrix(
+            probeMatrix, probeMatrix.newCursor(), protected, full.orSpent(ExecutionControl.Never),
+        )
+        // Pick an allowance that eliminates at least one variable and interrupts before finishing the rest.
+        var sawPartial = false
+        for (step in 1..20) {
+            val m = unseededMatrix(problem)
+            val c = m.newCursor()
+            val r = BveResumeState()
+            val b = PresolveBudget(full.spent() * step / 21)
+            val first = BoundedVariableElimination.eliminateOnMatrix(
+                m, c, protected, b.orSpent(ExecutionControl.Never), r,
+            )
+            if (first.changed && first.interrupted) {
+                sawPartial = true
+                val second = BoundedVariableElimination.eliminateOnMatrix(
+                    m, c, protected, ExecutionControl.Never, r,
+                )
+                assertFalse(second.interrupted)
+                val mat = assertNotNull(PresolveMatrixCodec.materialize(m))
+                assertFalse(mentions(mat, 0))
+                assertFalse(mentions(mat, 1))
+                assertFalse(mentions(mat, 2))
+                break
+            }
+        }
+        assertTrue(sawPartial)
+        assertFalse(matrix.infeasible)
+        assertEquals(0, resume.nextCandidateIndex)
+    }
 }

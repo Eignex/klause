@@ -35,7 +35,7 @@ internal fun Problem.forEachPropagatedImplication(
     }) { variable, _, negative ->
         negative.recordImplications(variable, value = false, cancellation, addEdge)
     }
-    return if (completed < candidates.size) candidates[completed] else if (cancellation()) numBoolVars else -1
+    return if (completed < candidates.size) candidates[completed] else -1
 }
 
 private fun PropagationResult.recordImplications(

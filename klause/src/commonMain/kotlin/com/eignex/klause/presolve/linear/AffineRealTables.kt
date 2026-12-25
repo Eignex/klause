@@ -347,10 +347,8 @@ internal class AffineRealTables(
     }
 
     private class Work(val cancellation: ExecutionControl) {
-        private val outer: ExecutionControl = unwrapOuter(cancellation)
-
         fun poll() {
-            if (outer()) throw PolynomialSourceInterrupted()
+            if (cancellation.nonQuotaCancelled()) throw PolynomialSourceInterrupted()
         }
 
         fun fits(units: Long): Boolean = cancellation.fitsPresolveWork(units)
@@ -380,14 +378,5 @@ internal class AffineRealTables(
         }
 
         fun words(value: BigInt): Long = (value.magnitudeBitLength().toLong() / Long.SIZE_BITS + 1L)
-
-        private fun unwrapOuter(control: ExecutionControl): ExecutionControl {
-            var current = control
-            while (true) {
-                val parent = current.containingStop
-                    ?: return if (current.admission != null) ExecutionControl.Never else current
-                current = parent
-            }
-        }
     }
 }

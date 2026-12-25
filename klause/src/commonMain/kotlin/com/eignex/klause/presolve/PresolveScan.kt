@@ -43,6 +43,8 @@ internal class PresolveScan(private val parent: ExecutionControl) :
         return stopped
     }
 
+    override fun nonQuotaCancelled(): Boolean = parent.nonQuotaCancelled()
+
     @Suppress("NOTHING_TO_INLINE") // Avoid a forwarding call for every visited source entry.
     private inline fun quotaExpired(): Boolean {
         val counter = budget

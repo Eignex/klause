@@ -810,7 +810,7 @@ internal object SymmetryBreaking {
         var step = 1
         while (true) {
             // A fired presolve cancellation means the partition below may be partial, so abandon this leaf.
-            // A partial partition that is already discrete is the equitable one, since refinement cannot split a singleton.
+            // A partial partition that is already discrete is equitable, since refinement never splits a singleton.
             if (cancellation()) return null
             val (ic, bc) = equitablePartition(
                 problem, seedInt, seedBool, cancellation, incidence, keyWorkWeight,
