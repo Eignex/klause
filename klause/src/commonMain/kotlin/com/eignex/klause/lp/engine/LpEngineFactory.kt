@@ -160,16 +160,10 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
-        fun finite(numerical: Boolean): LpSolveContext =
-            finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE, LpEngineTuning.DEFAULT)
-
-        fun finite(numerical: Boolean, feasibilityTolerance: Double): LpSolveContext =
-            finite(numerical, feasibilityTolerance, LpEngineTuning.DEFAULT)
-
         fun finite(
             numerical: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-            tuning: LpEngineTuning,
+            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
         ): LpSolveContext = if (numerical) {
             LpSolveContext(
                 numericalDeductions = true,

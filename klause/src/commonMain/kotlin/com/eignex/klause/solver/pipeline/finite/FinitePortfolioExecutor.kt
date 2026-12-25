@@ -163,7 +163,7 @@ internal fun FinitePipeline.portfolioExecutor(
             },
         ),
         PortfolioEvidence(identity, when {
-            weightedSource != null -> finiteWitnessVerifier(problem, null, Assumptions.None, cancellation)
+            weightedSource != null -> finiteWitnessVerifier(problem, null, cancellation)
             scorer != null -> scoreVerifier(scorer)
             else -> CandidateVerifier.trusting()
         }).bindInvocation(binding, cancellation),

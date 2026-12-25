@@ -1090,8 +1090,7 @@ private fun learnedClause(
     sink: SolveStatsSink,
     component: LpComponentRefutation? = null,
 ): IntArray? {
-    val clause = if (component != null) LpExplanation.infeasibilityClause(relaxation, component, session)
-    else LpExplanation.infeasibilityClause(relaxation, ray, session)
+    val clause = LpExplanation.infeasibilityClause(relaxation, component?.ray ?: ray, session, component?.columns)
     sink.observeDeduction(if (clause != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
     return clause
 }
