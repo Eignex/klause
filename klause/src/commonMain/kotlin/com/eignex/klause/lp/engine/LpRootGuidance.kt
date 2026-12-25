@@ -14,7 +14,6 @@ internal class LpRootGuidance(
     val certificateMetrics: ReconstructionMetrics? = null,
     val maxLuFill: Double? = null,
     val maxLuDensity: Double? = null,
-    val optimalCandidate: Boolean = false,
     val conflict: BigRationalConflict? = null,
     val conflictSupport: LpExactSupport? = null,
     val probeBasis: Basis? = null,
@@ -76,6 +75,5 @@ internal fun LpScopedSolver.advanceRootGuidance(
         else -> LpRootGuidancePhase.COMPLETE
     }
     return LpRootGuidance(point, checked.bound, phase, false, lastFloatTermination,
-        checked.metrics, result.luMaxFill, result.luMaxDensity, result.optimal,
-        probeBasis = result.basis)
+        checked.metrics, result.luMaxFill, result.luMaxDensity, probeBasis = result.basis)
 }
