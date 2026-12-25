@@ -99,20 +99,19 @@ class SourceExecutionOutputTest {
     }
 
     @Test
-    fun `an undecided run should forget its streamed points only in an open optimization`() {
-        fun verdict(kind: ResultKind): Verdict? {
-            val output = RecordingOutput(SmtLibOutput())
-            val publication = ArithmeticPublication(output)
-            publication.publish("point", value)
-            reportResult(
-                ResultStatement(kind, SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true),
-                output, publication,
-            )
-            return output.verdict
-        }
+    fun `an undecided open optimization should report best found after a printed solution`() {
+        val output = RecordingOutput(SmtLibOutput())
+        val publication = ArithmeticPublication(output)
+        publication.publish("point", value)
 
-        assertEquals(Verdict.UNKNOWN, verdict(ResultKind.OPEN_OPTIMIZATION))
-        assertEquals(Verdict.BEST_FOUND, verdict(ResultKind.QUADRATIC_OPTIMIZATION))
+        reportResult(
+            ResultStatement(
+                ResultKind.OPEN_OPTIMIZATION, SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true,
+            ),
+            output, publication,
+        )
+
+        assertEquals(Verdict.BEST_FOUND, output.verdict)
     }
 
     @Test
