@@ -219,7 +219,13 @@ internal object SymmetryBreaking {
             problem, active, variableHeldInts, variableHeldBools, cancellation, objective, tuning,
         )
         val scalarLex = scalarTotalOrders(
-            problem, generators, variableHeldInts, variableHeldBools, objective, cancellation, tuning.symmetryKeyWorkWeight,
+            problem,
+            generators,
+            variableHeldInts,
+            variableHeldBools,
+            objective,
+            cancellation,
+            tuning.symmetryKeyWorkWeight,
         )
         val valuePins = breakValueSymmetry(
             problem, active, heldInts, cancellation, chainPrecedence = true, tuning = tuning,
