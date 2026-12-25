@@ -42,8 +42,6 @@ internal object RootMultiplierAdapter : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         val own = request.parameters.filterKeys { it.startsWith("param.") }
         // This suite runs its own profile instead of the CLI, so a solver option would have no effect.
-        val unread = own.keys - settingKeys
-        require(unread.isEmpty()) { "The root multiplier suite reads only $settingKeys, not $unread" }
         for ((key, value) in own) {
             require(value.isNotBlank() && value.none(Char::isISOControl)) { "Invalid value for $key" }
         }

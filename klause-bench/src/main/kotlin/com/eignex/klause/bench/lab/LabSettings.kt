@@ -132,11 +132,11 @@ internal data class LabSettings(val parameters: Map<String, String>) {
 
         // A key the solver does not know would otherwise fail in every case instead of here.
         private fun checkSolverParameter(name: String, value: String) {
-            if (name in SolverInvocation.sourcePolicyFlags) return
+            if (name in SolverInvocation.sourcePolicyFlags || name.startsWith("multiplier-")) return
             val option = ExecutionOption.entries.firstOrNull { it.id == name }
             require(option != null) { "Unknown solver parameter: param.$name" }
             // An allowance takes `auto` in any case, which `parse` leaves to the caller.
-            val allowance = option.valueType == ExecutionOption.nodeLimit.valueType
+            val allowance = "auto" in option.valueType.split('|')
             if (allowance && value.equals("auto", ignoreCase = true)) return
             val failure = runCatching { option.parse(value) }.exceptionOrNull()
             require(failure == null) { "Invalid value for param.$name: ${failure?.message}" }
