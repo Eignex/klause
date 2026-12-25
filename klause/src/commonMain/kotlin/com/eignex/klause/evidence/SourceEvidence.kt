@@ -20,8 +20,6 @@ class SourceInequality(
     internal fun hasOnlyCoordinates(coordinates: Set<SourceCoordinate>): Boolean =
         captured.keys.all { it in coordinates }
 
-    internal fun singleCoordinate(): SourceCoordinate? = captured.keys.singleOrNull()
-
     internal fun coefficient(coordinate: SourceCoordinate): BigFraction? = captured[coordinate]
 
     internal fun forEachCoefficient(consume: (SourceCoordinate, BigFraction) -> Boolean): Boolean {

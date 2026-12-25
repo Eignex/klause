@@ -106,7 +106,7 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `premise traversal should retain captured source order after external mutation`() {
+    fun `premises should retain captured source order after external mutation`() {
         val upper = premise(2L, x to 1L)
         val original = linkedMapOf("lower" to SourcePremise(lower), "upper" to upper)
         val source = SourceProofContext(scope, setOf(x), original)
@@ -114,8 +114,7 @@ class SourceEvidenceVerifierTest {
 
         original.clear()
         snapshot.clear()
-        val visited = mutableListOf<Pair<String, SourcePremise>>()
-        source.forEachPremise { name, premise -> visited += name to premise }
+        val visited = source.premises.toList()
 
         assertEquals(listOf("lower", "upper"), visited.map { it.first })
         assertEquals(listOf(lower, upper.inequality), visited.map { it.second.inequality })
@@ -126,7 +125,7 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `singleton lookup should retain captured coefficients after caller mutation`() {
+    fun `inequality should retain captured coefficients after caller mutation`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val original = linkedMapOf(x to BigFraction.ONE, other to BigFraction.ZERO)
         val inequality = SourceInequality(original, BigFraction.ofLong(2))
@@ -136,7 +135,7 @@ class SourceEvidenceVerifierTest {
         original[other] = BigFraction.MINUS_ONE
         snapshot.clear()
 
-        assertEquals(x, inequality.singleCoordinate())
+        assertEquals(setOf(x), inequality.coefficients.keys)
         assertEquals(BigFraction.ONE, inequality.coefficient(x))
         assertNull(inequality.coefficient(other))
     }

@@ -103,10 +103,6 @@ class SourceProofContext private constructor(
     // entries. Public callers receive independent snapshots.
     internal fun premise(id: String): SourcePremise? = data.premises[id]
 
-    internal fun forEachPremise(action: (String, SourcePremise) -> Unit) {
-        for ((name, premise) in data.premises) action(name, premise)
-    }
-
     internal fun allPremises(predicate: (String, SourcePremise) -> Boolean): Boolean {
         for ((name, premise) in data.premises) if (!predicate(name, premise)) return false
         return true
