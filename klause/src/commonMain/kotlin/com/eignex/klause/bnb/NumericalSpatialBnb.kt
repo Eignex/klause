@@ -62,6 +62,7 @@ internal fun runNumericalSpatialBnb(
         val bnbConfig = BnbConfig(
             boundPruningTolerance = bnbBoundPruningTolerance(simplexTolerance),
             integralityTolerance = config.integralityTolerance,
+            tuning = config.tuning,
         )
         val engine = BnbEngine(it, bnbConfig)
         if (nodeBudget == null && maxNodes == Long.MAX_VALUE) {

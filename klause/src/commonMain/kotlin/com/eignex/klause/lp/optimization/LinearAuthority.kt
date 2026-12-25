@@ -251,10 +251,8 @@ internal class LinearAuthority(
         ) return null
         if (budget.funding != null) {
             val condition = source.scope.condition
-            budget.funding.charge(0L, condition.integerRows.sumOf { 128L + 64L * it.supportSize })
             val remaining = budget.funding.remainingWork
-            var work = source.coordinateCount.toLong() + condition.coordinateRestrictionCount +
-                condition.integerRowStorageEntries
+            var work = source.coordinateCount.toLong() + condition.coordinateRestrictionCount
             try {
                 val complete = !budget.funding.exhausted && work < remaining && source.allPremises { _, premise ->
                     if (cancellation()) return@allPremises false

@@ -9,6 +9,7 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbAdapter
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialColumnSpec
@@ -315,10 +316,14 @@ private fun buildExactPolynomialGraphChecked(
 }
 
 // A search that only refutes or bounds the region, so it accepts no point.
-private fun openRefuter(graph: SpatialExpressionGraph, work: QfNraWork): SpatialBnbAdapter? =
+private fun openRefuter(
+    graph: SpatialExpressionGraph,
+    work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+): SpatialBnbAdapter? =
     SpatialBnbAdapter.open(
         graph = graph,
-        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true, tuning = bnbTuning),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
         solveContext = LpSolveContext.Production,
         exactArithmetic = TranscendentalArithmetic(work),
@@ -330,7 +335,8 @@ internal fun checkExactPolynomialRegionInfeasible(
     variables: Int,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
-): Boolean = checkExactPolynomialRegionInfeasibleCore(atoms, variables, arithmetic, work) != null
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+): Boolean = checkExactPolynomialRegionInfeasibleCore(atoms, variables, arithmetic, work, bnbTuning) != null
 
 // Returns a sound subset of input atom indices proving infeasibility, or null when not refuted.
 internal fun checkExactPolynomialRegionInfeasibleCore(
@@ -338,6 +344,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     variables: Int,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): IntArray? {
     val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         is ExactPolynomialGraphBuild.Infeasible -> return built.coreAtoms ?: IntArray(atoms.size) { it }
@@ -346,7 +353,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     }
     val graph = ready.graph
     val provenance = ready.provenance
-    val adapter = openRefuter(graph, work) ?: return null
+    val adapter = openRefuter(graph, work, bnbTuning) ?: return null
     return adapter.use {
         val root = exactRootNode()
         when (val synced = it.syncToNode(root, work)) {
@@ -517,13 +524,14 @@ internal fun connectedComponentAtoms(
     return if (result.size > 0) result.toIntArray() else candidateIndices
 }
 
-@Suppress("ReturnCount")
+@Suppress("ReturnCount", "LongParameterList")
 internal fun queryExactPolynomialBounds(
     atoms: List<PolynomialAtom>,
     variables: Int,
     queryVars: Set<Int>,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialLpBounds {
     val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
         is ExactPolynomialGraphBuild.Infeasible -> {
@@ -535,7 +543,7 @@ internal fun queryExactPolynomialBounds(
     }
     val graph = ready.graph
     val provenance = ready.provenance
-    val adapter = openRefuter(graph, work) ?: run {
+    val adapter = openRefuter(graph, work, bnbTuning) ?: run {
         if (work()) arithmetic.checkpoint()
         return PolynomialLpBounds()
     }

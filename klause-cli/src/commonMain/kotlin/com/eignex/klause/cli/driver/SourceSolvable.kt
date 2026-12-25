@@ -18,6 +18,7 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
+import kotlin.time.TimeMark
 
 internal fun sourceSolvable(
     problem: Problem,
@@ -31,7 +32,7 @@ internal fun sourceSolvable(
     definitionHints: List<DefinitionHint> = emptyList(),
     searchHints: SearchHints? = null,
 ): Solvable {
-    val (invocation, lpStats, elapsed) = context.routeSource { stop ->
+    val (invocation, lpStats, started) = context.routeSource { stop ->
         val source = if (definedVars.isEmpty() && boolFolds.isEmpty()) {
             SourceAttachment(problem, definitionHints, searchHints)
         } else {
@@ -40,19 +41,20 @@ internal fun sourceSolvable(
         val objective = if (maximize) minimizedObjective?.negated() else minimizedObjective
         context.sourceRequest(source, stop, objective, maximize)
     }
-    return preparedSourceSolvable(invocation, render, renderOpen, lpStats, elapsed)
+    return preparedSourceSolvable(invocation, render, renderOpen, started, lpStats)
 }
 
+// `started` marks a solve time that counts from before preparation, over the parse.
 internal fun attachedSourceSolvable(
     source: SourceAttachment,
     context: RunContext,
     render: (OpenTheoryAssignment) -> String,
-    admissionElapsedMs: Long,
+    started: TimeMark? = null,
     renderFinite: (Sample) -> String = { error("source requires its exact coordinate renderer") },
     preparationStop: ExecutionControl? = null,
     onPrepared: (PreparedSourceInvocation) -> Unit = {},
 ): Solvable {
-    val (invocation, lpStats, elapsed) = context.routeSource(onPrepared = onPrepared) { control ->
+    val (invocation, lpStats, routed) = context.routeSource(onPrepared = onPrepared) { control ->
         val stop = preparationStop?.let { control or it } ?: control
         context.sourceRequest(source, stop)
     }
@@ -61,7 +63,7 @@ internal fun attachedSourceSolvable(
         renderFinite,
         render,
         routingLpStats = lpStats,
-        routingElapsedMs = admissionElapsedMs + elapsed,
+        started = started ?: routed,
         realObjectiveValue = LinearObjective::evaluate,
     )
 }
@@ -80,7 +82,6 @@ internal fun booleanSourceSolvable(
         SourceAttachment(document, context.config.problemSettings()),
         context,
         { assignment -> render(assignment::boolValue) },
-        admissionElapsedMs = 0L,
         renderFinite = { sample -> render(sample::boolValue) },
     )
 }
@@ -89,8 +90,8 @@ internal fun preparedSourceSolvable(
     invocation: PreparedSourceInvocation,
     render: (Sample) -> String,
     renderOpen: (OpenTheoryAssignment) -> String,
+    started: TimeMark,
     routingLpStats: LpStats = LpStats(),
-    routingElapsedMs: Long = 0,
     realObjectiveValue: (LinearObjective, Sample) -> Double = { linear, sample ->
         linear.evaluateExact(sample).toDouble()
     },
@@ -102,7 +103,7 @@ internal fun preparedSourceSolvable(
             objectiveValue = null,
             rendering = SourceRendering.ExactSource(invocation, renderOpen),
             routingLpStats = routingLpStats,
-            routingElapsedMs = routingElapsedMs,
+            started = started,
             sourceInvocation = invocation,
         )
     }
@@ -117,7 +118,7 @@ internal fun preparedSourceSolvable(
             ?.let { linear -> { sample -> linear.evaluateLong(sample) } },
         continuousObjectiveValue = realObjective?.let { linear -> { sample -> realObjectiveValue(linear, sample) } },
         routingLpStats = routingLpStats,
-        routingElapsedMs = routingElapsedMs,
+        started = started,
         sourceInvocation = invocation,
         exactObjectiveValue = exactObjective,
     )

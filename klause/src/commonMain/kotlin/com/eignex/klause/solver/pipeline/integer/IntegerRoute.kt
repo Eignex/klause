@@ -41,11 +41,12 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
         val params = controls.copy(polynomial = controls.polynomial.boundTo(invocation),
             nodeBudget = controls.nodeBudget ?: request.nodeBudget)
+        val bnbTuning = request.tuning.bnb
         if (workingAffine != null && invocation.arithmetic == SourceArithmetic.NUMERICAL) {
             val onAccepted = forwardQuadraticIncumbent(callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent)
             val result = route.request.optimizeNumerically(
                 requireNotNull(route.request.numericalProjection), workingAffine,
-                invocation.maximizeSourceObjective, params, engine, onAccepted, invocation.factorQuadratic,
+                invocation.maximizeSourceObjective, params, engine, onAccepted, invocation.factorQuadratic, bnbTuning,
             )
             return if (invocation.request.requiresQuadraticCompletion && result is OpenTheoryExecution.Optimize) {
                 val answer = result.sourceAnswer(invocation)
@@ -60,7 +61,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         val objective = invocation.sourceQuadraticObjective ?: affine?.toQuadraticObjectiveSpec()
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
-                route.request, params, engine, request.cores, invocation.arithmetic,
+                route.request, params, engine, request.cores, invocation.arithmetic, bnbTuning,
             )
             SourceExecutionResult(
                 invocation, result.result.sourceAnswer(),
@@ -75,6 +76,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
                 invocation.sourceSense,
                 request.cores,
                 callbacks.onQuadraticIncumbent,
+                bnbTuning,
             )
             SourceExecutionResult(invocation, result.result.sourceAnswer(invocation), NativeEvidence.Quadratic(result))
         }

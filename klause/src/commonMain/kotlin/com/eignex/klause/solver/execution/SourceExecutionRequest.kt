@@ -14,6 +14,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -59,6 +60,7 @@ class SourceExecutionRequest private constructor(
     /** Whether the selected preparation phase returns diagnostics without constructing search workers. */
     val prepareOnly: Boolean = false,
     internal val observers: PortfolioObservers = PortfolioObservers(),
+    internal val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     internal fun withPortfolioRootPointObserver(
         observer: (String, LpRootPointObservation) -> Unit,
@@ -113,7 +115,7 @@ class SourceExecutionRequest private constructor(
     private fun withObservers(observers: PortfolioObservers): SourceExecutionRequest =
         SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
-            prepareOnly, observers)
+            prepareOnly, observers, tuning)
 
     internal fun withValidationCancellation(stop: ExecutionControl): SourceExecutionRequest {
         val boundedPolynomial = polynomial.copy(cancellation = polynomial.cancellation or stop)
@@ -124,7 +126,7 @@ class SourceExecutionRequest private constructor(
                 it.copy(polynomial = it.polynomial.copy(cancellation = it.polynomial.cancellation or stop))
             },
             transcendental?.let { it.copy(cancellation = it.cancellation or stop) }, nodeBudget, policy,
-            prepareOnly, observers)
+            prepareOnly, observers, tuning)
     }
 
     /**
@@ -186,7 +188,7 @@ class SourceExecutionRequest private constructor(
         invocation, controls.finiteRequest, controls.theory, controls.polynomial, cores,
         controls.presolveConfig, presolveCancellation, presolveBudget,
         controls.nonlinearInteger, controls.transcendental,
-        controls.nodeBudget, policy, controls.prepareOnly,
+        controls.nodeBudget, policy, controls.prepareOnly, tuning = controls.tuning,
     )
 
     /** Bind existing finite, linear or polynomial controls to their captured source. */

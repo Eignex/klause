@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -48,6 +49,7 @@ internal fun executeFiniteNonlinearInteger(
     projection: FactorPolynomialProjection,
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val plan = request.preparedPlan
     fun unknown(reason: TerminationReason, stats: PolynomialTheoryStats = PolynomialTheoryStats()) =
@@ -94,7 +96,7 @@ internal fun executeFiniteNonlinearInteger(
         pooledIncumbents = null,
         componentFactory = {
             listOf(FiniteNonlinearIntegerComponent(
-                projection, cp, fixed, params, scope, stop, work,
+                projection, cp, fixed, params, scope, stop, work, bnbTuning,
             ))
         },
     )
@@ -168,6 +170,7 @@ private class FiniteNonlinearIntegerComponent(
     private val scope: QuadraticNativeScope,
     private val stop: ExecutionControl,
     private val work: FiniteNonlinearIntegerWork,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : SearchComponent, AutoCloseable {
     private val source = projection.formula
     private val openColumns = requireNotNull(projection.finiteOwnership).theoryIntVars
@@ -177,7 +180,7 @@ private class FiniteNonlinearIntegerComponent(
         .associate { (id, column) -> cp.cpId(id.index) to column.index }
     private val arithmetic = QfNraParams(stop, polynomialLimits = PolynomialLimits(
         params.polynomial.maximumDenseCoefficients, params.polynomial.maximumMatrixCells,
-    ))
+    ), bnbTuning = bnbTuning)
     private val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
         .invocation(arithmetic)
     private val bounds = PolynomialSearchBounds(source.boolCount, invocation, shared, fixed, checkFeasibility = true)

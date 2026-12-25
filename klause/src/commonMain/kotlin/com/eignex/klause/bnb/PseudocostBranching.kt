@@ -19,7 +19,10 @@ import kotlin.math.min
 internal class PseudocostStore(
     val reliabilityThreshold: Int = 8,
     private val integralityTolerance: Double = lpIntegralityTolerance(),
+    tuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
+    private val defaultPseudocost = tuning.defaultPseudocost
+    private val scoreFloor = tuning.pseudocostScoreFloor
     private val downSum = MutableIntDoubleMap()
     private val downCount = MutableIntIntMap()
     private val upSum = MutableIntDoubleMap()
@@ -56,8 +59,8 @@ internal class PseudocostStore(
     fun isReliable(column: Int): Boolean =
         downObservations(column) >= reliabilityThreshold && upObservations(column) >= reliabilityThreshold
 
-    fun globalAvgDown(): Double = if (globalDownCount > 0L) globalDownSum / globalDownCount else DEFAULT_PSEUDOCOST
-    fun globalAvgUp(): Double = if (globalUpCount > 0L) globalUpSum / globalUpCount else DEFAULT_PSEUDOCOST
+    fun globalAvgDown(): Double = if (globalDownCount > 0L) globalDownSum / globalDownCount else defaultPseudocost
+    fun globalAvgUp(): Double = if (globalUpCount > 0L) globalUpSum / globalUpCount else defaultPseudocost
 
     fun pseudocostDown(column: Int): Double {
         val c = downCount.getOrDefault(column, 0)
@@ -74,7 +77,7 @@ internal class PseudocostStore(
 
     // Achterberg product score: `max(d-, eps) * max(d+, eps)`.
     fun score(downGain: Double, upGain: Double): Double =
-        max(downGain, PSEUDOCOST_SCORE_FLOOR) * max(upGain, PSEUDOCOST_SCORE_FLOOR)
+        max(downGain, scoreFloor) * max(upGain, scoreFloor)
 }
 
 internal sealed interface BranchSelection {

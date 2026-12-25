@@ -154,6 +154,12 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
         help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys (default: none)",
     ).multiple()
 
+    val tuningOverrides by option(
+        "--tune",
+        metavar = "ENGINE.KEY=VALUE",
+        hidden = true,
+    ).multiple()
+
     val presolve by option(
         "--presolve",
         metavar = "STRENGTH",
@@ -563,6 +569,7 @@ private fun buildCliOptions(
         presolve = engine.presolve,
         lp = engine.lp,
         engineParams = engine.engineParams,
+        tuningOverrides = engine.tuningOverrides,
         semanticOverrides = SemanticOverrides(
             undeclaredIntegers = undeclaredInts,
             undeclaredReals = undeclaredReals,

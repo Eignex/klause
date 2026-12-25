@@ -267,73 +267,19 @@ class SourceEvidenceVerifier(
         }
 
         private fun validCondition(condition: SourceCondition): Boolean =
-            condition.usesDeclaredCoordinates(context::containsCoordinate) &&
-                condition.integerRows.size <= PROOF_MAX_INTEGER_ROWS &&
-                condition.integerRows.all { validIntegerRow(it) }
-
-        private fun validIntegerRow(row: SourceInequality): Boolean =
-            !row.strict && row.supportSize in 1..PROOF_MAX_INTEGER_ROW_SUPPORT && row.rhs.isInteger &&
-                row.rhs.numeratorBitLength() <= PROOF_MAX_INTEGER_ROW_BITS && row.coefficients.all { (id, value) ->
-                    step(0)
-                    id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) &&
-                        value.isInteger && value.numeratorBitLength() <= PROOF_MAX_INTEGER_ROW_BITS
-                }
+            condition.usesDeclaredCoordinates(context::containsCoordinate)
 
         private fun claim(
             claim: SourceClaim, derivation: SourceDerivation, scope: SourceScope, depth: Int,
         ): SourceEvidenceCheck {
             step(depth)
-            if (scope.condition.integerRows.isNotEmpty()) {
-                val sample = when (claim) {
-                    is SourceClaim.Witness -> claim.sample
-                    is SourceClaim.Ray -> claim.sample
-                    else -> null
-                }
-                if (sample != null) {
-                    val checked = scope.condition.checkWitness(sample, ExecutionControl {
-                        step(depth)
-                        cancellation()
-                    })
-                    if (checked != SourceEvidenceCheck.Checked) return checked
-                }
-                if (claim is SourceClaim.Ray) {
-                    for (row in scope.condition.integerRows) {
-                        var activity = BigFraction.ZERO
-                        for ((id, coefficient) in row.coefficients) {
-                            step(depth)
-                            activity += coefficient * (claim.direction[id] ?: BigFraction.ZERO)
-                        }
-                        if (activity > BigFraction.ZERO) return reject("ray leaves an integer aggregate restriction")
-                    }
-                }
-            }
             when (derivation) {
                 is SourceDerivation.Unavailable -> return SourceEvidenceCheck.Unavailable(derivation.reason)
-                is SourceIntegerAggregateSplit -> {
-                    val row = derivation.below
-                    if (!validIntegerRow(row)) return reject(
-                        "aggregate coverage requires declared integer activity and an integral threshold")
-                    return both(claim(claim, derivation.whenBelow, scope.copy(condition =
-                        scope.condition.integerBound(row)), depth + 1)) {
-                        claim(claim, derivation.whenAbove, scope.copy(condition =
-                            scope.condition.integerBound(row.adjacentIntegerAbove())), depth + 1)
-                    }
-                }
-                is SourceIntegerRowAssumption -> Unit
                 is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth)
                 is SourceRefutationImport -> return refutationImport(claim, derivation.evidence, scope, depth)
-                is SourceDerivation.Extension -> {
-                    if (scope.condition.integerRows.isNotEmpty() &&
-                        context.semanticsChecker !is SourceIntegerAggregateSemantics) {
-                        return SourceEvidenceCheck.Unavailable("source-specific checker has no aggregate scope support")
-                    }
-                    val token = if (scope.condition.integerRows.isEmpty()) cancellation else ExecutionControl {
-                        step(depth)
-                        false
-                    }
-                    return context.semanticsChecker?.derivation(claim, derivation, scope, token)
+                is SourceDerivation.Extension ->
+                    return context.semanticsChecker?.derivation(claim, derivation, scope, cancellation)
                         ?: SourceEvidenceCheck.Unavailable("source-specific derivation checker unavailable")
-                }
                 is SourceDerivation.Import -> {
                     val imported = derivation.evidence
                     if (imported.scope.revision != scope.revision || imported.scope.objective != scope.objective ||
@@ -468,13 +414,6 @@ class SourceEvidenceVerifier(
         private fun inequality(derivation: SourceDerivation, scope: SourceScope, depth: Int): SourceInequality {
             step(depth)
             return when (derivation) {
-                is SourceIntegerRowAssumption -> {
-                    step(depth)
-                    if (!validIntegerRow(derivation.row) || derivation.row !in scope.condition.integerRows) {
-                        rejectProof("integer aggregate assumption is absent from the invocation")
-                    }
-                    derivation.row
-                }
                 is SourceDerivation.Premise -> {
                     val premise = context.premise(derivation.id)
                         ?: rejectProof("unknown original-source premise ${derivation.id}")

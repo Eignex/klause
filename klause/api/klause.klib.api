@@ -522,18 +522,6 @@ final enum class com.eignex.klause.portfolio/Kind : kotlin/Enum<com.eignex.klaus
     final fun values(): kotlin/Array<com.eignex.klause.portfolio/Kind> // com.eignex.klause.portfolio/Kind.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.presolve/AffinePivotOrder : kotlin/Enum<com.eignex.klause.presolve/AffinePivotOrder> { // com.eignex.klause.presolve/AffinePivotOrder|null[0]
-    enum entry MARKOWITZ // com.eignex.klause.presolve/AffinePivotOrder.MARKOWITZ|null[0]
-    enum entry REWRITE_COST // com.eignex.klause.presolve/AffinePivotOrder.REWRITE_COST|null[0]
-    enum entry STABLE_ID // com.eignex.klause.presolve/AffinePivotOrder.STABLE_ID|null[0]
-
-    final val entries // com.eignex.klause.presolve/AffinePivotOrder.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/AffinePivotOrder> // com.eignex.klause.presolve/AffinePivotOrder.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.presolve/AffinePivotOrder // com.eignex.klause.presolve/AffinePivotOrder.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.presolve/AffinePivotOrder> // com.eignex.klause.presolve/AffinePivotOrder.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.presolve/PresolveEmphasis : kotlin/Enum<com.eignex.klause.presolve/PresolveEmphasis> { // com.eignex.klause.presolve/PresolveEmphasis|null[0]
     enum entry AGGRESSIVE // com.eignex.klause.presolve/PresolveEmphasis.AGGRESSIVE|null[0]
     enum entry CONSERVATIVE // com.eignex.klause.presolve/PresolveEmphasis.CONSERVATIVE|null[0]
@@ -6533,8 +6521,6 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-acceptance>(): com.eignex.klause.solver.source/ExecutionOption<kotlin.collections/List<com.eignex.klause.localsearch.strategy/AxisToken>> // com.eignex.klause.solver.source/ExecutionOption.Companion.acceptance.<get-acceptance>|<get-acceptance>(){}[0]
         final val adaptiveRestart // com.eignex.klause.solver.source/ExecutionOption.Companion.adaptiveRestart|{}adaptiveRestart[0]
             final fun <get-adaptiveRestart>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.adaptiveRestart.<get-adaptiveRestart>|<get-adaptiveRestart>(){}[0]
-        final val affinePivotOrder // com.eignex.klause.solver.source/ExecutionOption.Companion.affinePivotOrder|{}affinePivotOrder[0]
-            final fun <get-affinePivotOrder>(): com.eignex.klause.solver.source/ExecutionOption<com.eignex.klause.presolve/AffinePivotOrder> // com.eignex.klause.solver.source/ExecutionOption.Companion.affinePivotOrder.<get-affinePivotOrder>|<get-affinePivotOrder>(){}[0]
         final val alnsIterations // com.eignex.klause.solver.source/ExecutionOption.Companion.alnsIterations|{}alnsIterations[0]
             final fun <get-alnsIterations>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Int> // com.eignex.klause.solver.source/ExecutionOption.Companion.alnsIterations.<get-alnsIterations>|<get-alnsIterations>(){}[0]
         final val arithmeticLearningAllocationBytes // com.eignex.klause.solver.source/ExecutionOption.Companion.arithmeticLearningAllocationBytes|{}arithmeticLearningAllocationBytes[0]
@@ -7958,11 +7944,9 @@ final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.kl
     final val vars // com.eignex.klause.factor.arithmetic/ComparisonClause.vars|{}vars[0]
         final fun <get-vars>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/ComparisonClause.vars.<get-vars>|<get-vars>(){}[0]
 
-    final fun canSubstituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ComparisonClause.canSubstituteAffine|canSubstituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ComparisonClause.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ComparisonClause.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ComparisonClause.structuralKey|structuralKey(){}[0]
-    final fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.arithmetic/ComparisonClause.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.factor.arithmetic/DivMod : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/DivMod|null[0]
@@ -14221,12 +14205,10 @@ final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/W
 }
 
 final class com.eignex.klause.presolve/PresolveConfig { // com.eignex.klause.presolve/PresolveConfig|null[0]
-    constructor <init>(com.eignex.klause.presolve/PresolveEmphasis = ..., kotlin.collections/Map<com.eignex.klause.presolve/PresolvePass, kotlin/Boolean> = ..., kotlin/Int? = ..., kotlin/Int? = ..., com.eignex.klause.presolve/AffinePivotOrder = ..., kotlin/Double = ..., kotlin/Int = ...) // com.eignex.klause.presolve/PresolveConfig.<init>|<init>(com.eignex.klause.presolve.PresolveEmphasis;kotlin.collections.Map<com.eignex.klause.presolve.PresolvePass,kotlin.Boolean>;kotlin.Int?;kotlin.Int?;com.eignex.klause.presolve.AffinePivotOrder;kotlin.Double;kotlin.Int){}[0]
+    constructor <init>(com.eignex.klause.presolve/PresolveEmphasis = ..., kotlin.collections/Map<com.eignex.klause.presolve/PresolvePass, kotlin/Boolean> = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Double = ..., kotlin/Int = ...) // com.eignex.klause.presolve/PresolveConfig.<init>|<init>(com.eignex.klause.presolve.PresolveEmphasis;kotlin.collections.Map<com.eignex.klause.presolve.PresolvePass,kotlin.Boolean>;kotlin.Int?;kotlin.Int?;kotlin.Double;kotlin.Int){}[0]
 
     final val abortFraction // com.eignex.klause.presolve/PresolveConfig.abortFraction|{}abortFraction[0]
         final fun <get-abortFraction>(): kotlin/Double // com.eignex.klause.presolve/PresolveConfig.abortFraction.<get-abortFraction>|<get-abortFraction>(){}[0]
-    final val affinePivotOrder // com.eignex.klause.presolve/PresolveConfig.affinePivotOrder|{}affinePivotOrder[0]
-        final fun <get-affinePivotOrder>(): com.eignex.klause.presolve/AffinePivotOrder // com.eignex.klause.presolve/PresolveConfig.affinePivotOrder.<get-affinePivotOrder>|<get-affinePivotOrder>(){}[0]
     final val emphasis // com.eignex.klause.presolve/PresolveConfig.emphasis|{}emphasis[0]
         final fun <get-emphasis>(): com.eignex.klause.presolve/PresolveEmphasis // com.eignex.klause.presolve/PresolveConfig.emphasis.<get-emphasis>|<get-emphasis>(){}[0]
     final val maxRounds // com.eignex.klause.presolve/PresolveConfig.maxRounds|{}maxRounds[0]
@@ -14239,7 +14221,6 @@ final class com.eignex.klause.presolve/PresolveConfig { // com.eignex.klause.pre
     final fun probeTotalBudget(): kotlin/Int // com.eignex.klause.presolve/PresolveConfig.probeTotalBudget|probeTotalBudget(){}[0]
     final fun problemPasses(com.eignex.klause.presolve/PresolveContext): kotlin.collections/List<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/PresolveConfig.problemPasses|problemPasses(com.eignex.klause.presolve.PresolveContext){}[0]
     final fun resolved(com.eignex.klause.presolve/PresolvePass, com.eignex.klause.presolve/PresolveContext): kotlin/Boolean // com.eignex.klause.presolve/PresolveConfig.resolved|resolved(com.eignex.klause.presolve.PresolvePass;com.eignex.klause.presolve.PresolveContext){}[0]
-    final fun withAffinePivotOrder(com.eignex.klause.presolve/AffinePivotOrder): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.withAffinePivotOrder|withAffinePivotOrder(com.eignex.klause.presolve.AffinePivotOrder){}[0]
     final fun withEffort(kotlin/Double = ..., kotlin/Int = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.withEffort|withEffort(kotlin.Double;kotlin.Int;kotlin.Int?;kotlin.Int?){}[0]
 
     final object Companion { // com.eignex.klause.presolve/PresolveConfig.Companion|null[0]
@@ -14255,10 +14236,8 @@ final class com.eignex.klause.presolve/PresolveConfig { // com.eignex.klause.pre
 }
 
 final class com.eignex.klause.presolve/PresolveContext { // com.eignex.klause.presolve/PresolveContext|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/AffinePivotOrder = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...) // com.eignex.klause.presolve/PresolveContext.<init>|<init>(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.AffinePivotOrder;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...) // com.eignex.klause.presolve/PresolveContext.<init>|<init>(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
 
-    final val affinePivotOrder // com.eignex.klause.presolve/PresolveContext.affinePivotOrder|{}affinePivotOrder[0]
-        final fun <get-affinePivotOrder>(): com.eignex.klause.presolve/AffinePivotOrder // com.eignex.klause.presolve/PresolveContext.affinePivotOrder.<get-affinePivotOrder>|<get-affinePivotOrder>(){}[0]
     final val affineUnderdetermined // com.eignex.klause.presolve/PresolveContext.affineUnderdetermined|{}affineUnderdetermined[0]
         final fun <get-affineUnderdetermined>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.affineUnderdetermined.<get-affineUnderdetermined>|<get-affineUnderdetermined>(){}[0]
     final val bakeConfig // com.eignex.klause.presolve/PresolveContext.bakeConfig|{}bakeConfig[0]
@@ -14287,22 +14266,20 @@ final class com.eignex.klause.presolve/PresolveContext { // com.eignex.klause.pr
         final fun <get-solutionSetSensitive>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.solutionSetSensitive.<get-solutionSetSensitive>|<get-solutionSetSensitive>(){}[0]
 
     final fun component1(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component1|component1(){}[0]
-    final fun component10(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component10|component10(){}[0]
-    final fun component11(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/PresolveContext.component11|component11(){}[0]
-    final fun component12(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component12|component12(){}[0]
+    final fun component10(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/PresolveContext.component10|component10(){}[0]
+    final fun component11(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component11|component11(){}[0]
     final fun component2(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.component2|component2(){}[0]
     final fun component3(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component4|component4(){}[0]
     final fun component5(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.presolve/PresolveContext.component5|component5(){}[0]
     final fun component6(): com.eignex.klause.presolve/BakeConfig // com.eignex.klause.presolve/PresolveContext.component6|component6(){}[0]
     final fun component7(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component7|component7(){}[0]
-    final fun component8(): com.eignex.klause.presolve/AffinePivotOrder // com.eignex.klause.presolve/PresolveContext.component8|component8(){}[0]
-    final fun component9(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.presolve/PresolveContext.component9|component9(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/AffinePivotOrder = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.copy|copy(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.AffinePivotOrder;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
+    final fun component8(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.presolve/PresolveContext.component8|component8(){}[0]
+    final fun component9(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component9|component9(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.copy|copy(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.presolve/PresolveContext.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.presolve/PresolveContext.toString|toString(){}[0]
-    final fun withAffinePivotOrder(com.eignex.klause.presolve/AffinePivotOrder): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withAffinePivotOrder|withAffinePivotOrder(com.eignex.klause.presolve.AffinePivotOrder){}[0]
     final fun withAffineUnderdetermined(kotlin/Boolean): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withAffineUnderdetermined|withAffineUnderdetermined(kotlin.Boolean){}[0]
     final fun withBakeConfig(com.eignex.klause.presolve/BakeConfig): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withBakeConfig|withBakeConfig(com.eignex.klause.presolve.BakeConfig){}[0]
     final fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
@@ -16704,6 +16681,7 @@ final class com.eignex.klause.solver.source/ExecutionOptions { // com.eignex.kla
         final fun <get-explicitArms>(): kotlin/Boolean // com.eignex.klause.solver.source/ExecutionOptions.explicitArms.<get-explicitArms>|<get-explicitArms>(){}[0]
 
     final fun withNumericalCompletion(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withNumericalCompletion|withNumericalCompletion(){}[0]
+    final fun withTuning(kotlin.collections/List<kotlin/String>): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.withTuning|withTuning(kotlin.collections.List<kotlin.String>){}[0]
 
     final object Companion { // com.eignex.klause.solver.source/ExecutionOptions.Companion|null[0]
         final fun parse(kotlin.collections/List<kotlin/String>): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.source/ExecutionOptions.Companion.parse|parse(kotlin.collections.List<kotlin.String>){}[0]
@@ -19891,8 +19869,6 @@ final val com.eignex.klause.ir/values // com.eignex.klause.ir/values|@com.eignex
     final fun (com.eignex.klause.ir/IntDomain).<get-values>(): com.eignex.klause.ir/IntSpan // com.eignex.klause.ir/values.<get-values>|<get-values>@com.eignex.klause.ir.IntDomain(){}[0]
 final val com.eignex.klause.propagation/baked // com.eignex.klause.propagation/baked|@com.eignex.klause.ir.Problem{}baked[0]
     final fun (com.eignex.klause.ir/Problem).<get-baked>(): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/baked.<get-baked>|<get-baked>@com.eignex.klause.ir.Problem(){}[0]
-final val com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS|{}BACKTRACK_OVERRIDE_KEYS[0]
-    final fun <get-BACKTRACK_OVERRIDE_KEYS>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS.<get-BACKTRACK_OVERRIDE_KEYS>|<get-BACKTRACK_OVERRIDE_KEYS>(){}[0]
 final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.solver.source/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/maximizeSourceObjective // com.eignex.klause.solver.source/maximizeSourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}maximizeSourceObjective[0]

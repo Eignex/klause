@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
@@ -21,11 +22,14 @@ internal class QuadraticStrategyAdapters(
     private val engine: FiniteEngine,
     private val cores: Int = 1,
     private val publication: QuadraticPublicationObserver? = null,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     fun execute(): QuadraticOptimizationResult {
         val assumptions = quadraticAssumptions(params, engine)
         if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
-            return NonlinearRealWorkerAdapter.Quadratic(request, model, objective, sense, params, native, engine)
+            return NonlinearRealWorkerAdapter.Quadratic(
+                request, model, objective, sense, params, native, engine, bnbTuning,
+            )
                 .also { worker ->
                     worker.onAccepted = publication?.let { observer -> { point -> observer.accepted(point) } }
                 }.execute()
@@ -48,6 +52,7 @@ internal class QuadraticStrategyAdapters(
                         controls,
                         scope,
                         strategy.engine,
+                        bnbTuning,
                     ),
                 )
                 worker.readIncumbent = read

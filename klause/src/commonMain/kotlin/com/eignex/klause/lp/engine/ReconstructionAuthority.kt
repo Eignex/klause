@@ -139,7 +139,6 @@ internal class ReconstructedCertificate(
     val bound: CertifiedLpBound?,
     val conflict: BigRationalConflict?,
     val conflictSupport: LpExactSupport?,
-    val nonbasicStatusesMatch: Boolean,
     val complementary: Boolean,
     val metrics: ReconstructionMetrics,
     val pointRejection: LpPointRejection? = null,

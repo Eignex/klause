@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -83,9 +84,10 @@ internal fun PolynomialTheoryRequest.reconstructSource(
     incumbent: QuadraticIncumbent,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): QuadraticIncumbent? {
     if (sourcePreparation?.changed != true) return incumbent
-    return reconstructSource(incumbent.sample, params, verification)?.let { point ->
+    return reconstructSource(incumbent.sample, params, verification, bnbTuning)?.let { point ->
         if (point === incumbent.sample) incumbent else incumbent.copy(sample = point)
     }
 }
@@ -95,6 +97,7 @@ internal fun PolynomialTheoryRequest.publishSource(
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
     accepted: ReconstructedPolynomialIncumbent? = null,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): QuadraticOptimizationResult {
     if (sourcePreparation == null) return result
     val stats = preparationStats(result.stats)
@@ -103,7 +106,7 @@ internal fun PolynomialTheoryRequest.publishSource(
         val incumbent = it.incumbent
         if (accepted != null && accepted.reduced === incumbent.sample) {
             incumbent.copy(sample = accepted.source.incumbent.sample)
-        } else reconstructSource(incumbent, params, verification)
+        } else reconstructSource(incumbent, params, verification, bnbTuning)
     }
     if (withPoint != null && point == null) {
         val reason = params.sourceVerificationReason(verification)
@@ -128,7 +131,8 @@ internal fun PolynomialTheoryRequest.reconstructSource(
     sample: Sample,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
-): Sample? = prepareSourceReconstruction(sample, params, verification).finish().sample
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+): Sample? = prepareSourceReconstruction(sample, params, verification, bnbTuning).finish().sample
 
 internal class PolynomialSourceWitness(val sample: Sample?)
 
@@ -136,6 +140,7 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
     sample: Sample,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): RetainedArithmeticCursor<PolynomialSourceWitness> = RetainedArithmeticCursor { own ->
     sequence {
         val preparation = sourcePreparation?.takeIf { it.changed }
@@ -150,7 +155,7 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
         val point = preparation.mapping.reconstructFrom(preparation.problem, sample)
         yield(null)
         val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
-        val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits)
+        val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits, bnbTuning)
         val checked = resumeOwned(checking, own)
         yield(PolynomialSourceWitness(if (checked == SourceEvidenceCheck.Checked) point else null))
     }.iterator()

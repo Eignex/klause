@@ -139,7 +139,7 @@ internal class PolynomialTheoryInvocation(
             val normalized = PolynomialFormula.normalize(formula, arithmetic)
             val atoms = normalized.forcedAtoms(arithmetic)
                 ?: return PolynomialLpBounds(infeasible = true, conflictCore = PolynomialConflictCore.EMPTY)
-            val bounds = queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work)
+            val bounds = queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work, params.bnbTuning)
             return if (bounds.infeasible) bounds.withCore(PolynomialConflictCore.EMPTY) else bounds
         }
         for ((col, lo) in condition.lower) {
@@ -164,7 +164,7 @@ internal class PolynomialTheoryInvocation(
             )
             is ForcedAssumptionState.Consistent -> result
         }
-        val bounds = queryExactPolynomialBounds(forced.atoms, realCount, variables, arithmetic, work)
+        val bounds = queryExactPolynomialBounds(forced.atoms, realCount, variables, arithmetic, work, params.bnbTuning)
         return if (bounds.infeasible) {
             bounds.withCore(assumptions.coreForAtomIndices(forced, bounds.coreAtomIndices))
         } else {

@@ -34,7 +34,9 @@ internal data class NodeLpSolveOutcome(
 // LP solves, and LP-iteration-budgeted float strong-branching probes.
 internal class BnbNodeLpDriver(
     val solver: LpScopedSolver,
+    tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
+    private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
     private var syncedPath: MutableList<BnbNode> = ArrayList()
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
@@ -76,7 +78,7 @@ internal class BnbNodeLpDriver(
             popOriginsAbove(lcaDepth)
             lastSolvedNode = null
             val retired = solver.state.rows.retiredCount
-            if (retired > 0 && (retired >= NODE_LP_COMPACT_RETIRED_ROWS || retired * 2 >= solver.state.rows.size)) {
+            if (retired > 0 && (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)) {
                 if (!solver.compact(stop)) return null
             }
         }

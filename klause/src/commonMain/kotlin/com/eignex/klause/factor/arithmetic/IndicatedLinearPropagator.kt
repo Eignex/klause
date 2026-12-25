@@ -1,7 +1,11 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.arithmetic.internals.PAIR_DISJOINT_PAYLOAD_SIZE
+import com.eignex.klause.factor.arithmetic.internals.PAIR_HOLE_PAYLOAD_SIZE
+import com.eignex.klause.factor.arithmetic.internals.PairEquality
 import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.arithmetic.internals.explainPairHole
 import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.factor.arithmetic.internals.linearSumRange
@@ -17,6 +21,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -35,6 +40,13 @@ internal abstract class IndicatedLinearPropagator(
     body: LinearRowBody,
 ) : LinearRowPropagator(boolVars, intVars, body) {
 
+    override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
+        when (payload.size) {
+            PAIR_HOLE_PAYLOAD_SIZE -> explainPairHole(state, payload)
+            PAIR_DISJOINT_PAYLOAD_SIZE -> checkNotNull(pairEquality).disjointReasonAt(state, atTrail)
+            else -> super.explain(state, factorId, payload, atTrail, atLevel)
+        }
+
     private val indicatorVar: Int = Lit.variable(indicatorLit)
 
     // A single term over its target decides the row by membership, even while its interval straddles the target.
@@ -46,9 +58,21 @@ internal abstract class IndicatedLinearPropagator(
         else -> integralQuotientOrNull(checkNotNull(wideBound), checkNotNull(wideCoeffsOrNull)[0])
     }
 
-    // An interior hole at the target settles the row, so its removal wakes the factor too.
+    private val pairClassification: Any? = PairEquality.classify(
+        vars, op, equivalent, compactCoeffs, compactBound, wideCoeffsOrNull, wideBound,
+    )
+    private val pairEquality: PairEquality? = pairClassification as? PairEquality
+    private val pairImpossible: Boolean = pairClassification === PairEquality.IMPOSSIBLE
+
+    // An interior hole at the target (1-var) or in either variable of a 2-var equality/offset settles or mirrors
+    // the row, so value removals wake the factor too.
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars).let {
-        if (decidesByTarget && equalityTarget != null) it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED) else it
+        when {
+            decidesByTarget && equalityTarget != null -> it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED)
+            pairEquality != null ->
+                it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED) + IntEvent.pack(vars[1], IntEvent.VALUE_REMOVED)
+            else -> it
+        }
     }
 
     // What the indicator demands of the row: that it holds, that it fails, or nothing.
@@ -66,6 +90,7 @@ internal abstract class IndicatedLinearPropagator(
         if (decidesByTarget && targetUnreachable(state)) {
             return unreachableEqualityReason(state, vars[0], equalityTarget, cause)
         }
+        if (pairImpossible) return cause?.let { intArrayOf(it) }
         val compact = compactCoeffs
         if (demand != null && compact != null) {
             val range = linearSumRange(state, compact, vars)
@@ -79,6 +104,10 @@ internal abstract class IndicatedLinearPropagator(
             val wide = checkNotNull(wideCoeffsOrNull)
             val (sumLo, sumHi) = wideSumRange(state, vars, wide)
             wideSide(sumLo, sumHi, holds = !demand)?.let { return wideSideReason(state, vars, wide, it, -1, cause) }
+        }
+        val pair = pairEquality
+        if (pair != null && (demand == null || demand == (op == LinearOp.EQ))) {
+            return pair.disjointReason(state, cause)
         }
         return collectLinearTightenAntecedents(
             state, vars, excludeIdx = -1, extraLit = cause ?: 0, includeExtraLit = cause != null,
@@ -130,8 +159,22 @@ internal abstract class IndicatedLinearPropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val value = state.boolValues[indicatorVar]
         if (!equivalent && value != null && demand(state) == null) return true
+        pairEquality?.let { pair ->
+            val demand = demand(state)
+            if (demand == null) {
+                val dx = state.intDomains[pair.x]
+                val dy = state.intDomains[pair.y]
+                if ((dx.min != dx.max || dy.min != dy.max) && pair.hasWitnessFast(state, factorId, dx, dy)) return true
+            } else if (demand != (op == LinearOp.EQ)) {
+                val dx = state.intDomains[pair.x]
+                val dy = state.intDomains[pair.y]
+                if (dx.min != dx.max && dy.min != dy.max) return true
+            } else if (pair.isSynced(state, factorId)) {
+                return true
+            }
+        }
         val compact = compactCoeffs
-        return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state)
+        return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state, factorId)
     }
 
     // Records that the row holds or fails on its own; null when an implied row holds, which says nothing.
@@ -150,8 +193,22 @@ internal abstract class IndicatedLinearPropagator(
             null
         }
 
+    private fun settlePair(state: PropagationState, factorId: Int): Boolean? =
+        if (pairEquality != null && demand(state) == null && !pairEquality.hasWitness(state, factorId)) {
+            settle(state, holds = op == LinearOp.NE) {
+                when {
+                    state.currentLevel == 0 -> null
+                    state.undoLogging && factorId >= 0 -> state.lazyReasonSlots(PAIR_DISJOINT_PAYLOAD_SIZE, factorId)
+                    else -> pairEquality.disjointReason(state, null)
+                }
+            }
+        } else {
+            null
+        }
+
     private fun propagateCompact(state: PropagationState, factorId: Int, compact: LongArray): Boolean {
         propagateBinaryEquality(state)?.let { return it }
+        if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
         val range = linearSumRange(state, compact, vars)
         rowTruth(range[0].compareTo(compactBound), range[1].compareTo(compactBound))?.let { holds ->
             settle(state, holds) {
@@ -166,20 +223,31 @@ internal abstract class IndicatedLinearPropagator(
             }?.let { return it }
         }
         settleByTarget(state)?.let { return it }
+        settlePair(state, factorId)?.let { return it }
         val demand = demand(state) ?: return true
+        val effectiveOp = if (demand) op else op.complemented()
         val bound = when {
             demand -> compactBound
             op == LinearOp.LE -> successorOrNull(compactBound) ?: return false
             op == LinearOp.GE -> predecessorOrNull(compactBound) ?: return false
             else -> compactBound
         }
-        return propagateLinearBounds(
-            state, compact, vars, if (demand) op else op.complemented(), bound,
-            extraLit = indicatorCause(demand), includeExtraLit = true, factorId = factorId,
-        )
+        val cause = indicatorCause(demand)
+        if (!propagateLinearBounds(
+                state, compact, vars, effectiveOp, bound,
+                extraLit = cause, includeExtraLit = true, factorId = factorId,
+            )
+        ) {
+            return false
+        }
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) {
+            return pairEquality.mirrorHoles(state, factorId, cause)
+        }
+        return true
     }
 
-    private fun propagateWide(state: PropagationState): Boolean {
+    private fun propagateWide(state: PropagationState, factorId: Int): Boolean {
+        if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
         val wide = checkNotNull(wideCoeffsOrNull)
         val exact = checkNotNull(wideBound)
         val (sumLo, sumHi) = wideSumRange(state, vars, wide)
@@ -191,16 +259,21 @@ internal abstract class IndicatedLinearPropagator(
             }?.let { return it }
         }
         settleByTarget(state)?.let { return it }
+        settlePair(state, factorId)?.let { return it }
         val demand = demand(state) ?: return true
+        val effectiveOp = if (demand) op else op.complemented()
         val bound = when {
             demand -> exact
             op == LinearOp.LE -> exact + BIG_ONE
             op == LinearOp.GE -> exact - BIG_ONE
             else -> exact
         }
-        return wideEnforceRow(
-            state, vars, wide, if (demand) op else op.complemented(), bound, indicatorCause(demand),
-        )
+        val cause = indicatorCause(demand)
+        if (!wideEnforceRow(state, vars, wide, effectiveOp, bound, cause)) return false
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) {
+            return pairEquality.mirrorHoles(state, factorId, cause)
+        }
+        return true
     }
 
     private fun propagateBinaryEquality(state: PropagationState): Boolean? {

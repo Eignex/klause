@@ -33,7 +33,8 @@ internal object LpLibrarySuite : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> = NativeLpSuite.plan(request).map { case ->
         require(case.attributes["format"] == Format.MPS.name) { "Library qualification requires original MPS" }
         require(case.parameters["exact"] == "true") { "Library qualification requires exact source semantics" }
-        require(case.parameters["engine"] == "default" && case.parameters.keys.none { it.startsWith("param.") })
+        require(case.parameters["engine"] == "default" &&
+            case.parameters.keys.none { it.startsWith("param.") || it.startsWith("tune.") })
         require(case.parameters["lp"] == null && case.parameters["presolve"] == null)
         require(case.parameters.getValue("timeout-ms").toLong() <= 300_000)
         case.copy(attributes = case.attributes + mapOf("cliRuntime" to runtime, "caller" to "baked-backtrack"))

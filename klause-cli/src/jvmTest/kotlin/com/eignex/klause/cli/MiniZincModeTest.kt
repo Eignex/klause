@@ -31,6 +31,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.TestTimeSource
 
 @RunWith(Parameterized::class)
 class MiniZincModeTest(private val direction: String) {
@@ -161,14 +162,15 @@ class MiniZincModeTest(private val direction: String) {
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
             ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective, maximize = direction == "maximize"))
         val stats = LpStats()
+        val started = TestTimeSource().markNow()
 
-        val solvable = preparedSourceSolvable(invocation, { "" }, { "" }, stats, 17)
+        val solvable = preparedSourceSolvable(invocation, { "" }, { "" }, started, stats)
 
         assertSame(invocation, solvable.sourceInvocation)
         assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
         assertEquals(10L, assertNotNull(solvable.objectiveValue)(Sample(booleanArrayOf(), longArrayOf(1))))
         assertSame(stats, solvable.routingLpStats)
-        assertEquals(17L, solvable.routingElapsedMs)
+        assertEquals(started, solvable.started)
     }
 
     @Test

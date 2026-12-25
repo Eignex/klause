@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -28,6 +29,7 @@ internal fun prepareProjectedPolynomialWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = RetainedArithmeticCursor { own ->
     sequence {
         val verdict = try {
@@ -38,7 +40,7 @@ internal fun prepareProjectedPolynomialWitness(
             ) {
                 SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
             } else {
-                projectedPolynomialPoint(source, point, cancellation, arithmetic, limits, own)
+                projectedPolynomialPoint(source, point, cancellation, arithmetic, limits, own, bnbTuning)
             }
         } catch (_: PolynomialInterrupted) {
             SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
@@ -56,12 +58,14 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
     own: (AutoCloseable?) -> Unit,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val values = exactQuadraticReals(point, algebraic)
         ?: return SourceEvidenceCheck.Unavailable("polynomial witness has no exact source coordinates")
     return checkProjectedPolynomialFormula(source.formula, source.totalBoolCount, source.totalRealCount,
-        point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits, own)
+        point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits, own,
+        bnbTuning)
 }
 
 internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomialFormula(
@@ -74,6 +78,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
     own: (AutoCloseable?) -> Unit,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val fixed = mutableMapOf<Int, BigFraction>()
@@ -112,7 +117,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     }
     val query = QfNraQuery(
         PolynomialRealFormula.And(terms), boolCount, realCount,
-        QfNraParams(cancellation = cancellation, polynomialLimits = limits),
+        QfNraParams(cancellation = cancellation, polynomialLimits = limits, bnbTuning = bnbTuning),
         PolynomialCondition(bools, fixed, fixed),
     )
     own(query)

@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -104,11 +105,12 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val params: PolynomialTheoryParams,
         private val native: QuadraticNativeScope,
         private val engine: FiniteEngine,
+        private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     ) : NonlinearRealWorkerAdapter() {
         private val assumptions = quadraticAssumptions(params, engine)
         private val proofScope = request.preparedPlan.quadraticEngineInvocation(objective, sense, assumptions)
         private val identity = ModelIdentity.of(request.preparedPlan.originalSource, objective)
-        private val completion = QuadraticBranchCompletion(request, model, objective, sense, params, native)
+        private val completion = QuadraticBranchCompletion(request, model, objective, sense, params, native, bnbTuning)
         private val sink = SolveStatsSink("quadratic").also { it.start() }
         private val finite = bakeFinite(request.preparedPlan, model.finite, native.polynomial)
         private val sourceBoolCount = request.problem.sourceBoolCount

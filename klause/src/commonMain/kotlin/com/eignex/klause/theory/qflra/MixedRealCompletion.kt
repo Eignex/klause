@@ -5,6 +5,7 @@ import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 
@@ -16,8 +17,7 @@ internal fun completeMixedRealComponents(
     onStage: ((String) -> Unit)? = null,
 ): List<BigFraction>? {
     if (columns !in 1..MAX_REPAIR_COLUMNS || rows.size > MAX_RECOVERY_ROWS) return null
-    stop.charge(4L * columns)
-    if (stop()) return null
+    if (stop.stoppedAfter(4L * columns)) return null
     val groups = IntDisjointSet(columns)
     val sizes = IntArray(columns) { 1 }
     val depth = Int.SIZE_BITS - columns.countLeadingZeroBits()
@@ -46,25 +46,21 @@ internal fun completeMixedRealComponents(
     }
     val byRoot = HashMap<Int, MutableList<ExactRationalInequality>>()
     for (row in rows) {
-        stop.charge(4L * depth)
-        if (stop()) return null
+        if (stop.stoppedAfter(4L * depth)) return null
         val first = row.columns.firstOrNull() ?: continue
         byRoot.getOrPut(groups.find(first)) { ArrayList() } += row
     }
-    stop.charge(4L * columns * depth)
-    if (stop()) return null
+    if (stop.stoppedAfter(4L * columns * depth)) return null
     val members = groups.groups()
     val point = MutableList(columns) { BigFraction.ZERO }
     for (component in members) {
-        stop.charge(4L + component.size)
-        if (stop()) return null
+        if (stop.stoppedAfter(4L + component.size)) return null
         val selected = byRoot[groups.find(component.first())] ?: continue
         onStage?.invoke("RECOVERY_REAL_COMPONENT")
         val local = component.withIndex().associate { it.value to it.index }
         val localRows = ArrayList<ExactRationalInequality>(selected.size)
         for (row in selected) {
-            stop.charge(row.columns.size.toLong() + 1L)
-            if (stop()) return null
+            if (stop.stoppedAfter(row.columns.size.toLong() + 1L)) return null
             localRows += ExactRationalInequality(row.columns.map { local.getValue(it) }.toIntArray(),
                 row.coefficients, row.rhs, row.strict)
         }

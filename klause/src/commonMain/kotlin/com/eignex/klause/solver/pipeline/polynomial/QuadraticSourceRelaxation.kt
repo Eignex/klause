@@ -9,6 +9,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.arithmetic.quadratic.QuadraticInterrupted
 import com.eignex.klause.arithmetic.quadratic.QuadraticStop
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -49,6 +50,7 @@ internal class QuadraticSourceRelaxation(
     private val numericCount: Int,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private var operation: ExecutionControl = ExecutionControl.Never
@@ -104,6 +106,7 @@ internal class QuadraticSourceRelaxation(
                 polynomialPointFixings(PolynomialBooleanCondition.apply(formula, proposed.bools, step), step)
             }
         },
+        bnbTuning = bnbTuning,
     ) { result, _, _ -> result }
 }
 
@@ -120,6 +123,7 @@ internal fun <R : Any> boundQuadraticCondition(
     polynomial: ExecutionControl,
     numerical: ExecutionControl,
     pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
 ): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
     sequence {
@@ -161,7 +165,7 @@ internal fun <R : Any> boundQuadraticCondition(
             } else {
                 val image = preparePolynomialObjectiveImage(
                     formula, objective, boolCount, numericCount,
-                    QfNraParams(polynomial, polynomialLimits = limits), condition,
+                    QfNraParams(polynomial, polynomialLimits = limits, bnbTuning = bnbTuning), condition,
                 )
                 val outcome = resumeOwned(image, own)
                 native.observe(outcome.stats)

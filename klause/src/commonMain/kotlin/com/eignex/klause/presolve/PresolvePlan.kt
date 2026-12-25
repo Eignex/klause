@@ -76,8 +76,6 @@ class PresolveConfig(
     val overrides: Map<PresolvePass, Boolean> = emptyMap(),
     private val probeBudgetPerVarOverride: Int? = null,
     private val probeTotalBudgetOverride: Int? = null,
-    /** The pivot order used by affine elimination. */
-    val affinePivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
     /** Fractional complexity reduction below which a round ends iteration. */
     val abortFraction: Double = 0.001,
     /** Maximum rounds per source or finite pass schedule. */
@@ -98,18 +96,6 @@ class PresolveConfig(
     /** Total cap on bake-time SAC `propagate` calls. */
     fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: emphasis.probeTotalBudget
 
-    /** Return this plan with a different affine-elimination pivot order. */
-    fun withAffinePivotOrder(pivotOrder: AffinePivotOrder): PresolveConfig =
-        PresolveConfig(
-            emphasis,
-            overrides,
-            probeBudgetPerVarOverride,
-            probeTotalBudgetOverride,
-            pivotOrder,
-            abortFraction,
-            maxRounds,
-        )
-
     /** Return a request-local effort plan, keeping unspecified limits. */
     fun withEffort(
         abortFraction: Double = this.abortFraction,
@@ -117,7 +103,7 @@ class PresolveConfig(
         probeBudgetPerVar: Int? = probeBudgetPerVarOverride,
         probeTotalBudget: Int? = probeTotalBudgetOverride,
     ): PresolveConfig = PresolveConfig(
-        emphasis, overrides, probeBudgetPerVar, probeTotalBudget, affinePivotOrder, abortFraction, maxRounds,
+        emphasis, overrides, probeBudgetPerVar, probeTotalBudget, abortFraction, maxRounds,
     )
 
     /** Whether [pass] runs under [context]. */
@@ -169,7 +155,7 @@ class PresolveConfig(
         } else {
             PresolveConfig(
                 emphasis, overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false),
-                probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
+                probeBudgetPerVarOverride, probeTotalBudgetOverride, abortFraction, maxRounds,
             )
         }
 
@@ -181,7 +167,6 @@ class PresolveConfig(
             .associateWith { false },
         probeBudgetPerVarOverride,
         probeTotalBudgetOverride,
-        affinePivotOrder,
         abortFraction,
         maxRounds,
     )
@@ -193,7 +178,7 @@ class PresolveConfig(
             it.stage != PresolvePass.Stage.CONSTRUCTION &&
                 it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
         }.associateWith { false },
-        probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
+        probeBudgetPerVarOverride, probeTotalBudgetOverride, abortFraction, maxRounds,
     )
 
     /** Predefined plans and parser. */

@@ -737,6 +737,34 @@ class PolynomialBooleanRegionsTest {
         assertTrue(regions.isEmpty())
     }
 
+    @Test
+    fun `CDCL restarts terminate cleanly across multiple Luby restart boundaries`() {
+        // PHP(6, 5) forces > 300 conflicts so CDCL crosses restartIndex >= 4 while staying fast.
+        val pigeons = 6
+        val holes = 5
+        val decls = (0 until pigeons).joinToString(" ") { p ->
+            (0 until holes).joinToString(" ") { h -> "(declare-const p${p}_$h Bool)" }
+        }
+        val atLeastOne = (0 until pigeons).joinToString(" ") { p ->
+            "(or " + (0 until holes).joinToString(" ") { h -> "p${p}_$h" } + ")"
+        }
+        val atMostOne = buildString {
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) {
+                        append(" (or (not p${p1}_$h) (not p${p2}_$h))")
+                    }
+                }
+            }
+        }
+        val source = SmtLibPolynomial.parse("$decls (assert (and $atLeastOne$atMostOne))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+
+        val regions = formula.booleanRegions(PolynomialArithmetic()).asSequence().filterNotNull().toList()
+
+        assertTrue(regions.isEmpty())
+    }
+
     // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.
     private fun disjointPairs(length: Int): SmtLibPolynomialProblem {
         val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }

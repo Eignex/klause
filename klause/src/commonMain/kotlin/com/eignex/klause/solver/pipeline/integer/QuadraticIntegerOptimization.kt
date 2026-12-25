@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.searchWork
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -113,6 +114,19 @@ fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense,
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+): QuadraticOptimizationExecution = minimize(
+    request, objective, params, engine, sense, cores, onAccepted, BnbTuning.DEFAULT,
+)
+
+internal fun OpenTheoryPipeline.minimize(
+    request: NonlinearIntegerTheoryRequest,
+    objective: QuadraticObjectiveSpec,
+    params: NonlinearIntegerTheoryParams,
+    engine: FiniteEngine,
+    sense: ObjectiveSense,
+    cores: Int,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+    bnbTuning: BnbTuning,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val factorProjection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -133,7 +147,7 @@ fun OpenTheoryPipeline.minimize(
             val assumptions = quadraticAssumptions(controls, engine)
             if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
                 result = QuadraticIntegerOptimization(request.problem, objective, params, engine, sense, native,
-                    request.preparedPlan).also { worker ->
+                    request.preparedPlan, bnbTuning = bnbTuning).also { worker ->
                     worker.onAccepted = { point -> publication.accepted(point) }
                 }.execute()
             } else {
@@ -161,7 +175,7 @@ fun OpenTheoryPipeline.minimize(
                                     localSearch = slot.localSearch(controls.strategy.localSearch))))
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective, local,
                             strategy.engine, sense, scope, request.preparedPlan,
-                            slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS)))
+                            slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), bnbTuning))
                         worker.readIncumbent = read
                         worker.worker(strategy, operation)
                     }
@@ -185,6 +199,7 @@ internal class QuadraticIntegerOptimization(
     private val native: QuadraticNativeScope,
     private val plan: PreparedSourcePlan,
     private val neighborhoodDecisions: Long = QUADRATIC_NEIGHBORHOOD_DECISIONS,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     private val controls = params.polynomial
     private val budget = params.nodeBudget ?: controls.strategy.backtrack.nodeBudget
@@ -244,7 +259,7 @@ internal class QuadraticIntegerOptimization(
             listOf(PolynomialExpression.Constant.of(bigIntOf(-1)), expression.expression),
         )
         relaxation = QuadraticSourceRelaxation(
-            expression.formula, canonical, source.boolCount, expression.numericCount, controls, native,
+            expression.formula, canonical, source.boolCount, expression.numericCount, controls, native, bnbTuning,
         )
         val invocation = assumptions()
         root = source.integerBounds(invocation, relaxation.arithmetic)

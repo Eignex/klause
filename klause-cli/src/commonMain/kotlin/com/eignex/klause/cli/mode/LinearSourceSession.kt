@@ -65,7 +65,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         analyticOnDecline: Boolean = false,
     ): Solvable {
         val attachment = SourceAttachment(model, context.config.problemSettings())
-        val (invocation, lpStats, elapsedMs) = context.routeLinearSource(attachment, start)
+        val (invocation, lpStats, started) = context.routeLinearSource(attachment, start)
         val metadata = invocation.deferredMetadata as? MipPreparedMetadata
         describeSource(
             model.semantics,
@@ -74,14 +74,14 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             analytic = metadata?.analytic ?: analyticOnDecline,
         )
         warnDroppedCoefficients(model.semantics, metadata, context.diagnostic)
-        return deferredMipSolvable(invocation, metadata, lpStats, elapsedMs)
+        return deferredMipSolvable(invocation, metadata, lpStats, started)
     }
 
     private fun deferredMipSolvable(
         invocation: PreparedSourceInvocation,
         metadata: MipPreparedMetadata?,
         lpStats: LpStats,
-        elapsedMs: Long,
+        started: TimeMark,
     ): Solvable {
         val original = invocation.source.originalSource
         if (original is LinearSourceProblem || original is QuadraticSourceProblem) {
@@ -95,7 +95,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
                     renderLinearSourceWitness(witness, output.numerical)
                 },
                 routingLpStats = lpStats,
-                routingElapsedMs = elapsedMs,
+                started = started,
                 sourceInvocation = invocation,
             )
         }
@@ -107,7 +107,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             else -> null
         }
         fun solvable(render: (Sample) -> String, renderOpen: (OpenTheoryAssignment) -> String) =
-            preparedSourceSolvable(invocation, render, renderOpen, lpStats, elapsedMs)
+            preparedSourceSolvable(invocation, render, renderOpen, started, lpStats)
         if (namedMaps != null && functionColumns != null) {
             return solvable(
                 render = { error("source requires its exact coordinate renderer") },

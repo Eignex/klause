@@ -125,8 +125,9 @@ internal object SymmetryBreaking {
 
         val symCols = MatrixSymmetryColumns(matrix)
         val occ = matrix.occurrences
-        control.charge(matrix.numIntVars.toLong() + matrix.numBoolVars)
-        if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+        if (control.stoppedAfter(matrix.numIntVars.toLong() + matrix.numBoolVars)) {
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+        }
         val readInts = BooleanArray(matrix.numIntVars) { occ.intDegree(it) > 0 }
         val readBools = BooleanArray(matrix.numBoolVars) { occ.boolDegree(it) > 0 }
         val active = ActiveSymmetryColumns(symCols, readInts, readBools)
@@ -153,8 +154,9 @@ internal object SymmetryBreaking {
                     control.presolveBudget()?.activeInvocation?.interrupted = true
                     return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
                 }
-                control.charge(work)
-                if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                if (control.stoppedAfter(work)) {
+                    return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                }
                 clips = clipped
             }
         } else {
@@ -164,8 +166,9 @@ internal object SymmetryBreaking {
                 val obj = requireNotNull(objective)
                 val ints = obj.intCoefficientValues
                 val bools = obj.boolWeightValues
-                control.charge(ints.size.toLong() + bools.size)
-                if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                if (control.stoppedAfter(ints.size.toLong() + bools.size)) {
+                    return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                }
                 val objInts = ints.indices.filter { ints[it] != 0L }.toSet()
                 val objBools = bools.indices.filter { bools[it] != 0L }.toSet()
                 extra = breakingsWithActive(view, active, objInts, objBools, control, obj)

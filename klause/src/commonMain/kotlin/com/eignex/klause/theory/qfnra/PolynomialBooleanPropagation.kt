@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
+import com.eignex.klause.util.lubyN
 import com.eignex.util.collections.IndexedMaxHeap
 import com.eignex.util.collections.IntArrayList
 
@@ -344,7 +345,7 @@ internal class PolynomialBooleanPropagation(
             backtrackTo(0)
             conflictsSinceRestart = 0L
             restartIndex++
-            restartLimit = luby(restartIndex) * QFNRA_CDCL_RESTART_BASE
+            restartLimit = lubyN(restartIndex) * QFNRA_CDCL_RESTART_BASE
             if (learnedActiveCount > learnedLimit) reduceLearnedClauses()
             return BooleanDecideOutcome.RESTARTED
         }
@@ -879,18 +880,6 @@ internal class PolynomialBooleanPropagation(
             val tmp = array[left]
             array[left] = array[right]
             array[right] = tmp
-        }
-
-        // Standard Luby sequence (1, 1, 2, 1, 1, 2, 4, ...) for 1-based index.
-        internal fun luby(index: Long): Long {
-            var k = index
-            var size = 1L
-            while (size < k + 1L) size = (size shl 1) or 1L
-            while (size - 1L != k) {
-                size = (size - 1L) ushr 1
-                if (k > size) k -= size
-            }
-            return (size + 1L) ushr 1
         }
     }
 }

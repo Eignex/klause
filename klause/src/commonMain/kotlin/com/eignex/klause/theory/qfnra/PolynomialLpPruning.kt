@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbAdapter
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialWitnessChecker
@@ -25,6 +26,7 @@ internal class PolynomialLpPruning(
     private val variables: Int,
     private val arithmetic: PolynomialArithmetic,
     private val work: QfNraWork,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     private var adapter: SpatialBnbAdapter? = null
     private var engine: BnbEngine? = null
@@ -76,7 +78,7 @@ internal class PolynomialLpPruning(
                     }
                     val opened = SpatialBnbAdapter.open(
                         graph = built.graph,
-                        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+                        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true, tuning = bnbTuning),
                         witnessChecker = checker,
                         solveContext = LpSolveContext.Production,
                         exactArithmetic = TranscendentalArithmetic(work),
@@ -86,7 +88,7 @@ internal class PolynomialLpPruning(
                         return unavailable()
                     }
                     adapter = opened
-                    engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0))
+                    engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0, tuning = bnbTuning))
                 }
             }
         }

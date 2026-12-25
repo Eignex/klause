@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealProblem
@@ -28,13 +29,15 @@ internal fun checkQuadraticSourceWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-): SourceEvidenceCheck = prepareQuadraticSourceWitness(plan, point, cancellation, limits).finish()
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+): SourceEvidenceCheck = prepareQuadraticSourceWitness(plan, point, cancellation, limits, bnbTuning).finish()
 
 internal fun prepareQuadraticSourceWitness(
     plan: PreparedSourcePlan,
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = RetainedArithmeticCursor { own ->
     sequence {
         val verdict = try {
@@ -45,14 +48,16 @@ internal fun prepareQuadraticSourceWitness(
             ) SourceEvidenceCheck.Rejected("quadratic witness has different source coordinates")
             else when (val source = plan.originalSource) {
                 is PolynomialRealProblem ->
-                    resumeOwned(prepareProjectedPolynomialWitness(source, point, cancellation, limits), own)
+                    resumeOwned(prepareProjectedPolynomialWitness(source, point, cancellation, limits, bnbTuning), own)
                 is NonlinearIntegerProblem ->
-                    checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits, own)
+                    checkQuadraticIntegerWitness(source, point, cancellation, arithmetic, limits, own, bnbTuning)
                 is Problem -> {
                     val projection = (plan.execution as? PreparedExecution.NonlinearInteger)?.projection
                     if (projection != null) {
-                        checkQuadraticIntegerWitness(projection.formula, point, cancellation, arithmetic, limits, own)
-                    } else checkQuadraticIrWitness(plan, point, cancellation, arithmetic, limits, own)
+                        checkQuadraticIntegerWitness(
+                            projection.formula, point, cancellation, arithmetic, limits, own, bnbTuning,
+                        )
+                    } else checkQuadraticIrWitness(plan, point, cancellation, arithmetic, limits, own, bnbTuning)
                 }
                 else -> SourceEvidenceCheck.Unavailable("quadratic source has no installed witness checker")
             }
@@ -72,6 +77,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIntegerWit
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
     own: (AutoCloseable?) -> Unit,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
     val reals = exactQuadraticReals(point, algebraic)
@@ -82,7 +88,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIntegerWit
         values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
     }
     return checkProjectedPolynomialFormula(source.formula, source.boolCount, source.numericCount,
-        point.bools, values, cancellation, arithmetic, limits, own)
+        point.bools, values, cancellation, arithmetic, limits, own, bnbTuning)
 }
 
 private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
@@ -92,6 +98,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
     arithmetic: PolynomialArithmetic,
     limits: PolynomialLimits,
     own: (AutoCloseable?) -> Unit,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): SourceEvidenceCheck {
     val model = plan.execution.polynomial?.completion
         ?: return SourceEvidenceCheck.Unavailable("quadratic source has no retained polynomial completion")
@@ -114,7 +121,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
         values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
     }
     return checkProjectedPolynomialFormula(model.service.formula, model.service.boolCount, model.service.realCount,
-        point.bools, values, cancellation, arithmetic, limits, own)
+        point.bools, values, cancellation, arithmetic, limits, own, bnbTuning)
 }
 
 internal fun exactQuadraticReals(point: Sample, arithmetic: AlgebraicArithmetic): List<AlgebraicReal>? =

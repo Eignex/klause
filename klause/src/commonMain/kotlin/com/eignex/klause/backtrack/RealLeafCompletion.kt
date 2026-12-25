@@ -34,7 +34,8 @@ import com.eignex.util.numbers.BigFraction
 internal class RealLeafCompletion(
     private val problem: BakedProblem,
     private val objective: LinearObjective,
-    private val params: BacktrackParams,
+    private val componentSplit: Boolean,
+    private val pricing: LpPricingOptions,
     private val context: LpSolveContext,
     private val sink: LpStatsSink,
     private val resources: SearchInvocationResources,
@@ -134,8 +135,7 @@ internal class RealLeafCompletion(
     }
 
     private fun leafSolver(): LeafRealSolver = solver ?: LeafRealSolver(
-        problem, objective, params.lpPlan.componentSplit, sink, context,
-        LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L),
+        problem, objective, componentSplit, sink, context, pricing,
     ).also {
         resources.own(it)
         resources.own(AutoCloseable {
