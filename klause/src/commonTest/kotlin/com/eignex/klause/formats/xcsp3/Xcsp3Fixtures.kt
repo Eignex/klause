@@ -19,7 +19,7 @@ internal fun BakedProblem.solve(vararg pins: Pair<Int, Long>): SolveResult = Bac
 
 // The values of the first `columns` integer variables in every solution, found without propagation.
 internal fun Problem.solutions(columns: Int = numIntVars): Set<List<Long>> = BruteForceSolver(bake())
-    .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(columns) }.toSet()
+    .enumerate(BruteForceParams()).map { it.ints.take(columns) }.toSet()
 
 internal fun Problem.structurallyPresolved(cancellation: ExecutionControl = ExecutionControl.Never): Problem =
     PresolvePipeline.run(

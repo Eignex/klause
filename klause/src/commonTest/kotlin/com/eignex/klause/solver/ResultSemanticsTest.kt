@@ -126,7 +126,7 @@ class ResultSemanticsTest {
         val results = listOf(
             BacktrackSolver(model).solve(BacktrackParams(randomSeed = 0)),
             LocalSearchSolver(model).solve(LocalSearchParams(randomSeed = 0, maxFlips = 1)),
-            BruteForceSolver(model).solve(BruteForceParams(randomSeed = 0)),
+            BruteForceSolver(model).solve(BruteForceParams()),
         )
 
         for (result in results) {
@@ -175,7 +175,7 @@ class ResultSemanticsTest {
         val results = listOf(
             BacktrackSolver(model).minimize(objective, BacktrackParams(randomSeed = 0)),
             LocalSearchSolver(model).minimize(objective, LocalSearchParams(randomSeed = 0, maxFlips = 1)),
-            BruteForceSolver(model).minimize(objective, BruteForceParams(randomSeed = 0)),
+            BruteForceSolver(model).minimize(objective, BruteForceParams()),
         )
 
         for (result in results) {

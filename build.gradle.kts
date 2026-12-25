@@ -33,9 +33,6 @@ val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumu
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
     .associateWith { "0.0.1-ci.51061822401.1-20261222.125446-1" }
 
-val kpermutePins = listOf("kpermute", "kpermute-jvm", "kpermute-linuxx64", "kpermute-linuxarm64", "kpermute-macosarm64")
-    .associateWith { "1.3.1-20261215.102541-9" }
-
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.
     gradle.projectsEvaluated {
@@ -55,7 +52,7 @@ allprojects {
     configurations.matching {
         it.name == "commonMainApi" || it.name == "commonMainImplementation" || it.name == "implementation"
     }.all {
-        val pins = if (name == "commonMainApi") utilPins else skemaPins + kumulantPins + utilPins + kpermutePins
+        val pins = if (name == "commonMainApi") utilPins else skemaPins + kumulantPins + utilPins
         for ((module, pinned) in pins) {
             targetProject.dependencies.constraints.add(name, "com.eignex:$module:$pinned") {
                 version { strictly(pinned) }

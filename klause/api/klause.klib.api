@@ -7085,53 +7085,6 @@ final class com.eignex.klause.backtrack/TieredVariableSelector : com.eignex.klau
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack/TieredVariableSelector.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
 }
 
-final class com.eignex.klause.brute/BruteForceParams : com.eignex.klause.engine/SolverParams { // com.eignex.klause.brute/BruteForceParams|null[0]
-    constructor <init>(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ...) // com.eignex.klause.brute/BruteForceParams.<init>|<init>(kotlin.Long?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?){}[0]
-
-    final val maxInstructions // com.eignex.klause.brute/BruteForceParams.maxInstructions|{}maxInstructions[0]
-        final fun <get-maxInstructions>(): kotlin/Long? // com.eignex.klause.brute/BruteForceParams.maxInstructions.<get-maxInstructions>|<get-maxInstructions>(){}[0]
-    final val maxSteps // com.eignex.klause.brute/BruteForceParams.maxSteps|{}maxSteps[0]
-        final fun <get-maxSteps>(): kotlin/Long // com.eignex.klause.brute/BruteForceParams.maxSteps.<get-maxSteps>|<get-maxSteps>(){}[0]
-    final val minHammingDistance // com.eignex.klause.brute/BruteForceParams.minHammingDistance|{}minHammingDistance[0]
-        final fun <get-minHammingDistance>(): kotlin/Int // com.eignex.klause.brute/BruteForceParams.minHammingDistance.<get-minHammingDistance>|<get-minHammingDistance>(){}[0]
-    final val randomSeed // com.eignex.klause.brute/BruteForceParams.randomSeed|{}randomSeed[0]
-        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.brute/BruteForceParams.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
-    final val recentWindow // com.eignex.klause.brute/BruteForceParams.recentWindow|{}recentWindow[0]
-        final fun <get-recentWindow>(): kotlin/Int // com.eignex.klause.brute/BruteForceParams.recentWindow.<get-recentWindow>|<get-recentWindow>(){}[0]
-
-    final fun component1(): kotlin/Long? // com.eignex.klause.brute/BruteForceParams.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.brute/BruteForceParams.component2|component2(){}[0]
-    final fun component3(): kotlin/Int // com.eignex.klause.brute/BruteForceParams.component3|component3(){}[0]
-    final fun component4(): kotlin/Long // com.eignex.klause.brute/BruteForceParams.component4|component4(){}[0]
-    final fun component5(): kotlin/Long? // com.eignex.klause.brute/BruteForceParams.component5|component5(){}[0]
-    final fun copy(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ...): com.eignex.klause.brute/BruteForceParams // com.eignex.klause.brute/BruteForceParams.copy|copy(kotlin.Long?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.brute/BruteForceParams.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.brute/BruteForceParams.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.brute/BruteForceParams.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.brute/BruteForceSolver : com.eignex.klause.engine/Optimizer<com.eignex.klause.brute/BruteForceParams>, com.eignex.klause.engine/Solver<com.eignex.klause.brute/BruteForceParams> { // com.eignex.klause.brute/BruteForceSolver|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem) // com.eignex.klause.brute/BruteForceSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem){}[0]
-
-    final val problem // com.eignex.klause.brute/BruteForceSolver.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.brute/BruteForceSolver.problem.<get-problem>|<get-problem>(){}[0]
-
-    final fun describe(com.eignex.klause.brute/BruteForceParams): kotlin/String // com.eignex.klause.brute/BruteForceSolver.describe|describe(com.eignex.klause.brute.BruteForceParams){}[0]
-    final fun enumerate(com.eignex.klause.brute/BruteForceParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.brute/BruteForceSolver.enumerate|enumerate(com.eignex.klause.brute.BruteForceParams){}[0]
-    final fun minimize(com.eignex.klause.solver.objective/Objective, com.eignex.klause.brute/BruteForceParams): com.eignex.klause.result/MinimizeResult // com.eignex.klause.brute/BruteForceSolver.minimize|minimize(com.eignex.klause.solver.objective.Objective;com.eignex.klause.brute.BruteForceParams){}[0]
-    final fun samples(com.eignex.klause.brute/BruteForceParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.brute/BruteForceSolver.samples|samples(com.eignex.klause.brute.BruteForceParams){}[0]
-    final fun solve(com.eignex.klause.brute/BruteForceParams): com.eignex.klause.result/SolveResult // com.eignex.klause.brute/BruteForceSolver.solve|solve(com.eignex.klause.brute.BruteForceParams){}[0]
-
-    final object Companion { // com.eignex.klause.brute/BruteForceSolver.Companion|null[0]
-        final const val CHUNK_CAP // com.eignex.klause.brute/BruteForceSolver.Companion.CHUNK_CAP|{}CHUNK_CAP[0]
-            final fun <get-CHUNK_CAP>(): kotlin/Long // com.eignex.klause.brute/BruteForceSolver.Companion.CHUNK_CAP.<get-CHUNK_CAP>|<get-CHUNK_CAP>(){}[0]
-        final const val DEFAULT_MAX_SPACE // com.eignex.klause.brute/BruteForceSolver.Companion.DEFAULT_MAX_SPACE|{}DEFAULT_MAX_SPACE[0]
-            final fun <get-DEFAULT_MAX_SPACE>(): kotlin/Long // com.eignex.klause.brute/BruteForceSolver.Companion.DEFAULT_MAX_SPACE.<get-DEFAULT_MAX_SPACE>|<get-DEFAULT_MAX_SPACE>(){}[0]
-
-        final fun fits(com.eignex.klause.propagation/BakedProblem, kotlin/Long = ...): kotlin/Boolean // com.eignex.klause.brute/BruteForceSolver.Companion.fits|fits(com.eignex.klause.propagation.BakedProblem;kotlin.Long){}[0]
-    }
-}
-
 final class com.eignex.klause.compile/CompiledSchema { // com.eignex.klause.compile/CompiledSchema|null[0]
     final val boolVarIdByName // com.eignex.klause.compile/CompiledSchema.boolVarIdByName|{}boolVarIdByName[0]
         final fun <get-boolVarIdByName>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.compile/CompiledSchema.boolVarIdByName.<get-boolVarIdByName>|<get-boolVarIdByName>(){}[0]

@@ -47,7 +47,6 @@ kotlin {
                 version { strictly(skemaPin) }
             }
             implementation("com.eignex:kumulant:0.3.4-ci.50669543317.1-20261220.192743-1")
-            implementation("com.eignex:kpermute:1.3.1-20261215.102541-9")
         }
         commonTest.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
