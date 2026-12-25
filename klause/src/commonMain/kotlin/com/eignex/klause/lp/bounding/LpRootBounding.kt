@@ -258,19 +258,21 @@ private fun LpEngine.resumableStandaloneRootBound(
     if (quantum <= 0L && (workLimit > 0L || offered != null || rootRemaining != null)) return Double.NaN
     val invocation = MutableExecutionControl(cancellation)
     val simplex = dualSimplex(relaxation.model, invocation, workLimit = if (quantum > 0L) quantum else workLimit)
-    val resumable = simplex as? ResumableLpSolver
-    if (resumable == null) {
-        val result = observedRootSolve(simplex) { simplex.solve() }
+    fun conclude(result: FloatLpResult?, termination: LpFloatTermination?): Double {
         val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
         if (result?.optimal == true) {
             retainRootPrimalGuidance(relaxation, result, cancellation)
         } else if (result != null &&
-            (simplex.lastTermination == LpFloatTermination.WORK ||
-                simplex.lastTermination == LpFloatTermination.CANCELLED)
+            (termination == LpFloatTermination.WORK || termination == LpFloatTermination.CANCELLED)
         ) {
             rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, result.basis, sourceProblem = problem)
         }
         return bound
+    }
+    val resumable = simplex as? ResumableLpSolver
+    if (resumable == null) {
+        val result = observedRootSolve(simplex) { simplex.solve() }
+        return conclude(result, simplex.lastTermination)
     }
     val pending = openPendingRootSolve(relaxation, problem, resumable, invocation)
     val step = try {
@@ -301,15 +303,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     } finally {
         pending.close()
     }
-    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
-    if (result?.optimal == true) {
-        retainRootPrimalGuidance(relaxation, result, cancellation)
-    } else if (result != null &&
-        (termination == LpFloatTermination.WORK || termination == LpFloatTermination.CANCELLED)
-    ) {
-        rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, result.basis, sourceProblem = problem)
-    }
-    return bound
+    return conclude(result, termination)
 }
 
 // The working solves share the single root solve's work limit. Only a result whose point satisfies every omitted
