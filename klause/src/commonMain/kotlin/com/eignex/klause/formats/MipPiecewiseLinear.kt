@@ -3,6 +3,7 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceExtension.Piecewise.Segment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal data class MipPiecewiseLinear(
@@ -24,14 +25,12 @@ internal data class MipPiecewiseLinear(
         ) error("piecewise-linear extrapolation requires distinct first and last pairs of input values")
         val segments = ArrayList<Segment>(points.size + if (outerSlopes != null) 1 else 0)
         if (outerSlopes != null) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val (x, y) = points.first()
             segments.add(Segment(null, x, outerSlopes.first, y - outerSlopes.first * x))
         }
         for (index in 0 until points.lastIndex) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val (first, y1) = points[index]
             val (last, y2) = points[index + 1]
             if (first > last) error("piecewise-linear points must be in ascending input order")
@@ -52,8 +51,7 @@ internal data class MipPiecewiseLinear(
             }
         }
         if (outerSlopes != null) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val (x, y) = points.last()
             segments.add(Segment(x, null, outerSlopes.second, y - outerSlopes.second * x))
         }

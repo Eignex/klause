@@ -10,6 +10,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -48,8 +49,7 @@ internal fun verifyOpenWitness(
     // Declared ranges need no real coordinate, so a point outside one is rejected even when its reals are uncertified.
     val bounds = model.intBounds
     for (v in 0 until model.numIntVars) {
-        cancellation.charge(1L)
-        if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("open witness check cancelled")
         val x = sample.intValue(v)
         if ((bounds.hasLower(v) && x < bounds.lower(v)) || (bounds.hasUpper(v) && x > bounds.upper(v))) {
             return Verification.Rejected("int $v = $x is outside its declared range")
@@ -63,8 +63,7 @@ internal fun verifyOpenWitness(
     val selected = projection.selection
     var checkClausesDirectly = model.numRealVars > 0 && model.numIntVars == 0
     for (id in model.factors.indices) {
-        cancellation.charge(1L)
-        if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("open witness check cancelled")
         val factor = model.factors[id]
         if (factor.variables.reals.isNotEmpty()) continue
         retained.add(id)
@@ -97,8 +96,7 @@ private fun checkOpenWitnessClauses(
     for (id in indices) {
         val clause = model.factors[id] as Clause
         val satisfied = clause.literals.any { literal ->
-            cancellation.charge(1L)
-            if (cancellation()) return cancelled
+            if (cancellation.stoppedAfter()) return cancelled
             Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))
         }
         if (!satisfied) return Verification.Rejected("original source clause $id refutes the assignment")

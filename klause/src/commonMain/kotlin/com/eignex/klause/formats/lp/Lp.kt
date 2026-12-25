@@ -36,6 +36,7 @@ import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -178,8 +179,7 @@ class LpModel internal constructor(
         val binaryColumns = HashSet<Int>()
         val extensions = ArrayList<LinearSourceExtension>()
         for (column in columns) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             columnIndices[column.name] = column.index
             val binary = column.declaredBinary || column.guarded
             if (binary) binaryColumns.add(column.index)
@@ -191,8 +191,7 @@ class LpModel internal constructor(
         val linearRows = ArrayList<LinearSourceRow>(rows.size)
         val quadraticRows = HashMap<Int, List<QuadraticSourceTerm>>()
         for ((rowIndex, row) in rows.withIndex()) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val terms = captureRowTerms(row.terms, cancellation) ?: return null
             linearRows += LinearSourceRow(
                 terms, row.lower?.let { project(it).semantic() },
@@ -225,8 +224,7 @@ class LpModel internal constructor(
         cancellation: ExecutionControl,
     ): Boolean {
         for (relation in orderedSets + generalConstraints) {
-            cancellation.charge(1L)
-            if (cancellation()) return false
+            if (cancellation.stoppedAfter()) return false
             extensions += relation.capture(columnIndices::getValue, cancellation, ::lpError) ?: return false
         }
         return true
@@ -274,8 +272,7 @@ class LpModel internal constructor(
         if (raw.isEmpty()) return emptyList()
         val result = ArrayList<LinearSourceTerm>(raw.size)
         for (term in raw) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val coefficient = project(term.coefficient)
             if (!coefficient.isZero) result += LinearSourceTerm(term.column, coefficient.semantic())
         }
@@ -304,15 +301,13 @@ class LpModel internal constructor(
         if (raw.isEmpty()) return emptyList()
         val sums = LinkedHashMap<K, BigFraction>(raw.size)
         for (entry in raw) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val column = key(entry)
             sums[column] = (sums[column] ?: BigFraction.ZERO) + coefficient(entry)
         }
         val result = ArrayList<R>(sums.size)
         for ((column, sum) in sums) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val projected = project(sum)
             if (!projected.isZero) result += term(column, projected.semantic())
         }

@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun prepareMixedEqualityRepair(
@@ -24,8 +25,7 @@ internal fun prepareMixedEqualityRepair(
         return null
     }
     onStage?.invoke("RECOVERY_EQUALITY_PAIRED")
-    stop.charge(3L * columns + equalities.size.toLong() * sortLogWeight(equalities.size) + 1L)
-    if (stop()) return null
+    if (stop.stoppedAfter(3L * columns + equalities.size.toLong() * sortLogWeight(equalities.size) + 1L)) return null
     equalities.sortBy { it.key.terms.size }
     val elimination = EqualityElimination(columns, work, stop)
     val eliminator = SparseEqualityEliminator(elimination, work, SparseEliminationBudget(stop, onStage), stop, onStage)
@@ -90,8 +90,7 @@ internal class MixedEqualityRepair(
         if (guess.size != elimination.columns || stop() || !guess.all(work::admitted)) return null
         val point = guess.toMutableList()
         for (pivot in (0 until elimination.columns).reversed()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val equation = elimination.equation(pivot) ?: continue
             var value = equation.rhs
             for (index in 1 until equation.columns.size) {
@@ -130,8 +129,7 @@ internal class MixedEqualityRepair(
         budget: SparseEliminationBudget,
         heap: IntMinHeap,
     ): Boolean {
-        stop.charge(3L * row.columns.size + 1L)
-        if (stop()) return false
+        if (stop.stoppedAfter(3L * row.columns.size + 1L)) return false
         val coefficients = HashMap<Int, BigFraction>(row.columns.size * 2)
         heap.clear()
         for (index in row.columns.indices) {
@@ -177,8 +175,7 @@ internal class MixedEqualityRepair(
             return true
         }
         if (!budget.commitEntries(coefficients.size + 1L)) return false
-        stop.charge(coefficients.size.toLong() * sortLogWeight(coefficients.size) + 1L)
-        if (stop()) return false
+        if (stop.stoppedAfter(coefficients.size.toLong() * sortLogWeight(coefficients.size) + 1L)) return false
         residual += exactRow(coefficients, bound, row.strict)
         return true
     }

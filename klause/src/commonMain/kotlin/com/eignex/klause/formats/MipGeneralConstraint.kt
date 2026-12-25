@@ -3,6 +3,7 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal enum class MipGeneralType {
@@ -61,8 +62,7 @@ internal data class MipGeneralConstraint(
         val maximum = type != MipGeneralType.MIN
         var bestConstant: BigFraction? = null
         for (argument in arguments) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             when (argument) {
                 is MipGeneralArgument.Column -> {
                     if (seen != null && !seen.add(argument.name)) error("NORM operands must be distinct columns")
@@ -87,14 +87,12 @@ internal data class MipGeneralConstraint(
             if (type == MipGeneralType.ABS || type == MipGeneralType.INFINITY_NORM) inputs.size * 2 else inputs.size,
         )
         for (input in inputs) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             operands.add(LinearSourceExtension.Extremum.Operand(input))
         }
         if (type == MipGeneralType.ABS || type == MipGeneralType.INFINITY_NORM) {
             for (input in inputs) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 operands.add(LinearSourceExtension.Extremum.Operand(input, negated = true))
             }
         }

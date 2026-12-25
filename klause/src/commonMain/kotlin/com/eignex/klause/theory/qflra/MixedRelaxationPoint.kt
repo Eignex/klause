@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -27,8 +28,7 @@ internal fun recoverRelaxationPoint(
     val tight = collectTightEqualities(columns, primal, rows, work, stop) ?: return null
     val guess = ArrayList<BigFraction>(columns)
     for (column in 0 until columns) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         guess += reconstructRational(primal[column], onStep = { stop.charge(1L) })?.let {
             BigFraction.of(it.numerator, it.denominator)
         } ?: BigFraction.ofDouble(primal[column]) ?: return null
@@ -99,8 +99,7 @@ private fun collectTightEqualities(
     val seen = HashMap<MixedEqualityKey, TightEquality>()
     val tight = ArrayList<TightEquality>()
     for ((index, row) in rows.withIndex()) {
-        stop.charge(4L * row.columns.size + 3L)
-        if (stop() || row.columns.any { it !in 0 until columns }) return null
+        if (stop.stoppedAfter(4L * row.columns.size + 3L) || row.columns.any { it !in 0 until columns }) return null
         if (!row.coefficients.all(work::admitted) || !work.admitted(row.rhs)) return null
         if (row.strict) continue
         val rhs = row.rhs.toDouble()
@@ -119,8 +118,7 @@ private fun collectTightEqualities(
         entry.equality.cite(index, reversed)
         entry.doubt = minOf(entry.doubt, if (abs(slack) <= SEATED_ROW_RELATIVE * scale) 0.0 else abs(slack))
     }
-    stop.charge(tight.size.toLong() * sortLogWeight(tight.size) + 1L)
-    if (stop()) return null
+    if (stop.stoppedAfter(tight.size.toLong() * sortLogWeight(tight.size) + 1L)) return null
     // Stated equalities are tight at every point. A tiny coordinate also looks tight against its bound, so rows whose
     // slack is only rounding noise take pivots before rows the tolerance merely admits.
     tight.sortWith(compareBy({ !it.equality.paired }, { it.doubt }, { it.equality.key.terms.size }))

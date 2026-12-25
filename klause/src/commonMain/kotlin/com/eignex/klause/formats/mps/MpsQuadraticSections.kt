@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
@@ -35,8 +36,7 @@ internal data class MpsRawQuadratics(
         val objective = resolveObjectiveTerms(cancellation) ?: return MpsQuadraticResolution.Cancelled
         val resolvedRows = LinkedHashMap<String, List<MpsQuadraticTerm>>(rows.size)
         for (raw in rows) {
-            cancellation.charge(1L)
-            if (cancellation()) return MpsQuadraticResolution.Cancelled
+            if (cancellation.stoppedAfter()) return MpsQuadraticResolution.Cancelled
             val matrix = coalesceMatrix(raw, cancellation) ?: return MpsQuadraticResolution.Cancelled
             val terms = buildTerms(matrix, cancellation) ?: return MpsQuadraticResolution.Cancelled
             if (terms.isNotEmpty()) resolvedRows[raw.label] = terms
@@ -59,8 +59,7 @@ internal data class MpsRawQuadratics(
         for (raw in objectives) {
             val matrix = coalesceMatrix(raw, cancellation) ?: return null
             for ((pair, value) in matrix.coefficients) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 val (first, second) = pair
                 if (first != second) {
                     val reverse = second to first
@@ -76,8 +75,7 @@ internal data class MpsRawQuadratics(
     private fun coalesceMatrix(raw: MpsRawMatrix, cancellation: ExecutionControl): CoalescedMatrix? {
         val matrix = CoalescedMatrix(raw.kind, raw.label)
         for (entry in raw.entries) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             matrix.add(entry.first to entry.second, entry.coefficient)
         }
         return matrix
@@ -89,8 +87,7 @@ internal data class MpsRawQuadratics(
         } else {
             val projected = LinkedHashMap<Pair<String, String>, BigFraction>(matrix.coefficients.size)
             for ((pair, value) in matrix.coefficients) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 projected[pair] = BigFraction.ofDouble(value.toDouble())
                     ?: mpsError(
                         "quadratic coefficient for '${pair.first}', '${pair.second}' exceeds the numerical range",
@@ -101,8 +98,7 @@ internal data class MpsRawQuadratics(
         val terms = ArrayList<MpsQuadraticTerm>(entries.size)
         val seen = HashSet<Pair<String, String>>(entries.size)
         for ((pair, value) in entries) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val (first, second) = pair
             val canonical = if (first < second) pair else second to first
             if (!seen.add(canonical)) continue

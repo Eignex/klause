@@ -12,6 +12,7 @@ import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ln
@@ -34,8 +35,7 @@ internal class NumericalLogisticRecession private constructor(
     ): CheckedLogisticSourceRay? {
         val linear = source.linearized
         for ((column, variable) in linear.variableValues.withIndex()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val step = direction[column]
             if ((step != 0.0 && variable.integer) ||
                 (step < 0.0 && variable.lower != null) || (step > 0.0 && variable.upper != null)
@@ -49,8 +49,7 @@ internal class NumericalLogisticRecession private constructor(
 
         val moving = ArrayList<SourceLogisticFunction>()
         for (function in functions) {
-            stop.charge(1L)
-            if (stop() || direction[function.result] != 0.0) return null
+            if (stop.stoppedAfter() || direction[function.result] != 0.0) return null
             if (direction[function.input] != 0.0) moving += function
         }
         if (moving.isEmpty()) return null
@@ -60,8 +59,7 @@ internal class NumericalLogisticRecession private constructor(
         val nominal = point.copyOf()
         var changed = false
         for (function in functions) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val variable = linear.variableValues[function.result]
             val bound = variable.lower ?: continue
             if (variable.upper != bound || variable.integer) continue
@@ -82,8 +80,7 @@ internal class NumericalLogisticRecession private constructor(
     ): CheckedLogisticSourceRay? {
         val step = proposeStep(point, direction, moving, stop) ?: return null
         val anchor = DoubleArray(point.size) { column -> point[column] + step * direction[column] }
-        stop.charge(anchor.size.toLong())
-        if (stop() || anchor.any { !it.isFinite() }) return null
+        if (stop.stoppedAfter(anchor.size.toLong()) || anchor.any { !it.isFinite() }) return null
         val base = (checkBase(anchor) as? LinearSourceCheck.Accepted)?.witness ?: return null
         val values = base.values
         if (relative.hi > 0.0) {
@@ -97,8 +94,7 @@ internal class NumericalLogisticRecession private constructor(
             }
         }
         for (row in source.linearized.rowValues) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (!row.enforcedAt(values)) continue
             val drift = slope(row.termValues, direction, stop) ?: return null
             if ((row.lower != null && drift.lo < 0.0) || (row.upper != null && drift.hi > 0.0)) return null
@@ -120,14 +116,12 @@ internal class NumericalLogisticRecession private constructor(
         var step = 0.0
         if (relative.hi > 0.0) {
             for ((column, rate) in direction.withIndex()) {
-                stop.charge(1L)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 if (rate != 0.0) step = maxOf(step, (-point[column] / rate).nextUp())
             }
         }
         for (function in moving) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val positive = direction[function.input] > 0.0
             val sign = if (positive) 1.0 else -1.0
             val limit = if (positive) 1.0 else 0.0
@@ -176,8 +170,7 @@ internal class NumericalLogisticRecession private constructor(
             ) return null
             val logistic = ArrayList<SourceLogisticFunction>()
             for (function in source.functions) {
-                stop.charge(1L)
-                if (stop() || function !is SourceLogisticFunction) return null
+                if (stop.stoppedAfter() || function !is SourceLogisticFunction) return null
                 logistic += function
             }
             if (logistic.isEmpty()) return null
@@ -190,8 +183,7 @@ internal class NumericalLogisticRecession private constructor(
 private fun slope(terms: List<LinearSourceTerm>, direction: DoubleArray, stop: ExecutionControl): FloatInterval? {
     var sum = FloatInterval(0.0, 0.0)
     for (term in terms) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val step = direction[term.column]
         if (step == 0.0) continue
         val coefficient = term.coefficient.interval() ?: return null

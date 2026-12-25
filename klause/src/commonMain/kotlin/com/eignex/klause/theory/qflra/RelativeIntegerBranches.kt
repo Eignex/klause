@@ -10,6 +10,7 @@ import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 
@@ -138,8 +139,7 @@ internal class RelativeIntegerBranches private constructor(
             if (source.edges.size > MAX_DIFFERENCE_INDEX_EDGES || !source.carriesAPotential() || stop()) return null
             val bounds = HashMap<Pair<Int, Int>, Long>()
             for (edge in source.edges) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 if (edge.guard != DifferenceEdge.ALWAYS || edge.source == DifferenceFragment.ZERO ||
                     edge.target == DifferenceFragment.ZERO || edge.source == edge.target
                 ) continue
@@ -148,8 +148,7 @@ internal class RelativeIntegerBranches private constructor(
             }
             val intervals = ArrayList<Interval>()
             for ((pair, upper) in bounds) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val (from, to) = pair
                 if (from >= to) continue
                 val opposite = bounds[to to from] ?: continue
@@ -158,11 +157,9 @@ internal class RelativeIntegerBranches private constructor(
                 intervals += Interval(from, to, -opposite, upper)
             }
             val orderingVisits = (Int.SIZE_BITS - intervals.size.countLeadingZeroBits()).coerceAtLeast(1)
-            stop.charge(intervals.size.toLong() * orderingVisits)
-            if (stop() || intervals.isEmpty()) return null
+            if (stop.stoppedAfter(intervals.size.toLong() * orderingVisits) || intervals.isEmpty()) return null
             intervals.sortWith(compareBy<Interval> { it.upper - it.lower }.thenBy { it.from }.thenBy { it.to })
-            stop.charge(intervals.size * 2L)
-            if (stop()) return null
+            if (stop.stoppedAfter(intervals.size * 2L)) return null
             val ordered = intervals.mapIndexed { index, interval ->
                 val preferred = preferredValue(index, interval, stop) ?: return null
                 Interval(interval.from, interval.to, interval.lower, interval.upper, preferred)
@@ -175,8 +172,7 @@ internal class RelativeIntegerBranches private constructor(
             var ordinal = index.toLong()
             var offset = 0L
             while (ordinal > 0) {
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 offset = (offset + ordinal % cardinality) % cardinality
                 ordinal /= cardinality
             }

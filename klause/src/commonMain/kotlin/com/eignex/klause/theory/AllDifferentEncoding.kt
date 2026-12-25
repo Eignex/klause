@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun allDifferentLinearFormula(
@@ -31,8 +32,7 @@ internal fun allDifferentLinearFormula(
     val clauses = ArrayList<LinearEncodingFormula>()
     for (i in factor.vars.indices) {
         for (j in i + 1 until factor.vars.size) {
-            cancellation.charge(1L + factor.exceptSet.size)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(1L + factor.exceptSet.size)) return null
             val a = Term.ofIntVar(factor.vars[i])
             val b = Term.ofIntVar(factor.vars[j])
             val choices = arrayListOf<LinearEncodingFormula>(
@@ -64,8 +64,7 @@ private fun affineAllDifferentLinearFormula(
         for (second in first + 1 until operands.size) {
             val left = operands[first]
             val right = operands[second]
-            cancellation.charge(1L + left.size + right.size)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(1L + left.size + right.size)) return null
             val terms = left.references.zip(left.coefficients) { ref, coeff -> EncodingLinearTerm.source(ref, coeff) } +
                 right.references.zip(right.coefficients) { ref, coeff ->
                     EncodingLinearTerm.source(ref, coeff.negated())
@@ -104,8 +103,7 @@ internal fun allDifferentPolynomialFormula(
     val clauses = ArrayList<PolynomialRealFormula>()
     for (i in factor.vars.indices) {
         for (j in i + 1 until factor.vars.size) {
-            cancellation.charge(1L + factor.exceptSet.size)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(1L + factor.exceptSet.size)) return null
             val a = integer(SourceIntId(factor.vars[i]))
             val b = integer(SourceIntId(factor.vars[j]))
             val choices = arrayListOf<PolynomialRealFormula>(PolynomialRealFormula.Atom(a, PolynomialRelation.NE, b))
@@ -138,8 +136,7 @@ private fun affineAllDifferentPolynomialFormula(
     for (operand in factor.operands) {
         val terms = arrayListOf<PolynomialExpression>(PolynomialRealLowering.constant(operand.constant))
         for ((reference, coefficient) in operand.references.zip(operand.coefficients)) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val coordinate = when {
                 Term.isInt(reference) -> integer(SourceIntId(Term.intVar(reference)))
                 Term.isReal(reference) -> real(SourceRealId(Term.realVar(reference)))

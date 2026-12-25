@@ -8,6 +8,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -24,8 +25,7 @@ internal fun publishIntegerDifferenceRootBounds(
     val edges = ArrayList<DifferenceEdge>()
     val connected = IntHashSet()
     for (edge in source.edges) {
-        stop.charge(1)
-        if (stop()) return ComponentResult.Indeterminate
+        if (stop.stoppedAfter()) return ComponentResult.Indeterminate
         if (edge.guard != DifferenceEdge.ALWAYS || edge.domainBound) continue
         edges += edge
         if (edge.source >= 0) connected.add(edge.source)
@@ -34,15 +34,13 @@ internal fun publishIntegerDifferenceRootBounds(
     }
     val peers = IntArrayList()
     for (variable in finite) {
-        stop.charge(1)
-        if (stop()) return ComponentResult.Indeterminate
+        if (stop.stoppedAfter()) return ComponentResult.Indeterminate
         if (variable in connected) peers.add(variable)
     }
     if (peers.isEmpty()) return ComponentResult.Consistent
     // Root publications are fixed for the invocation, so these paths need no Boolean premises.
     for (variable in connected.toIntArray().sortedArray()) {
-        stop.charge(2)
-        if (stop()) return ComponentResult.Indeterminate
+        if (stop.stoppedAfter(2)) return ComponentResult.Indeterminate
         val declaredUpper = if (declared.hasUpper(variable)) declared.upper(variable) else null
         val declaredLower = if (declared.hasLower(variable)) declared.lower(variable) else null
         val upper = context.intUpperBound(variable)?.let { minOf(it, declaredUpper ?: it) } ?: declaredUpper
@@ -63,8 +61,7 @@ internal fun publishIntegerDifferenceRootBounds(
     }
     if (upper !is ShortestPaths.Found || negatedLower !is ShortestPaths.Found) return ComponentResult.Consistent
     for (index in 0 until peers.size) {
-        stop.charge(1)
-        if (stop()) return ComponentResult.Indeterminate
+        if (stop.stoppedAfter()) return ComponentResult.Indeterminate
         val variable = peers[index]
         val node = fragment.nodeOf(variable)
         val lower = negatedLower.values[node].takeIf { negatedLower.reachable[node] }?.let { -it }

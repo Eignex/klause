@@ -7,6 +7,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -28,8 +29,7 @@ internal fun RealToleranceScope.acceptsPublished(
         return verdict is Verification.Accepted
     }
     val binary = List(sample.numRealVars) { id ->
-        control.charge(1)
-        if (control()) return false
+        if (control.stoppedAfter()) return false
         BigFraction.ofDouble(sample.approximateRealValue(id)) ?: run {
             onRejected?.invoke(RealVars(intArrayOf(id)))
             return false
@@ -37,8 +37,7 @@ internal fun RealToleranceScope.acceptsPublished(
     }
     if (!accepts(binary)) return false
     val decimals = List(sample.numRealVars) {
-        control.charge(1)
-        if (control()) return false
+        if (control.stoppedAfter()) return false
         decimalValue(sample.approximateRealValue(it))
     }
     return accepts(decimals)
@@ -67,8 +66,7 @@ internal fun prepareAdjacentPublishedReals(
     val values = original.copyOf()
     var accepted = false
     suspend fun SequenceScope<AdjacentPublishedPoint?>.checked(): Boolean {
-        control.charge(1)
-        if (control()) return true
+        if (control.stoppedAfter()) return true
         accepted = accepts(values)
         if (accepted || control()) return true
         yield(null)

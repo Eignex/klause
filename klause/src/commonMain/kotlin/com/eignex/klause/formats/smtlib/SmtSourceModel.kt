@@ -4,6 +4,7 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import kotlin.coroutines.cancellation.CancellationException
 
 /** A source sort, independent of the scalar coordinates used to solve its encoding. */
@@ -310,8 +311,7 @@ internal fun <T> withSmtModelValues(
     action: (SmtModelValues, () -> Unit) -> T,
 ): T {
     fun checkpoint(units: Long = 1) {
-        cancellation.charge(units)
-        if (cancellation()) throw CancellationException("SMT model reconstruction interrupted")
+        if (cancellation.stoppedAfter(units)) throw CancellationException("SMT model reconstruction interrupted")
     }
     fun canonicalNames(names: Map<String, Int>) = names.mapKeys {
         checkpoint()
@@ -333,8 +333,7 @@ internal fun <T> withSmtModelValues(
         override val cancellation: ExecutionControl = sourceCancellation
         override fun checkpoint(units: Long) {
             require(units >= 0)
-            cancellation.charge(units)
-            if (cancellation()) throw CancellationException("SMT model reconstruction interrupted")
+            if (cancellation.stoppedAfter(units)) throw CancellationException("SMT model reconstruction interrupted")
         }
         override fun boolean(name: String): Boolean {
             checkpoint()

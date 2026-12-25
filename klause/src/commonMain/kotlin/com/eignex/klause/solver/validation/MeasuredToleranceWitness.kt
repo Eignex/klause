@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -66,7 +67,7 @@ internal class MeasuredToleranceWitness(
     fun membership(id: Int, factor: RealFiniteDomain, exact: Boolean): Verification<Nothing, Nothing>? {
         unresolved = false
         for (index in 0 until factor.size) {
-            if (stoppedAfterVisit()) return Verification.Indeterminate("tolerance membership check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance membership check cancelled")
             if (equals(reals[factor.variable], MeasuredReal.exact(factor.valueAt(index)), exact)) return null
         }
         return refuted("real factor $id refutes its finite membership")
@@ -141,8 +142,7 @@ internal class MeasuredToleranceWitness(
     private fun truth(literal: Int): Boolean = Lit.evaluate(literal, point.boolValue(Lit.variable(literal)))
 
     private fun holds(row: LinearRow, exponent: Int, exact: Boolean): Boolean {
-        cancellation.charge(row.authoredSize.toLong() + 1L)
-        if (cancellation()) return false
+        if (cancellation.stoppedAfter(row.authoredSize.toLong() + 1L)) return false
         val active = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
         val measured = measure(row)
         val difference = (measured.activity - measured.bound).settled(measured.scale)
@@ -210,7 +210,7 @@ internal class MeasuredToleranceWitness(
 
     private fun distinct(factor: AllDifferent): Boolean? {
         val values = factor.operands.map { operand ->
-            if (stoppedAfterVisit()) return null
+            if (cancellation.stoppedAfter()) return null
             val references = operand.references
             val sum = MeasuredReal.Sum().add(MeasuredReal.of(operand.constant))
             operand.coefficients.forEachIndexed { index, coefficient ->
@@ -241,7 +241,7 @@ internal class MeasuredToleranceWitness(
         var selected = factor.realConstant?.let(MeasuredReal::exact) ?: reals[factor.xs[0]]
         var error = selected.error
         for (operand in factor.xs) {
-            if (stoppedAfterVisit()) return null
+            if (cancellation.stoppedAfter()) return null
             val order = reals[operand].compareTo(selected)
             if (if (factor.max) order > 0 else order < 0) selected = reals[operand]
             error = maxOf(error, reals[operand].error)
@@ -261,7 +261,7 @@ internal class MeasuredToleranceWitness(
         }
         var selected: Double? = null
         for (index in 0 until choices.size) {
-            if (stoppedAfterVisit()) return null
+            if (cancellation.stoppedAfter()) return null
             val choice = choices.valueAt(index)
             if (!choices.hasGuards) {
                 if (selects(choice)) return true
@@ -286,7 +286,7 @@ internal class MeasuredToleranceWitness(
         var square = base
         var value = MeasuredReal.ONE
         while (remaining > 0) {
-            if (stoppedAfterVisit()) return null
+            if (cancellation.stoppedAfter()) return null
             if (remaining and 1 != 0) value *= square
             remaining = remaining ushr 1
             if (remaining > 0) square *= square
@@ -329,11 +329,6 @@ internal class MeasuredToleranceWitness(
 
     private fun smaller(left: MeasuredReal, right: MeasuredReal): MeasuredReal =
         if (left <= right) left else right
-
-    private fun stoppedAfterVisit(): Boolean {
-        cancellation.charge(1L)
-        return cancellation()
-    }
 }
 
 private fun measured(value: BigInt): MeasuredReal {

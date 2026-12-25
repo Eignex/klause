@@ -18,6 +18,7 @@ import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 
 internal class PreparedWeightedUnitSource(
@@ -70,8 +71,7 @@ internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionContro
     if (!uniform) return encodePricedUnits(cancellation)
     val costs = WeightedUnitCosts(problem.numBoolVars, fixedCost)
     for (index in softWeights.indices) {
-        cancellation.charge(1)
-        if (cancellation() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
+        if (cancellation.stoppedAfter() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
     }
     return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective())
 }
@@ -84,15 +84,13 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
     val sourceCosts = WeightedUnitCosts(problem.numBoolVars, fixedCost)
     val factors = arrayOfNulls<Factor>(size.toInt())
     for (index in problem.factors.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         factors[index] = problem.factors[index]
     }
     val folds = ArrayList<BoolFoldDefinition>(numSoftClauses)
     var nextFactor = problem.numFactors
     for (index in softWeights.indices) {
-        cancellation.charge(3)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter(3)) return null
         val guard = problem.numBoolVars + index
         guardCosts.priceGuard(guard, softWeights[index])
         check(sourceCosts.fold(softLiterals[index][0], softWeights[index]))

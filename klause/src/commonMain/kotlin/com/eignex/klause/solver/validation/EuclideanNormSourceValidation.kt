@@ -4,6 +4,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal fun SourceEuclideanNorm.violation(
@@ -16,8 +17,7 @@ internal fun SourceEuclideanNorm.violation(
     var sumOfSquares = BigFraction.ZERO
     var largest = BigFraction.ZERO
     for (input in inputs) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         val coordinate = values[input]
         sumOfSquares += coordinate.squared()
         val magnitude = coordinate.magnitude()
@@ -47,8 +47,7 @@ internal fun SourceEuclideanNorm.permitsRecession(
     if (tolerance != null && tolerance.relative >= SemanticRational.ONE) return true
     if (!direction[result].isZero) return false
     for (input in inputs) {
-        stop.charge(1L)
-        if (stop() || !direction[input].isZero) return false
+        if (stop.stoppedAfter() || !direction[input].isZero) return false
     }
     return true
 }

@@ -13,6 +13,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -68,8 +69,7 @@ private fun LinearSourceProblem.withInteriorResidual(
     while (name in names) name += "_"
     val rows = ArrayList<LinearSourceRow>(rowValues.size + originalColumnCount * 2)
     val variables = variableValues.mapIndexed { id, declaration ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (id >= originalColumnCount || declaration.integer) return@mapIndexed declaration
         val row = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
             declaration.lower, declaration.upper)
@@ -77,8 +77,7 @@ private fun LinearSourceProblem.withInteriorResidual(
         declaration.copy(lower = null, upper = null)
     }
     for ((id, row) in rowValues.withIndex()) {
-        stop.charge(1L + row.termValues.size)
-        if (stop()) return null
+        if (stop.stoppedAfter(1L + row.termValues.size)) return null
         if (row.termValues.none { !variableValues[it.column].integer }) {
             rows += row
             continue

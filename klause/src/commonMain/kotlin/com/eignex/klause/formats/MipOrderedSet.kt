@@ -2,6 +2,7 @@ package com.eignex.klause.formats
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal data class MipOrderedSet(
@@ -19,8 +20,7 @@ internal data class MipOrderedSet(
         if (members.isEmpty()) error("ordered set '$name' has no members")
         val seen = HashSet<String>(members.size)
         for ((member, _) in members) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (!seen.add(member)) error("ordered set '$name' repeats a column")
         }
         val ordered = if (!explicitWeights) {
@@ -31,8 +31,7 @@ internal data class MipOrderedSet(
         val columns = ArrayList<Int>(ordered.size)
         var previousWeight: BigFraction? = null
         for ((member, weight) in ordered) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (explicitWeights) {
                 val current = requireNotNull(weight)
                 if (previousWeight != null && previousWeight == current) {
@@ -65,20 +64,17 @@ private fun mergeSortByWeight(
             var j = mid
             var k = left
             while (i < mid && j < right) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 val first = requireNotNull(source[i].second)
                 val second = requireNotNull(source[j].second)
                 target[k++] = if (first <= second) source[i++] else source[j++]
             }
             while (i < mid) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 target[k++] = source[i++]
             }
             while (j < right) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter()) return null
                 target[k++] = source[j++]
             }
             left += 2 * width

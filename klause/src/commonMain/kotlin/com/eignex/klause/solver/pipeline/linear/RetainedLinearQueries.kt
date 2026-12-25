@@ -41,6 +41,7 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
@@ -82,18 +83,15 @@ internal class RetainedLinearQueries(
         val bools = LinkedHashMap<Int, Boolean>()
         val coordinates = LinkedHashMap<Int, BigFraction>()
         for (id in 0 until model.numBoolVars) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("source point checking cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
             bools[id] = sample.boolValue(id)
         }
         for (id in 0 until model.numIntVars) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("source point checking cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
             coordinates[id] = BigFraction.of(sample.exactIntValue(id), BIG_ONE)
         }
         for (id in reals.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("source point checking cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
             coordinates[model.numIntVars + id] = reals[id]
         }
         return when (check(ExactNeighborhoodCondition(bools, coordinates, coordinates), cancellation)) {

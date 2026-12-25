@@ -4,6 +4,7 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 
 internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List<BoolFoldDefinition>) {
     val integers = definedVars.copyOf()
@@ -13,16 +14,14 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
         if (cancellation()) return null
         val mappedIntegers = ArrayList<Int>()
         for (id in integers) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (id in 0 until coordinates.intCount) {
                 coordinates.int(id).takeIf { it >= 0 }?.let(mappedIntegers::add)
             }
         }
         var mappedFolds: ArrayList<BoolFoldDefinition>? = null
         for ((index, fold) in folds.withIndex()) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val mapped = fold.remapped(coordinates, cancellation) { return null }
             if (mapped !== fold && mappedFolds == null) {
                 mappedFolds = ArrayList(folds.subList(0, index))
@@ -46,8 +45,7 @@ internal inline fun BoolFoldDefinition.remapped(
     if (output < 0) return null
     var changed: IntArray? = null
     for (i in literalValues.indices) {
-        cancellation.charge(1)
-        if (cancellation()) onStop()
+        if (cancellation.stoppedAfter()) onStop()
         val literal = literalValues[i]
         val variable = Lit.variable(literal)
         if (variable !in 0 until coordinates.boolCount) return null

@@ -23,6 +23,7 @@ import com.eignex.klause.lowering.integerPower
 import com.eignex.klause.lowering.logarithmicDeclarationPower
 import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
@@ -76,8 +77,7 @@ private fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     relations: List<MipFunctionalConstraint>,
     stop: ExecutionControl,
 ): List<MipNumericalFunctionRow>? = relations.map { relation ->
-    stop.charge(1L)
-    if (stop()) return null
+    if (stop.stoppedAfter()) return null
     val row = when (relation) {
         is MipFunctionalConstraint.Nonlinear -> error("nonlinear expression belongs to the original source graph")
         is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
@@ -137,8 +137,7 @@ private fun QuadraticSourceBuilder.polynomialRow(
     val result = requireNotNull(column(function.result))
     val terms = ArrayList<LinearSourceTerm>()
     for ((degree, coefficient) in function.coefficients) {
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         if (degree.isZero() || coefficient.isZero) continue
         val column = integerPower(requireNotNull(base), degree, stop) ?: return null
         terms += LinearSourceTerm(column, SemanticRational.fromFraction(coefficient))
@@ -174,8 +173,7 @@ private fun QuadraticSourceBuilder.euclideanNormRow(
     val result = requireNotNull(column(relation.result))
     val inputs = relation.inputs.map { requireNotNull(column(it)) }
     val squares = inputs.map { input ->
-        stop.charge(1L)
-        if (stop()) return null
+        if (stop.stoppedAfter()) return null
         LinearSourceTerm(product(input, input), SemanticRational.ONE)
     }
     val expected = principalRoot(affine(squares, SemanticRational.ZERO))

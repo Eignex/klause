@@ -7,6 +7,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 internal class ObjectiveAdjustment(
@@ -80,8 +81,7 @@ internal fun SourceMapping.retainedCoordinates(
     val captured = if (fromSource === source) stages else stages.dropWhile { it.source !== fromSource }
     if (captured.isEmpty()) return null
     for (stage in captured) {
-        cancellation.charge(1)
-        if (cancellation() || stage.opaqueReconstruction ||
+        if (cancellation.stoppedAfter() || stage.opaqueReconstruction ||
             stage.target.numBoolVars < stage.source.numBoolVars ||
             stage.target.numIntVars < stage.source.numIntVars ||
             stage.target.numRealVars < stage.source.numRealVars ||
@@ -93,20 +93,17 @@ internal fun SourceMapping.retainedCoordinates(
     val bools = IntArray(fromSource.numBoolVars)
     val ints = IntArray(fromSource.numIntVars)
     for (id in bools.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         bools[id] = id
     }
     for (id in ints.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         ints[id] = id
     }
     for (stage in captured) {
         // Presolve preserves column slots; reconstructed columns are not direct execution coordinates.
         for (step in stage.rebuild.steps) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             when (step) {
                 is RebuildStep.CopyLiteral -> if (step.variable in bools.indices) bools[step.variable] = -1
 

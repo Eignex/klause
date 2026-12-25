@@ -11,6 +11,7 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -21,19 +22,16 @@ import com.eignex.util.numbers.subExact
 internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl): VarRemap? {
     if (cancellation()) return null
     for (id in 0 until sourceRealCount) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val coordinate = workingCoordinate(SourceCoordinate(SourceCoordinate.Kind.Real, id))
         if (coordinate.kind != SourceCoordinate.Kind.Real || coordinate.id != id) return null
     }
     val ints = IntArray(sourceIntCount)
     repeat(sourceBoolCount) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
     }
     for (id in ints.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val coordinate = workingCoordinate(SourceCoordinate(SourceCoordinate.Kind.Integer, id))
         if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
         ints[id] = coordinate.id
@@ -44,8 +42,7 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
 internal fun SearchHints.remapped(mapping: VarRemap, cancellation: ExecutionControl): SearchHints? {
     val groups = ArrayList<SearchGroup>(tiers.size)
     for (group in tiers) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val bools = mappedRoles(group.boolVars, mapping.boolCount, mapping::bool, cancellation) ?: return null
         val ints = mappedRoles(group.intVars, mapping.intCount, mapping::int, cancellation) ?: return null
         if (bools.isNotEmpty() || ints.isNotEmpty()) groups += group.copy(boolVars = bools, intVars = ints)
@@ -75,8 +72,7 @@ private fun SourceMapping.translatedCoordinates(cancellation: ExecutionControl):
         val retained = stage.retainedCoordinates(cancellation) ?: return null
         val ints = IntArray(retained.intCount) { retained.int(it) }
         for (step in stage.rebuild.steps) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             if (step is RebuildStep.AffineValue && step.termVars.size == 1 &&
                 step.termCoeffs.single() == step.divisor && step.divisor != 0L &&
                 step.constTerm % step.divisor == 0L
@@ -96,15 +92,13 @@ internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl)
     val bools = IntArray(boolCount)
     val ints = IntArray(intCount)
     for (id in bools.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val target = bool(id)
         if (target >= next.boolCount) return null
         bools[id] = if (target < 0) -1 else next.bool(target)
     }
     for (id in ints.indices) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val target = int(id)
         if (target >= next.intCount) return null
         ints[id] = if (target < 0) -1 else next.int(target)
@@ -115,8 +109,7 @@ internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl)
 private fun mappedRoles(ids: IntArray, count: Int, rename: (Int) -> Int, cancellation: ExecutionControl): IntArray? {
     val result = IntArrayList(ids.size)
     for (id in ids) {
-        cancellation.charge(1)
-        if (cancellation() || id !in 0 until count) return null
+        if (cancellation.stoppedAfter() || id !in 0 until count) return null
         val target = rename(id)
         if (target >= 0) result.add(target)
     }
@@ -143,8 +136,7 @@ internal fun SourceMapping.affineReconstructions(
     val affine = HashMap<Int, RebuildStep.AffineValue>()
     for (stage in stages) {
         for (step in stage.rebuild.steps) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val written = when (step) {
                 is RebuildStep.AffineValue -> step.variable.also { affine[it] = step }
                 is RebuildStep.IntegerFromLiteral -> step.variable
@@ -156,8 +148,7 @@ internal fun SourceMapping.affineReconstructions(
     }
     val reconstructions = HashMap<Int, AffineReconstruction>()
     for ((variable, step) in affine) {
-        cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         if (writes.getOrDefault(variable, 0) != 1) continue
         if (step.termVars.any { it == variable || it !in 0 until retained.intCount || retained.int(it) < 0 }) continue
         reconstructions[variable] = AffineReconstruction(step.constTerm, step.termVars, step.termCoeffs, step.divisor)
@@ -224,8 +215,7 @@ internal fun DefinitionHint.Comparison.reconstructed(
         val terms = LinkedHashMap<Int, Long>()
         var rhs = bound
         for (k in inputs.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val coefficient = coefficients[k]
             when (val operand = inputs[k]) {
                 is DefinitionHint.Operand.Constant -> rhs = subExact(rhs, mulExact(coefficient, operand.value))
@@ -237,8 +227,7 @@ internal fun DefinitionHint.Comparison.reconstructed(
                         if (reconstruction.divisor != 1L) return null
                         rhs = subExact(rhs, mulExact(coefficient, reconstruction.constTerm))
                         for (j in reconstruction.terms.indices) {
-                            cancellation.charge(1)
-                            if (cancellation()) return null
+                            if (cancellation.stoppedAfter()) return null
                             val term = reconstruction.terms[j]
                             val added = mulExact(coefficient, reconstruction.coefficients[j])
                             terms[term] = addExact(terms[term] ?: 0L, added)
@@ -247,8 +236,7 @@ internal fun DefinitionHint.Comparison.reconstructed(
                 }
             }
         }
-        cancellation.charge(3L * terms.size)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter(3L * terms.size)) return null
         val kept = terms.filterValues { it != 0L }
         DefinitionHint.Comparison(output, kept.values.toLongArray(),
             kept.keys.map { DefinitionHint.Operand.Variable(it) }.toTypedArray(), rhs, relation, strict)

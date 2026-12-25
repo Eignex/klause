@@ -15,6 +15,7 @@ import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.values
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
@@ -665,8 +666,7 @@ internal object SymmetryBreaking {
                 // its image's, which the factor check below does not see; the seeds are those values.
                 if ((0 until nInt).any { seedIntBase[it] != seedIntBase[perm.first[it]] }) continue
                 if ((0 until nBool).any { seedBoolBase[it] != seedBoolBase[perm.second[it]] }) continue
-                cancellation.charge(checkCost + if (objective == null) 0 else nInt + nBool)
-                if (cancellation()) break
+                if (cancellation.stoppedAfter(checkCost + if (objective == null) 0 else nInt + nBool)) break
                 if (!preservesObjective(objective, perm.first, perm.second)) continue
                 if (!isAutomorphism(problem, base, perm.second, perm.first)) continue
                 gens.add(perm)
@@ -781,8 +781,7 @@ internal object SymmetryBreaking {
         val intMapId = IntArray(problem.numIntVars) { it }
         val boolMapId = IntArray(problem.numBoolVars) { it }
         fun swapAuto(map: IntArray, a: Int, b: Int): Boolean {
-            cancellation.charge(checkCost + problem.numIntVars + problem.numBoolVars)
-            if (cancellation()) return false
+            if (cancellation.stoppedAfter(checkCost + problem.numIntVars + problem.numBoolVars)) return false
             map[a] = b
             map[b] = a
             val ok = preservesObjective(objective, intMapId, boolMapId) &&

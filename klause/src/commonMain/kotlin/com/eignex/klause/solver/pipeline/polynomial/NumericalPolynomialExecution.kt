@@ -59,6 +59,7 @@ import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.exp
@@ -281,8 +282,7 @@ private class NumericalPolynomialExecution(
     ): Boolean {
         val source = checkNotNull(quadraticSource)
         val columns = source.view.columns
-        stop.charge(2L * columns.size)
-        if (stop()) return false
+        if (stop.stoppedAfter(2L * columns.size)) return false
         val point = DoubleArray(columns.size)
         val direction = DoubleArray(columns.size)
         for ((column, term) in columns.withIndex()) {
@@ -408,8 +408,7 @@ private class NumericalPolynomialExecution(
         val reals = DoubleArray(sample.numRealVars, sample::approximateRealValue)
         var changed = false
         for (function in source.analyticFunctions) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val target = source.view.columns[if (inverse) function.input else function.result]
             if (!Term.isReal(target)) continue
             val id = Term.realVar(target)
@@ -455,8 +454,7 @@ private class NumericalPolynomialExecution(
         val reals = DoubleArray(sample.numRealVars, sample::approximateRealValue)
         var changed = false
         for ((column, reference) in source.view.columns.withIndex()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (!Term.isReal(reference)) continue
             val variable = source.view.source.variableValues[column]
             val bound = variable.lower ?: continue
@@ -475,8 +473,7 @@ private class NumericalPolynomialExecution(
         val reals = point.copyOf(model.source.numRealVars)
         var changed = false
         for ((result, expected) in source.functionReals) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val midpoint = point[result] * 0.5 + point[expected] * 0.5
             if (!midpoint.isFinite() || midpoint == point[result]) continue
             reals[result] = midpoint

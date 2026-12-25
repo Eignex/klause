@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
@@ -113,8 +114,7 @@ internal class EqualityElimination(
         }
         if (!distribute(scale, steps)) return null
         for (index in eliminated.indices.reversed()) {
-            stop.charge(1L)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val weight = pending[index]?.takeUnless { it.isZero } ?: continue
             if (!cite(weights, eliminated[index].source, weight)) {
                 blocking = eliminated[index].source
@@ -154,8 +154,7 @@ internal class SparseEqualityEliminator(
 
     fun eliminate(equality: PairedEquality): EliminationOutcome {
         val key = equality.key
-        stop.charge(3L * key.terms.size + 1L)
-        if (stop()) return EliminationOutcome.DECLINED
+        if (stop.stoppedAfter(3L * key.terms.size + 1L)) return EliminationOutcome.DECLINED
         val coefficients = HashMap<Int, BigFraction>(key.terms.size * 2)
         heap.clear()
         for ((column, coefficient) in key.terms) {
