@@ -4,16 +4,15 @@ import com.eignex.klause.formats.MipExpressionData
 import com.eignex.klause.formats.MipExpressionOpcode
 import com.eignex.klause.formats.MipExpressionRow
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipExpressionOpcode
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.util.numbers.BigFraction
 
 internal class MpsNonlinearRows(
     private val columnExists: (String) -> Boolean,
-    private val number: (String) -> BigFraction,
+    private val number: (String) -> SourceNumber,
 ) {
-    private class Row(val name: String, val relation: PolynomialRelation, val bound: SemanticRational) {
+    private class Row(val name: String, val relation: PolynomialRelation, val bound: SourceNumber) {
         val tree = MipExpressionTree.Capture()
     }
 
@@ -55,7 +54,7 @@ internal class MpsNonlinearRows(
                 closeRow()
                 val (name, _, rhs) = fields
                 if (!names.add(name)) mpsError("duplicate nonlinear row '$name'")
-                current = Row(name, checkNotNull(relation), SemanticRational.fromFraction(number(rhs)))
+                current = Row(name, checkNotNull(relation), number(rhs))
             } else {
                 val active = current ?: mpsError("NLCONS row requires a name, sense and right-hand side")
                 active.tree.readMpsExpressionNode(fields, columnExists, number)
@@ -103,7 +102,7 @@ internal class MpsNonlinearRows(
 internal fun MipExpressionTree.Capture.readMpsExpressionNode(
     fields: List<String>,
     columnExists: (String) -> Boolean,
-    number: (String) -> BigFraction,
+    number: (String) -> SourceNumber,
 ) {
     if (fields.size != 3) mpsError("nonlinear expression node requires an opcode, data and parent")
     val (name, value, parentField) = fields

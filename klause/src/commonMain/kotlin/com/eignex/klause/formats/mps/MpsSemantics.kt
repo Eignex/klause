@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.SourceNumberInterrupted
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.SemanticRational
@@ -11,7 +13,6 @@ import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -52,7 +53,7 @@ internal fun MpsModel.effectiveVariableBounds(
     binaryNames: Set<String>,
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? = try {
     effectiveVariableBoundsUnchecked(policy, numbers, cancellation, binaryNames)
-} catch (_: MpsSourceInterrupted) {
+} catch (_: SourceNumberInterrupted) {
     null
 }
 
@@ -64,7 +65,7 @@ private fun MpsModel.effectiveVariableBoundsUnchecked(
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? {
     val bounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(variables.size)
     val infinite = policy.effectiveMpsMagnitudes().infiniteBound.fraction()
-    val checkpoint: (Long) -> Unit = { units -> if (cancellation.stoppedAfter(units)) throw MpsSourceInterrupted() }
+    val checkpoint = cancellation.sourceNumberCheckpoint()
     val origins = sourceBinaryRanges()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)

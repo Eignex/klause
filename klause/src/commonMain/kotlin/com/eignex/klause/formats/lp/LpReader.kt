@@ -11,21 +11,18 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.MipPiecewiseLinear
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
-import com.eignex.klause.formats.mipPolynomialDegree
-import com.eignex.klause.formats.unsignedDecimalFraction
+import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.formats.validateMipFunctionBase
 import com.eignex.klause.formats.validateMipFunctionMode
+import com.eignex.klause.formats.validateMipPolynomialDegree
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 
 private enum class Section(vararg val headers: String) {
     MINIMIZE("minimize", "minimum", "min"),
@@ -66,17 +63,17 @@ private class Column(val name: String, val index: Int) {
     var semi = false
     var logicalBinary = false
     var guard: LpToken? = null
-    var lower: BigFraction? = BigFraction.ZERO
-    var upper: BigFraction? = null
+    var lower: SourceNumber? = SourceNumber.ZERO
+    var upper: SourceNumber? = null
     var hasLower = false
     var hasUpper = false
 
-    fun recordLower(value: BigFraction?) {
+    fun recordLower(value: SourceNumber?) {
         lower = value
         hasLower = true
     }
 
-    fun recordUpper(value: BigFraction?) {
+    fun recordUpper(value: SourceNumber?) {
         upper = value
         hasUpper = true
     }
@@ -87,12 +84,16 @@ private class Column(val name: String, val index: Int) {
         val trigger = guard ?: return
         if (semi) trigger.error("indicator guard '$name' must be binary")
         if (!general || declaredBinary || logicalBinary) return
-        val lo = if (hasLower || hasUpper) lower?.semantic()
-        else requireNotNull(semantics.effective.undeclaredIntegers).lower?.let(SemanticRational::ofLong)
-        val hi = if (hasLower || hasUpper) upper?.semantic()
-        else requireNotNull(semantics.effective.undeclaredIntegers).upper?.let(SemanticRational::ofLong)
-        if (lo?.let { it > SemanticRational.ofLong(-1L) } != true ||
-            hi?.let { it < SemanticRational.ofLong(2L) } != true
+        val lo = if (hasLower || hasUpper) lower
+        else requireNotNull(semantics.effective.undeclaredIntegers).lower?.let {
+            SourceNumber.of(BigFraction.ofLong(it))
+        }
+        val hi = if (hasLower || hasUpper) upper
+        else requireNotNull(semantics.effective.undeclaredIntegers).upper?.let {
+            SourceNumber.of(BigFraction.ofLong(it))
+        }
+        if (lo?.let { it.compareToSmallInt(-1L) > 0 } != true ||
+            hi?.let { it.compareToSmallInt(2L) < 0 } != true
         ) {
             trigger.error("indicator guard '$name' must be binary")
         }
@@ -107,10 +108,10 @@ private class Expression {
     val terms = ArrayList<LpRawTerm>()
     val products = ArrayList<LpRawQuadraticTerm>()
     val hasColumns: Boolean get() = terms.isNotEmpty() || products.isNotEmpty()
-    var constant: BigFraction = BigFraction.ZERO
+    var constant: SourceNumber = SourceNumber.ZERO
         private set
 
-    fun add(column: Column?, coefficient: BigFraction) {
+    fun add(column: Column?, coefficient: SourceNumber) {
         if (column == null) {
             constant += coefficient
         } else {
@@ -118,7 +119,7 @@ private class Expression {
         }
     }
 
-    fun addProduct(first: Int, second: Int, coefficient: BigFraction) {
+    fun addProduct(first: Int, second: Int, coefficient: SourceNumber) {
         products.add(LpRawQuadraticTerm(first, second, coefficient))
     }
 }
@@ -244,7 +245,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val endpoint = tokens.peek() ?: comparison.error("missing nonlinear row bound")
             val literal = if (endpoint.text == "+" || endpoint.text == "-") tokens.peek(1) else endpoint
             if (literal?.line != comparison.line) comparison.error("expected a nonlinear row bound on the same line")
-            val bound = number().semantic()
+            val bound = number()
             endOfLine(comparison.line)
             nonlinearRows += MipExpressionRow(label, expression, relation, bound)
         }
@@ -287,9 +288,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         tokens.take()
         val value = number(exact = true)
         tokens.take()
-        if (value != BigFraction.ZERO && value != BigFraction.ONE) trigger.error("indicator value must be 0 or 1")
+        val small = value.smallIntOrNull()
+        if (small != 0L && small != 1L) trigger.error("indicator value must be 0 or 1")
         column.guard = trigger
-        return LinearSourceIndicator(column.index, value == BigFraction.ONE)
+        return LinearSourceIndicator(column.index, small == 1L)
     }
 
     private fun readRangedRow(
@@ -342,7 +344,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (!moreInSection()) tokens.error("expected an LP expression term")
         val token = tokens.peek() ?: tokens.error("expected an LP expression term")
         when (token.kind) {
-            LpTokenKind.NAME -> result.add(readColumn(), if (negative) BigFraction.MINUS_ONE else BigFraction.ONE)
+            LpTokenKind.NAME -> result.add(readColumn(), if (negative) SourceNumber.MINUS_ONE else SourceNumber.ONE)
             LpTokenKind.NUMBER -> {
                 tokens.take()
                 val next = tokens.peek()
@@ -360,18 +362,16 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun addQuadraticBlock(result: Expression, negative: Boolean, halfQuadratics: Boolean) {
-        val two = BigFraction.ofLong(2L)
-        val multiplier = if (halfQuadratics) two.reciprocal() else BigFraction.ONE
         do {
             val subtract = readSign() != negative
             val coefficient = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take())
-            else BigFraction.ONE
+            else SourceNumber.ONE
             val first = readColumn().index
             val second = when {
                 tokens.accept("*") -> readColumn().index
                 tokens.accept("^") -> {
                     val exponent = tokens.take()
-                    if (numericValue(exponent, exact = true) != two) {
+                    if (numericValue(exponent, exact = true).smallIntOrNull() != 2L) {
                         exponent.error("an LP quadratic exponent must be 2")
                     }
                     first
@@ -379,13 +379,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 else -> tokens.error("an LP quadratic term must be a product or a square")
             }
             val signed = if (subtract) coefficient.negated() else coefficient
-            result.addProduct(first, second, signed * multiplier)
+            result.addProduct(first, second, if (halfQuadratics) SourceNumber.Halved(signed) else signed)
         } while (tokens.peek()?.isTermSeparator(wrapped = true) == true)
         expect("]")
         if (halfQuadratics) {
             expect("/")
             val divisor = tokens.take()
-            if (numericValue(divisor, exact = true) != two) divisor.error("an LP quadratic objective requires / 2")
+            if (numericValue(divisor, exact = true).smallIntOrNull() != 2L) {
+                divisor.error("an LP quadratic objective requires / 2")
+            }
         }
     }
 
@@ -470,9 +472,9 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
-    private fun readFunctionAttributes(): Map<String, BigFraction> {
+    private fun readFunctionAttributes(): Map<String, SourceNumber> {
         if (!tokens.accept("(")) return emptyMap()
-        val attributes = HashMap<String, BigFraction>()
+        val attributes = HashMap<String, SourceNumber>()
         while (!tokens.accept(")")) {
             val name = tokens.take()
             val key = name.text.uppercase()
@@ -493,7 +495,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         result: String,
         operation: LpToken,
         kind: MipFunctionKind,
-        attributes: Map<String, BigFraction>,
+        attributes: Map<String, SourceNumber>,
     ) {
         attributes["FUNCNONLINEAR"]?.let { validateMipFunctionMode(it, operation::error) }
         expect("(")
@@ -513,8 +515,9 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
 
             MipFunctionKind.LOGA -> {
-                val base = unsignedDecimalFraction(operation.text.uppercase().removePrefix("LOG_"))
+                val parsed = parseUnsignedDecimal(operation.text.uppercase().removePrefix("LOG_"))
                     ?: operation.error("expected a logarithm base after LOG_")
+                val base = SourceNumber.of(parsed)
                 validateMipFunctionBase(base, logarithm = true, operation::error)
                 MipFunctionalConstraint.Univariate(kind, readColumn().name, result, base)
             }
@@ -527,7 +530,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun readPolynomialFunction(result: String, operation: LpToken): MipFunctionalConstraint.Univariate {
-        val polynomial = LinkedHashMap<BigInt, BigFraction>()
+        val polynomial = ArrayList<Pair<SourceNumber, SourceNumber>>()
         var input: String? = null
         var first = true
         while (tokens.peek()?.text != ")") {
@@ -543,21 +546,27 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (operand != null && input != null && operand != input) operation.error("POLY requires one input column")
             if (operand != null) input = operand
             val degree = when {
-                operand == null -> BIG_ZERO
-                !tokens.accept("^") -> BIG_ONE
-                else -> mipPolynomialDegree(number(exact = true), operation::error)
+                operand == null -> SourceNumber.ZERO
+                !tokens.accept("^") -> SourceNumber.ONE
+                else -> validateMipPolynomialDegree(number(exact = true), operation::error)
             }
             val value = magnitude ?: if (operand != null) {
-                BigFraction.ONE
+                SourceNumber.ONE
             } else {
                 tokens.error("expected a polynomial term")
             }
-            polynomial[degree] = (polynomial[degree] ?: BigFraction.ZERO) + if (negative) value.negated() else value
+            polynomial.add(degree to if (negative) value.negated() else value)
         }
         if (first) operation.error("POLY requires a polynomial expression")
+        val line = operation.line
+        val project: ((BigFraction) -> BigFraction)? = if (!semantics.relaxesFeasibility) null else { value ->
+            BigFraction.ofDouble(value.toDouble())
+                ?: throw LpFormatException("line $line: a sum of LP terms exceeds the finite numerical range")
+        }
         return MipFunctionalConstraint.Univariate(
             MipFunctionKind.POLY, input, result,
-            polynomial = polynomial.mapValues { project(it.value) },
+            polynomial = polynomial.toList(),
+            projectPolynomial = project,
         )
     }
 
@@ -589,8 +598,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         return MipPiecewiseLinear(input, result, points)
     }
 
-    private fun readPiecewisePoints(): List<Pair<BigFraction, BigFraction>> {
-        val points = ArrayList<Pair<BigFraction, BigFraction>>()
+    private fun readPiecewisePoints(): List<Pair<SourceNumber, SourceNumber>> {
+        val points = ArrayList<Pair<SourceNumber, SourceNumber>>()
         while (tokens.accept("(")) {
             val x = number()
             expect(",")
@@ -638,7 +647,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
             requireOnLine(start.line)
             if (!tokens.accept("::")) tokens.error("expected '::' after the ordered set type")
-            val members = ArrayList<Pair<String, BigFraction?>>()
+            val members = ArrayList<Pair<String, SourceNumber?>>()
             while (moreInSection() && !startsOrderedSet()) {
                 val column = readColumn()
                 if (!tokens.accept(":")) tokens.error("expected a weight for '${column.name}'")
@@ -683,21 +692,24 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         false
     }
 
-    private fun number(exact: Boolean = !semantics.relaxesFeasibility): BigFraction {
+    private fun number(exact: Boolean = !semantics.relaxesFeasibility): SourceNumber {
         val negative = readSign()
         val token = tokens.take()
         val value = numericValue(token, exact)
         return if (negative) value.negated() else value
     }
 
-    private fun numericValue(token: LpToken, exact: Boolean = !semantics.relaxesFeasibility): BigFraction {
+    private fun numericValue(token: LpToken, exact: Boolean = !semantics.relaxesFeasibility): SourceNumber {
         if (token.kind != LpTokenKind.NUMBER) token.error("expected a number, found '${token.text}'")
-        return if (exact) unsignedDecimalFraction(token.text) ?: token.error("unsupported decimal '${token.text}'")
-        else token.text.toDoubleOrNull()?.let(BigFraction::ofDouble) ?: token.error("nonfinite number '${token.text}'")
+        return if (exact) {
+            val parsed = parseUnsignedDecimal(token.text) ?: token.error("unsupported decimal '${token.text}'")
+            SourceNumber.of(parsed)
+        } else {
+            val value = token.text.toDoubleOrNull()?.let(BigFraction::ofDouble)
+                ?: token.error("nonfinite number '${token.text}'")
+            SourceNumber.of(value)
+        }
     }
-
-    private fun project(value: BigFraction): BigFraction = if (!semantics.relaxesFeasibility) value else
-        BigFraction.ofDouble(value.toDouble()) ?: tokens.error("a sum of LP terms exceeds the finite numerical range")
 
     private fun readEndpoint(): Endpoint {
         val negative = readSign()
@@ -729,7 +741,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 }
 
-private class Endpoint(val value: BigFraction?, val negative: Boolean, val token: LpToken)
+private class Endpoint(val value: SourceNumber?, val negative: Boolean, val token: LpToken)
 
 private fun Sense.reversed(): Sense = when (this) {
     Sense.LE -> Sense.GE
@@ -742,8 +754,6 @@ private fun LpToken.isTermSeparator(wrapped: Boolean): Boolean =
 
 private fun LpToken.isInfinity(): Boolean =
     text.equals("inf", ignoreCase = true) || text.equals("infinity", ignoreCase = true)
-
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
 private val FUNCTION_ATTRIBUTES =
     setOf("FUNCPIECES", "FUNCPIECELENGTH", "FUNCPIECEERROR", "FUNCPIECERATIO", "FUNCNONLINEAR")

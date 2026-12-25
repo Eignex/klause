@@ -14,6 +14,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class SmtFixedModelTest {
     private val unreadValues = modelValues { error(it) }
@@ -345,5 +346,18 @@ class SmtFixedModelTest {
         val tight = ExecutionControl { ++polls >= 30 }
         val boundedModel = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, tight)
         assertFailsWith<CancellationException> { boundedModel.evaluate(term) }
+    }
+
+    @Test
+    fun `wide symbolic real power evaluates without flattening products`() {
+        val power = SExprReader("(^ (exp 1.0) 2147483648)").readAll().single()
+        val equality = SExprReader("(= (^ (exp 1.0) 2147483648) (^ (exp 1.0) 2147483648))").readAll().single()
+        val model = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val rendered = model.evaluate(power)
+
+        assertTrue(rendered.contains("(^ "))
+        assertTrue(rendered.length < 1_000)
+        assertEquals("true", model.evaluate(equality))
     }
 }

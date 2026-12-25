@@ -21,6 +21,7 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
 import com.eignex.klause.lowering.logarithmicDeclarationPower
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -49,8 +50,9 @@ internal fun QuadraticSourceBuilder.finishMipFunctionSource(
         }
         val expressionRows = expressions?.rows.orEmpty().map { row ->
             val term = LinearSourceTerm(capture.capture(row.expression), SemanticRational.ONE)
-            LinearSourceRow(listOf(term), row.bound.takeUnless { row.relation == PolynomialRelation.LE },
-                row.bound.takeUnless { row.relation == PolynomialRelation.GE })
+            val bound = SemanticRational.fromFraction(row.bound.toFraction { stop.polynomialSourceCheckpoint(it) })
+            LinearSourceRow(listOf(term), bound.takeUnless { row.relation == PolynomialRelation.LE },
+                bound.takeUnless { row.relation == PolynomialRelation.GE })
         }
         val originalRows = rows + expressionRows + nonlinear
         val originalObjective = expressions?.objective?.let { expression ->
@@ -81,10 +83,10 @@ private fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     val row = when (relation) {
         is MipFunctionalConstraint.Nonlinear -> error("nonlinear expression belongs to the original source graph")
         is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
-        is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
-            ?: relation.rationalPower()?.let { rationalPowerRow(it, stop) }
-            ?: relation.exponential()?.let { exponentialRow(it) }
-            ?: relation.logarithm()?.let { logarithmRow(it) }
+        is MipFunctionalConstraint.Univariate -> relation.polynomial(stop)?.let { polynomialRow(it, stop) }
+            ?: relation.rationalPower(stop)?.let { rationalPowerRow(it, stop) }
+            ?: relation.exponential(stop)?.let { exponentialRow(it) }
+            ?: relation.logarithm(stop)?.let { logarithmRow(it) }
             ?: relation.logistic()?.let { logisticRow(it) }
             ?: relation.circular()?.let { circularRow(it) }
     }

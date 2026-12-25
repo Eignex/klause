@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.SourceNumberInterrupted
 import com.eignex.klause.formats.captureSemiRange
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -68,7 +70,7 @@ internal fun MpsModel.captureLinearSource(
     cancellation: ExecutionControl,
 ): CapturedMpsLinearSource? = try {
     captureLinearSourceUnchecked(policy, cancellation)
-} catch (_: MpsSourceInterrupted) {
+} catch (_: SourceNumberInterrupted) {
     null
 }
 
@@ -77,7 +79,7 @@ private fun MpsModel.captureLinearSourceUnchecked(
     cancellation: ExecutionControl,
 ): CapturedMpsLinearSource? {
     if (cancellation()) return null
-    val checkpoint: (Long) -> Unit = { units -> if (cancellation.stoppedAfter(units)) throw MpsSourceInterrupted() }
+    val checkpoint = cancellation.sourceNumberCheckpoint()
     val numbers = sourceNumbers()
     val binaryNames = buildSet {
         extensions?.binaryColumns?.let(::addAll)

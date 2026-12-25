@@ -3,12 +3,12 @@ package com.eignex.klause.formats.lp
 import com.eignex.klause.formats.MipExpressionData
 import com.eignex.klause.formats.MipExpressionOpcode
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipExpressionOpcode
-import com.eignex.util.numbers.BigFraction
 
 internal fun readLpExpressionTree(
     tokens: LpTokens,
-    readNumber: () -> BigFraction,
+    readNumber: () -> SourceNumber,
     readColumn: () -> String,
     followedByFunctionAttributes: Boolean = false,
 ): MipExpressionTree {

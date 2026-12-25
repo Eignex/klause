@@ -20,7 +20,7 @@ internal enum class MipGeneralType {
 
 internal sealed interface MipGeneralArgument {
     data class Column(val name: String) : MipGeneralArgument
-    data class Constant(val value: BigFraction) : MipGeneralArgument
+    data class Constant(val value: SourceNumber) : MipGeneralArgument
 }
 
 internal interface MipGeneralRelation {
@@ -51,10 +51,21 @@ internal data class MipGeneralConstraint(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
+    ): LinearSourceExtension? = try {
+        captureUnchecked(column, cancellation, error)
+    } catch (_: SourceNumberInterrupted) {
+        null
+    }
+
+    private fun captureUnchecked(
+        column: (String) -> Int,
+        cancellation: ExecutionControl,
+        error: (String) -> Nothing,
     ): LinearSourceExtension? {
         if (cancellation()) return null
         if (type == MipGeneralType.ABS && arguments.size != 1) error("ABS requires one column")
         if (arguments.isEmpty()) error("$type requires at least one operand")
+        val checkpoint = cancellation.sourceNumberCheckpoint()
         val checkDistinct = type == MipGeneralType.ZERO_NORM ||
             type == MipGeneralType.ONE_NORM || type == MipGeneralType.INFINITY_NORM
         val seen = if (checkDistinct) HashSet<String>(arguments.size) else null
@@ -72,8 +83,9 @@ internal data class MipGeneralConstraint(
                     if (type != MipGeneralType.MIN && type != MipGeneralType.MAX) {
                         error("$type operands must be columns")
                     }
+                    val value = argument.value.toFraction(checkpoint)
                     val current = bestConstant
-                    if (current == null || (argument.value > current) == maximum) bestConstant = argument.value
+                    if (current == null || (value > current) == maximum) bestConstant = value
                 }
             }
         }

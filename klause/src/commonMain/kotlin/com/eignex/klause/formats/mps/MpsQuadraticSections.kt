@@ -1,11 +1,16 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.SourceNumber
+import com.eignex.klause.formats.SourceNumberInterrupted
+import com.eignex.klause.formats.sourceNumberCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
 internal data class MpsQuadraticTerm(val first: String, val second: String, val coefficient: BigFraction)
+
+internal data class MpsRawQuadraticEntry(val first: String, val second: String, val coefficient: SourceNumber)
 
 internal data class MpsQuadraticSections(
     val objective: List<MpsQuadraticTerm>,
@@ -17,7 +22,7 @@ internal enum class MpsMatrixKind { TRIANGULAR_OBJECTIVE, SYMMETRIC_OBJECTIVE, C
 internal data class MpsRawMatrix(
     val kind: MpsMatrixKind,
     val label: String,
-    val entries: List<MpsQuadraticTerm>,
+    val entries: List<MpsRawQuadraticEntry>,
 )
 
 internal sealed interface MpsQuadraticResolution {
@@ -31,7 +36,13 @@ internal data class MpsRawQuadratics(
     val objectives: List<MpsRawMatrix>,
     val rows: List<MpsRawMatrix>,
 ) {
-    fun resolve(cancellation: ExecutionControl): MpsQuadraticResolution {
+    fun resolve(cancellation: ExecutionControl): MpsQuadraticResolution = try {
+        resolveUnchecked(cancellation)
+    } catch (_: SourceNumberInterrupted) {
+        MpsQuadraticResolution.Cancelled
+    }
+
+    private fun resolveUnchecked(cancellation: ExecutionControl): MpsQuadraticResolution {
         if (cancellation()) return MpsQuadraticResolution.Cancelled
         val objective = resolveObjectiveTerms(cancellation) ?: return MpsQuadraticResolution.Cancelled
         val resolvedRows = LinkedHashMap<String, List<MpsQuadraticTerm>>(rows.size)
@@ -74,9 +85,10 @@ internal data class MpsRawQuadratics(
 
     private fun coalesceMatrix(raw: MpsRawMatrix, cancellation: ExecutionControl): CoalescedMatrix? {
         val matrix = CoalescedMatrix(raw.kind, raw.label)
+        val checkpoint = cancellation.sourceNumberCheckpoint()
         for (entry in raw.entries) {
             if (cancellation.stoppedAfter()) return null
-            matrix.add(entry.first to entry.second, entry.coefficient)
+            matrix.add(entry.first to entry.second, entry.coefficient.toFraction(checkpoint))
         }
         return matrix
     }
@@ -158,12 +170,12 @@ internal class MpsQuadraticReader(private val exact: Boolean) {
         current = matrix
     }
 
-    fun read(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+    fun read(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> SourceNumber) {
         if (fields.size != 3) mpsError("a quadratic matrix entry requires two columns and a coefficient")
         val (first, second, text) = fields
         if (!columnExists(first)) mpsError("quadratic matrix references unknown column '$first'")
         if (!columnExists(second)) mpsError("quadratic matrix references unknown column '$second'")
-        checkNotNull(current).entries.add(MpsQuadraticTerm(first, second, number(text)))
+        checkNotNull(current).entries.add(MpsRawQuadraticEntry(first, second, number(text)))
     }
 
     fun capture(): MpsRawQuadratics? {
@@ -174,7 +186,7 @@ internal class MpsQuadraticReader(private val exact: Boolean) {
     }
 
     private class RawBuilder(val kind: MpsMatrixKind, val label: String) {
-        val entries = ArrayList<MpsQuadraticTerm>()
+        val entries = ArrayList<MpsRawQuadraticEntry>()
 
         fun buildOrNull(): MpsRawMatrix? = if (entries.isEmpty()) null else MpsRawMatrix(kind, label, entries.toList())
     }

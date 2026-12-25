@@ -7,9 +7,9 @@ import com.eignex.klause.formats.MipGeneralConstraint
 import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipPiecewiseLinear
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
-import com.eignex.util.numbers.BigFraction
 
 internal class MpsGeneralConstraints {
     private val constraints = ArrayList<MipGeneralRelation>()
@@ -21,14 +21,14 @@ internal class MpsGeneralConstraints {
     private val arguments = ArrayList<MipGeneralArgument>()
     private var piecewise = false
     private var input: String? = null
-    private val points = ArrayList<Pair<BigFraction, BigFraction>>()
+    private val points = ArrayList<Pair<SourceNumber, SourceNumber>>()
 
     fun read(
         fields: List<String>,
         offset: Int,
         columnExists: (String) -> Boolean,
-        number: (String) -> BigFraction,
-        exactNumber: (String) -> BigFraction,
+        number: (String) -> SourceNumber,
+        exactNumber: (String) -> SourceNumber,
     ) {
         val operation = fields[0].uppercase() in OPERATIONS
         val fixedHeader = offset == 1 && operation
@@ -81,7 +81,11 @@ internal class MpsGeneralConstraints {
         }
     }
 
-    private fun readGraph(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+    private fun readGraph(
+        fields: List<String>,
+        columnExists: (String) -> Boolean,
+        number: (String) -> SourceNumber,
+    ) {
         if (fields.size != 2) mpsError("GENCONS PWL rows require two fields")
         val (first, second) = fields
         if (input == null) {

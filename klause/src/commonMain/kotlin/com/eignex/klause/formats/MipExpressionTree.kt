@@ -1,8 +1,6 @@
 package com.eignex.klause.formats
 
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.util.numbers.BigFraction
 
 internal class MipExpressionSections(
     val objective: MipExpressionTree?,
@@ -16,7 +14,7 @@ internal class MipExpressionRow(
     val name: String?,
     val expression: MipExpressionTree,
     val relation: PolynomialRelation,
-    val bound: SemanticRational,
+    val bound: SourceNumber,
 )
 
 internal enum class MipExpressionOpcode(val arity: IntRange) {
@@ -43,7 +41,7 @@ internal enum class MipExpressionOpcode(val arity: IntRange) {
 }
 
 internal sealed interface MipExpressionData {
-    data class Constant(val value: BigFraction) : MipExpressionData
+    data class Constant(val value: SourceNumber) : MipExpressionData
     data class Variable(val name: String) : MipExpressionData
     data object None : MipExpressionData
 }
@@ -61,7 +59,7 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
     )
 
     fun <T : Any> fold(
-        constant: (BigFraction) -> T,
+        constant: (SourceNumber) -> T,
         variable: (String, Boolean) -> T,
         apply: (MipExpressionOpcode, List<T>) -> T,
     ): T {

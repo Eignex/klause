@@ -149,7 +149,7 @@ object Mps {
                 if (section == Section.NLCONS) {
                     if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
                     nonlinearRows = MpsNonlinearRows(varByName::containsKey) {
-                        parseNum(it, "nonlinear constraint number", keepDecimals).fraction
+                        parseNum(it, "nonlinear constraint number", keepDecimals).toSourceNumber()
                     }
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
@@ -200,23 +200,23 @@ object Mps {
                 Section.SOS -> checkNotNull(orderedSets).read(
                     fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
                 ) {
-                    parseNum(it, "SOS weight", keepDecimals = true).fraction
+                    parseNum(it, "SOS weight", keepDecimals = true).toSourceNumber()
                 }
 
                 Section.GENCONS -> checkNotNull(general).read(
                     fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
-                    number = { parseNum(it, "general constraint constant", keepDecimals).fraction },
-                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).fraction },
+                    number = { parseNum(it, "general constraint constant", keepDecimals).toSourceNumber() },
+                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).toSourceNumber() },
                 )
 
                 Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
                     checkNotNull(quadratics).read(fields, varByName::containsKey) {
-                        parseNum(it, "quadratic coefficient", keepDecimals).fraction
+                        parseNum(it, "quadratic coefficient", keepDecimals).toSourceNumber()
                     }
 
                 Section.NLOBJ -> {
                     checkNotNull(nonlinearObjective).readMpsExpressionNode(fields, varByName::containsKey) {
-                        parseNum(it, "nonlinear objective constant", keepDecimals).fraction
+                        parseNum(it, "nonlinear objective constant", keepDecimals).toSourceNumber()
                     }
                 }
 
@@ -419,9 +419,9 @@ object Mps {
         }
         val row = rowByName[rest[0]] ?: mpsError("INDICATORS references unknown row '${rest[0]}'")
         val v = varByName[rest[1]] ?: mpsError("INDICATORS references unknown column '${rest[1]}'")
-        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).fraction) {
-            BigFraction.ONE -> true
-            BigFraction.ZERO -> false
+        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
+            1L -> true
+            0L -> false
             else -> mpsError("INDICATORS value must be 0 or 1, got '${rest[2]}'")
         }
         mpsErrorIf(row.indicator != null) { "INDICATORS has more than one entry for row '${row.name}'" }

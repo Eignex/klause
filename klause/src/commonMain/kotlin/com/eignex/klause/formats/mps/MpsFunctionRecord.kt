@@ -2,20 +2,19 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.MipFunctionKind
 import com.eignex.klause.formats.MipFunctionalConstraint
-import com.eignex.klause.formats.mipPolynomialDegree
+import com.eignex.klause.formats.SourceNumber
+import com.eignex.klause.formats.compareNonNegativeDecimalIntegers
 import com.eignex.klause.formats.validateMipFunctionBase
 import com.eignex.klause.formats.validateMipFunctionMode
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.compareTo
+import com.eignex.klause.formats.validateMipPolynomialDegree
 
 internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
     private var options = false
     private var input: String? = null
     private var result: String? = null
-    private var parameter: BigFraction? = null
-    private val polynomial = LinkedHashMap<BigInt, BigFraction>()
-    private var previous: BigInt? = null
+    private var parameter: SourceNumber? = null
+    private val polynomial = ArrayList<Pair<SourceNumber, SourceNumber>>()
+    private var previous: SourceNumber? = null
 
     fun isOperandRecord(fields: List<String>, columnExists: (String) -> Boolean): Boolean =
         input == null && fields.size == 2 && fields.all(columnExists)
@@ -23,8 +22,8 @@ internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
     fun read(
         fields: List<String>,
         columnExists: (String) -> Boolean,
-        number: (String) -> BigFraction,
-        exactNumber: (String) -> BigFraction,
+        number: (String) -> SourceNumber,
+        exactNumber: (String) -> SourceNumber,
     ) {
         if (input == null) {
             if (fields[0].equals("Options", ignoreCase = true) && !isOperandRecord(fields, columnExists)) {
@@ -54,19 +53,21 @@ internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
         val target = result ?: mpsError("GENCONS function is missing its result column")
         if (kind == MipFunctionKind.POLY && polynomial.isEmpty()) mpsError("GENCONS POLY requires a coefficient")
         if (parameterized && parameter == null) mpsError("GENCONS function is missing its exponent or base")
-        return MipFunctionalConstraint.Univariate(kind, operand, target, parameter, polynomial.toMap())
+        return MipFunctionalConstraint.Univariate(kind, operand, target, parameter, polynomial.toList())
     }
 
     private fun readMonomial(
         fields: List<String>,
-        number: (String) -> BigFraction,
-        exactNumber: (String) -> BigFraction,
+        number: (String) -> SourceNumber,
+        exactNumber: (String) -> SourceNumber,
     ) {
         if (fields.size != 2) mpsError("GENCONS POLY requires a coefficient and degree per record")
-        val degree = mipPolynomialDegree(exactNumber(fields[1]), ::mpsError)
+        val degree = validateMipPolynomialDegree(exactNumber(fields[1]), ::mpsError)
         val last = previous
-        if (last != null && degree >= last) mpsError("GENCONS polynomial degrees must be strictly decreasing")
-        polynomial[degree] = number(fields[0])
+        if (last != null && compareNonNegativeDecimalIntegers(degree, last) >= 0) {
+            mpsError("GENCONS polynomial degrees must be strictly decreasing")
+        }
+        polynomial.add(degree to number(fields[0]))
         previous = degree
     }
 

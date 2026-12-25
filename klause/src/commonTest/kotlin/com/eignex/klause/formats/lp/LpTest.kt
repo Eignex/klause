@@ -28,7 +28,9 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -627,14 +629,15 @@ class LpTest {
     }
 
     @Test
-    fun `exact LP parsing should accept decimal scales past one hundred thousand`() {
+    fun `exact LP parsing should accept decimal scales past one hundred thousand and fund expansion in prepare`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
         val source = Lp.parse(
             """
             Subject To
                 tiny: 1e-100001 x = 1e-100001
             End
             """.trimIndent(),
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+            exact,
         ).preparedLinear()
 
         assertIs<LinearSourceCheck.Accepted>(
@@ -643,5 +646,20 @@ class LpTest {
         assertIs<LinearSourceCheck.Rejected>(
             checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl.Never),
         )
+
+        val huge = Lp.parse(
+            """
+            Subject To
+                tiny: 1e-5000000 x + 1e-5000000 x = 1e-5000000
+            Bounds
+                0 <= x <= 1e5000000
+            End
+            """.trimIndent(),
+            exact,
+        )
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
+        val outcome = assertIs<DeferredSourceOutcome.Declined>(huge.prepare(ProblemSettings(), tight))
+        assertEquals(TerminationReason.Cancelled, outcome.reason)
     }
 }

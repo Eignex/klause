@@ -15,7 +15,7 @@ internal class MipExactExpressionCapture(
     private val firstAuxiliary: Int,
     val column: (String) -> TranscendentalExpression,
     private val fixedColumn: (String) -> BigFraction?,
-    private val stop: ExecutionControl,
+    internal val stop: ExecutionControl,
     private val columnLower: (Int) -> BigFraction? = { null },
 ) {
     val domains = ArrayList<TranscendentalFormula>()
@@ -25,7 +25,7 @@ internal class MipExactExpressionCapture(
     fun capture(tree: MipExpressionTree): TranscendentalExpression = tree.fold(
         { value ->
             stop.polynomialSourceCheckpoint(1L)
-            functionConstant(value)
+            functionConstant(value.toFraction { stop.polynomialSourceCheckpoint(it) })
         },
         { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)

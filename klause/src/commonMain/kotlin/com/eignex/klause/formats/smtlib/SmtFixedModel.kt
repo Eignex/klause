@@ -686,13 +686,12 @@ internal class SmtFixedModel(
         }
         val exactBase = exact(args[0])
         exponent.toString().toIntOrNull()?.let { return real(arithmetic.power(exactBase, it)) }
-        var factor = exactBase
         var result = arithmetic.rational(BigFraction.ONE)
-        while (exponent > BIG_ZERO) {
+        for (digit in exponent.toString()) {
             checkpoint()
-            if (!exponent.remainderOf(two).isZero()) result = arithmetic.multiply(listOf(result, factor))
-            exponent /= two
-            if (exponent > BIG_ZERO) factor = arithmetic.multiply(listOf(factor, factor))
+            result = arithmetic.power(result, 10)
+            val step = digit.digitToInt()
+            if (step != 0) result = arithmetic.multiply(listOf(result, arithmetic.power(exactBase, step)))
         }
         return real(result)
     }

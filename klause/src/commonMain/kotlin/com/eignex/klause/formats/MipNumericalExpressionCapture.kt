@@ -50,7 +50,7 @@ internal class MipNumericalExpressionCapture(
     private fun value(tree: MipExpressionTree): Value = tree.fold(
         { value ->
             stop.polynomialSourceCheckpoint(1L)
-            Value.Constant(value)
+            Value.Constant(value.toFraction { stop.polynomialSourceCheckpoint(it) })
         },
         { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)

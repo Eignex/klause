@@ -4,7 +4,7 @@ import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
-import com.eignex.util.numbers.BigFraction
+import com.eignex.klause.formats.SourceNumber
 
 internal data class MpsExtensions(
     val semiColumns: Set<String>,
@@ -21,9 +21,9 @@ internal class MpsOrderedSets {
     private var adjacentPair = false
     private var hasExplicitWeights = false
     private var hasOmittedWeights = false
-    private val members = ArrayList<Pair<String, BigFraction?>>()
+    private val members = ArrayList<Pair<String, SourceNumber?>>()
 
-    fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, weight: (String) -> BigFraction) {
+    fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, weight: (String) -> SourceNumber) {
         if (fields.size !in 1..2) mpsError("SOS records require a type or member column")
         val first = fields[0]
         val second = fields.getOrNull(1)

@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.ParsedDecimal
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.decimalFraction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -15,8 +17,12 @@ internal sealed class MpsSourceNumber(val double: Double) {
 
     open fun fraction(checkpoint: (Long) -> Unit): BigFraction = fraction
 
+    open fun smallIntOrNull(): Long? = null
+
+    open fun toSourceNumber(): SourceNumber = SourceNumber.of(fraction)
+
     fun plus(other: MpsSourceNumber): MpsSourceNumber =
-        Rational(fraction + other.fraction, double + other.double)
+        Combined(this, other, subtract = false, projection = double + other.double)
 
     // Round the sum of binary64 inputs once, even when an intermediate sum exceeds binary64.
     fun addBinaryCoefficient(other: MpsSourceNumber): MpsSourceNumber {
@@ -27,7 +33,7 @@ internal sealed class MpsSourceNumber(val double: Double) {
     }
 
     fun minus(other: MpsSourceNumber): MpsSourceNumber =
-        Rational(fraction - other.fraction, double - other.double)
+        Combined(this, other, subtract = true, projection = double - other.double)
 
     open fun negated(): MpsSourceNumber = Rational(fraction.negated(), -double)
 
@@ -44,7 +50,12 @@ internal sealed class MpsSourceNumber(val double: Double) {
                 else -> BigFraction.ofLong(significand)
             }
         } else decimalFraction(bigIntOf(significand), scale, checkpoint)
+
         override val sign: Int get() = significand.compareTo(0L)
+
+        override fun smallIntOrNull(): Long? = ParsedDecimal(bigIntOf(significand), scale).smallIntOrNull()
+
+        override fun toSourceNumber(): SourceNumber = SourceNumber.of(ParsedDecimal(bigIntOf(significand), scale))
 
         override fun negated(): MpsSourceNumber = if (significand == Long.MIN_VALUE) {
             WideDecimal(-bigIntOf(significand), scale, -double)
@@ -57,7 +68,62 @@ internal sealed class MpsSourceNumber(val double: Double) {
         override fun fraction(checkpoint: (Long) -> Unit): BigFraction = decimalFraction(significand, scale, checkpoint)
         override val sign: Int get() = significand.signum()
 
+        override fun smallIntOrNull(): Long? = ParsedDecimal(significand, scale).smallIntOrNull()
+
+        override fun toSourceNumber(): SourceNumber = SourceNumber.of(ParsedDecimal(significand, scale))
+
         override fun negated(): MpsSourceNumber = WideDecimal(-significand, scale, -double)
+    }
+
+    private class Combined(
+        private val left: MpsSourceNumber,
+        private val right: MpsSourceNumber,
+        private val subtract: Boolean,
+        projection: Double,
+        private val negateAll: Boolean = false,
+    ) : MpsSourceNumber(projection) {
+        override val fraction: BigFraction get() = fraction {}
+
+        override fun fraction(checkpoint: (Long) -> Unit): BigFraction {
+            val stack = ArrayDeque<Pair<MpsSourceNumber, Boolean>>()
+            stack.addLast(this to false)
+            var total = BigFraction.ZERO
+            while (stack.isNotEmpty()) {
+                val (node, neg) = stack.removeLast()
+                when (node) {
+                    is Combined -> {
+                        val effectiveNeg = neg xor node.negateAll
+                        stack.addLast(node.right to (effectiveNeg xor node.subtract))
+                        stack.addLast(node.left to effectiveNeg)
+                    }
+                    else -> {
+                        val value = node.fraction(checkpoint)
+                        val term = if (neg) value.negated() else value
+                        if (total.isZero) {
+                            total = term
+                        } else if (!term.isZero) {
+                            val bits = total.maxBitLength().toLong() + term.maxBitLength().toLong()
+                            checkpoint(maxOf(1L, bits / Long.SIZE_BITS))
+                            total += term
+                        }
+                    }
+                }
+            }
+            return total
+        }
+
+        override val sign: Int get() = fraction.signum()
+
+        override fun toSourceNumber(): SourceNumber {
+            val combined = if (subtract) {
+                left.toSourceNumber() - right.toSourceNumber()
+            } else {
+                left.toSourceNumber() + right.toSourceNumber()
+            }
+            return if (negateAll) combined.negated() else combined
+        }
+
+        override fun negated(): MpsSourceNumber = Combined(left, right, subtract, -double, !negateAll)
     }
 
     private class Rational(
@@ -66,6 +132,7 @@ internal sealed class MpsSourceNumber(val double: Double) {
         override val literalBound: Boolean = false,
     ) : MpsSourceNumber(projection) {
         override val sign: Int get() = fraction.signum()
+        override fun smallIntOrNull(): Long? = fraction.toLongExactOrNull()
     }
 
     private class Ieee(value: Double, override val literalBound: Boolean) : MpsSourceNumber(value) {
@@ -75,6 +142,7 @@ internal sealed class MpsSourceNumber(val double: Double) {
             double > 0.0 -> 1
             else -> 0
         }
+        override fun smallIntOrNull(): Long? = fraction.toLongExactOrNull()
     }
 
     // A binary64 addition rounds two inputs correctly. Keep the operands until the row is complete
@@ -110,8 +178,6 @@ internal sealed class MpsSourceNumber(val double: Double) {
         fun binaryProjection(value: Double): MpsSourceNumber = Ieee(value, literalBound = false)
     }
 }
-
-internal class MpsSourceInterrupted : RuntimeException("MPS source materialization interrupted")
 
 // A parsed bound or row side whose magnitude reaches `infiniteBound` is absent; a caller-supplied literal is kept.
 internal fun MpsSourceNumber?.finiteMps(
