@@ -192,7 +192,6 @@ internal class CpSatisfactionTraversal(
         )).also {
             if (params.effectiveIntegerRowLearning(problem)) it.enableIntegerRowLearning()
             it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-            it.configureIntegerRowAdmission(params.integerRowAdmission)
             it.configureScheduling(params.costAwarePropagation)
         },
         branching = CpBranching.None,

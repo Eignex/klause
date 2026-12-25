@@ -93,8 +93,6 @@ internal object PortfolioArithmeticLearningCapture {
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
             for (learning in if (replay) listOf(true) else listOf(false, true)) {
-                val typed = learning || attachment
-                val admit = learning || !attachment
                 val opened = System.nanoTime()
                 val cpuBefore = cpu?.processCpuTime
                 val stop = ExecutionControl.after(timeout.milliseconds)
@@ -127,9 +125,8 @@ internal object PortfolioArithmeticLearningCapture {
                 var omitted = 0
                 var attachmentNs = 0L
                 val snapshotDeclines = ArrayList<String>()
-                val pairs = if (replay) solverParameters else listOf("integer-row-learning=${typed && kind != "pb"}",
-                    "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
-                    if (attachment) listOf("integer-row-admission=$admit") else emptyList()
+                val pairs = if (replay) solverParameters else listOf("integer-row-learning=${learning && kind != "pb"}",
+                    "pb-learning=${learning && kind != "integer"}", "portfolio-progress=false")
                 val policy = if (options["lp"] == "off") {
                     SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF)
                 } else SourceExecutionPolicy()
@@ -158,9 +155,9 @@ internal object PortfolioArithmeticLearningCapture {
                                 return@observer
                             }
                             val capture = PreparedArithmeticLearningProfile.Capture(native, eventLimit, wordLimit,
-                                captureFirstInteger = typed && kind != "pb" &&
+                                captureFirstInteger = learning && kind != "pb" &&
                                     (traceMode == "first-integer" || attachment),
-                                captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
+                                captureFirstPb = learning && kind != "integer" && traceMode == "first-pb",
                                 captureFirstIntegerAttachment = attachment,
                                 captureIntegerLineage = lineage)
                             capture.record("ordinary.session-created", sessions.size.toLong(),
@@ -185,7 +182,6 @@ internal object PortfolioArithmeticLearningCapture {
                 val completed = finite?.outcome as? FiniteSolveOutcome.Completed
                 val label = when {
                     replay -> "replay"
-                    attachment -> if (admit) "retained" else "derive"
                     learning -> kind
                     else -> "clause"
                 }
@@ -210,10 +206,9 @@ internal object PortfolioArithmeticLearningCapture {
                         if (replay) {
                             put("parameters", JsonArray(pairs.map(::JsonPrimitive)))
                         } else {
-                            put("integerRowLearning", typed && kind != "pb")
-                            put("pbLearning", typed && kind != "integer")
+                            put("integerRowLearning", learning && kind != "pb")
+                            put("pbLearning", learning && kind != "integer")
                         }
-                        if (attachment) put("integerRowAdmission", admit)
                         put("original", original)
                         put("originalExportDecline", originalSnapshot.decline)
                         put("prepared", session.model)

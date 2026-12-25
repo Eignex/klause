@@ -34,24 +34,6 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `row admission should reach workers independently of integer learning`() {
-        for (admission in listOf(false, true)) {
-            val base = com.eignex.klause.backtrack.BacktrackParams(
-                integerRowLearning = true, integerRowAdmission = !admission)
-            val settings = listOf("integer-row-admission=$admission")
-
-            val workers = listOf(true, false).map {
-                applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = it)
-            }
-
-            for (worker in workers) {
-                assertEquals(admission, worker.integerRowAdmission)
-                assertEquals(true, worker.integerRowLearning)
-            }
-        }
-    }
-
-    @Test
     fun `learned cleanup controls should reach fixed and portfolio workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
         val settings = listOf("learned-memory-work=1234", "learned-memory-scratch-bytes=789")

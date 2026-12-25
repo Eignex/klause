@@ -468,7 +468,6 @@ internal class ResumableMinimize(
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-                it.configureIntegerRowAdmission(params.integerRowAdmission)
                 it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,

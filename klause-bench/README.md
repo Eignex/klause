@@ -964,9 +964,9 @@ attribution=false|true`.
 `route=catalog seed=N` instead runs the ordinary single-core automatic CP catalog
 through source setup and execution. This mode rejects `nodes` and attribution;
 the ordinary elapsed schedule and recipe settings supply their own controls.
-Catalog `trace=first-integer-attachment` compares integer derivation with admission
-disabled and enabled under the same typed settings. It records the first publication
-frontier, separate row and clause fixpoint boundaries, and their net bound changes.
+Catalog `trace=first-integer-attachment` records the first publication frontier of the
+integer learning arm, its separate row and clause fixpoint boundaries, and their net
+bound changes.
 Catalog `param.KEY=VALUE` arguments replace the two learning arms with one solve under exactly the
 solver parameters a lab case passes (its `param.*` keys, with config-level `param.param.*` keys written
 as `param.*`), so the capture can be matched against that case; `timeout-ms` then admits up to 600000.

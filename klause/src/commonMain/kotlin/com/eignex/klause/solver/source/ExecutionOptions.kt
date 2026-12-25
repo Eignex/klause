@@ -615,13 +615,6 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** Admit optional derived integer rows independently of integer decision naming and derivation. */
-        val integerRowAdmission: ExecutionOption<Boolean> = bool(
-            "integer-row-admission", CAT_BACKTRACK,
-            "Attach derived integer rows (false keeps first-UIP clauses only).", "true",
-            BACKTRACK,
-        )
-
         /** Per-conflict work allowance for integer row learning. */
         val arithmeticLearningWork: ExecutionOption<Long> = long(
             "arithmetic-learning-work", CAT_BACKTRACK,
