@@ -22,13 +22,10 @@ internal fun ExecutionOptionValues.presolve(base: PresolveConfig): SourcePresolv
     }
     val requested = fraction != null || rounds != null || perVariable != null || total != null
     if (!requested) return SourcePresolveOptions(base, false)
-    return SourcePresolveOptions(
-        base.withEffort(
-            abortFraction = fraction ?: base.abortFraction,
-            maxRounds = rounds ?: base.maxRounds,
-            probeBudgetPerVar = perVariable ?: base.probeBudgetPerVar(),
-            probeTotalBudget = total ?: base.probeTotalBudget(),
-        ),
-        true,
-    )
+    var updated = base
+    if (fraction != null) updated = updated.withEffort(abortFraction = fraction)
+    if (rounds != null) updated = updated.withEffort(maxRounds = rounds)
+    if (perVariable != null) updated = updated.withEffort(probeBudgetPerVar = perVariable)
+    if (total != null) updated = updated.withEffort(probeTotalBudget = total)
+    return SourcePresolveOptions(updated, true)
 }
