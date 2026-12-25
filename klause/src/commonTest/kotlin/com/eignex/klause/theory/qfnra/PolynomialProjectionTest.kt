@@ -292,6 +292,27 @@ class PolynomialProjectionTest {
         assertEquals(unconstrained.polynomials(1), unconstrainedAgain.polynomials(1))
     }
 
+    @Test
+    fun `bounded subresultant cache retains existing entries once capacity is reached`() {
+        val first = arithmetic.subtract(arithmetic.power(y, 2), x)
+        val second = arithmetic.subtract(arithmetic.power(y, 3), x)
+        val cache = ProjectionSubresultantCache(maxEntries = 1)
+
+        val p1 = PolynomialProjection.prepare(listOf(first), 2, arithmetic, subresultantCache = cache)
+        while (p1.next() == null) {
+            // Drain projection steps.
+        }
+        val sizeAfterFirst = cache.size
+        val p2 = PolynomialProjection.prepare(listOf(second), 2, arithmetic, subresultantCache = cache)
+        while (p2.next() == null) {
+            // Drain projection steps.
+        }
+
+        assertEquals(1, sizeAfterFirst)
+        assertEquals(1, cache.size)
+        assertTrue(cache.getDiscriminant(first, 1) != null || cache.getDiscriminant(second, 1) == null)
+    }
+
     private fun hasBoundary(projection: PolynomialProjection, at: BigFraction): Boolean =
         projection.polynomials(0).any { polynomial ->
             val specialized = arithmetic.substitute(polynomial, 0, Polynomial.constant(at))

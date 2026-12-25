@@ -1485,6 +1485,8 @@ internal class SpatialBnbAdapter(
         }
     }
 
+    fun currentExactBox(col: Int): ExactBox = nodeExactBoxes[col]
+
     fun currentExactMidpoint(count: Int): List<BigFraction>? {
         val twoInv = BigFraction.ofLong(2L).reciprocal()
         val out = ArrayList<BigFraction>(count)
