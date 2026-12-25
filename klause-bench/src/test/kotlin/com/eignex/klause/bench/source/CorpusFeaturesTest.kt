@@ -167,7 +167,10 @@ class CorpusFeaturesTest {
         val path = "2010/bacp/bacp-1.mzn"
         val sources = mapOf(
             "2010/bacp/curriculum.mzn.model" to "var int: total;\nconstraint all_different([total]);\n",
-            path to "include \"curriculum.mzn.model\";\nconstraint total >= 0;\n",
+            path to """
+                include "curriculum.mzn.model";
+                constraint total >= 0;
+            """.trimIndent(),
         )
 
         val published = publishedFeatures(root, sources, path)
