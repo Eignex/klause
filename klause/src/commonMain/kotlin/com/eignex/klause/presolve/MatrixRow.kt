@@ -947,16 +947,26 @@ private fun substituteRelaxedRow(
         ) {
             var act = 0.0
             var actMag = 0.0
+            var allExactIntTerms = base !is MatrixRow.DoubleRow &&
+                source.lowerDivisor == 1.0 && source.upperDivisor == 1.0
             for (k in 0 until n) {
-                val prod = coeffs[k] * fixedVals[k]
+                val c = coeffs[k]
+                val v = fixedVals[k]
+                if (allExactIntTerms && (
+                        abs(c) > SAFE_INT_DOUBLE_LIMIT ||
+                            abs(v) > SAFE_INT_DOUBLE_LIMIT ||
+                            floor(v) != v
+                        )
+                ) {
+                    allExactIntTerms = false
+                }
+                val prod = c * v
                 act += prod
                 actMag += abs(prod)
             }
             if (act.isFinite() && actMag.isFinite()) {
-                val exactIntSum = base !is MatrixRow.DoubleRow &&
-                    source.lowerDivisor == 1.0 && source.upperDivisor == 1.0 &&
-                    actMag <= SAFE_INT_DOUBLE_LIMIT
-                val err = if (exactIntSum) 0.0 else gamma * actMag + 1e-300
+                val exactIntSum = allExactIntTerms && actMag <= SAFE_INT_DOUBLE_LIMIT
+                val err = if (exactIntSum) 0.0 else gamma * actMag + RELAXED_ROUNDING_ERROR_FLOOR
                 val equilScale = maxOf(1.0, 2.0 * maxAbsAll)
                 val absTol = columns.absTolerance
                 val relTol = columns.relTolerance

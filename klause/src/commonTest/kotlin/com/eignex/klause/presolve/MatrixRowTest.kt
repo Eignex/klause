@@ -379,6 +379,35 @@ class MatrixRowTest {
     }
 
     @Test
+    fun `relaxed fixed substitution keeps rounding error bound when LongRow fixes fractional real values`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val v = 10_000_000_000.1
+        val cols = MatrixColumns.fromProblem(
+            Problem.of(
+                numBoolVars = 0,
+                intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+                factors = emptyArray(),
+                numRealVars = 3,
+                realLower = doubleArrayOf(v, v, v),
+                realUpper = doubleArrayOf(v, v, v),
+                semantics = mps,
+            ),
+        )
+        // 3*x - y - 2*z == 0 holds identically at x = y = z = 1e10 + 0.1 despite binary64 cancellation error.
+        val row = MatrixRow.ofLong(
+            intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1), Term.ofRealVar(2)),
+            longArrayOf(3L, -1L, -2L),
+            true, 0L, true, 0L,
+        )
+
+        val substituted = row.substituteFixed(cols)
+
+        assertEquals(0, substituted.size)
+        assertIs<RowFoldResult.Tombstone>(substituted.foldUnconditional(cols))
+        assertFalse(cols.infeasible)
+    }
+
+    @Test
     fun `relaxed partial substitution keeps large-coefficient fixed terms that anchor equilibration scale`() {
         val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
         val bounds = IntBounds.fromModelBounds(longArrayOf(1L, 0L), longArrayOf(1L, 5L), null, null)
