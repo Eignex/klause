@@ -6,26 +6,20 @@ internal enum class ResultKind(
     // Which termination reason stands beside the verdict.
     val cause: StatedCause = StatedCause.INCOMPLETE,
 
-    // Whether a run that streamed points and ended undecided without its own last point reports unknown.
-    val forgetsStreamedPoints: Boolean = false,
-
     // Whether an unbounded or unattained objective is reported when no point was printed for it.
     val claimsWithoutPoint: Boolean = false,
 
     // Whether the native optimum's proved bound and unattained limit are printed.
     val statesNativeOptimum: Boolean = true,
-
-    // Whether source preparation is part of the solve time.
-    val countsPreparationTime: Boolean = false,
 ) {
     OPEN_SATISFACTION,
 
-    OPEN_OPTIMIZATION(forgetsStreamedPoints = true),
+    OPEN_OPTIMIZATION,
 
     // An open optimization that ended with a linear result.
-    LINEAR_OPTIMIZATION(cause = StatedCause.PROOF, forgetsStreamedPoints = true, claimsWithoutPoint = true),
+    LINEAR_OPTIMIZATION(cause = StatedCause.PROOF, claimsWithoutPoint = true),
 
-    TRANSCENDENTAL_OPTIMIZATION(forgetsStreamedPoints = true),
+    TRANSCENDENTAL_OPTIMIZATION,
 
     // Polynomial or transcendental satisfaction.
     NATIVE_SATISFACTION,
@@ -33,7 +27,7 @@ internal enum class ResultKind(
     QUADRATIC_OPTIMIZATION,
 
     // Refuted while the source was prepared, before an engine ran.
-    REFUTED(countsPreparationTime = true),
+    REFUTED,
 
     // Declined while the source was prepared, before an engine ran.
     DECLINED,

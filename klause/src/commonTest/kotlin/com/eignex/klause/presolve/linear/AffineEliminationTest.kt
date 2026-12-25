@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -11,11 +12,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.presolve.checkPassRoundTrip
 import com.eignex.klause.presolve.forEachBoxPoint
 import com.eignex.klause.presolve.isFeasible
@@ -26,25 +25,10 @@ import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AffineEliminationTest {
-    private val byRewriteCost = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
-        .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
-
-    // `source` after one affine round that prices the last two of its columns, and the lift of its points to `source`.
-    private fun eliminated(source: Problem, finite: Boolean): Pair<Problem, (Sample) -> Sample> {
-        val ctx = PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L, 2 to 1L))
-        if (finite) {
-            val res = Presolver.run(source.bake(), byRewriteCost, ctx)
-            assertTrue(res.passesFired.isNotEmpty())
-            return res.problem to res.reconstruct
-        }
-        val res = Presolver.runSource(source, byRewriteCost, ctx)
-        assertTrue(res.passesFired.isNotEmpty())
-        return res.problem to assertNotNull(res.rebuild.asSampleLift())
-    }
+    private val affineOnce = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
 
     @Test
     fun `source affine elimination should carry the declared pivot endpoints`() {
@@ -56,11 +40,7 @@ class AffineEliminationTest {
             modelBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(4, 4), openLo = null, openHi = null),
         )
 
-        val res = Presolver.runSource(
-            source,
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
-        )
+        val res = Presolver.runSource(source, affineOnce, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)))
         val reduced = res.problem.bake()
 
         assertTrue(res.passesFired.isNotEmpty())
@@ -69,78 +49,15 @@ class AffineEliminationTest {
     }
 
     @Test
-    fun `unit affine views should retain native comparison disjunctions and source reconstruction`() {
-        for (finite in listOf(false, true)) {
-            for (scale in listOf(-1, 1)) {
-                for (op in LinearOp.entries) {
-                    val source = Problem(0, 3, Array(3) { IntDomain(-4, 4) }, listOf(
-                        Linear(intArrayOf(1, -scale), intArrayOf(0, 1), LinearOp.EQ, 2),
-                        ComparisonClause(intArrayOf(0, 0, 2), arrayOf(op, LinearOp.EQ, LinearOp.EQ),
-                            longArrayOf(2, 0, 1)),
-                    ))
-                    val (reduced, reconstruct) = eliminated(source, finite)
-
-                    assertEquals(1, reduced.factors.count { it is ComparisonClause })
-                    for (y in listOf(-2L, 0L, 2L)) {
-                        for (z in listOf(0L, 1L)) {
-                            val point = Sample(BooleanArray(0), longArrayOf(0, y, z))
-                            val lifted = reconstruct(point)
-
-                            assertEquals(scale * y + 2, lifted.ints[0])
-                            assertEquals(isFeasible(source, lifted), isFeasible(reduced, point),
-                                "$finite $scale $op $y $z")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `ordinary pivot policies should retain comparison clause translations`() {
+    fun `a definition should stay when a comparison clause reads its variable`() {
         val source = Problem(0, 2, Array(2) { IntDomain(-4, 4) }, listOf(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 2),
             ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(0)),
         ))
 
-        for (order in listOf(AffinePivotOrder.MARKOWITZ, AffinePivotOrder.STABLE_ID)) {
-            val res = Presolver.runSource(
-                source,
-                PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1).withAffinePivotOrder(order),
-                PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
-            )
+        val res = Presolver.runSource(source, affineOnce, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)))
 
-            assertTrue(res.passesFired.isEmpty())
-        }
-    }
-
-    @Test
-    fun `rewriting an asserted definition through a channel should preserve both channel branches`() {
-        for (finite in listOf(false, true)) {
-            for (op in LinearOp.entries) {
-                val source = Problem(1, 3, Array(3) { IntDomain(0, 4) }, listOf(
-                    Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(2, -1), intArrayOf(0, 1), op, 2),
-                ))
-                val (reduced, reconstruct) = eliminated(source, finite)
-
-                for ((a, b) in listOf(0L to 0L, 0L to 1L, 1L to 1L)) {
-                    for (truth in listOf(false, true)) {
-                        val sum = a + 2 * b
-                        val holds = when (op) {
-                            LinearOp.LE -> sum <= 2
-                            LinearOp.EQ -> sum == 2L
-                            LinearOp.GE -> sum >= 2
-                            LinearOp.NE -> sum != 2L
-                        }
-                        val point = Sample(booleanArrayOf(truth), longArrayOf(0, a, b))
-
-                        assertEquals(holds == truth, isFeasible(reduced, point))
-                        if (holds == truth) assertTrue(isFeasible(source, reconstruct(point)))
-                    }
-                }
-            }
-        }
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -148,21 +65,7 @@ class AffineEliminationTest {
         val source = Problem(1, 2, Array(2) { IntDomain(0, 4) },
             listOf(Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)))
 
-        val res = Presolver.runSource(source, byRewriteCost)
-
-        assertTrue(res.passesFired.isEmpty())
-    }
-
-    @Test
-    fun `an overflowing channel coefficient should retain the asserted definition`() {
-        val source = Problem(1, 3, Array(3) { IntDomain(0, 4) }, listOf(
-            Linear(intArrayOf(1, -2, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            Linear.reified(Lit.make(0, true), longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.LE, 1),
-        ))
-
-        val res = Presolver.runSource(
-            source, byRewriteCost, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L, 2 to 1L)),
-        )
+        val res = Presolver.runSource(source, affineOnce)
 
         assertTrue(res.passesFired.isEmpty())
     }
@@ -176,7 +79,7 @@ class AffineEliminationTest {
             val source = Problem(0, 2, arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1), IntDomain(0, 1)),
                 listOf(Linear(coefficients, intArrayOf(0, 1), LinearOp.EQ, bound)))
 
-            val res = Presolver.runSource(source, byRewriteCost)
+            val res = Presolver.runSource(source, affineOnce)
 
             assertTrue(res.passesFired.isEmpty())
         }
@@ -187,7 +90,7 @@ class AffineEliminationTest {
         val source = Problem(0, 2, arrayOf(IntDomain(-2, 0), IntDomain(Long.MIN_VALUE, -Long.MAX_VALUE)),
             listOf(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)))
 
-        val res = Presolver.runSource(source, byRewriteCost, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)))
+        val res = Presolver.runSource(source, affineOnce, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)))
 
         assertTrue(res.passesFired.isEmpty())
     }
@@ -197,7 +100,7 @@ class AffineEliminationTest {
         val source = Problem(0, 2, arrayOf(IntDomain(0, Long.MAX_VALUE), IntDomain(-1, 1)),
             listOf(Linear(longArrayOf(2, Long.MAX_VALUE), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)))
 
-        val res = Presolver.run(source.bake(), byRewriteCost)
+        val res = Presolver.run(source.bake(), affineOnce)
 
         assertTrue(res.passesFired.isEmpty())
     }
@@ -219,7 +122,7 @@ class AffineEliminationTest {
 
     private fun checkFeasibleSetPreserved(name: String, original: Problem) {
         val baked = original.bake()
-        val res = Presolver.run(baked, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+        val res = Presolver.run(baked, affineOnce)
         assertTrue(res.passesFired.isNotEmpty(), "$name: expected an elimination")
         val reduced = res.problem
         val reconstruct = res.reconstruct
@@ -305,6 +208,16 @@ class AffineEliminationTest {
     }
 
     @Test
+    fun `an affine definition should translate the entries of a table that reads it`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Table(intArrayOf(0, 2), longArrayOf(1, 0, 2, 1, 3, 2)),
+        )
+        checkRoundTrip("offset-into-table", problem, expectEliminated = true, expectSat = true)
+    }
+
+    @Test
     fun `chained aliases should coalesce reified terms on the surviving column`() {
         val source = Problem(2, 3, Array(3) { IntDomain(0, 4) }, listOf(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
@@ -313,12 +226,7 @@ class AffineEliminationTest {
         ))
         val expected = Linear.reified(Lit.make(1, true), intArrayOf(3), intArrayOf(2), LinearOp.LE, 6)
 
-        val res = Presolver.run(
-            source.bake(),
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
-                .withAffinePivotOrder(AffinePivotOrder.STABLE_ID),
-            PresolveContext(objectiveIntCoeffs = mapOf(2 to 1L)),
-        )
+        val res = Presolver.run(source.bake(), affineOnce, PresolveContext(objectiveIntCoeffs = mapOf(2 to 1L)))
 
         assertEquals(expected.structuralKey(), res.problem.factors.single().structuralKey())
     }
@@ -332,7 +240,7 @@ class AffineEliminationTest {
         )
 
         assertTrue(
-            Presolver.run(problem.bake(), PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+            Presolver.run(problem.bake(), affineOnce)
                 .passesFired.isEmpty(),
         )
     }
@@ -403,7 +311,7 @@ class AffineEliminationTest {
         )
         val res = Presolver.run(
             problem.bake(),
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            affineOnce,
             PresolveContext(objectiveIntCoeffs = mapOf(0 to 1L)),
         )
         assertTrue(res.passesFired.isEmpty())
@@ -437,12 +345,7 @@ class AffineEliminationTest {
             row(0 to 1L, 1 to 1L, op = LinearOp.LE, bound = 9L),
         )
 
-        val res = Presolver.runSource(
-            problem,
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
-                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
-            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
-        )
+        val res = Presolver.runSource(problem, affineOnce, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)))
 
         assertTrue(res.passesFired.isEmpty())
     }

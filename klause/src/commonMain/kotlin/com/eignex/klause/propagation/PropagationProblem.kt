@@ -109,6 +109,14 @@ class PropagationProblem private constructor(
     // Rows no propagator enforces; a leaf or point check reads them.
     internal val discreteFloatRows: DiscreteFloatRows by lazy { DiscreteFloatRows(problem) }
 
+    internal val basePbCatalog: BasePbCatalog? by lazy {
+        when {
+            preparedIndexes != null -> preparedIndexes.basePbCatalog
+            isNativeSatEligible -> null
+            else -> BasePbCatalog.build(problem, enginePropagators)
+        }
+    }
+
     internal val enginePropagators: Array<out Propagator> get() = preparedPropagators ?: compiled.propagators
 
     /**
@@ -190,7 +198,11 @@ class PropagationProblem private constructor(
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
             for (fid in enginePropagators.indices) {
-                if (enginePropagators[fid].initialBoolWatchers != null) {
+                val prop = enginePropagators[fid]
+                if (prop.initialBoolWatchers != null ||
+                    prop === IndexedPresolveClausePropagator ||
+                    prop === IndexedPseudoBooleanPropagator
+                ) {
                     watcherFid[fid] = true
                     any = true
                 }

@@ -41,6 +41,7 @@ internal data class CliOptions(
     val presolve: String? = null,
     val lp: String? = null,
     val engineParams: List<String> = emptyList(),
+    val tuningOverrides: List<String> = emptyList(),
     val semanticOverrides: SemanticOverrides = SemanticOverrides(),
     val sourceOptions: SourceOptions = SourceOptions(),
     val miniZinc: MiniZincOptions = MiniZincOptions(),
@@ -51,7 +52,7 @@ internal data class CliOptions(
         ?.let { parseEngine(it) ?: usageError("unknown engine `$it`; expected ${engineIds()}") }
         ?: if (freeSearch) FiniteEngine.BACKTRACK else defaultEngine()
 
-    fun resolveParams(): CliEngineParams = CliEngineParams.parse(engineParams, reproducible)
+    fun resolveParams(): CliEngineParams = CliEngineParams.parse(engineParams, reproducible, tuningOverrides)
 }
 
 internal class CliEngineParams private constructor(
@@ -62,11 +63,16 @@ internal class CliEngineParams private constructor(
     val lpPricing: LpZeroObjectivePricing?,
     val dryRunPresolve: Boolean,
     val solverParams: List<String>,
+    val tuningOverrides: List<String>,
 ) {
-    val executionOptions = ExecutionOptions.parse(solverParams)
+    val executionOptions = ExecutionOptions.parse(solverParams).withTuning(tuningOverrides)
 
     companion object {
-        fun parse(rawParams: List<String>, reproducibleFlag: Boolean): CliEngineParams {
+        fun parse(
+            rawParams: List<String>,
+            reproducibleFlag: Boolean,
+            tuningOverrides: List<String> = emptyList(),
+        ): CliEngineParams {
             val owned = mutableMapOf<String, MutableList<String>>()
             val forwarded = mutableListOf<String>()
             val reproducibleKey = ExecutionOption.reproducible.id
@@ -98,7 +104,7 @@ internal class CliEngineParams private constructor(
             if (reproducibleFlag && reproducible == null) forwarded.add("$reproducibleKey=true")
             val prepareOnly = owned[preparationKey]?.last()?.let { booleanValue(preparationKey, it) } ?: false
             return CliEngineParams(openBoundProof, reproducibleFlag || reproducible == true,
-                presolveWork, nodes, pricing, prepareOnly, forwarded)
+                presolveWork, nodes, pricing, prepareOnly, forwarded, tuningOverrides.toList())
         }
     }
 }

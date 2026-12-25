@@ -3,6 +3,7 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
@@ -58,6 +59,7 @@ import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -99,6 +101,7 @@ internal class OpenPortfolio(
     private val publication: SourcePublicationObserver? = null,
     preparedSource: PreparedSourcePlan? = null,
     private val completeOnly: Boolean = false,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
@@ -254,6 +257,7 @@ internal class OpenPortfolio(
                                 context,
                                 publicationInvocation = binding,
                                 gapTolerance = request.gapTolerance,
+                                bnbTuning = bnbTuning,
                             ) {
                                 incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
                             }
@@ -340,7 +344,8 @@ internal class OpenPortfolio(
 
     // The theory exactly as the default open route decides it.
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
-        (OpenTheoryPipeline.execute(request, params) as OpenTheoryExecution.Satisfy).result
+        (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, bnbTuning)
+            as OpenTheoryExecution.Satisfy).result
 
     private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =
         map { factory ->

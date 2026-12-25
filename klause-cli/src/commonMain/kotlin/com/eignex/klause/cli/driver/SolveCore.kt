@@ -252,7 +252,7 @@ internal object SolveCore {
                 )
                 reportResult(
                     finiteStatement(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample)),
-                    output, publication, context.statistics, solvable.routingLpStats, solvable.routingElapsedMs,
+                    output, publication, solvable.started, context.statistics, solvable.routingLpStats,
                 ) { budgetSpent(context, it) }
             }
         }

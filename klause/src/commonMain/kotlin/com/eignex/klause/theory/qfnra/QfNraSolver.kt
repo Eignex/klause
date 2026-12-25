@@ -9,6 +9,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
@@ -27,6 +28,7 @@ internal data class QfNraParams(
     val polynomialLimits: PolynomialLimits = PolynomialLimits(),
     // The complete search's own tests grant the witness probe and its fast refuters no work, to isolate that search.
     val witnessWork: Long = MAX_WITNESS_WORK,
+    val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
@@ -130,6 +132,7 @@ internal class QfNraQuery(
     preparedRoot: PreparedPolynomialRoot? = null,
 ) : AutoCloseable {
     private val work = QfNraWork(params)
+    private val bnbTuning: BnbTuning = params.bnbTuning
     private val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
         work.execution = it.execution
     }
@@ -190,7 +193,7 @@ internal class QfNraQuery(
                 }
             }
             val mandatory = searchBase.forcedAtoms(arithmetic)
-            envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work) }
+            envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning) }
             yield(null)
             work.equationalSections = 0
             val preparingFormula = PolynomialFormulaReduction.stages(searchBase, realCount, arithmetic) {
@@ -422,7 +425,9 @@ internal class QfNraQuery(
                 val beforeLp = work.spentWork
                 val infeasible = try {
                     work.envelope(envelopeAllowance()) {
-                        checkExactPolynomialRegionInfeasible(regionalAtoms, realCount, arithmetic, work)
+                        checkExactPolynomialRegionInfeasible(
+                            regionalAtoms, realCount, arithmetic, work, bnbTuning,
+                        )
                     } == true
                 } finally {
                     envelopeSpent += work.spentWork - beforeLp

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -66,6 +67,7 @@ internal class JointLinearRepair(
     private val observeExternalIncumbents: Boolean = false,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
@@ -403,7 +405,8 @@ internal class JointLinearRepair(
                 }, state = state, borrowedAuthority = authority,
                 boundOrdered = boundOrdered, guidance = true, funding = funding,
                 useSourceGap = false,
-                observeExternalIncumbents = observeExternalIncumbents)
+                observeExternalIncumbents = observeExternalIncumbents,
+                bnbTuning = bnbTuning)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())

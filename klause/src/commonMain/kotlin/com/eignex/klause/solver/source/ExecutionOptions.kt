@@ -5,7 +5,6 @@ import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.AxisEdits
 import com.eignex.klause.localsearch.strategy.AxisToken
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
@@ -78,14 +77,6 @@ class ExecutionOption<T> private constructor(
 
         ValueKind.STRING -> params.value
 
-        ValueKind.AFFINE_PIVOT_ORDER -> params.value.let { raw ->
-            AffinePivotOrder.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: pipelineConfigError(
-                    "engine param `$id` expects " +
-                        AffinePivotOrder.entries.joinToString("|") { it.name.lowercase() } + ", got `$raw`",
-                )
-        }
-
         ValueKind.CORE_REFINEMENT -> params.value.let { raw ->
             CoreRefinementMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: pipelineConfigError("engine param `$id` expects none|deletion|reasons, got `$raw`")
@@ -140,7 +131,6 @@ class ExecutionOption<T> private constructor(
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
         OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
-        AFFINE_PIVOT_ORDER(AffinePivotOrder.entries.joinToString("|") { it.name.lowercase() }),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
@@ -211,13 +201,6 @@ class ExecutionOption<T> private constructor(
             "dry-run-presolve", CAT_GENERAL,
             "Stop after preparation and print a presolve summary without solving.", "false",
             SOURCE_BOUNDARY,
-        )
-
-        /** Ordering of pivots during source affine elimination. */
-        val affinePivotOrder: ExecutionOption<AffinePivotOrder> = ExecutionOption(
-            "affine-pivot-order", ValueKind.AFFINE_PIVOT_ORDER, CAT_PRESOLVE,
-            "Pivot ordering during source affine elimination.", "markowitz",
-            PRESOLVE,
         )
 
         /** Minimum relative gain that keeps a presolve round active. */
@@ -978,6 +961,8 @@ class ExecutionOptions private constructor(
     private val malformed: String?,
     internal val originalPairs: List<String>,
     internal val numericalCompletion: Boolean,
+    internal val tuning: EngineTuning = EngineTuning.DEFAULT,
+    internal val tuningOverrides: List<String> = emptyList(),
 ) {
     /** Capture typed settings. Library callers need no frontend strings or consumption ordering. */
     constructor(vararg settings: ExecutionSetting<*>) : this(
@@ -988,7 +973,19 @@ class ExecutionOptions private constructor(
     )
 
     /** Restrict finite workers to numerical continuous completion without changing tuning or allowances. */
-    fun withNumericalCompletion(): ExecutionOptions = ExecutionOptions(values, malformed, originalPairs, true)
+    fun withNumericalCompletion(): ExecutionOptions =
+        ExecutionOptions(values, malformed, originalPairs, true, tuning, tuningOverrides)
+
+    /**
+     * Layer internal engine tuning overrides (`<engine>.<key>=<value>`). Strictly validated once when attached
+     * and kept separate from the public [ExecutionOption] surface.
+     */
+    fun withTuning(overrides: List<String>): ExecutionOptions {
+        if (overrides.isEmpty()) return this
+        val combined = tuningOverrides + overrides
+        val parsed = EngineTuning.parse(combined)
+        return ExecutionOptions(values, malformed, originalPairs, numericalCompletion, parsed, combined)
+    }
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
     val explicitArms: Boolean get() = ExecutionOptionScope.ARM_COUNTS.keys.any { it in values }
@@ -1012,15 +1009,31 @@ class ExecutionOptions private constructor(
             malformed,
             originalPairs.filter { it.substringBefore('=') !in keys },
             numericalCompletion,
+            tuning,
+            tuningOverrides,
         )
     }
 
-    internal fun overriddenBy(other: ExecutionOptions): ExecutionOptions = ExecutionOptions(
-        values + other.values,
-        other.malformed ?: malformed,
-        originalPairs + other.originalPairs,
-        numericalCompletion || other.numericalCompletion,
-    )
+    internal fun overriddenBy(other: ExecutionOptions): ExecutionOptions {
+        val mergedOverrides = when {
+            other.tuningOverrides.isEmpty() -> tuningOverrides
+            tuningOverrides.isEmpty() -> other.tuningOverrides
+            else -> tuningOverrides + other.tuningOverrides
+        }
+        val mergedTuning = when {
+            other.tuningOverrides.isEmpty() -> tuning
+            tuningOverrides.isEmpty() -> other.tuning
+            else -> EngineTuning.parse(mergedOverrides)
+        }
+        return ExecutionOptions(
+            values + other.values,
+            other.malformed ?: malformed,
+            originalPairs + other.originalPairs,
+            numericalCompletion || other.numericalCompletion,
+            mergedTuning,
+            mergedOverrides,
+        )
+    }
 
     /** Frontend syntax capture for immutable execution settings. */
     companion object {
@@ -1109,6 +1122,9 @@ internal interface ExecutionOptionValues {
 }
 
 internal abstract class ExecutionOptionReader : ExecutionOptionValues {
+    // Whether an option of `scope` is set and still unread, without reading it.
+    abstract fun hasAny(scope: ExecutionOptionScope): Boolean
+
     abstract fun finish(engine: String, valid: String)
 }
 
@@ -1151,6 +1167,8 @@ internal class BoundExecutionOptions(
 
             override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
                 if (remaining.remove(option.id)) this@BoundExecutionOptions.defaulted(option, default) else default
+
+            override fun hasAny(scope: ExecutionOptionScope): Boolean = scope.keys.any { it in remaining }
 
             override fun finish(engine: String, valid: String) {
                 if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)

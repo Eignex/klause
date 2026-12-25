@@ -21,6 +21,7 @@ import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.NonlinearIntegerProblem
@@ -91,6 +92,7 @@ internal class NonlinearIntegerBnbSearch(
     private val nodeAllowance: NodeAllowance?,
     private val buildSample: (QfNraAssignment, List<BigInt>) -> Sample,
     private val onProgress: (QfNraStats, PolynomialTheoryResource?, SolveStats) -> Unit,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : ResumableSolve {
     private var activeGlobal: ExecutionControl = ExecutionControl.Never
     private val lifetime: ExecutionControl = object : ExecutionControl() {
@@ -147,6 +149,7 @@ internal class NonlinearIntegerBnbSearch(
                 maxNodes = maxNodes,
                 nodeAllowance = nodeAllowance,
                 stopReason = ::stopReason,
+                bnbTuning = bnbTuning,
             ).also { adapter = it }
             val bnbEngine = engine ?: BnbEngine(
                 adapter = bnbAdapter,
@@ -156,6 +159,7 @@ internal class NonlinearIntegerBnbSearch(
                     preemptOnSliceDeadline = false,
                     plungeLimit = 16,
                     dfsTieBreak = false,
+                    tuning = bnbTuning,
                 ),
             ).also { engine = it }
 
@@ -297,6 +301,7 @@ private class NonlinearIntegerBnbAdapter(
     private val maxNodes: Long,
     private val nodeAllowance: NodeAllowance?,
     private val stopReason: () -> TerminationReason,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbNodeAdapter, AutoCloseable {
     private val work = ArithmeticBudget(lifetime, maximumWork)
     private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
@@ -550,7 +555,9 @@ private class NonlinearIntegerBnbAdapter(
             val maxProbeWork = if (isRoot) {
                 maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
             } else null
-            val tightenWork = QfNraWork(QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits))
+            val tightenWork = QfNraWork(
+                QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits, bnbTuning = bnbTuning),
+            )
             val tightenArith = PolynomialArithmetic(tightenWork, limits).also { tightenWork.execution = it.execution }
             ExactPolynomialTighteningCursor(
                 normalized = root.normalized,
@@ -564,6 +571,7 @@ private class NonlinearIntegerBnbAdapter(
                 arithmetic = tightenArith,
                 work = tightenWork,
                 maxProbeWork = maxProbeWork,
+                bnbTuning = bnbTuning,
             ).also {
                 state.pendingEnvelope = it
                 activeEnvelopes.put(node.id, it)
@@ -631,7 +639,7 @@ private class NonlinearIntegerBnbAdapter(
             source.formula,
             source.boolCount,
             source.numericCount,
-            QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits),
+            QfNraParams(cancellation = work, maximumWork = null, polynomialLimits = limits, bnbTuning = bnbTuning),
             state.condition,
             sharedSubresultantCache = sharedSubresultantCache,
             preparedRoot = preparedRoot,

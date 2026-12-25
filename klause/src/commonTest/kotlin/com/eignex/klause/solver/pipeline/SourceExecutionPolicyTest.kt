@@ -20,7 +20,6 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
-import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
@@ -145,14 +144,10 @@ class SourceExecutionPolicyTest {
 
         val request = SourceExecutionRequest(
             invocation, SourceExecutionPolicy(),
-            ExecutionOptions(
-                ExecutionOption.affinePivotOrder(AffinePivotOrder.STABLE_ID),
-                ExecutionOption.presolveMaxRounds(2),
-            )
+            ExecutionOptions(ExecutionOption.presolveMaxRounds(2)),
         )
 
         val preparation = assertNotNull(request.presolveConfig)
-        assertEquals(AffinePivotOrder.STABLE_ID, preparation.affinePivotOrder)
         assertEquals(2, preparation.maxRounds)
         assertFalse(request.policy.explicitPresolve)
     }

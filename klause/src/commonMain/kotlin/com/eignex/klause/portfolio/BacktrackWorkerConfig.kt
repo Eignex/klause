@@ -8,7 +8,11 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.bnb.BnbBranchingMode
+import com.eignex.klause.bnb.BnbConfig
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.FiniteBnbSearch
+import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
@@ -54,6 +58,7 @@ internal data class BacktrackWorkerConfig(
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
@@ -74,6 +79,8 @@ internal data class BacktrackWorkerConfig(
 
     fun withRootPointObserver(observer: (String, LpRootPointObservation) -> Unit): BacktrackWorkerConfig =
         copy(onRootPoint = observer)
+
+    fun withBnbTuning(tuning: BnbTuning): BacktrackWorkerConfig = copy(bnbTuning = tuning)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
@@ -258,6 +265,23 @@ internal data class BacktrackWorkerConfig(
                 readExternalBound = {
                     readBound().also { observedCutoff = it }
                 },
+                bnbConfig = BnbConfig(
+                    branchingMode = if (searchParams.lpPlan.branching) {
+                        BnbBranchingMode.RELIABILITY_PSEUDOCOST
+                    } else {
+                        BnbBranchingMode.FIRST_FRACTIONAL
+                    },
+                    rootCutRounds = cfg.resolved(LpTechnique.CUTS),
+                    integralityTolerance = com.eignex.klause.lp.engine.lpIntegralityTolerance(
+                        context.feasibilityTolerance,
+                    ),
+                    boundPruningTolerance = if (context.numericalDeductions) {
+                        bnbBoundPruningTolerance(context.feasibilityTolerance)
+                    } else {
+                        0.0
+                    },
+                    tuning = bnbTuning,
+                ),
             )
             worker = PortfolioWorker.ofMinimize(
                 label = workerLabel,

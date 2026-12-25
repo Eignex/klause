@@ -168,7 +168,6 @@ private class RefinementRun(
                 a.model,
                 x,
                 y,
-                basis = basis,
                 cancellation = meter.token,
                 limits = meter.proofLimits(),
             )

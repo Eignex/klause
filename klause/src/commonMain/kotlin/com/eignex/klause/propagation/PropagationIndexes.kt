@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyIntArray
@@ -14,6 +15,7 @@ internal class PropagationIndexes(
     val intEvents: Boolean,
     val intDeltas: Boolean,
     val nativeEligible: Boolean,
+    val basePbCatalog: BasePbCatalog? = null,
 ) {
     companion object {
         fun preparation(problem: Problem, propagators: Array<Propagator>): Sequence<PropagationIndexes?> = sequence {
@@ -46,7 +48,9 @@ internal class PropagationIndexes(
                 }
                 deltas = deltas || prop.consumesIntEventDelta
                 if (prop !== NoPropagator) {
-                    val wakesOnBool = prop.initialBoolWatchers == null && prop !== IndexedPresolveClausePropagator
+                    val wakesOnBool = prop.initialBoolWatchers == null &&
+                        prop !== IndexedPresolveClausePropagator &&
+                        prop !== IndexedPseudoBooleanPropagator
                     for (v in problem.factors[fid].boolVars) {
                         boolCounts[v]++
                         if (wakesOnBool) nonBoolCounts[v]++
@@ -92,7 +96,9 @@ internal class PropagationIndexes(
             for (fid in propagators.indices) {
                 val prop = propagators[fid]
                 if (prop !== NoPropagator) {
-                    val wakesOnBool = prop.initialBoolWatchers == null && prop !== IndexedPresolveClausePropagator
+                    val wakesOnBool = prop.initialBoolWatchers == null &&
+                        prop !== IndexedPresolveClausePropagator &&
+                        prop !== IndexedPseudoBooleanPropagator
                     val watchedInts = watched?.get(fid)
                     var singletonWake: IntArray? = null
                     for (v in problem.factors[fid].boolVars) {
@@ -116,10 +122,18 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
+            val basePbCatalog = if (clausal) null else {
+                var catalog: BasePbCatalog? = null
+                for (step in BasePbCatalog.preparation(problem, propagators)) {
+                    if (step != null) catalog = step
+                    yield(null)
+                }
+                catalog
+            }
             @Suppress("UNCHECKED_CAST")
             yield(PropagationIndexes(
                 bools as Array<IntArray>, ints as Array<IntArray>,
-                nonBools as Array<IntArray>, nonInts as Array<IntArray>, events, deltas, clausal,
+                nonBools as Array<IntArray>, nonInts as Array<IntArray>, events, deltas, clausal, basePbCatalog,
             ))
         }
 

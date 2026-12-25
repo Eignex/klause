@@ -106,6 +106,7 @@ internal data class SpatialBnbConfig(
     val exactTerms: Int = 8,
     val pointOnlyTranscendentalFbbt: Boolean = false,
     val lazyTranscendentalEstimators: Boolean = false,
+    val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
         val scale = maxOf(1.0, abs(lo), abs(hi))
@@ -152,8 +153,9 @@ internal class SpatialBnbAdapter(
         BnbCpTrail(cp, rootCpLevel) { step -> applyBoundsToCp(cp, step.boundChanges) }
     }
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
+    private val maxLpBits = config.tuning.spatialMaxLpBits
     private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
-        SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9))
+        SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9), config.tuning)
     }
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
     private val hasAnyToleranceSlack: Boolean =
@@ -270,6 +272,7 @@ internal class SpatialBnbAdapter(
                 operatorAbsTol = config.operatorResidualAbsTol,
                 operatorRelTol = config.operatorResidualRelTol,
                 stop = stop,
+                tuning = config.tuning,
             )
         } else {
             val arith = requireNotNull(exactArithmetic) { "exact spatial B&B requires TranscendentalArithmetic" }
@@ -281,6 +284,7 @@ internal class SpatialBnbAdapter(
                 terms = config.exactTerms,
                 pointOnlyTranscendentalOps = config.pointOnlyTranscendentalFbbt,
                 stop = stop,
+                tuning = config.tuning,
             )
         }
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
@@ -2023,7 +2027,7 @@ internal class SpatialBnbAdapter(
         return delta.takeIf { it.isFinite() }
     }
 
-    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= SPATIAL_MAX_LP_BITS
+    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= maxLpBits
 
     companion object {
         @Suppress("LongParameterList")
@@ -2055,7 +2059,7 @@ internal class SpatialBnbAdapter(
                 context = solveContext,
                 pricing = LpPricingOptions(),
             )
-            val driver = BnbNodeLpDriver(solver)
+            val driver = BnbNodeLpDriver(solver, config.tuning)
             return SpatialBnbAdapter(
                 graph = graph,
                 driver = driver,

@@ -10,10 +10,12 @@ import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PresolveLane
@@ -55,23 +57,7 @@ internal fun prepareFactorQuadratic(
         ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
     }.bindObjective(request)
     if (stop()) return SourceRouteSelection(request, request.declined(), stop)
-    val route = when (val execution = plan.execution) {
-        is PreparedExecution.Polynomial -> SourceProblemRoute.Polynomial(
-            plan.polynomialRequest(), PolynomialRouteForm.EXACT_OBJECTIVE, request.objective, request.maximize,
-        )
-
-        is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
-            NonlinearIntegerTheoryRequest(execution.source, plan),
-        )
-
-        else -> request.declined(
-            if (plan.decline == PreparedPlanDecline.RESOURCE) {
-                TerminationReason.BudgetExhausted
-            } else {
-                TerminationReason.Unsupported
-            },
-        )
-    }
+    val route = plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
     return SourceRouteSelection(request, route, stop)
 }
 
@@ -102,22 +88,27 @@ private fun prepareNumericalFactorQuadratic(
         ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
     }.withObjective(quadratic, sense, lowered.linearObjective)
     if (stop()) return SourceRouteSelection(request, request.declined(), stop)
-    val route = when (val execution = plan.execution) {
-        is PreparedExecution.Polynomial -> SourceProblemRoute.Polynomial(
-            plan.polynomialRequest(), PolynomialRouteForm.FACTOR_MODEL, null, request.maximize,
-        )
-
-        is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
-            NonlinearIntegerTheoryRequest(execution.source, plan),
-        )
-
-        else -> request.declined(
-            if (plan.decline == PreparedPlanDecline.RESOURCE) {
-                TerminationReason.BudgetExhausted
-            } else {
-                TerminationReason.Unsupported
-            },
-        )
-    }
+    val route = plan.sourceRoute(request, PolynomialRouteForm.FACTOR_MODEL, null)
     return SourceRouteSelection(request, route, stop, factorQuadratic = lowered)
+}
+
+private fun PreparedSourcePlan.sourceRoute(
+    request: SourceSetupRequest,
+    form: PolynomialRouteForm,
+    objective: LinearObjective?,
+): SourceProblemRoute = when (val execution = execution) {
+    is PreparedExecution.Polynomial ->
+        SourceProblemRoute.Polynomial(polynomialRequest(), form, objective, request.maximize)
+
+    is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
+        NonlinearIntegerTheoryRequest(execution.source, this),
+    )
+
+    else -> request.declined(
+        if (decline == PreparedPlanDecline.RESOURCE) {
+            TerminationReason.BudgetExhausted
+        } else {
+            TerminationReason.Unsupported
+        },
+    )
 }

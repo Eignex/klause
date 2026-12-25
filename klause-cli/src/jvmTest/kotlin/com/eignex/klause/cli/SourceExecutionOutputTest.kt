@@ -32,8 +32,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class SourceExecutionOutputTest {
+    private val started = TestTimeSource().markNow()
     private val timedOut = SolveStats(run = RunStats(timedOut = true))
     private val value = SourceValue.Rational(BigFraction.ONE)
     private val unbounded = SourceAnswer.Unbounded(
@@ -49,7 +52,7 @@ class SourceExecutionOutputTest {
 
     private fun reported(statement: ResultStatement): RecordingOutput {
         val output = RecordingOutput(SmtLibOutput())
-        reportResult(statement, output, ArithmeticPublication(output))
+        reportResult(statement, output, ArithmeticPublication(output), started)
         return output
     }
 
@@ -88,7 +91,7 @@ class SourceExecutionOutputTest {
 
     @Test
     fun `a finite timeout without a recorded reason should be named as an exhausted budget`() {
-        val run = FiniteRun(Verdict.UNKNOWN, solutions = 0L, elapsedMs = 0L, recordedReason = null)
+        val run = FiniteRun(Verdict.UNKNOWN, solutions = 0L, recordedReason = null)
 
         val context = reported(
             undecided(ResultKind.FINITE, timedOut, TerminationReason.Timeout, run),
@@ -99,20 +102,40 @@ class SourceExecutionOutputTest {
     }
 
     @Test
-    fun `an undecided run should forget its streamed points only in an open optimization`() {
-        fun verdict(kind: ResultKind): Verdict? {
-            val output = RecordingOutput(SmtLibOutput())
-            val publication = ArithmeticPublication(output)
-            publication.publish("point", value)
-            reportResult(
-                ResultStatement(kind, SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true),
-                output, publication,
-            )
-            return output.verdict
+    fun `the solve time should count from the start of the run and not from the engine clock`() {
+        val clock = TestTimeSource()
+        val started = clock.markNow()
+        val times = mutableListOf<Long>()
+        val output = object : RecordingOutput(SmtLibOutput()) {
+            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
+                times += solveTimeMs
+            }
         }
+        val statement = undecided(
+            ResultKind.FINITE, SolveStats(run = RunStats(wallMs = 7L)),
+            finite = FiniteRun(Verdict.UNKNOWN, solutions = 0L, recordedReason = null),
+        )
+        clock += 40.milliseconds
 
-        assertEquals(Verdict.UNKNOWN, verdict(ResultKind.OPEN_OPTIMIZATION))
-        assertEquals(Verdict.BEST_FOUND, verdict(ResultKind.QUADRATIC_OPTIMIZATION))
+        reportResult(statement, output, ArithmeticPublication(output), started, statistics = true)
+
+        assertEquals(listOf(40L), times)
+    }
+
+    @Test
+    fun `an undecided open optimization should report best found after a printed solution`() {
+        val output = RecordingOutput(SmtLibOutput())
+        val publication = ArithmeticPublication(output)
+        publication.publish("point", value)
+
+        reportResult(
+            ResultStatement(
+                ResultKind.OPEN_OPTIMIZATION, SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true,
+            ),
+            output, publication, started,
+        )
+
+        assertEquals(Verdict.BEST_FOUND, output.verdict)
     }
 
     @Test
@@ -133,7 +156,9 @@ class SourceExecutionOutputTest {
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
-        val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
+        val solvable = preparedSourceSolvable(
+            invocation, { error("open source is not finite") }, { "point" }, started,
+        )
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()
         val output = object : RecordingOutput(SmtLibOutput()) {

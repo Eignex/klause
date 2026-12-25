@@ -49,7 +49,6 @@ internal object BinaryColumnSubstitution {
     fun substituteOnMatrix(
         matrix: PresolveMatrix,
         objectiveIntVars: Set<Int> = emptySet(),
-        allowMixedObjective: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixBinarySubResult {
         if (matrix.infeasible || matrix.numIntVars == 0) {
@@ -59,29 +58,10 @@ internal object BinaryColumnSubstitution {
         if (control()) return interrupted
         val sourceBoolVars = matrix.numBoolVars
         val outcome = matrix.runTransaction(control) {
-            var objectiveChanged = false
-            val protected: Set<Int>
             val currentObjective = matrix.objective
-            if (currentObjective != null) {
-                val projected = projectBinaryObjectiveOnMatrix(matrix, currentObjective, allowMixedObjective, control)
-                if (projected != null) {
-                    objectiveChanged = true
-                    protected = if (!allowMixedObjective) {
-                        emptySet()
-                    } else {
-                        buildSet {
-                            val coeffs = projected.intCoefficientValues
-                            for (v in coeffs.indices) {
-                                if (coeffs[v] != 0L) add(v)
-                            }
-                        }
-                    }
-                } else {
-                    protected = objectiveIntVars
-                }
-            } else {
-                protected = objectiveIntVars
-            }
+            val objectiveChanged = currentObjective != null &&
+                moveObjectiveOntoLiterals(matrix, currentObjective, control)
+            val protected = if (objectiveChanged) emptySet() else objectiveIntVars
             if (control()) return@runTransaction interrupted
 
             fun objectiveOnly(): MatrixBinarySubResult {
@@ -541,63 +521,45 @@ internal object BinaryColumnSubstitution {
         }
     }
 
-    private fun projectBinaryObjectiveOnMatrix(
+    // Moves every integer cost of the objective onto Boolean literals and the constant, or leaves the objective
+    // unchanged when some cost sits on a column that is not {0, 1}.
+    private fun moveObjectiveOntoLiterals(
         matrix: PresolveMatrix,
         objective: LinearObjective,
-        allowMixedObjective: Boolean,
         control: ExecutionControl,
-    ): LinearObjective? {
+    ): Boolean {
         val columns = matrix.columns
         if (matrix.numRealVars > 0 ||
             objective.realCoefficientValues.any { it != 0.0 } ||
             objective.boolWeightValues.size > matrix.numBoolVars ||
             objective.intCoefficientValues.none { it != 0L }
-        ) return null
+        ) return false
         val scan = ScanMeter(control)
         try {
-            var hasBinaryCost = false
-            var hasNonbinaryCost = false
             for (v in objective.intCoefficientValues.indices) {
-                if (!scan.visit(1L)) return null
+                if (!scan.visit(1L)) return false
                 if (objective.intCoefficientValues[v] == 0L) continue
-                if (v >= matrix.numIntVars) return null
-                if (columns.isIntClosed(v) && columns.intLower(v) >= 0L && columns.intUpper(v) <= 1L) {
-                    hasBinaryCost = true
-                } else {
-                    if (!allowMixedObjective) return null
-                    hasNonbinaryCost = true
-                }
+                if (v >= matrix.numIntVars) return false
+                if (!columns.isIntClosed(v) || columns.intLower(v) < 0L || columns.intUpper(v) > 1L) return false
             }
-            if (!hasBinaryCost) return null
             val literals = IntArray(matrix.numIntVars) { Lit.NONE }
             for (slot in 0 until matrix.slotCount) {
-                if (!scan.visit(1L)) return null
+                if (!scan.visit(1L)) return false
                 val row = matrix.rowOrNull(slot) ?: continue
                 val ch = binaryChannelLiteral(row)
                 if (ch != Lit.NONE) literals[Term.intVar(row.refs[0])] = ch
             }
             val weights = MutableList(matrix.numBoolVars) { bigIntOf(objective.boolWeightValues.getOrElse(it) { 0L }) }
             var constant = bigIntOf(objective.constant)
-            val retainedCosts = objective.intCoefficientValues.copyOf()
-            var changed = false
             for (v in objective.intCoefficientValues.indices) {
-                if (!scan.visit(1L)) return null
+                if (!scan.visit(1L)) return false
                 val rawCoeff = objective.intCoefficientValues[v]
                 if (rawCoeff == 0L) continue
-                if (hasNonbinaryCost &&
-                    (!columns.isIntClosed(v) || columns.intLower(v) < 0L || columns.intUpper(v) > 1L)
-                ) continue
                 val coefficient = bigIntOf(rawCoeff)
-                if (columns.intUpper(v) == 0L) {
-                    retainedCosts[v] = 0L
-                    changed = true
-                    continue
-                }
+                if (columns.intUpper(v) == 0L) continue
                 val shifted = constant + coefficient
                 if (columns.intLower(v) == 1L && shifted.fitsLong()) {
                     constant = shifted
-                    retainedCosts[v] = 0L
-                    changed = true
                     continue
                 }
                 val literal = literals[v]
@@ -612,7 +574,6 @@ internal object BinaryColumnSubstitution {
                     weights[id] = merged
                     if (!positive) constant = shifted
                 } else {
-                    if (hasNonbinaryCost) continue
                     val freshBool = matrix.addBoolColumn(control)
                     val channelFactor = Linear.reified(
                         Lit.make(freshBool, true), longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1,
@@ -627,25 +588,18 @@ internal object BinaryColumnSubstitution {
                     )
                     weights.add(coefficient)
                 }
-                retainedCosts[v] = 0L
-                changed = true
             }
-            if (!changed || !scan.check()) return null
+            if (!scan.check()) return false
             val projected = objective.copy(
                 boolWeights = LongArray(weights.size) { weights[it].toLongExact() },
-                intCoefficients = retainedCosts,
+                intCoefficients = LongArray(objective.intCoefficientValues.size),
                 constant = constant.toLongExact(),
-            )
-            val finalObj = if (hasNonbinaryCost) {
-                projected
-            } else {
-                projected.captureBinaryIntegerView(matrix.source, objective)
-            }
+            ).captureBinaryIntegerView(matrix.source, objective)
             for (b in 0 until matrix.numBoolVars) {
                 matrix.markInitialBoolPinConsumed(b)
             }
-            matrix.setObjective(finalObj)
-            return finalObj
+            matrix.setObjective(projected)
+            return true
         } finally {
             scan.flush()
             if (scan.stopped) control()

@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
@@ -195,23 +196,20 @@ internal class RealToleranceScope private constructor(
         }
         val check = MeasuredToleranceWitness(sample, reals, policy, cancellation, rowScale)
         for (id in reals.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("tolerance declaration check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance declaration check cancelled")
             val verdict = check.declaration(id, source.realLower[id], source.realUpper[id], exact[id])
             if (verdict is Verification.Rejected) onRejected?.invoke(RealVars(intArrayOf(id)))
             verdict?.let { return it }
         }
         if (integerRows) {
             for (id in this.integerRows) {
-                cancellation.charge(1)
-                if (cancellation()) return Verification.Indeterminate("tolerance row check cancelled")
+                if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance row check cancelled")
                 check.rows(id, source.factors[id], exact = false)?.let { return it }
             }
         }
         val margin = policy.strictMargin()
         for (id in relations) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
+            if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance relation check cancelled")
             val factor = source.factors[id]
             val verdict = if (factor is RealFiniteDomain) {
                 check.membership(id, factor, exact[factor.variable])

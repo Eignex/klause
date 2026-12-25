@@ -13,27 +13,7 @@ import com.eignex.util.numbers.toLongExact
 private class ReconstructedPoint(
     val witness: ExactLpWitness,
     val coordinates: List<BigFraction>,
-    val seats: PointSeats? = null,
 )
-
-private class PointSeats {
-    var columns = 0
-        private set
-    var matches = true
-        private set
-
-    fun check(status: VarStatus, bounds: ExactLpBounds, lowerEqual: Boolean, upperEqual: Boolean, zero: Boolean) {
-        if (!matches) return
-        columns++
-        matches = when (status) {
-            VarStatus.BASIC -> true
-            VarStatus.AT_LOWER -> lowerEqual
-            VarStatus.AT_UPPER -> upperEqual
-            VarStatus.FIXED -> lowerEqual && bounds.fixed
-            VarStatus.FREE -> bounds.lower == null && bounds.upper == null && zero
-        }
-    }
-}
 
 private class ReconstructedDual(
     val value: BigFraction,
@@ -60,24 +40,19 @@ private class ReconstructionVerifier(
     }
     private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>, compact: Boolean, basis: Basis?): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, compact: Boolean): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
         x.addAll(activities(x))
         var value = from(a.constant)
-        val statuses = if (compact) basis?.status?.takeIf { it.size == x.size } else null
-        val seats = if (compact) PointSeats() else null
         for (j in x.indices) {
             val bounds = a.bounds[j]
-            var lowerEqual = false
-            var upperEqual = false
             bounds.lower?.let {
                 val compare = compare(x[j], from(it.number.value))
                 if (compare < 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
                 }
-                lowerEqual = compare == 0
             }
             bounds.upper?.let {
                 val compare = compare(x[j], from(it.number.value))
@@ -85,10 +60,6 @@ private class ReconstructionVerifier(
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
                 }
-                upperEqual = compare == 0
-            }
-            if (statuses != null) {
-                checkNotNull(seats).check(statuses[j], bounds, lowerEqual, upperEqual, x[j].isZero)
             }
             if (a.costs[j].isZero) meter.step()
             else value = plus(value, times(from(a.costs[j]), x[j]))
@@ -112,7 +83,7 @@ private class ReconstructionVerifier(
                 coordinates[it]
             } else meter.fraction(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(a.witness(sourcePrimal, meter.fraction(sourceObjective)), coordinates, seats)
+        return ReconstructedPoint(a.witness(sourcePrimal, meter.fraction(sourceObjective)), coordinates)
     }
 
     // Integral terms may use checked signed words without losing exactness. Overflow or
@@ -236,23 +207,20 @@ private class ReconstructionRun(
     var dual: ReconstructedDual? = null
     var conflict: BigRationalConflict? = null
     var conflictSupport: LpExactSupport? = null
-    var statusesMatch = false
     var complementary = false
     var boundUsesBasis = false
         private set
 
-    fun point(candidate: List<BigFraction>, basis: Basis?) {
+    fun point(candidate: List<BigFraction>) {
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val verifier = ReconstructionVerifier(a, meter)
-        val checked = verifier.point(candidate, compactPoint, basis)
+        val checked = verifier.point(candidate, compactPoint)
             .also { pointRejection = verifier.pointRejection } ?: return
-        val matches = checked.seats?.let { statusesMatch(it, basis) } ?: statusesMatch(checked.coordinates, basis)
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
             point = checked
-            statusesMatch = matches
         }
     }
 
@@ -357,26 +325,6 @@ private class ReconstructionRun(
             basic[column] = true
         }
         return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
-    }
-
-    private fun statusesMatch(coordinates: List<BigFraction>, basis: Basis?): Boolean {
-        if (!validHeadings(basis)) return false
-        for (j in coordinates.indices) {
-            meter.step()
-            val status = requireNotNull(basis).status[j]
-            if (status != VarStatus.BASIC && endpoint(j, status) != coordinates[j]) return false
-        }
-        return true
-    }
-
-    private fun statusesMatch(seats: PointSeats, basis: Basis?): Boolean {
-        if (!validHeadings(basis)) return false
-        // Keep the bound-status admission in the same order as the materialized check.
-        for (j in 0 until seats.columns) {
-            meter.step()
-            if (checkNotNull(basis).status[j] != VarStatus.BASIC) meter.step()
-        }
-        return seats.matches
     }
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {
@@ -511,9 +459,9 @@ private fun reconstructCandidates(
         }
         fun checkPoint() {
             if (x == null) return
-            current.point(x, basis)
+            current.point(x)
             if (goal != ReconstructionGoal.POINT || current.point == null) {
-                current.seated(x, basis)?.takeIf { it != x }?.let { current.point(it, basis) }
+                current.seated(x, basis)?.takeIf { it != x }?.let { current.point(it) }
             }
         }
         if (goal == ReconstructionGoal.POINT) checkPoint()
@@ -563,9 +511,9 @@ private fun reconstructCandidates(
                 previous = denominator
                 if (!repairBasis) meter.attempts++
                 if (x != null) {
-                    reconstructExactVector(x, denominator, meter)?.let { current.point(it, basis) }
+                    reconstructExactVector(x, denominator, meter)?.let { current.point(it) }
                     if (goal != ReconstructionGoal.POINT || current.point == null) {
-                        current.reconstructedSeated(x, basis, denominator)?.let { current.point(it, basis) }
+                        current.reconstructedSeated(x, basis, denominator)?.let { current.point(it) }
                     }
                 }
                 if (y != null && (goal != ReconstructionGoal.POINT || current.point == null)) {
@@ -633,7 +581,6 @@ private fun reconstructed(
         run?.bound,
         run?.conflict,
         run?.conflictSupport,
-        run?.statusesMatch ?: false,
         run?.complementary ?: false,
         meter.snapshot(decline),
         run?.pointRejection.takeIf { decline == ReconstructionDecline.CANDIDATE },
@@ -722,11 +669,10 @@ internal fun verifyRationalCertificate(
     sourcePrimal: List<BigFraction>? = null,
     duals: List<BigFraction>? = null,
     ray: List<BigFraction>? = null,
-    basis: Basis? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
 ): ReconstructedCertificate = verifyRationalCertificate(
-    model.n, model.m, sourcePrimal, duals, ray, basis, cancellation, limits,
+    model.n, model.m, sourcePrimal, duals, ray, cancellation, limits,
 ) { ReconstructionAuthority(model, it) }
 
 internal fun verifyRationalCertificate(
@@ -736,7 +682,7 @@ internal fun verifyRationalCertificate(
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
 ): ReconstructedCertificate = verifyRationalCertificate(
-    state.model.n, state.model.m, sourcePrimal, null, ray, null, cancellation, limits,
+    state.model.n, state.model.m, sourcePrimal, null, ray, cancellation, limits,
 ) { ReconstructionAuthority(state, it) }
 
 private inline fun verifyRationalCertificate(
@@ -745,7 +691,6 @@ private inline fun verifyRationalCertificate(
     sourcePrimal: List<BigFraction>?,
     duals: List<BigFraction>?,
     ray: List<BigFraction>?,
-    basis: Basis?,
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
@@ -767,7 +712,6 @@ private inline fun verifyRationalCertificate(
         sourcePrimal?.let { values ->
             current.point(
                 values.mapIndexed { j, value -> meter.fraction(meter.fraction(value) - authority.origins[j]) },
-                basis,
             )
         }
         duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
@@ -816,7 +760,7 @@ internal fun certifyLpConflictOnly(
     observation?.observe(LpCertifier.RATIONAL, conflict != null, LpCertifierCost.Metered(metrics.work))
     timer.finish(metrics.decline?.name ?: if (accepted != null) "CONFLICT" else "REFUSED", metrics.work)
     ReconstructedCertificate(null, null, accepted, checked.conflictSupport.takeIf { accepted != null },
-        false, false, metrics)
+        false, metrics)
 }
 
 private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: ReconstructionMeter) {
@@ -880,7 +824,7 @@ internal fun certifyLpIntegerBoundOnly(
     val metrics = meter.snapshot(decline)
     observation?.observe(LpCertifier.INTEGER, bound != null, LpCertifierCost.Metered(metrics.work))
     timer.finish("INTEGER_${decline?.name ?: if (result != null) "BOUND" else "REFUSED"}", metrics.work)
-    ReconstructedCertificate(null, result, null, null, false, false, metrics)
+    ReconstructedCertificate(null, result, null, null, false, metrics)
 }
 
 // Dual evidence has its own admission and spending; exact-primal reconstruction is not a prerequisite.
@@ -917,6 +861,6 @@ internal fun certifyLpBoundOnly(
             LpCertifierCost.Metered(metrics.basisWork))
     }
     timer.finish(metrics.decline?.name ?: if (accepted != null) "BOUND" else "REFUSED", metrics.work)
-    ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
+    ReconstructedCertificate(null, accepted, null, null, false, metrics,
         boundUsesBasis = accepted != null && checked.boundUsesBasis)
 }

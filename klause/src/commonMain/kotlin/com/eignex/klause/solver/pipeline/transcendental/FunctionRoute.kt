@@ -42,8 +42,9 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             timeout = controls.timeout or invocation.nativeDeadline(),
             nodeBudget = controls.nodeBudget ?: request.nodeBudget,
         )
+        val bnbTuning = request.tuning.bnb
         if (invocation.operation != ExecutionOperation.OPTIMIZE) {
-            val satisfaction = OpenTheoryPipeline.execute(route.request, params, engine, request.cores)
+            val satisfaction = OpenTheoryPipeline.execute(route.request, params, engine, request.cores, bnbTuning)
             return SourceExecutionResult(
                 invocation, satisfaction.result.sourceAnswer(),
                 NativeEvidence.Open(OpenTheoryExecution.Satisfy(satisfaction.result)),
@@ -55,7 +56,9 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
                 if (publication.accept(candidate, stop)) null else publication.reason
             }
         }
-        val result = optimizeTranscendental(route.request, params, engine, run.callbacks.onLinearIncumbent, validate)
+        val result = optimizeTranscendental(
+            route.request, params, engine, run.callbacks.onLinearIncumbent, validate, bnbTuning,
+        )
         return if (invocation.request.requiresQuadraticCompletion) {
             val quadratic = result.asQuadraticExecution(
                 invocation.source.problem, requireNotNull(invocation.sourceQuadraticObjective), invocation.sourceSense,

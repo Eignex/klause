@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.OpenPresolveResult
@@ -120,9 +121,10 @@ object OpenTheoryPipeline {
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
         completeOnly: Boolean = false,
+        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     ): OpenTheoryExecution {
         val portfolio = OpenPortfolio(request.model, request, params, seed = params.randomSeed, lanes = cores,
-            sourceObjective = values, publication = publication, completeOnly = completeOnly)
+            sourceObjective = values, publication = publication, completeOnly = completeOnly, bnbTuning = bnbTuning)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, integralMinimizer(request, objective), stop))
@@ -201,8 +203,17 @@ object OpenTheoryPipeline {
         engine: FiniteEngine,
         cores: Int,
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    ): OpenTheoryExecution = execute(request, params, engine, cores, onAccepted, BnbTuning.DEFAULT)
+
+    internal fun execute(
+        request: OpenTheoryRequest,
+        params: TheoryParams,
+        engine: FiniteEngine,
+        cores: Int,
+        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+        bnbTuning: BnbTuning,
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
-        executeObserved(request, params, engine, cores, sourceObjective(request, params), publication)
+        executeObserved(request, params, engine, cores, sourceObjective(request, params), publication, bnbTuning)
     }
 
     private fun executeObserved(
@@ -212,6 +223,7 @@ object OpenTheoryPipeline {
         cores: Int,
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
+        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     ): OpenTheoryExecution {
         val operation = if (request.objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         if (!request.preparedPlan.capabilities.admission(engine, operation).runnable) {
@@ -220,14 +232,15 @@ object OpenTheoryPipeline {
         val stop = params.cancellation.includingStop(params.timeout)
         val layout = request.componentPlan.factorProjections.independentLayout(stop, request.presolveBudget)
         if (layout.groups.size > 1 && request.linearContext == null) {
-            solveOpenBlocks(request, layout, params, engine, cores, values, publication)?.let { return it }
+            solveOpenBlocks(request, layout, params, engine, cores, values, publication, bnbTuning)?.let { return it }
         }
         val whole = when (engine) {
-            FiniteEngine.MIXED -> portfolioExecution(request, params, cores, values, publication)
+            FiniteEngine.MIXED -> portfolioExecution(request, params, cores, values, publication, bnbTuning = bnbTuning)
             FiniteEngine.BACKTRACK -> if (cores > 1) {
-                portfolioExecution(request, params, cores, values, publication, completeOnly = true)
-            } else executeDirect(request, params, values, publication)
-            FiniteEngine.FIXED -> executeDirect(request, params, values, publication)
+                portfolioExecution(request, params, cores, values, publication, completeOnly = true,
+                    bnbTuning = bnbTuning)
+            } else executeDirect(request, params, values, publication, bnbTuning)
+            FiniteEngine.FIXED -> executeDirect(request, params, values, publication, bnbTuning)
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
                 request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
                 request.preparedPlan, values, publication,
@@ -408,6 +421,7 @@ object OpenTheoryPipeline {
         params: TheoryParams,
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
+        bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     ): OpenTheoryExecution {
         val objective = request.minimizedObjective
         if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request).solve(params))
@@ -424,8 +438,15 @@ object OpenTheoryPipeline {
                 }
             }
         }
-        return RationalTheoryDescent(request.model, objective, params, context,
-            publicationInvocation = binding, gapTolerance = request.gapTolerance).use { descent ->
+        return RationalTheoryDescent(
+            request.model,
+            objective,
+            params,
+            context,
+            publicationInvocation = binding,
+            gapTolerance = request.gapTolerance,
+            bnbTuning = bnbTuning,
+        ).use { descent ->
             val result = requireNotNull(descent.runSlice(
                 params.cancellation.includingStop( params.timeout), Long.MAX_VALUE, -1,
             ) { incumbent -> values?.publish(incumbent.sample, publication) })

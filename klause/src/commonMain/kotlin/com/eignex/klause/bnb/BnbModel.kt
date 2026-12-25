@@ -229,6 +229,7 @@ internal data class BnbConfig(
     val boundPruningTolerance: Double = bnbBoundPruningTolerance(),
     val dfsTieBreak: Boolean = false,
     val preemptOnSliceDeadline: Boolean = true,
+    val tuning: BnbTuning = BnbTuning.DEFAULT,
 )
 
 internal class BnbStats {

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.presolve.PresolveBudget
@@ -52,12 +53,13 @@ internal fun executePolynomialRoute(
     nodeBudget: NodeBudget?,
     onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
-        val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onAccepted)
+        val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onAccepted, bnbTuning)
         return when (numerical) {
             NumericalPolynomialResult.Unsupported ->
                 PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
@@ -93,13 +95,13 @@ internal fun executePolynomialRoute(
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
-            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
+            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning,
         )
         affine != null -> OpenTheoryPipeline.optimize(
-            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
+            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent, bnbTuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(prepared, params, engine, cores), source?.stats,
+            executePolynomialWithBlocks(prepared, params, engine, cores, bnbTuning), source?.stats,
         )
     }
     return PolynomialRouteExecution.Optimization(optimization, source?.stats)

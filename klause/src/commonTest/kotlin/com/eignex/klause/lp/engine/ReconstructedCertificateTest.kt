@@ -66,24 +66,10 @@ class ReconstructedCertificateTest {
         assertEquals(BigFraction.ofLong(3L), result.witness?.objective)
         assertEquals(BigFraction.ZERO, result.bound?.value)
         assertFalse(result.complementary)
-        assertFalse(result.nonbasicStatusesMatch)
     }
 
     @Test
-    fun `a free point should not validate its zero nonbasic status`() {
-        val source = exactModel(listOf(exactColumn()))
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val basis = Basis(intArrayOf(), arrayOf(VarStatus.FREE))
-
-        val result = reconstructCertificate(model, doubleArrayOf(5.0), doubleArrayOf(), basis)
-
-        assertEquals(BigFraction.ofLong(5L), result.witness?.primal?.single())
-        assertTrue(result.complementary)
-        assertFalse(result.nonbasicStatusesMatch)
-    }
-
-    @Test
-    fun `a point should not validate a basis with duplicate headings`() {
+    fun `a basis with duplicate headings should not withhold a checked point`() {
         val model = LpBuilder().apply {
             addVar(0L, 1L)
             addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 0L)
@@ -96,7 +82,6 @@ class ReconstructedCertificateTest {
         )
 
         assertNotNull(result.witness)
-        assertFalse(result.nonbasicStatusesMatch)
     }
 
     @Test

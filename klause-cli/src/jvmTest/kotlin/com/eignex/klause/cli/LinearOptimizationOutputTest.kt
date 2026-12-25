@@ -25,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import kotlin.time.TestTimeSource
 
 @RunWith(Parameterized::class)
 class LinearOptimizationOutputTest(
@@ -77,7 +78,10 @@ class LinearOptimizationOutputTest(
             }
         }
 
-        reportResult(linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output)) { exhausted }
+        reportResult(
+            linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output),
+            started = TestTimeSource().markNow(),
+        ) { exhausted }
 
         assertEquals(expected, output.verdict?.name)
         assertSame(result, retained)

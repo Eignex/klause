@@ -237,4 +237,41 @@ class GuardedIntegerSourceTest {
             assertFalse(state.integerGuardTrueAt(guard))
         }
     }
+
+    @Test
+    fun `hole disjoint guarded pair conflict should decline integer row learning and use clausal fallback`() {
+        val guard = Lit.make(0, true)
+        val trigger = Lit.make(1, true)
+        for (factor in listOf(
+            Linear.implied(guard, longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            Linear.reified(guard, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+        )) {
+            val native = PropagationSession(
+                Problem(
+                    2,
+                    2,
+                    arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
+                    arrayOf(
+                        factor,
+                        Linear.implied(trigger, longArrayOf(1L), intArrayOf(0), LinearOp.NE, 2L),
+                        Linear.implied(trigger, longArrayOf(1L), intArrayOf(0), LinearOp.NE, 4L),
+                        Linear.implied(trigger, longArrayOf(1L), intArrayOf(1), LinearOp.GE, 2L),
+                        Linear.implied(trigger, longArrayOf(1L), intArrayOf(1), LinearOp.LE, 4L),
+                        Linear.implied(trigger, longArrayOf(1L), intArrayOf(1), LinearOp.NE, 3L),
+                    ),
+                ),
+                pbLearning = false,
+            ).apply { enableIntegerRowLearning() }
+            val cp = CpSearchComponent(native, intArrayOf(4, 7))
+            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(2))
+            assertIs<ComponentResult.Consistent>(shared.initialize())
+            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(guard)))
+            assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(trigger)))
+
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(cp.lastConflict?.learnedClause)
+            assertTrue(Lit.negate(trigger) in learned.literals)
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
+            assertEquals(false, native.boolValue(1))
+        }
+    }
 }

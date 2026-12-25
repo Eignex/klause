@@ -193,7 +193,7 @@ private class MatrixRoundHost(
     }
 
     // Runs SUBSTITUTE_BINARY_COLUMNS directly on the session matrix ahead of round 1.
-    fun runBinarySubstitution(allowMixedObjective: Boolean): Boolean {
+    fun runBinarySubstitution(): Boolean {
         val base = finiteBase ?: return false
         val token = ctx.presolveBudget?.observeStops(stop) ?: stop
         var fired = false
@@ -228,7 +228,6 @@ private class MatrixRoundHost(
             val res = BinaryColumnSubstitution.substituteOnMatrix(
                 matrix = m,
                 objectiveIntVars = ctx.objectiveIntVars,
-                allowMixedObjective = allowMixedObjective,
                 control = token,
             )
             while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
@@ -526,7 +525,6 @@ object Presolver {
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
         val ctx = context.withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
-            .withAffinePivotOrder(config.affinePivotOrder)
         val host = MatrixRoundHost(
             problem = problem,
             isFinite = false,
@@ -624,7 +622,6 @@ object Presolver {
             problem.numIntVars.toLong() > problem.factors.size.toLong() * UNDERDETERMINED_RATIO
         val ctx = context.withCancellation(stop)
             .withAffineUnderdetermined(underdetermined)
-            .withAffinePivotOrder(config.affinePivotOrder)
             .withPresolveBudget(context.presolveBudget)
         val host = MatrixRoundHost(
             problem = problem,
@@ -637,12 +634,9 @@ object Presolver {
 
         val fired = LinkedHashSet<PresolvePass>()
         var infeasible = false
-        if (runBinarySubstitution) {
-            val allowMixed = config.affinePivotOrder == AffinePivotOrder.REWRITE_COST
-            if (host.runBinarySubstitution(allowMixed)) {
-                fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
-                if (host.matrix?.infeasible == true) infeasible = true
-            }
+        if (runBinarySubstitution && host.runBinarySubstitution()) {
+            fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
+            if (host.matrix?.infeasible == true) infeasible = true
         }
         if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
             val rounds = PresolveRoundEngine.run(

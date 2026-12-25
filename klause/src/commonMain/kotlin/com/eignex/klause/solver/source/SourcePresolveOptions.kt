@@ -6,7 +6,6 @@ import com.eignex.klause.presolve.PresolveConfig
 internal class SourcePresolveOptions(val config: PresolveConfig, val requested: Boolean)
 
 internal fun ExecutionOptionValues.presolve(base: PresolveConfig): SourcePresolveOptions {
-    val pivot = this[ExecutionOption.affinePivotOrder]
     val fraction = this[ExecutionOption.presolveAbortFraction]
     val rounds = this[ExecutionOption.presolveMaxRounds]
     val perVariable = this[ExecutionOption.presolveProbePerVar]
@@ -21,15 +20,14 @@ internal fun ExecutionOptionValues.presolve(base: PresolveConfig): SourcePresolv
     )) {
         if (value != null && value < 0) pipelineConfigError("$key expects a nonnegative integer")
     }
-    val requested = pivot != null || fraction != null || rounds != null || perVariable != null || total != null
+    val requested = fraction != null || rounds != null || perVariable != null || total != null
     if (!requested) return SourcePresolveOptions(base, false)
-    val ordered = pivot?.let(base::withAffinePivotOrder) ?: base
     return SourcePresolveOptions(
-        ordered.withEffort(
-            abortFraction = fraction ?: ordered.abortFraction,
-            maxRounds = rounds ?: ordered.maxRounds,
-            probeBudgetPerVar = perVariable ?: ordered.probeBudgetPerVar(),
-            probeTotalBudget = total ?: ordered.probeTotalBudget(),
+        base.withEffort(
+            abortFraction = fraction ?: base.abortFraction,
+            maxRounds = rounds ?: base.maxRounds,
+            probeBudgetPerVar = perVariable ?: base.probeBudgetPerVar(),
+            probeTotalBudget = total ?: base.probeTotalBudget(),
         ),
         true,
     )

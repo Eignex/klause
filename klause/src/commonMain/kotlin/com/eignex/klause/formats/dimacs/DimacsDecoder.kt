@@ -13,6 +13,7 @@ import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.LongArrayList
 
 internal fun lowerCnfDocument(
@@ -24,8 +25,9 @@ internal fun lowerCnfDocument(
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val factors = ArrayList<Factor>(document.clauses.size)
     for (clause in document.clauses) {
-        cancellation.charge(clause.size.toLong().coerceAtLeast(1L))
-        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
+            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
         factors.add(Clause(clause))
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -49,16 +51,18 @@ internal fun lowerWcnfDocument(
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val hardFactors = ArrayList<Factor>(document.hardClauses.size)
     for (clause in document.hardClauses) {
-        cancellation.charge(clause.size.toLong().coerceAtLeast(1L))
-        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
+            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
         hardFactors.add(Clause(clause))
     }
     val softLiterals = ArrayList<IntArray>(document.softClauses.size)
     val softWeights = LongArrayList(document.softClauses.size)
     var fixedCost = document.fixedCost
     for (soft in document.softClauses) {
-        cancellation.charge(soft.literals.size.toLong().coerceAtLeast(1L))
-        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        if (cancellation.stoppedAfter(soft.literals.size.toLong().coerceAtLeast(1L))) {
+            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
         if (soft.weight == 0L) continue
         if (soft.literals.isEmpty()) {
             if (fixedCost > Long.MAX_VALUE - soft.weight) {

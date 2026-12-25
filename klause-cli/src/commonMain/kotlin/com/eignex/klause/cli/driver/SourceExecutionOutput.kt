@@ -19,6 +19,7 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.process.printErrorLine
 import kotlin.time.Duration
+import kotlin.time.TimeMark
 
 internal fun solveCapturedSource(
     solvable: Solvable,
@@ -58,8 +59,7 @@ internal fun solveCapturedSource(
     )
     val statement = exactSourceStatement(result, rendering.render)
     reportResult(
-        statement, output, publication, context.statistics, solvable.routingLpStats, solvable.routingElapsedMs,
-        budgetSpent,
+        statement, output, publication, solvable.started, context.statistics, solvable.routingLpStats, budgetSpent,
     )
     logPreparationWork(context, controls.presolveBudget)
 }
@@ -76,9 +76,9 @@ internal fun reportResult(
     statement: ResultStatement,
     output: OutputProtocol,
     publication: ArithmeticPublication,
+    started: TimeMark,
     statistics: Boolean = false,
     routingLpStats: LpStats = LpStats(),
-    routingElapsedMs: Long = 0L,
     budgetSpent: (timedOut: Boolean) -> Boolean = { it },
 ) {
     val kind = statement.kind
@@ -96,7 +96,7 @@ internal fun reportResult(
     if (!statistics) return
     // A structured output writes its record with the common statistics, so counters sent later would be lost.
     output.onAllowanceStatistics(statement.counters)
-    reportStatistics(statement, output, routingLpStats, routingElapsedMs, solutions)
+    reportStatistics(statement, output, routingLpStats, started, solutions)
 }
 
 private fun sendVerdictContext(
@@ -136,10 +136,7 @@ private fun ResultStatement.verdict(published: Boolean?, solutions: Long): Verdi
 
         is SourceAnswer.Limit -> if (claims) feasible else streamed
 
-        is SourceAnswer.Satisfied, is SourceAnswer.Incumbent -> streamed
-
-        is SourceAnswer.Undecided ->
-            if (published == null && kind.forgetsStreamedPoints) Verdict.UNKNOWN else streamed
+        is SourceAnswer.Satisfied, is SourceAnswer.Incumbent, is SourceAnswer.Undecided -> streamed
 
         SourceAnswer.Prepared, is SourceAnswer.Scored -> error("a source run ended without a source answer")
     }
@@ -149,7 +146,7 @@ private fun reportStatistics(
     statement: ResultStatement,
     output: OutputProtocol,
     routingLpStats: LpStats,
-    routingElapsedMs: Long,
+    started: TimeMark,
     solutions: Long,
 ) {
     val engine = statement.stats
@@ -158,8 +155,5 @@ private fun reportStatistics(
         lp = engine.lp.mergedWith(routingLpStats),
         presolve = statement.preparation ?: engine.presolve,
     )
-    val solveMs = statement.finite?.elapsedMs ?: engine.run.wallMs
-    val preparationMs = if (!statement.kind.countsPreparationTime) 0L
-    else statement.preparation?.effort?.elapsed?.inWholeMilliseconds ?: 0L
-    output.onStatistics(stats, solveMs + routingElapsedMs + preparationMs, solutions)
+    output.onStatistics(stats, started.elapsedNow().inWholeMilliseconds, solutions)
 }

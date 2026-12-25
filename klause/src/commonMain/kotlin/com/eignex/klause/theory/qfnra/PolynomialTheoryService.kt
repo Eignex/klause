@@ -137,7 +137,7 @@ internal class PolynomialTheoryInvocation(
         conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
         val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
         val atoms = normalized.forcedAtoms(arithmetic) ?: return PolynomialLpBounds(infeasible = true)
-        return queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work)
+        return queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work, params.bnbTuning)
     }
 
     fun check(
