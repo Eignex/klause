@@ -21,9 +21,28 @@ class RootMultiplierAdapterTest {
         assertEquals(settings, case.parameters.filterKeys { it.startsWith("param.") })
     }
 
+    @Test
+    fun `planning expands seeds and repeats and reserves the requested resources`() {
+        val settings = mapOf(
+            "param.multiplier-producer" to "simplex", "solver-seeds" to "1,3", "repeats" to "2", "cpus" to "1",
+            "memory-mib" to "4096", "heap-mib" to "2560", "timeout-ms" to "90000", "compile-timeout-sec" to "30",
+            "gc" to "default",
+        )
+
+        val cases = RootMultiplierAdapter.plan(request(settings))
+
+        assertEquals(listOf("1", "1", "3", "3"), cases.map { it.parameters["seed"] })
+        assertEquals(setOf(4096L), cases.map { it.resources.memoryMiB }.toSet())
+        assertEquals(setOf("90000"), cases.map { it.parameters["timeout-ms"] }.toSet())
+    }
+
     @ParameterizedTest
-    @CsvSource("param.arms,2", "param.multiplier-node,8")
-    fun `planning refuses a parameter the suite does not read`(key: String, value: String) {
+    @CsvSource(
+        "param.arms,2", "param.multiplier-node,8", "tune.bnb.default-pseudocost,2.0", "lp,off", "presolve,off",
+        "exact,true", "engines,cp", "verbose,true", "debug,false", "complete-assignment,true", "jvm-tier,4",
+        "harness-jfr,true", "source-staging,temporary", "comparison-series,other", "compiler-seed,1",
+    )
+    fun `planning refuses a setting the suite ignores`(key: String, value: String) {
         val settings = mapOf("param.multiplier-producer" to "census", key to value)
 
         assertFailsWith<IllegalArgumentException> { RootMultiplierAdapter.plan(request(settings)) }

@@ -436,7 +436,8 @@ refuses a `NAME` that is neither a solver option (`klause params` lists them) no
 the source policy flags named above. It also refuses a solver option value that does not
 parse. Names inside a value, such as a strategy, an arm or an axis, and most numeric
 ranges are checked by the solver. The root multiplier suite runs no CLI and accepts only
-its own `param.multiplier-*` settings.
+its own `param.multiplier-*` settings. It also refuses the request settings that it ignores,
+such as `engines`, `exact`, `lp`, `presolve` and `tune.*`.
 
 Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
 configuration to compare tiers on the same installed distribution. The adapter

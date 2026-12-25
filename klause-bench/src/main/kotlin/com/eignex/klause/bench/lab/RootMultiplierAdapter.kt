@@ -37,13 +37,19 @@ internal object RootMultiplierAdapter : BenchSuite {
     )
     private val settingKeys = (listOf("producer", "mps-policy") + workSettings.keys).map { "$PREFIX$it" }.toSet()
 
+    // The request settings that change the planned cases or their runs. The suite runs its own profile instead of the
+    // CLI, so any other setting, such as an engine or a solver option, would have no effect.
+    private val honoredSettings = LabSettings.SELECTORS + settingKeys + setOf(
+        "cases", "selections", "solver-seeds", "repeats", "cpus", "memory-mib", "heap-mib", "timeout-ms",
+        "compile-timeout-sec", "measurement", "gc",
+    )
+
     override fun describe() = BenchDescriptor("root-multipliers", "Paired LP root multiplier producers")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        val own = request.parameters.filterKeys { it.startsWith("param.") }
-        // This suite runs its own profile instead of the CLI, so a solver option would have no effect.
-        val unread = own.keys - settingKeys
-        require(unread.isEmpty()) { "The root multiplier suite reads only $settingKeys, not $unread" }
+        val ignored = request.parameters.keys - honoredSettings
+        require(ignored.isEmpty()) { "The root multiplier suite ignores $ignored; it reads $honoredSettings" }
+        val own = request.parameters.filterKeys { it in settingKeys }
         for ((key, value) in own) {
             require(value.isNotBlank() && value.none(Char::isISOControl)) { "Invalid value for $key" }
         }
