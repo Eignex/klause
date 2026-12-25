@@ -200,7 +200,7 @@ class LabInputsTest {
     }
 
     @Test
-    fun `materialized planning updates corpus cache bytes incrementally without rewalking the collection`(
+    fun `materialized planning updates corpus cache accounting incrementally without rewalking the collection`(
         @TempDir root: Path,
     ) {
         val workspace = Files.createDirectory(root.resolve("workspace"))
@@ -219,10 +219,17 @@ class LabInputsTest {
                 it.write(text.encodeToByteArray())
             }
         }
-        val cache = CorpusCache(corpus.toFile(), capBytes = null)
-        cache.recordSize(archive.collection.id)
-        val baseline = cache.collections().single().bytes
-        Files.write(corpus.resolve("${archive.collection.id}/untracked.bin"), ByteArray(1000))
+        val idle = File(corpus.toFile(), "idle/fam/model.cnf").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(100))
+        }
+        val seedCache = CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
+            markUsed("idle")
+            recordSize("idle")
+            recordSize(archive.collection.id)
+        }
+        val baseline = seedCache.collections().sumOf { it.bytes }
+        Files.write(corpus.resolve("${archive.collection.id}/untracked.bin"), ByteArray(10_000))
         val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/*", "per-family" to "10"))
 
         withSystemProperties(
@@ -233,11 +240,19 @@ class LabInputsTest {
         ) {
             val cases = KlauseLabSuite.plan(request)
             assertEquals(3, cases.size)
-            val expectedBytes = baseline + sources.values.sumOf { it.encodeToByteArray().size.toLong() }
-            assertEquals(expectedBytes, cache.collections().single().bytes)
+            val unpackedBytes = sources.values.sumOf { it.encodeToByteArray().size.toLong() }
+            val pinned = mutableSetOf(archive.collection.id)
+            val atCap = CorpusCache(corpus.toFile(), capBytes = baseline + unpackedBytes, inUse = pinned).enforce()
+            assertTrue(atCap.evicted.isEmpty())
+            assertTrue(idle.isFile)
 
             KlauseLabSuite.plan(request)
-            assertEquals(expectedBytes, cache.collections().single().bytes)
+            val stillAtCap = CorpusCache(corpus.toFile(), capBytes = baseline + unpackedBytes, inUse = pinned).enforce()
+            assertTrue(stillAtCap.evicted.isEmpty())
+
+            val overCap = CorpusCache(corpus.toFile(), capBytes = baseline + unpackedBytes - 1L, inUse = pinned)
+                .enforce()
+            assertEquals(listOf("idle"), overCap.evicted.map { it.id })
         }
     }
 
@@ -262,38 +277,46 @@ class LabInputsTest {
             parentFile.mkdirs()
             writeBytes(ByteArray(500))
         }
-        val seed = File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/seed.bin").apply {
+        File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/seed.bin").apply {
             parentFile.mkdirs()
             writeBytes(ByteArray(10))
         }
-        CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
+        val seedCache = CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
             markUsed("idle")
             recordSize("idle")
             recordSize(archive.collection.id)
             recordSize(LabInputs.PORTABLE_CORPUS_DIR)
         }
-        File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/untracked.bin").writeBytes(ByteArray(50))
+        val baseline = seedCache.collections().sumOf { it.bytes }
+        File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/untracked.bin").writeBytes(ByteArray(10_000))
         val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/*", "per-family" to "10"))
 
         withSystemProperties(
             "klause.workspace.root" to workspace.toString(),
             "klause.bench.corpusCache" to corpus.toString(),
             "klause.bench.corpus.shared" to "false",
-            "klause.bench.corpus.maxGb" to "0.0000004",
+            "klause.bench.corpus.maxGb" to "0.000005",
             "klause.bench.declaredInputs" to "false",
         ) {
             val cases = KlauseLabSuite.plan(request)
 
             assertEquals(2, cases.size)
-            assertFalse(idle.parentFile.parentFile.exists())
+            assertTrue(idle.isFile)
             val stagedBytes = cases.sumOf { case ->
                 val plain = corpus.resolve(case.inputs.single().path)
                 val packed = corpus.resolve("${case.inputs.single().path}.zst")
                 Files.size(plain) + Files.size(packed)
             }
-            val portableEntry = CorpusCache(corpus.toFile(), capBytes = null).collections()
-                .single { it.id == LabInputs.PORTABLE_CORPUS_DIR }
-            assertEquals(seed.length() + stagedBytes, portableEntry.bytes)
+            val pinned = mutableSetOf(archive.collection.id, LabInputs.PORTABLE_CORPUS_DIR)
+            val atCap = CorpusCache(corpus.toFile(), capBytes = baseline + stagedBytes, inUse = pinned).enforce()
+            assertTrue(atCap.evicted.isEmpty())
+            ZstdOutputStreamNoFinalizer(Files.newOutputStream(fixtureDir.resolve("case:3.smt2.zst")), 1).use {
+                it.write("(set-logic QF_LRA) (assert (= 2 2)) (check-sat)\n".encodeToByteArray())
+            }
+            withSystemProperties("klause.bench.corpus.maxGb" to "0.0000004") {
+                KlauseLabSuite.plan(request)
+            }
+            assertFalse(idle.parentFile.parentFile.exists())
         }
     }
 }

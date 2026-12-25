@@ -181,8 +181,9 @@ internal object LabInputs {
                 } else {
                     portableCorpusPath(logical.fileName.toString(), sha256)
                 }
-                val staged = stage(root, stagedRelative, content, sha256, packed)
-                if (root != source) recordStaged(actual.toFile(), staged, accounting)
+                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+                val staged = stage(root, stagedRelative, content, sha256, packed, cache)
+                if (cache != null) recordStaged(actual.toFile(), staged, cache, accounting)
                 return BenchInput(
                     root.relativize(staged.path).invariantPath(),
                     if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
@@ -191,8 +192,8 @@ internal object LabInputs {
                 )
             }
             if (packed != null) {
-                val copied = copyVerified(content, logical, requireNotNull(sha256))
-                if (copied.changed && root != source) recordUnpacked(logical.toFile(), copied.deltaBytes, accounting)
+                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+                copyVerified(content, logical, requireNotNull(sha256), cache = cache)
             }
             return BenchInput(
                 relative,
@@ -208,28 +209,21 @@ internal object LabInputs {
         }
     }
 
-    private fun recordStaged(sourceFile: File, staged: Staged, accounting: CorpusCache.Batch?) {
+    private fun recordStaged(
+        sourceFile: File,
+        staged: Staged,
+        cache: CorpusCache,
+        accounting: CorpusCache.Batch?,
+    ) {
         if (accounting != null) {
             accounting.markUsedUnder(sourceFile)
             accounting.markUsedUnder(staged.path.toFile())
-            if (staged.changed) accounting.addBytesUnder(staged.path.toFile(), staged.deltaBytes, enforceCap = true)
+            if (staged.changed) accounting.requestEnforce()
             return
         }
-        val cache = CorpusFetcher.cache()
         cache.markUsedUnder(sourceFile)
         cache.markUsedUnder(staged.path.toFile())
-        if (staged.changed) {
-            cache.addBytesUnder(staged.path.toFile(), staged.deltaBytes)
-            cache.enforce()
-        }
-    }
-
-    private fun recordUnpacked(logicalFile: File, deltaBytes: Long, accounting: CorpusCache.Batch?) {
-        if (accounting != null) {
-            accounting.addBytesUnder(logicalFile, deltaBytes)
-        } else {
-            CorpusFetcher.cache().addBytesUnder(logicalFile, deltaBytes)
-        }
+        if (staged.changed) cache.enforce()
     }
 
     internal fun portableCorpusPath(name: String, sha256: String): String =
@@ -242,27 +236,29 @@ internal object LabInputs {
         if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
     }.joinToString("").takeLast(160)
 
-    private data class CopyOutcome(val changed: Boolean, val deltaBytes: Long)
+    private data class Staged(val path: Path, val changed: Boolean)
 
-    private data class Staged(val path: Path, val changed: Boolean, val deltaBytes: Long)
-
-    private fun stage(root: Path, stagedRelative: String, content: Path, sha256: String, packed: Path?): Staged {
+    private fun stage(
+        root: Path,
+        stagedRelative: String,
+        content: Path,
+        sha256: String,
+        packed: Path?,
+        cache: CorpusCache?,
+    ): Staged {
         val staged = root.resolve(stagedRelative)
         Files.createDirectories(staged.parent)
         require(staged.parent.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        val plain = copyVerified(content, staged, sha256)
-        var changed = plain.changed
-        var deltaBytes = plain.deltaBytes
+        var changed = copyVerified(content, staged, sha256, cache = cache)
         if (packed != null) {
             val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
-            val packedCopy = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
+            val packedChanged = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX, cache = cache) { file ->
                 CorpusFiles.open(file.toFile()).use { it.sha256Digest().hex }
             }
-            changed = changed || packedCopy.changed
-            deltaBytes += packedCopy.deltaBytes
+            changed = changed || packedChanged
         }
         require(staged.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        return Staged(staged, changed, deltaBytes)
+        return Staged(staged, changed)
     }
 
     private fun copyVerified(
@@ -270,20 +266,29 @@ internal object LabInputs {
         target: Path,
         sha256: String,
         suffix: String = ".tmp",
+        cache: CorpusCache? = null,
         checksum: (Path) -> String = ::hash,
-    ): CopyOutcome {
-        val existed = Files.isRegularFile(target, NOFOLLOW_LINKS)
-        if (existed && runCatching { checksum(target) }.getOrNull() == sha256) {
-            return CopyOutcome(changed = false, deltaBytes = 0L)
+    ): Boolean {
+        fun matches(): Boolean = Files.isRegularFile(target, NOFOLLOW_LINKS) &&
+            runCatching { checksum(target) }.getOrNull() == sha256
+        if (matches()) return false
+        if (cache == null) {
+            CorpusFiles.replace(target.toFile(), ".input-", suffix) { pending ->
+                Files.copy(content, pending, REPLACE_EXISTING)
+                require(checksum(pending) == sha256) { "Input changed while staging: $target" }
+            }
+            return true
         }
-        val previousBytes = if (existed) runCatching { Files.size(target) }.getOrDefault(0L) else 0L
-        var newBytes = 0L
-        CorpusFiles.replace(target.toFile(), ".input-", suffix) { pending ->
+        val staging = CorpusFiles.stagingRoot.toPath()
+        Files.createDirectories(staging)
+        val pending = Files.createTempFile(staging, ".input-", suffix)
+        try {
             Files.copy(content, pending, REPLACE_EXISTING)
             require(checksum(pending) == sha256) { "Input changed while staging: $target" }
-            newBytes = Files.size(pending)
+            return cache.commitFile(target, pending, Files.size(pending), ::matches)
+        } finally {
+            Files.deleteIfExists(pending)
         }
-        return CopyOutcome(changed = true, deltaBytes = newBytes - previousBytes)
     }
 
     private fun Path.invariantPath(): String = toString().replace(File.separatorChar, '/')
