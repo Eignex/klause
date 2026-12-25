@@ -112,7 +112,9 @@ class CountTypesTest {
         solver.session().use { session ->
             session.push(Assumptions(bools = mapOf(0 to true)))
             var exactPolls = 0
-            val exact = session.exactCount(ExactCountConfig(cancellation = ExecutionControl { ++exactPolls > 3 })).last()
+            val exact = session.exactCount(
+                ExactCountConfig(cancellation = ExecutionControl { ++exactPolls > 3 }),
+            ).last()
             var approxPolls = 0
             val approx = session.approximateCount(
                 ApproxCountConfig(seed = 0L, cancellation = ExecutionControl { ++approxPolls > 3 }),
