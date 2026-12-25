@@ -60,9 +60,6 @@ internal class PortfolioInvocationResources(
 
     val slots: List<PortfolioWorkerSlot> get() = workerSlots.toList()
 
-    fun nativeAllowances(limit: Long, complete: Set<Int>): LongArray =
-        nativeWorkerAllowances(workerSlots.size, limit, complete)
-
     override fun close() = workerSlots.asReversed().runAll { it.close() }
 }
 

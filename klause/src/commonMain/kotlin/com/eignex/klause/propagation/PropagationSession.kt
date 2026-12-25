@@ -364,8 +364,6 @@ class PropagationSession private constructor(
         levelStates[levelTop - 1] = state.mark()
     }
 
-    internal val attachedParityCount: Int get() = state.attachedParities?.size ?: 0
-
     internal fun attachRootParities(parities: List<GaussianXor>): PropagationResult =
         withRequiredInprocessingCancellation {
             check(canSimplifyRoot)
@@ -1406,14 +1404,6 @@ class PropagationSession private constructor(
         if (retired > 0) learnedClauseRevision++
         return retired
     }
-
-    internal fun reduceNativePb(
-        cap: Int,
-        tiered: Boolean,
-        glueThreshold: Int,
-        midThreshold: Int,
-        retiredPerMille: Int = 0,
-    ): Int = reducePbRows(cap, tiered, glueThreshold, midThreshold, retiredPerMille)
 
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L

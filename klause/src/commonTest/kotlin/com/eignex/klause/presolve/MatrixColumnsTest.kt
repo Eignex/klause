@@ -41,7 +41,6 @@ class MatrixColumnsTest {
         cols.seedInitialBoolPin(0, true)
         assertTrue(cols.isBoolPinned(0))
         assertEquals(true, cols.boolValueOrNull(0))
-        assertTrue(cols.isInitiallyPinnedBool(0))
         assertFalse(cols.isNewlyPinnedBool(0))
         assertEquals(0, cols.newBoolPinCount)
 

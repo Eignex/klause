@@ -119,8 +119,6 @@ internal class MatrixColumns private constructor(
         else -> null
     }
 
-    fun isInitiallyPinnedBool(v: Int): Boolean = initialBoolPins[v]
-
     fun isNewlyPinnedBool(v: Int): Boolean = boolState[v] != BOOL_UNPINNED && !initialBoolPins[v]
 
     fun isInitialBoolPinConsumed(v: Int): Boolean = consumedInitialBoolPins[v]
@@ -348,10 +346,6 @@ internal class MatrixColumns private constructor(
     fun realLower(r: Int): Double = realLower[r]
 
     fun realUpper(r: Int): Double = realUpper[r]
-
-    fun hasRealLower(r: Int): Boolean = realLower[r].isFinite()
-
-    fun hasRealUpper(r: Int): Boolean = realUpper[r].isFinite()
 
     fun isRealFixed(r: Int): Boolean = realLower[r].isFinite() && realLower[r] == realUpper[r]
 

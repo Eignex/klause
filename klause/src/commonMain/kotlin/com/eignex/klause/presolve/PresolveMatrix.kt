@@ -752,9 +752,6 @@ internal class PresolveMatrix internal constructor(
         return empty || changeLog.unchangedSince(cursor, bools, ints)
     }
 
-    fun drainChangedRows(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainSlots(cursor, slotCount) { isRow(it) }, control)
-
     fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
         chargeDrained(changeLog.drainSlots(cursor, slotCount) { isLive(it) }, control)
 

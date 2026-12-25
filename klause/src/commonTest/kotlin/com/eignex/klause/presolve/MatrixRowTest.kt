@@ -168,15 +168,15 @@ class MatrixRowTest {
         // 3*r1 == 1 -> non-dyadic exact -> retained untouched
         val nonDyadic = MatrixRow.ofLong(intArrayOf(Term.ofRealVar(1)), longArrayOf(3L), true, 1L, true, 1L)
         assertIs<RowFoldResult.Retain>(nonDyadic.foldUnconditional(cols))
-        assertFalse(cols.hasRealLower(1))
-        assertFalse(cols.hasRealUpper(1))
+        assertEquals(Double.NEGATIVE_INFINITY, cols.realLower(1))
+        assertEquals(Double.POSITIVE_INFINITY, cols.realUpper(1))
 
         // r2 < 5.0 -> strict -> retained
         val strict = MatrixRow.ofDouble(
             intArrayOf(Term.ofRealVar(2)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, 5.0, upperStrict = true,
         )
         assertIs<RowFoldResult.Retain>(strict.foldUnconditional(cols))
-        assertFalse(cols.hasRealUpper(2))
+        assertEquals(Double.POSITIVE_INFINITY, cols.realUpper(2))
 
         // r3 != 0.0 -> disequality -> retained
         val disEq = MatrixRow.ofDouble(
