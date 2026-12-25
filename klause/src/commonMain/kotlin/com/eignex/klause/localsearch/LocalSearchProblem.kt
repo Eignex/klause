@@ -99,8 +99,7 @@ class LocalSearchProblem private constructor(
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
-                val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
-                yield(null)
+                val tableCaches = paused(HashMap<Int, MutableMap<LongArray, TableGroupCache>>())
                 val occurrences = checkNotNull(collectOccurrences(problem, ExecutionControl.Never) { fid, build ->
                     if (build) {
                         val factor = problem.factors[fid]

@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.partitionPoint
+import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -196,22 +197,14 @@ internal class BoundHistory private constructor(
 
     companion object {
         fun preparation(size: Int): Sequence<BoundHistory?> = sequence {
-            val holeHistAnt = arrayOfNulls<ArrayList<IntArray?>>(size)
-            yield(null)
-            val boundMoves = arrayOfNulls<IntArrayList>(size)
-            yield(null)
-            val boundMovePriorMin = arrayOfNulls<LongArrayList>(size)
-            yield(null)
-            val boundMovePriorMax = arrayOfNulls<LongArrayList>(size)
-            yield(null)
-            val holeHistVal = arrayOfNulls<LongArrayList>(size)
-            yield(null)
-            val holeHistIndex = arrayOfNulls<MutableLongIntMap>(size)
-            yield(null)
-            val holeHistLvl = arrayOfNulls<IntArrayList>(size)
-            yield(null)
-            val holeHistPos = arrayOfNulls<IntArrayList>(size)
-            yield(null)
+            val holeHistAnt = paused(arrayOfNulls<ArrayList<IntArray?>>(size))
+            val boundMoves = paused(arrayOfNulls<IntArrayList>(size))
+            val boundMovePriorMin = paused(arrayOfNulls<LongArrayList>(size))
+            val boundMovePriorMax = paused(arrayOfNulls<LongArrayList>(size))
+            val holeHistVal = paused(arrayOfNulls<LongArrayList>(size))
+            val holeHistIndex = paused(arrayOfNulls<MutableLongIntMap>(size))
+            val holeHistLvl = paused(arrayOfNulls<IntArrayList>(size))
+            val holeHistPos = paused(arrayOfNulls<IntArrayList>(size))
             val rootHoleHist = arrayOfNulls<RootHoleHistory>(size)
             yield(BoundHistory(
                 holeHistAnt, boundMoves, boundMovePriorMin, boundMovePriorMax, holeHistVal,

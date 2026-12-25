@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayDeque
 
 internal class PropagationBuffers(
@@ -44,18 +45,15 @@ internal class PropagationBuffers(
             }
             @Suppress("UNCHECKED_CAST")
             val rootDomains = folded ?: (roots as Array<IntDomain>)
-            val domains = arrayOfNulls<IntDomain>(problem.numIntVars)
-            yield(null)
+            val domains = paused(arrayOfNulls<IntDomain>(problem.numIntVars))
             for (v in domains.indices) {
                 domains[v] = rootDomains[v]
                 if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             @Suppress("UNCHECKED_CAST")
             val intDomains = domains as Array<IntDomain>
-            val dirtyBools = propagationDeque(problem.numBoolVars, projection.mixedClauseWatches)
-            yield(null)
-            val dirtyInts = propagationDeque(problem.numIntVars)
-            yield(null)
+            val dirtyBools = paused(propagationDeque(problem.numBoolVars, projection.mixedClauseWatches))
+            val dirtyInts = paused(propagationDeque(problem.numIntVars))
             val intEvents = prepared(IntEventMachinery.preparation(projection))
             val factorQueue = prepared(PropagationQueue.preparation(projection))
             val booleanReasons = prepared(BooleanReasons.preparation(pins, problem.numBoolVars))
@@ -65,15 +63,11 @@ internal class PropagationBuffers(
             val intMinReason = prepareAbsentColumn(problem.numIntVars)
             val intMaxReason = prepareAbsentColumn(problem.numIntVars)
             val boundHistory = prepared(BoundHistory.preparation(problem.numIntVars))
-            val intMinAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
-            yield(null)
-            val intMaxAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
-            yield(null)
-            val atoms = AtomStore(problem.numIntVars)
-            yield(null)
+            val intMinAntecedents = paused(arrayOfNulls<IntArray>(problem.numIntVars))
+            val intMaxAntecedents = paused(arrayOfNulls<IntArray>(problem.numIntVars))
+            val atoms = paused(AtomStore(problem.numIntVars))
             val watches = prepared(BoolWatcherIndex.preparation(problem.numBoolVars, problem.numFactors))
-            val refPayloadStore = ArrayList<Any?>(problem.numFactors)
-            yield(null)
+            val refPayloadStore = paused(ArrayList<Any?>(problem.numFactors))
             repeat(problem.numFactors) { fid ->
                 refPayloadStore.add(null)
                 if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
