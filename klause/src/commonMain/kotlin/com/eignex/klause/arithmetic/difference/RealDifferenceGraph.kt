@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -188,35 +189,11 @@ internal class RealDifferenceEngine private constructor(
                 val cycle = IntArray(path.size + 1) { if (it < path.size) path[it] else newEdge }
                 return LongIncrementalOutcome.Conflict(cycle)
             }
-            var e = activeHead[x]
-            while (e >= 0) {
-                accounting?.charge(1)
-                if (stop()) return LongIncrementalOutcome.Abandoned
-                val y = target[e]
-                if (!scratch.settled(y)) {
-                    val eEps = if (strict[e]) -1L else 0L
-                    val redVal = computeLongReduced(potVal[x], weights[e], potVal[y])
-                        ?: return LongIncrementalOutcome.Overflow
-                    val redEps = computeLongReduced(potEps[x], eEps, potEps[y])
-                        ?: return LongIncrementalOutcome.Overflow
-                    if (isNegativeInfLong(redVal, redEps)) return LongIncrementalOutcome.Overflow
-                    val candVal = addExactOrNull(scratch.longDistVal[x], redVal)
-                        ?: return LongIncrementalOutcome.Overflow
-                    val candEps = addExactOrNull(scratch.longDistEps[x], redEps)
-                        ?: return LongIncrementalOutcome.Overflow
-                    if (compareInfLong(candVal, candEps, limitVal, limitEps) < 0 &&
-                        (!scratch.reached(y) ||
-                            compareInfLong(candVal, candEps, scratch.longDistVal[y], scratch.longDistEps[y]) < 0)
-                    ) {
-                        scratch.reach(y)
-                        scratch.longDistVal[y] = candVal
-                        scratch.longDistEps[y] = candEps
-                        scratch.predecessor[y] = e
-                        scratch.longHeap.push(y, candVal, candEps, stop)
-                    }
-                }
-                e = activeNext[e]
-            }
+            relaxLong(
+                x, weights, scratch, unbounded = false, limitVal, limitEps, stop, accounting,
+                interrupted = { return LongIncrementalOutcome.Abandoned },
+                undecided = { return LongIncrementalOutcome.Overflow },
+            )
         }
         // Pre-validate every potential update before mutating so overflow leaves potentials intact.
         for (i in 0 until settledNodes.size) {
@@ -271,36 +248,11 @@ internal class RealDifferenceEngine private constructor(
                 val cycle = IntArray(path.size + 1) { if (it < path.size) path[it] else edge }
                 return RealActivationResult.Conflict(cycle)
             }
-            var e = activeHead[x]
-            while (e >= 0) {
-                accounting?.charge(1)
-                if (stop()) return RealActivationResult.Abandoned
-                val y = target[e]
-                if (!scratch.settled(y)) {
-                    val eEps = if (strict[e]) -1L else 0L
-                    val redEps = computeLongReduced(potEps[x], eEps, potEps[y])
-                        ?: return RealActivationResult.Abandoned
-                    val ew = exactWeights[e]
-                    accounting?.charge(exactWorkUnits(exactPotVal[x], ew) + exactWorkUnits(ew, exactPotVal[y]))
-                    val redVal = exactPotVal[x] + ew - exactPotVal[y]
-                    if (isNegativeInfExact(redVal, redEps)) return RealActivationResult.Abandoned
-                    val candEps = addExactOrNull(scratch.exactDistEps[x], redEps)
-                        ?: return RealActivationResult.Abandoned
-                    accounting?.charge(exactWorkUnits(scratch.exactDistVal[x], redVal))
-                    val candVal = scratch.exactDistVal[x] + redVal
-                    if (compareInfExact(candVal, candEps, limitVal, limitEps) < 0 &&
-                        (!scratch.reached(y) ||
-                            compareInfExact(candVal, candEps, scratch.exactDistVal[y], scratch.exactDistEps[y]) < 0)
-                    ) {
-                        scratch.reach(y)
-                        scratch.exactDistVal[y] = candVal
-                        scratch.exactDistEps[y] = candEps
-                        scratch.predecessor[y] = e
-                        scratch.exactHeap.push(y, candVal, candEps, stop)
-                    }
-                }
-                e = activeNext[e]
-            }
+            relaxExact(
+                x, scratch, unbounded = false, limitVal, limitEps, stop, accounting,
+                interrupted = { return RealActivationResult.Abandoned },
+                undecided = { return RealActivationResult.Abandoned },
+            )
         }
         for (i in 0 until settledNodes.size) {
             val x = settledNodes[i]
@@ -376,7 +328,7 @@ internal class RealDifferenceEngine private constructor(
         x: Int,
         y: Int,
         weights: LongArray?,
-        accounting: com.eignex.klause.util.WorkMeter?,
+        accounting: WorkMeter?,
     ): Boolean {
         val eEps = if (strict[e]) -1L else 0L
         val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: return false
@@ -621,46 +573,15 @@ internal class RealDifferenceEngine private constructor(
     ): DifferencePathCompletion {
         val weights = checkNotNull(longWeights)
         val accounting = stop.accounting
-        var pending = queryScratch.begin(origin, needed, exact = false, stop)
-        while (!queryScratch.longHeap.isEmpty() && pending > 0) {
-            if (stop()) return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it }
-            accounting?.charge(1)
-            val x = queryScratch.longHeap.pop(stop)
-            if (queryScratch.settle(x)) pending--
-            var e = activeHead[x]
-            while (e >= 0) {
-                accounting?.charge(1)
-                if (stop()) return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it }
-                val y = target[e]
-                if (!queryScratch.settled(y)) {
-                    val eEps = if (strict[e]) -1L else 0L
-                    val redVal = computeLongReduced(potVal[x], weights[e], potVal[y])
-                        ?: return DifferencePathCompletion.Declined
-                    val redEps = computeLongReduced(potEps[x], eEps, potEps[y])
-                        ?: return DifferencePathCompletion.Declined
-                    if (isNegativeInfLong(redVal, redEps)) return DifferencePathCompletion.Declined
-                    val candVal = addExactOrNull(queryScratch.longDistVal[x], redVal)
-                        ?: return DifferencePathCompletion.Declined
-                    val candEps = addExactOrNull(queryScratch.longDistEps[x], redEps)
-                        ?: return DifferencePathCompletion.Declined
-                    val withinLimit = unbounded || compareInfLong(candVal, candEps, maxLimitVal, maxLimitEps) < 0
-                    val improves = withinLimit && (!queryScratch.reached(y) || compareInfLong(
-                        candVal, candEps, queryScratch.longDistVal[y], queryScratch.longDistEps[y],
-                    ) < 0)
-                    if (improves) {
-                        queryScratch.reach(y)
-                        queryScratch.longDistVal[y] = candVal
-                        queryScratch.longDistEps[y] = candEps
-                        queryScratch.predecessor[y] = e
-                        queryScratch.longHeap.push(y, candVal, candEps, stop)
-                    }
-                }
-                e = activeNext[e]
-            }
+        val pending = queryScratch.begin(origin, needed, exact = false, stop)
+        val queue = queryScratch.longHeap
+        return queryScratch.settleEndpoints(pending, queue, stop, { queue.pop(stop) }) { x ->
+            relaxLong(
+                x, weights, queryScratch, unbounded, maxLimitVal, maxLimitEps, stop, accounting,
+                interrupted = { return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it } },
+                undecided = { return DifferencePathCompletion.Declined },
+            )
         }
-        val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
-        queryScratch.completion = result
-        return result
     }
 
     @Suppress("ReturnCount", "LongParameterList")
@@ -674,47 +595,99 @@ internal class RealDifferenceEngine private constructor(
         stop: ExecutionControl,
     ): DifferencePathCompletion {
         val accounting = stop.accounting
-        var pending = queryScratch.begin(origin, needed, exact = true, stop)
-        while (!queryScratch.exactHeap.isEmpty() && pending > 0) {
-            if (stop()) return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it }
-            accounting?.charge(1)
-            val x = queryScratch.exactHeap.pop(stop)
-            if (queryScratch.settle(x)) pending--
-            var e = activeHead[x]
-            while (e >= 0) {
-                accounting?.charge(1)
-                if (stop()) return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it }
-                val y = target[e]
-                if (!queryScratch.settled(y)) {
-                    val eEps = if (strict[e]) -1L else 0L
-                    val redEps = computeLongReduced(potEps[x], eEps, potEps[y])
-                        ?: return DifferencePathCompletion.Declined
-                    val ew = exactWeights[e]
-                    accounting?.charge(exactWorkUnits(exactPotVal[x], ew) + exactWorkUnits(ew, exactPotVal[y]))
-                    val redVal = exactPotVal[x] + ew - exactPotVal[y]
-                    if (isNegativeInfExact(redVal, redEps)) return DifferencePathCompletion.Declined
-                    val candEps = addExactOrNull(queryScratch.exactDistEps[x], redEps)
-                        ?: return DifferencePathCompletion.Declined
-                    accounting?.charge(exactWorkUnits(queryScratch.exactDistVal[x], redVal))
-                    val candVal = queryScratch.exactDistVal[x] + redVal
-                    val withinLimit = unbounded || compareInfExact(candVal, candEps, maxLimitVal, maxLimitEps) < 0
-                    val improves = withinLimit && (!queryScratch.reached(y) || compareInfExact(
-                        candVal, candEps, queryScratch.exactDistVal[y], queryScratch.exactDistEps[y],
-                    ) < 0)
-                    if (improves) {
-                        queryScratch.reach(y)
-                        queryScratch.exactDistVal[y] = candVal
-                        queryScratch.exactDistEps[y] = candEps
-                        queryScratch.predecessor[y] = e
-                        queryScratch.exactHeap.push(y, candVal, candEps, stop)
-                    }
-                }
-                e = activeNext[e]
-            }
+        val pending = queryScratch.begin(origin, needed, exact = true, stop)
+        val queue = queryScratch.exactHeap
+        return queryScratch.settleEndpoints(pending, queue, stop, { queue.pop(stop) }) { x ->
+            relaxExact(
+                x, queryScratch, unbounded, maxLimitVal, maxLimitEps, stop, accounting,
+                interrupted = { return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it } },
+                undecided = { return DifferencePathCompletion.Declined },
+            )
         }
-        val result = if (stop()) DifferencePathCompletion.Abandoned else DifferencePathCompletion.Completed
-        queryScratch.completion = result
-        return result
+    }
+
+    // Relaxes the active edges out of the settled node `x`, keeping distances below the limit unless `unbounded`.
+    // `undecided` takes a sum outside `Long` or a negative reduced weight.
+    @Suppress("LongParameterList")
+    private inline fun relaxLong(
+        x: Int,
+        weights: LongArray,
+        paths: RealDifferencePathScratch,
+        unbounded: Boolean,
+        limitVal: Long,
+        limitEps: Long,
+        stop: ExecutionControl,
+        accounting: WorkMeter?,
+        interrupted: () -> Nothing,
+        undecided: () -> Nothing,
+    ) {
+        var e = activeHead[x]
+        while (e >= 0) {
+            accounting?.charge(1)
+            if (stop()) interrupted()
+            val y = target[e]
+            if (!paths.settled(y)) {
+                val eEps = if (strict[e]) -1L else 0L
+                val redVal = computeLongReduced(potVal[x], weights[e], potVal[y]) ?: undecided()
+                val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: undecided()
+                if (isNegativeInfLong(redVal, redEps)) undecided()
+                val candVal = addExactOrNull(paths.longDistVal[x], redVal) ?: undecided()
+                val candEps = addExactOrNull(paths.longDistEps[x], redEps) ?: undecided()
+                val withinLimit = unbounded || compareInfLong(candVal, candEps, limitVal, limitEps) < 0
+                val improves = withinLimit && (!paths.reached(y) ||
+                    compareInfLong(candVal, candEps, paths.longDistVal[y], paths.longDistEps[y]) < 0)
+                if (improves) {
+                    paths.reach(y)
+                    paths.longDistVal[y] = candVal
+                    paths.longDistEps[y] = candEps
+                    paths.predecessor[y] = e
+                    paths.longHeap.push(y, candVal, candEps, stop)
+                }
+            }
+            e = activeNext[e]
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private inline fun relaxExact(
+        x: Int,
+        paths: RealDifferencePathScratch,
+        unbounded: Boolean,
+        limitVal: BigFraction,
+        limitEps: Long,
+        stop: ExecutionControl,
+        accounting: WorkMeter?,
+        interrupted: () -> Nothing,
+        undecided: () -> Nothing,
+    ) {
+        var e = activeHead[x]
+        while (e >= 0) {
+            accounting?.charge(1)
+            if (stop()) interrupted()
+            val y = target[e]
+            if (!paths.settled(y)) {
+                val eEps = if (strict[e]) -1L else 0L
+                val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: undecided()
+                val ew = exactWeights[e]
+                accounting?.charge(exactWorkUnits(exactPotVal[x], ew) + exactWorkUnits(ew, exactPotVal[y]))
+                val redVal = exactPotVal[x] + ew - exactPotVal[y]
+                if (isNegativeInfExact(redVal, redEps)) undecided()
+                val candEps = addExactOrNull(paths.exactDistEps[x], redEps) ?: undecided()
+                accounting?.charge(exactWorkUnits(paths.exactDistVal[x], redVal))
+                val candVal = paths.exactDistVal[x] + redVal
+                val withinLimit = unbounded || compareInfExact(candVal, candEps, limitVal, limitEps) < 0
+                val improves = withinLimit && (!paths.reached(y) ||
+                    compareInfExact(candVal, candEps, paths.exactDistVal[y], paths.exactDistEps[y]) < 0)
+                if (improves) {
+                    paths.reach(y)
+                    paths.exactDistVal[y] = candVal
+                    paths.exactDistEps[y] = candEps
+                    paths.predecessor[y] = e
+                    paths.exactHeap.push(y, candVal, candEps, stop)
+                }
+            }
+            e = activeNext[e]
+        }
     }
 
     @Suppress("ReturnCount")
