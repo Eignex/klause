@@ -32,6 +32,19 @@ class ProbingTest {
         return matrix to result
     }
 
+    private fun assertStopsWithinStride(problem: Problem, maxCandidates: Int, vararg allowances: Long) {
+        for (allowance in allowances) {
+            val budget = PresolveBudget(allowance)
+
+            val (_, result) = probeSource(problem, maxCandidates, budget.orSpent(ExecutionControl.Never))
+
+            assertFalse(result.changed, "allowance=$allowance")
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted, "allowance=$allowance")
+            assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
+        }
+    }
+
     private fun pinnedUnits(matrix: PresolveMatrix): Set<Int> = buildSet {
         for (b in 0 until matrix.numBoolVars) {
             if (matrix.columns.isNewlyPinnedBool(b)) {
@@ -246,16 +259,8 @@ class ProbingTest {
             0, 8, Array(8) { IntDomain(0, 1) },
             List(8) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
         )
-        for (allowance in listOf(1L, 81L, 201L, 331L, 451L, 581L, 721L)) {
-            val budget = PresolveBudget(allowance)
 
-            val (_, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
-
-            assertFalse(result.changed, "allowance=$allowance")
-            assertFalse(result.infeasible)
-            assertTrue(result.interrupted, "allowance=$allowance")
-            assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
-        }
+        assertStopsWithinStride(problem, cap, 1L, 81L, 201L, 331L, 451L, 581L, 721L)
     }
 
     @Test
@@ -285,16 +290,8 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
         )
-        for (allowance in listOf(451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)) {
-            val budget = PresolveBudget(allowance)
 
-            val (_, result) = probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
-
-            assertFalse(result.changed, "allowance=$allowance")
-            assertFalse(result.infeasible)
-            assertTrue(result.interrupted, "allowance=$allowance")
-            assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
-        }
+        assertStopsWithinStride(problem, 1, 451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)
     }
 
     @Test
@@ -346,16 +343,8 @@ class ProbingTest {
             0, 16, Array(16) { IntDomain(0, 1) },
             listOf(Linear(IntArray(16) { 1 }, IntArray(16) { it }, LinearOp.LE, 16)),
         )
-        for (allowance in listOf(181L, 701L, 851L)) {
-            val budget = PresolveBudget(allowance)
 
-            val (_, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
-
-            assertFalse(result.changed)
-            assertFalse(result.infeasible)
-            assertTrue(result.interrupted)
-            assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
-        }
+        assertStopsWithinStride(problem, cap, 181L, 701L, 851L)
     }
 
     @Test
@@ -364,15 +353,7 @@ class ProbingTest {
             129, 0, emptyArray(),
             List(128) { Clause(intArrayOf(Lit.make(0, false), Lit.make(it + 1, true))) },
         )
-        for (allowance in listOf(21801L, 22441L, 23081L)) {
-            val budget = PresolveBudget(allowance)
 
-            val (_, result) = probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
-
-            assertFalse(result.changed)
-            assertFalse(result.infeasible)
-            assertTrue(result.interrupted)
-            assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
-        }
+        assertStopsWithinStride(problem, 1, 21801L, 22441L, 23081L)
     }
 }

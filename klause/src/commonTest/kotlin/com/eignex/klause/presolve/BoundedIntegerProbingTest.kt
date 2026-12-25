@@ -88,14 +88,16 @@ class BoundedIntegerProbingTest {
         })
     }
 
+    private val oddCycle = intProblem(
+        Array(3) { IntDomain(0, 1) },
+        Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+        Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
+        Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
+    )
+
     @Test
     fun `unmetered preparation should leave the optional pilot unfunded`() {
-        val source = intProblem(
-            Array(3) { IntDomain(0, 1) },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-        ).bake()
+        val source = oddCycle.bake()
 
         val result = RootBaker.reseedBounded(source, BakeConfig())
 
@@ -105,12 +107,7 @@ class BoundedIntegerProbingTest {
     @Test
     fun `completed root refutation should remain terminal`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
-        val source = intProblem(
-            Array(3) { IntDomain(0, 1) },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-        ).bake(budget.orSpent(ExecutionControl.Never))
+        val source = oddCycle.bake(budget.orSpent(ExecutionControl.Never))
 
         val result = RootBaker.reseedBounded(source, BakeConfig())
 

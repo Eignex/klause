@@ -62,6 +62,32 @@ class ComparisonClauseFoldTest {
         return FoldOutcome(matrix, res.changed)
     }
 
+    private fun keptBinaryFolds(model: Problem): List<FoldOutcome> =
+        listOf(foldSource(model, keepBinary = true), foldFinite(model.bake(), keepBinary = true))
+
+    // A clause over x0 >= 1 and x1 <= 1, each reified by its own Boolean, beside `others`.
+    private fun reifiedPair(domains: Array<IntDomain>, vararg others: Factor) = problemOf(
+        2,
+        domains,
+        listOf(
+            reif(0, 0, LinearOp.GE, 1),
+            reif(1, 1, LinearOp.LE, 1),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            *others,
+        ),
+    )
+
+    // A clause over the Booleans that imply x0 <= 1 and x1 = 2; the two flags are the first one's sign in each role.
+    private fun impliedPair(implying: Boolean, claused: Boolean) = problemOf(
+        2,
+        Array(2) { IntDomain(0, 2) },
+        listOf(
+            Linear.implied(Lit.make(0, implying), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
+            Clause(intArrayOf(Lit.make(0, claused), Lit.make(1, true))),
+        ),
+    )
+
     @Test
     fun `source and finite folding should restore every original comparison independently of clause polarity`() {
         for (op in LinearOp.entries) {
@@ -175,40 +201,19 @@ class ComparisonClauseFoldTest {
 
     @Test
     fun `kept binary comparisons should leave a clause over a convertible 0-1 column reified in either lane`() {
-        val model = problemOf(
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 3)),
-            listOf(
-                reif(0, 0, LinearOp.GE, 1),
-                reif(1, 1, LinearOp.LE, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
-        )
+        val model = reifiedPair(arrayOf(IntDomain(0, 1), IntDomain(0, 3)))
 
-        val source = foldSource(model, keepBinary = true)
-        val finite = foldFinite(model.bake(), keepBinary = true)
-
-        assertFalse(source.changed)
-        assertFalse(finite.changed)
+        assertTrue(keptBinaryFolds(model).none { it.changed })
     }
 
     @Test
     fun `kept binary comparisons should still fold a 0-1 column that substitution cannot convert in either lane`() {
-        val model = problemOf(
-            2,
+        val model = reifiedPair(
             arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                reif(0, 0, LinearOp.GE, 1),
-                reif(1, 1, LinearOp.LE, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 2),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 2),
         )
 
-        val source = foldSource(model, keepBinary = true)
-        val finite = foldFinite(model.bake(), keepBinary = true)
-
-        for (outcome in listOf(source, finite)) {
+        for (outcome in keptBinaryFolds(model)) {
             assertTrue(outcome.changed)
             val clause = outcome.problem.factors.filterIsInstance<ComparisonClause>().single()
             assertContentEquals(intArrayOf(0, 1), clause.vars)
@@ -217,20 +222,9 @@ class ComparisonClauseFoldTest {
 
     @Test
     fun `kept binary comparisons should still fold a clause over wider columns in either lane`() {
-        val model = problemOf(
-            2,
-            Array(2) { IntDomain(0, 3) },
-            listOf(
-                reif(0, 0, LinearOp.GE, 1),
-                reif(1, 1, LinearOp.LE, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
-        )
+        val model = reifiedPair(Array(2) { IntDomain(0, 3) })
 
-        val source = foldSource(model, keepBinary = true)
-        val finite = foldFinite(model.bake(), keepBinary = true)
-
-        for (outcome in listOf(source, finite)) {
+        for (outcome in keptBinaryFolds(model)) {
             assertTrue(outcome.changed)
             val clause = assertIs<ComparisonClause>(outcome.problem.factors.single())
             assertContentEquals(intArrayOf(0, 1), clause.vars)
@@ -356,17 +350,7 @@ class ComparisonClauseFoldTest {
     @Test
     fun `sole use implied comparisons with matching polarity should fold and reconstruct soundly`() {
         for (positive in listOf(true, false)) {
-            val lit0 = Lit.make(0, positive)
-            val lit1 = Lit.make(1, true)
-            val model = problemOf(
-                2,
-                Array(2) { IntDomain(0, 2) },
-                listOf(
-                    Linear.implied(lit0, longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
-                    Linear.implied(lit1, longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
-                    Clause(intArrayOf(lit0, lit1)),
-                ),
-            )
+            val model = impliedPair(implying = positive, claused = positive)
 
             val outcome = foldFinite(model.bake())
             assertTrue(outcome.changed)
@@ -388,15 +372,7 @@ class ComparisonClauseFoldTest {
 
     @Test
     fun `an indicator that only implies its comparison should stay when every solution must remain reachable`() {
-        val model = problemOf(
-            2,
-            Array(2) { IntDomain(0, 2) },
-            listOf(
-                Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
-                Linear.implied(Lit.make(1, true), longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
-        )
+        val model = impliedPair(implying = true, claused = true)
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model.bake(), foldSingleVar = false))
 
         val result = ComparisonClauseFold.foldOnMatrix(
@@ -408,15 +384,7 @@ class ComparisonClauseFoldTest {
 
     @Test
     fun `sole use implied comparison with opposite clause polarity should not fold`() {
-        val model = problemOf(
-            2,
-            Array(2) { IntDomain(0, 2) },
-            listOf(
-                Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
-                Linear.implied(Lit.make(1, true), longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
-        )
+        val model = impliedPair(implying = true, claused = false)
 
         assertFalse(foldFinite(model.bake()).changed)
     }

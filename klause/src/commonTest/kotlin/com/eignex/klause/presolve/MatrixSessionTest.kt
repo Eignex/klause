@@ -87,6 +87,16 @@ class MatrixSessionTest {
         assertTrue(lifted.ints[1] + lifted.ints[4] <= 9L)
     }
 
+    private val realRows = listOf(
+        Linear.realInterval(
+            intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0,
+        ),
+        Linear.realInterval(
+            intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0),
+            lower = null, upper = 10.0,
+        ),
+    )
+
     @Test
     fun `standard presolve leaves zero surviving unconditional single variable linear rows`() {
         val exactSource = Problem(
@@ -97,14 +107,7 @@ class MatrixSessionTest {
                 PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
                 Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
                 Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
-                Linear.realInterval(
-                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0,
-                ),
-                Linear.realInterval(
-                    intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0),
-                    lower = null, upper = 10.0,
-                ),
-            ),
+            ) + realRows,
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(20.0, 20.0),
@@ -139,15 +142,7 @@ class MatrixSessionTest {
             numBoolVars = 0,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(
-                Linear.realInterval(
-                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0,
-                ),
-                Linear.realInterval(
-                    intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0),
-                    lower = null, upper = 10.0,
-                ),
-            ),
+            factors = realRows,
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(20.0, 20.0),
