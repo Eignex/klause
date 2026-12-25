@@ -3,8 +3,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.mulExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -69,17 +67,6 @@ internal class ExactLpPremises(bounds: List<ExactLpPremise>, literals: List<Int>
 
     fun boundEntries(): List<ExactLpPremise> = bounds.toList()
     fun literalEntries(): List<Int> = literals.toList()
-
-    fun toRowPremises(): LpRowPremises? {
-        val thresholds = LongArray(bounds.size)
-        for (i in bounds.indices) thresholds[i] = bounds[i].threshold.integerModelLong() ?: return null
-        return LpRowPremises(
-            IntArray(bounds.size) { bounds[it].variable },
-            BooleanArray(bounds.size) { bounds[it].upper },
-            thresholds,
-            literals.toIntArray(),
-        )
-    }
 
     override fun equals(other: Any?): Boolean = other is ExactLpPremises &&
         bounds == other.bounds && literals == other.literals
@@ -334,73 +321,6 @@ internal class ExactLpModel private constructor(
 
     fun sameMatrix(other: ExactLpModel): Boolean = n == other.n && m == other.m &&
         matrix == other.matrix && rows == other.rows
-
-    fun toIntegerModel(): LpModel? {
-        if (columns.any { !it.bounds.consistent || !it.integral } || rows.any { it.strict }) {
-            return null
-        }
-        if (objective.scale != ExactLpNumber.of(1L) || objective.externalConstant != ExactLpNumber.of(0L)) return null
-        val lower = LongArray(numVars)
-        val hasLower = BooleanArray(numVars)
-        val upper = LongArray(numVars)
-        val hasUpper = BooleanArray(numVars)
-        val origin = LongArray(n)
-        val cost = LongArray(numVars)
-        for (j in columns.indices) {
-            val bounds = columns[j].bounds
-            bounds.lower?.let { side ->
-                if (side.strict || side.premises != null) return null
-                lower[j] = side.number.integerModelLong() ?: return null
-                hasLower[j] = true
-            }
-            if (j >= n && (!hasLower[j] || lower[j] != 0L)) return null
-            bounds.upper?.let { side ->
-                if (side.strict || side.premises != null) return null
-                upper[j] = side.number.integerModelLong() ?: return null
-                hasUpper[j] = true
-            }
-            if (j >= n && hasUpper[j] && upper[j] != 0L) return null
-            if (j < n) {
-                origin[j] = columns[j].origin.integerModelLong() ?: return null
-            } else if (columns[j].origin != ExactLpNumber.of(0L) || columns[j].tag != -1) {
-                return null
-            }
-            cost[j] = objective.cost(j).integerModelLong() ?: return null
-        }
-        val constant = objective.constant.integerModelLong() ?: return null
-        val rhs = LongArray(m)
-        val premises = arrayOfNulls<LpRowPremises>(m)
-        for (i in rows.indices) {
-            rhs[i] = rightHandSide[i].integerModelLong() ?: return null
-            premises[i] = rows[i].premises?.let { it.toRowPremises() ?: return null }
-        }
-        val pointers = IntArray(n + 1)
-        for (j in 0 until n) pointers[j + 1] = pointers[j] + matrix[j].size
-        val indices = IntArray(pointers[n])
-        val values = LongArray(pointers[n])
-        for (j in 0 until n) {
-            for ((k, entry) in matrix[j].withIndex()) {
-                indices[pointers[j] + k] = entry.row
-                values[pointers[j] + k] = entry.number.integerModelLong() ?: return null
-            }
-        }
-        val flipped = rhs.copyOf()
-        try {
-            for (j in 0 until n) {
-                for (k in pointers[j] until pointers[j + 1]) {
-                    flipped[indices[k]] = addExact(flipped[indices[k]], mulExact(values[k], origin[j]))
-                }
-            }
-        } catch (_: ArithmeticException) {
-            return null
-        }
-        return LpModel(
-            n, m, Csc(pointers, indices, values), rhs, cost, upper, hasUpper, origin, constant,
-            objective.sense, IntArray(n) { columns[it].tag },
-            lower = lower, hasLower = hasLower,
-            rowGlobal = BooleanArray(m) { rows[it].global }, rowPremises = premises, flippedRhs = flipped,
-        )
-    }
 
     companion object {
         // Import owns every list, including the individual columns.
