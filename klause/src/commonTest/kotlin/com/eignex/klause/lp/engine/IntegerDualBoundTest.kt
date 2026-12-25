@@ -18,7 +18,7 @@ class IntegerDualBoundTest {
 
     @Test
     fun `common dual scale inspection honors the remaining checking allowance`() {
-        val meter = MixedCertificateMeter(ExecutionControl.Never)
+        val meter = MixedCertificateMeter(ExecutionControl.Never, maxWork = 250_000L)
         meter.reserve(8L * 249_998L)
 
         assertFailsWith<LpProjectionStop> {

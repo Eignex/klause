@@ -8,6 +8,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -761,7 +762,8 @@ class LpSolveTest {
 
     @Test
     fun `reconstruction limits sized for a model should admit scalars wider than 4096 bits`() {
-        val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 5000, BIG_ONE))
+        val power = BIG_ONE shl 5000
+        val wide = ExactLpNumber.of(BigFraction.of(power + BIG_ONE, power))
         val source = ExactLpModel(
             listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
             listOf(wide),

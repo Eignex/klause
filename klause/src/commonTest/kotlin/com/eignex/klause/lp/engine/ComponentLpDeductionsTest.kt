@@ -15,7 +15,7 @@ class ComponentLpDeductionsTest {
         separateCovers(2).authorityState().componentOwner().use {
             val result = assertNotNull(it.solve())
             assertNotNull(it.nodeDeductions(result.duals))
-            val meter = MixedCertificateMeter(ExecutionControl.Never)
+            val meter = MixedCertificateMeter(ExecutionControl.Never, maxWork = 250_000L)
             meter.reserve(8L * 249_998L)
 
             assertNull(it.nodeDeductions(result.duals, sharedMeter = meter))

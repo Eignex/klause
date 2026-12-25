@@ -217,6 +217,8 @@ internal class RefinementMeter(
     private var directWork = 0L
     private var directAllocation = 0L
     private val stride = PollStride()
+    var maxBits = 0
+        private set
     var metrics = LpRefinementMetrics()
 
     private val unboundedTime = limits.time.isInfinite() || cancellation.workScheduled()
@@ -276,6 +278,7 @@ internal class RefinementMeter(
 
     fun number(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
+        maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
         return value
@@ -310,7 +313,9 @@ internal class RefinementMeter(
     }
 
     fun pointVisit(value: BigFraction) {
-        if (value.maxBitLength() > limits.maxBits) {
+        val bits = value.maxBitLength()
+        maxBits = maxOf(maxBits, bits)
+        if (bits > limits.maxBits) {
             stop(LpRefinementDecline.BITS)
         }
         charge()

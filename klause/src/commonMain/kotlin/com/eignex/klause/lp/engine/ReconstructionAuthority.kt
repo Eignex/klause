@@ -173,7 +173,8 @@ internal class ReconstructionMeter(
 
     @JvmField var work = 0L
     private var allocation = 0L
-    private var maxBits = 0
+    var maxBits = 0
+        private set
 
     @JvmField val workLimit = limits.maxWork
 
@@ -389,7 +390,7 @@ internal class ReconstructionAuthority private constructor(
     }
 
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
-        ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.limits.maxBits)
+        ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.maxBits)
 
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
         val exact = source
