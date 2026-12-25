@@ -1,10 +1,12 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchCase
@@ -13,9 +15,12 @@ import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -24,10 +29,20 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class LabInputsTest {
+    companion object {
+        @BeforeAll
+        @JvmStatic
+        fun warmUp() {
+            ZstdOutputStreamNoFinalizer(ByteArrayOutputStream(), 1).use { it.write(ByteArray(0)) }
+            Catalog.dynamicSuites
+        }
+    }
+
     @ParameterizedTest
     @CsvSource(
         "argmax,62060d189d8d76561ad44f9ad64e7ab5275ab78b85da1d25e33bb1edc959a573",
@@ -182,5 +197,103 @@ class LabInputsTest {
 
         assertNotEquals(fresh, changed)
         assertEquals(fresh, LabInputs.treeHash(inputs, cache))
+    }
+
+    @Test
+    fun `materialized planning updates corpus cache bytes incrementally without rewalking the collection`(
+        @TempDir root: Path,
+    ) {
+        val workspace = Files.createDirectory(root.resolve("workspace"))
+        val corpus = Files.createDirectory(root.resolve("corpus"))
+        val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
+        val archive = requireNotNull(suite.sourceLayout)
+        val fixtureDir = corpus.resolve("${archive.collection.id}/${archive.layout.subDir}/fixture")
+        Files.createDirectories(fixtureDir)
+        val sources = mapOf(
+            "a.smt2" to "(set-logic QF_LRA) (assert true) (check-sat)\n",
+            "b.smt2" to "(set-logic QF_LRA) (assert false) (check-sat)\n",
+            "c.smt2" to "(set-logic QF_LRA) (assert (= 1 1)) (check-sat)\n",
+        )
+        for ((name, text) in sources) {
+            ZstdOutputStreamNoFinalizer(Files.newOutputStream(fixtureDir.resolve("$name.zst")), 1).use {
+                it.write(text.encodeToByteArray())
+            }
+        }
+        val cache = CorpusCache(corpus.toFile(), capBytes = null)
+        cache.recordSize(archive.collection.id)
+        val baseline = cache.collections().single().bytes
+        Files.write(corpus.resolve("${archive.collection.id}/untracked.bin"), ByteArray(1000))
+        val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/*", "per-family" to "10"))
+
+        withSystemProperties(
+            "klause.workspace.root" to workspace.toString(),
+            "klause.bench.corpusCache" to corpus.toString(),
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to "false",
+        ) {
+            val cases = KlauseLabSuite.plan(request)
+            assertEquals(3, cases.size)
+            val expectedBytes = baseline + sources.values.sumOf { it.encodeToByteArray().size.toLong() }
+            assertEquals(expectedBytes, cache.collections().single().bytes)
+
+            KlauseLabSuite.plan(request)
+            assertEquals(expectedBytes, cache.collections().single().bytes)
+        }
+    }
+
+    @Test
+    fun `materialized planning batches portable staging cache updates and cap enforcement`(@TempDir root: Path) {
+        val workspace = Files.createDirectory(root.resolve("workspace"))
+        val corpus = Files.createDirectory(root.resolve("corpus"))
+        val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
+        val archive = requireNotNull(suite.sourceLayout)
+        val fixtureDir = corpus.resolve("${archive.collection.id}/${archive.layout.subDir}/fixture")
+        Files.createDirectories(fixtureDir)
+        val sources = mapOf(
+            "case:1.smt2" to "(set-logic QF_LRA) (assert true) (check-sat)\n",
+            "case:2.smt2" to "(set-logic QF_LRA) (assert false) (check-sat)\n",
+        )
+        for ((name, text) in sources) {
+            ZstdOutputStreamNoFinalizer(Files.newOutputStream(fixtureDir.resolve("$name.zst")), 1).use {
+                it.write(text.encodeToByteArray())
+            }
+        }
+        val idle = File(corpus.toFile(), "idle/fam/model.cnf").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(500))
+        }
+        val seed = File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/seed.bin").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(10))
+        }
+        CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
+            markUsed("idle")
+            recordSize("idle")
+            recordSize(archive.collection.id)
+            recordSize(LabInputs.PORTABLE_CORPUS_DIR)
+        }
+        File(corpus.toFile(), "${LabInputs.PORTABLE_CORPUS_DIR}/untracked.bin").writeBytes(ByteArray(50))
+        val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/*", "per-family" to "10"))
+
+        withSystemProperties(
+            "klause.workspace.root" to workspace.toString(),
+            "klause.bench.corpusCache" to corpus.toString(),
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.corpus.maxGb" to "0.0000004",
+            "klause.bench.declaredInputs" to "false",
+        ) {
+            val cases = KlauseLabSuite.plan(request)
+
+            assertEquals(2, cases.size)
+            assertFalse(idle.parentFile.parentFile.exists())
+            val stagedBytes = cases.sumOf { case ->
+                val plain = corpus.resolve(case.inputs.single().path)
+                val packed = corpus.resolve("${case.inputs.single().path}.zst")
+                Files.size(plain) + Files.size(packed)
+            }
+            val portableEntry = CorpusCache(corpus.toFile(), capBytes = null).collections()
+                .single { it.id == LabInputs.PORTABLE_CORPUS_DIR }
+            assertEquals(seed.length() + stagedBytes, portableEntry.bytes)
+        }
     }
 }

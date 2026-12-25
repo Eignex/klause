@@ -3,6 +3,7 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusIndex
@@ -24,8 +25,11 @@ internal object LabInputs {
     const val RUNTIME = "klause-bench/build/lab-runtime/minizinc"
     internal const val PORTABLE_CORPUS_DIR = ".portable"
 
-    fun resolve(ref: ProblemRef, inputOnly: Boolean = false): List<BenchInput> =
-        indexed(ref) ?: materialized(ref, inputOnly)
+    fun resolve(
+        ref: ProblemRef,
+        inputOnly: Boolean = false,
+        accounting: CorpusCache.Batch? = null,
+    ): List<BenchInput> = indexed(ref) ?: materialized(ref, inputOnly, accounting)
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
     // MiniZinc models stay materialized: their include directories and dependency scan need real trees and content.
@@ -56,11 +60,15 @@ internal object LabInputs {
         return BenchInput(declaredPath, BenchInputRoot.CORPUS, role, entry.sha256)
     }
 
-    private fun materialized(ref: ProblemRef, inputOnly: Boolean): List<BenchInput> = buildList {
+    private fun materialized(
+        ref: ProblemRef,
+        inputOnly: Boolean,
+        accounting: CorpusCache.Batch?,
+    ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
             val file = CorpusFetcher.resolve(source)
             val expected = if (ref.format == Format.MINIZINC) null else indexedContent(source, file)
-            return file.toPath().also { add(input(it, role, expected)) }
+            return file.toPath().also { add(input(it, role, expected, accounting)) }
         }
         val model = sourceInput(ref.source, "model")
         ref.data?.let { sourceInput(it, "data") }
@@ -68,13 +76,13 @@ internal object LabInputs {
             val collectionIncludes = CorpusFetcher.includeDirs(ref.source).map { it.toPath() }
             val directories = (listOf(model.parent) + collectionIncludes).distinct()
             for (directory in directories) {
-                add(input(directory, "include"))
+                add(input(directory, "include", accounting = accounting))
             }
             val visited = HashSet<Path>()
             fun dependencies(file: Path) {
                 val actual = file.toRealPath()
                 if (!visited.add(actual)) return
-                add(input(actual, "dependency"))
+                add(input(actual, "dependency", accounting = accounting))
                 for (included in includeNames(Files.readString(actual))) {
                     val name = Path.of(included)
                     require(!name.isAbsolute) { "MiniZinc includes must be relative: $name" }
@@ -87,7 +95,7 @@ internal object LabInputs {
             if (!inputOnly) {
                 val runtime = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME)
                 require(Files.isExecutable(runtime.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
-                add(input(runtime, "compiler"))
+                add(input(runtime, "compiler", accounting = accounting))
             }
         }
     }.distinct()
@@ -139,7 +147,12 @@ internal object LabInputs {
 
     private fun portable(path: String): Boolean = path.none { it == ':' || it == '\\' || it.isISOControl() }
 
-    private fun input(path: Path, role: String, expected: CorpusIndex.Entry? = null): BenchInput {
+    private fun input(
+        path: Path,
+        role: String,
+        expected: CorpusIndex.Entry? = null,
+        accounting: CorpusCache.Batch? = null,
+    ): BenchInput {
         val actual = path.toRealPath()
         val source = CorpusFetcher.workspaceRoot().toPath().toRealPath()
         val root = if (actual.startsWith(source)) source else CorpusFetcher.cacheRoot.toPath().toRealPath()
@@ -169,15 +182,7 @@ internal object LabInputs {
                     portableCorpusPath(logical.fileName.toString(), sha256)
                 }
                 val staged = stage(root, stagedRelative, content, sha256, packed)
-                if (root != source) {
-                    val cache = CorpusFetcher.cache()
-                    cache.markUsedUnder(actual.toFile())
-                    cache.markUsedUnder(staged.path.toFile())
-                    if (staged.changed) {
-                        cache.recordSizesUnder(staged.path.toFile())
-                        cache.enforce()
-                    }
-                }
+                if (root != source) recordStaged(actual.toFile(), staged, accounting)
                 return BenchInput(
                     root.relativize(staged.path).invariantPath(),
                     if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
@@ -185,8 +190,9 @@ internal object LabInputs {
                     sha256,
                 )
             }
-            if (packed != null && copyVerified(content, logical, requireNotNull(sha256)) && root != source) {
-                CorpusFetcher.cache().recordSizesUnder(logical.toFile())
+            if (packed != null) {
+                val copied = copyVerified(content, logical, requireNotNull(sha256))
+                if (copied.changed && root != source) recordUnpacked(logical.toFile(), copied.deltaBytes, accounting)
             }
             return BenchInput(
                 relative,
@@ -202,6 +208,30 @@ internal object LabInputs {
         }
     }
 
+    private fun recordStaged(sourceFile: File, staged: Staged, accounting: CorpusCache.Batch?) {
+        if (accounting != null) {
+            accounting.markUsedUnder(sourceFile)
+            accounting.markUsedUnder(staged.path.toFile())
+            if (staged.changed) accounting.addBytesUnder(staged.path.toFile(), staged.deltaBytes, enforceCap = true)
+            return
+        }
+        val cache = CorpusFetcher.cache()
+        cache.markUsedUnder(sourceFile)
+        cache.markUsedUnder(staged.path.toFile())
+        if (staged.changed) {
+            cache.addBytesUnder(staged.path.toFile(), staged.deltaBytes)
+            cache.enforce()
+        }
+    }
+
+    private fun recordUnpacked(logicalFile: File, deltaBytes: Long, accounting: CorpusCache.Batch?) {
+        if (accounting != null) {
+            accounting.addBytesUnder(logicalFile, deltaBytes)
+        } else {
+            CorpusFetcher.cache().addBytesUnder(logicalFile, deltaBytes)
+        }
+    }
+
     internal fun portableCorpusPath(name: String, sha256: String): String =
         "$PORTABLE_CORPUS_DIR/$sha256/input-${portableName(name)}"
 
@@ -212,22 +242,27 @@ internal object LabInputs {
         if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
     }.joinToString("").takeLast(160)
 
-    private data class Staged(val path: Path, val changed: Boolean)
+    private data class CopyOutcome(val changed: Boolean, val deltaBytes: Long)
+
+    private data class Staged(val path: Path, val changed: Boolean, val deltaBytes: Long)
 
     private fun stage(root: Path, stagedRelative: String, content: Path, sha256: String, packed: Path?): Staged {
         val staged = root.resolve(stagedRelative)
         Files.createDirectories(staged.parent)
         require(staged.parent.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        var changed = copyVerified(content, staged, sha256)
+        val plain = copyVerified(content, staged, sha256)
+        var changed = plain.changed
+        var deltaBytes = plain.deltaBytes
         if (packed != null) {
             val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
-            val siblingChanged = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
+            val packedCopy = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
                 CorpusFiles.open(file.toFile()).use { it.sha256Digest().hex }
             }
-            changed = changed || siblingChanged
+            changed = changed || packedCopy.changed
+            deltaBytes += packedCopy.deltaBytes
         }
         require(staged.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        return Staged(staged, changed)
+        return Staged(staged, changed, deltaBytes)
     }
 
     private fun copyVerified(
@@ -236,15 +271,19 @@ internal object LabInputs {
         sha256: String,
         suffix: String = ".tmp",
         checksum: (Path) -> String = ::hash,
-    ): Boolean {
-        if (Files.isRegularFile(target, NOFOLLOW_LINKS) && runCatching { checksum(target) }.getOrNull() == sha256) {
-            return false
+    ): CopyOutcome {
+        val existed = Files.isRegularFile(target, NOFOLLOW_LINKS)
+        if (existed && runCatching { checksum(target) }.getOrNull() == sha256) {
+            return CopyOutcome(changed = false, deltaBytes = 0L)
         }
+        val previousBytes = if (existed) runCatching { Files.size(target) }.getOrDefault(0L) else 0L
+        var newBytes = 0L
         CorpusFiles.replace(target.toFile(), ".input-", suffix) { pending ->
             Files.copy(content, pending, REPLACE_EXISTING)
             require(checksum(pending) == sha256) { "Input changed while staging: $target" }
+            newBytes = Files.size(pending)
         }
-        return true
+        return CopyOutcome(changed = true, deltaBytes = newBytes - previousBytes)
     }
 
     private fun Path.invariantPath(): String = toString().replace(File.separatorChar, '/')

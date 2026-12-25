@@ -259,7 +259,7 @@ internal object CorpusFetcher {
             fetch(directory).also { fetched = true }
         }
         if (fetched) {
-            cache.recordSize(collection.id)
+            cache.addBytes(collection.id, file.length())
             cache.enforce()
         }
         return file

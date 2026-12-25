@@ -18,6 +18,7 @@ import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.source.CommittedCorpusFeatures
+import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
@@ -109,7 +110,9 @@ internal object KlauseLabSuite : BenchSuite {
         "Frozen catalog workloads and installed CLI solve records",
     )
 
-    override fun plan(request: BenchRequest): List<BenchCase> = plan(request, LabInputs::resolve)
+    override fun plan(request: BenchRequest): List<BenchCase> = CorpusCache.Batch(CorpusFetcher::cache).use { batch ->
+        plan(request) { ref, inputOnly -> LabInputs.resolve(ref, inputOnly, batch) }
+    }
 
     private class CaseExpansion(
         val suffix: String,

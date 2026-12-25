@@ -15,11 +15,66 @@ internal class CorpusCache(
     private val inUse: MutableSet<String> = HashSet(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    private val measureSize: (File) -> Long = Companion::sizeOf,
 ) {
 
     data class Entry(val id: String, val bytes: Long, val lastUsedMillis: Long, val inUse: Boolean)
 
     data class Eviction(val evicted: List<Entry>, val totalBytes: Long)
+
+    // Batches per-file cache accounting across a plan so each modified collection writes metadata and enforces once.
+    internal class Batch(private val cacheProvider: () -> CorpusCache) : AutoCloseable {
+        private var resolvedCache: CorpusCache? = null
+        private val marked = HashSet<String>()
+        private val recount = LinkedHashSet<String>()
+        private val deltas = LinkedHashMap<String, Long>()
+        private var enforce = false
+
+        private fun cache(): CorpusCache = resolvedCache ?: cacheProvider().also { resolvedCache = it }
+
+        fun markUsedUnder(file: File) {
+            val id = cache().managedId(file) ?: return
+            if (marked.add(id)) cache().markUsed(id)
+        }
+
+        fun addBytesUnder(file: File, deltaBytes: Long, enforceCap: Boolean = false) {
+            if (enforceCap) enforce = true
+            if (deltaBytes == 0L) return
+            val active = cache()
+            val id = active.managedId(file) ?: return
+            if (id in recount) return
+            val existing = deltas[id]
+            if (existing != null) {
+                deltas[id] = existing + deltaBytes
+            } else if (active.hasRecordedSize(id)) {
+                deltas[id] = deltaBytes
+            } else {
+                recount.add(id)
+            }
+        }
+
+        fun flush() {
+            if (recount.isEmpty() && deltas.isEmpty() && !enforce) return
+            val active = cache()
+            val pendingRecount = recount.toList()
+            val pendingDeltas = deltas.toMap()
+            val shouldEnforce = enforce
+            recount.clear()
+            deltas.clear()
+            enforce = false
+            for (id in pendingRecount) {
+                active.recordSize(id)
+            }
+            for ((id, delta) in pendingDeltas) {
+                active.addBytes(id, delta)
+            }
+            if (shouldEnforce) active.enforce()
+        }
+
+        override fun close() {
+            flush()
+        }
+    }
 
     private val metaDir: File get() = File(root, META_DIR)
 
@@ -38,7 +93,7 @@ internal class CorpusCache(
     }
 
     fun recordSize(id: String) {
-        writeMeta(id, readMeta(id).apply { setProperty(BYTES, sizeOf(File(root, id)).toString()) })
+        writeMeta(id, readMeta(id).apply { setProperty(BYTES, measureSize(File(root, id)).toString()) })
     }
 
     fun recordSizesUnder(dir: File) {
@@ -48,6 +103,28 @@ internal class CorpusCache(
         }
         managedTop(dir)?.let { recordSize(it.name) }
     }
+
+    fun addBytes(id: String, deltaBytes: Long) {
+        if (deltaBytes == 0L) return
+        val meta = readMeta(id)
+        val recorded = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L }
+        val updated = if (recorded != null) {
+            (recorded + deltaBytes).coerceAtLeast(0L)
+        } else {
+            measureSize(File(root, id))
+        }
+        writeMeta(id, meta.apply { setProperty(BYTES, updated.toString()) })
+    }
+
+    fun addBytesUnder(file: File, deltaBytes: Long) {
+        if (deltaBytes == 0L) return
+        managedTop(file)?.let { addBytes(it.name, deltaBytes) }
+    }
+
+    internal fun managedId(file: File): String? = managedTop(file)?.name
+
+    internal fun hasRecordedSize(id: String): Boolean =
+        readMeta(id).getProperty(BYTES)?.toLongOrNull()?.let { it >= 0L } == true
 
     fun collections(): List<Entry> {
         val pinned = synchronized(inUse) { inUse.toSet() }
@@ -90,7 +167,7 @@ internal class CorpusCache(
 
     private fun entry(dir: File, pinned: Set<String>): Entry {
         val meta = readMeta(dir.name)
-        val bytes = meta.getProperty(BYTES)?.toLongOrNull() ?: sizeOf(dir).also {
+        val bytes = meta.getProperty(BYTES)?.toLongOrNull() ?: measureSize(dir).also {
             writeMeta(dir.name, meta.apply { setProperty(BYTES, it.toString()) })
         }
         val lastUsed = meta.getProperty(LAST_USED)?.toLongOrNull() ?: dir.lastModified()
@@ -140,8 +217,6 @@ internal class CorpusCache(
         Files.move(tmp.toPath(), metaFile(id).toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private fun sizeOf(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-
     companion object {
         // Leaves a small disk room for one large collection fetched on top.
         const val DEFAULT_MAX_GB = 60.0
@@ -159,6 +234,8 @@ internal class CorpusCache(
         private const val BYTES = "bytes"
 
         private const val LAST_USED = "lastUsed"
+
+        internal fun sizeOf(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
         fun configuredCapBytes(): Long? {
             val raw = System.getProperty("klause.bench.corpus.maxGb")
