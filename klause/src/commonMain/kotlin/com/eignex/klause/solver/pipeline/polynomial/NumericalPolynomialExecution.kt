@@ -27,13 +27,10 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-<<<<<<< HEAD
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
-=======
-import com.eignex.klause.lp.engine.LpEngineTuning
->>>>>>> 89edc1b538 (refactor: carry lp.engine tuning constants in LpEngineTuning on LpSolveContext)
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
