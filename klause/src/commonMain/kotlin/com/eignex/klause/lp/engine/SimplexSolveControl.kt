@@ -17,7 +17,6 @@ internal class SimplexSolveControl(
     val work = LpWork()
     var floatAllowance: LpFloatAllowance? = null
     var retainFundingStop = false
-    var strictProbeWorkLimit = 0L
     var stopToken = token
         set(value) {
             field = value
@@ -42,15 +41,7 @@ internal class SimplexSolveControl(
             return if (configured > 0) configured else defaultIterations
         }
 
-    val effectiveWorkLimit: Long
-        get() {
-            val configured = floatAllowance?.work ?: workLimit
-            return when {
-                strictProbeWorkLimit == 0L -> configured
-                configured <= 0L -> strictProbeWorkLimit
-                else -> minOf(configured, strictProbeWorkLimit)
-            }
-        }
+    val effectiveWorkLimit: Long get() = floatAllowance?.work ?: workLimit
 
     fun chargeWork() {
         val ops = work.ops
@@ -60,7 +51,7 @@ internal class SimplexSolveControl(
 
     fun resetWork() {
         chargeWork()
-        work.reset(if (strictProbeWorkLimit > 0L) effectiveWorkLimit else 0L)
+        work.reset()
         chargedOps = 0L
         pricingPollOps = 0L
     }

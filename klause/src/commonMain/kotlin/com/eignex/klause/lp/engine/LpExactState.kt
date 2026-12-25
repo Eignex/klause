@@ -7,8 +7,6 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.minus
 
 private val EMPTY_INT_ARRAY = intArrayOf()
 
@@ -208,50 +206,6 @@ internal class LpExactState private constructor(
         validateScopeMarks = false,
         validateChangedColumns = false,
     ).also { if (matrixRevision == this.matrixRevision) it.inheritProjection(this) }
-
-    internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
-        if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
-        meter.reserve(activeAssertions.size.toLong() + 4L, 0L, matrix = false)
-        val origin = model.column(column).origin.value
-        var bits = Long.SIZE_BITS
-        fun include(number: ExactLpNumber?) {
-            if (number != null) {
-                bits = maxOf(bits, number.value.maxBitLength())
-            }
-        }
-        include(model.column(column).origin)
-        include(model.column(column).bounds.lower?.number)
-        include(model.column(column).bounds.upper?.number)
-        include(baseModel.column(column).bounds.lower?.number)
-        include(baseModel.column(column).bounds.upper?.number)
-        val words = (bits.toLong() + Long.SIZE_BITS - 1L) / Long.SIZE_BITS
-        val entries = model.numVars.toLong() + activeAssertions.size + scopeMarks.size
-        val comparisons = 8L * (activeAssertions.size.toLong() + 4L)
-        val square = words * words
-        val construction = 8L * entries - 2L * model.numVars + 64L
-        if (square > (Long.MAX_VALUE - construction) / comparisons) throw LpProjectionStop()
-        meter.reserve(construction + comparisons * square,
-            128L * entries + 1024L + 64L * words, matrix = false)
-        val witness = if (assertionWitnessCeiling < Long.MAX_VALUE) {
-            maxOf(0L, assertionWitnessCeiling + 1L)
-        } else {
-            var next = 0L
-            for (assertion in activeAssertions) {
-                if (assertion.witness >= next) {
-                    if (assertion.witness == Long.MAX_VALUE) return null
-                    next = assertion.witness + 1L
-                }
-            }
-            next
-        }
-        val side = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
-        return derive(
-            assertions = activeAssertions.append(LpBoundAssertion(column, upper, side, witness, depth)),
-            boundRevision = boundRevision + 1L,
-            changedColumns = intArrayOf(column),
-            sharedPrefixHint = activeAssertions.size,
-        ).takeIf { it.conflict == null }
-    }
 
     init {
         require(

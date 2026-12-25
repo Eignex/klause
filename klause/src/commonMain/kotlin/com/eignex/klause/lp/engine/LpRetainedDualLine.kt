@@ -141,7 +141,7 @@ internal fun checkNumericalDualPair(
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
-            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+            observe(LpProbeMetrics(0L, decline = LpProbeDecline.CANCELLED))
             return null
         }
         val workBefore = meter.work
@@ -156,8 +156,7 @@ internal fun checkNumericalDualPair(
             bound == null -> LpProbeDecline.CERTIFICATE
             else -> null
         }
-        observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore))
+        observe(LpProbeMetrics(meter.work - workBefore, if (decline == null) 1 else 0, decline))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }

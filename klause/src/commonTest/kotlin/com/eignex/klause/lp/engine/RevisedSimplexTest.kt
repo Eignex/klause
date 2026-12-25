@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -531,34 +530,6 @@ class RevisedSimplexTest {
         assertNull(simplex.infeasibleRay)
         assertNull(simplex.infeasibleBasis)
         assertEquals(-1, simplex.infeasibleRow)
-    }
-
-    @Test
-    fun `complete child values remain available after a bound only parent iterate`() {
-        val model = assertNotNull(coverModel().authorityState().ownerWorkingModel())
-        RevisedSimplex(model).use { owner ->
-            val point = owner.openSolve(LpFloatAllowance(1_000_000L, 1)).use { cursor ->
-                assertNotNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value)
-            }
-            assertFalse(point.optimal)
-            val metrics = owner.lastMetrics
-            var completed = 0
-            var work = 0L
-
-            val values = owner.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) {
-                completed += it.completed
-                work += it.work
-            }
-
-            assertNotNull(values)
-            assertEquals(listOf(LpDirectionalValues(8.0, 8.0), LpDirectionalValues(8.0, 8.0)), values)
-            assertEquals(4, completed)
-            assertTrue(work in 1L..1_000_000L)
-            assertEquals(metrics, owner.lastMetrics)
-            assertNull(owner.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) {})
-        }
     }
 
     @Test
