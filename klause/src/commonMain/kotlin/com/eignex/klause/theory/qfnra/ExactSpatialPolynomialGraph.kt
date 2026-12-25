@@ -643,9 +643,9 @@ internal class ExactPolynomialTighteningCursor(
         val graph = when (val built = buildExactPolynomialGraph(
             atoms, variables, arithmetic, integerColumns = integerColumns, requireProducts = requireProducts,
         )) {
-            ExactPolynomialGraphBuild.Infeasible -> {
+            is ExactPolynomialGraphBuild.Infeasible -> {
                 work.envelopeRefutations++
-                yield(PolynomialLpBounds(infeasible = true))
+                yield(PolynomialLpBounds(infeasible = true, coreAtomIndices = built.coreAtoms))
                 return@sequence
             }
             ExactPolynomialGraphBuild.Unsupported -> {

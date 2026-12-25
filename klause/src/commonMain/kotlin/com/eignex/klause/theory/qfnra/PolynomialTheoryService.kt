@@ -21,7 +21,6 @@ internal class PolynomialCondition(
     val bools = bools.toMap()
     val lower = lower.toMap()
     val upper = upper.toMap()
-    val isEmpty: Boolean get() = bools.isEmpty() && lower.isEmpty() && upper.isEmpty()
 
     val isEmpty: Boolean get() = bools.isEmpty() && lower.isEmpty() && upper.isEmpty()
 
