@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -57,7 +58,8 @@ internal class LeafRealCompletion(
     private val objective: LinearObjective?,
     private val toleranceCheck: ((Sample) -> Boolean)?,
     numericalLp: Boolean = problem.semantics.relaxesFeasibility,
-    private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp)
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
     // Whether the exact search also completes candidates whose LP can leave a choice of the source undecided, for a

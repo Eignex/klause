@@ -10,7 +10,11 @@ import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchTuning
+<<<<<<< HEAD
 import com.eignex.klause.presolve.PreparedSource
+=======
+import com.eignex.klause.lp.engine.LpEngineTuning
+>>>>>>> 89edc1b538 (refactor: carry lp.engine tuning constants in LpEngineTuning on LpSolveContext)
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
@@ -70,6 +74,7 @@ internal fun executePolynomialRoute(
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -98,7 +103,7 @@ internal fun executePolynomialRoute(
         if (prepared.infeasible) return PolynomialRouteExecution.Refuted(prepared.stats)
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
         val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning,
+            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning, lpEngineTuning,
         )
         val stats = prepared.stats
         return when (numerical) {

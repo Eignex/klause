@@ -119,10 +119,11 @@ internal fun LpEngine.dualSimplex(
 ): TableauCutSolver {
     requireOpen()
     if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
-        model, cancellation, iterationLimit, workLimit, trackDegeneracy = true, solveContext.engineFactory,
+        model, cancellation, iterationLimit, workLimit, trackDegeneracy = true, solveContext.tunedEngineFactory,
         pricingOptions,
         numericalDeductions = numericalDeductions,
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        tuning = solveContext.tuning,
     )
     return newTableauCutSolver(
         model,
@@ -131,7 +132,7 @@ internal fun LpEngine.dualSimplex(
         workLimit = workLimit,
         trackDegeneracy = true,
         pricing = pricingOptions,
-        factory = solveContext.engineFactory,
+        factory = solveContext.tunedEngineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,
     )
 }
@@ -175,11 +176,12 @@ internal fun LpEngine.solveNode(
     val fresh = newPersistentLpSolver(
         model,
         cancellation,
+        refactorUpdateLimit = solveContext.tuning.defaultRefactorUpdateLimit,
         iterationLimit = 0,
         workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
         trackDegeneracy = true,
         pricing = pricingOptions,
-        factory = solveContext.engineFactory,
+        factory = solveContext.tunedEngineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     val displaced = nodeSimplex
@@ -630,7 +632,9 @@ internal fun LpEngine.sparseSafePrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     activateCutAttribution(boundRel)
     val additionalCertificates = ArrayList<LpDeductionCertificate>(2)
-    val nodeView = if (numericalDeductions) FloatNodeView(boundRel.model) else null
+    val nodeView = if (numericalDeductions) {
+        FloatNodeView(boundRel.model, solveContext.tuning.maxIntegralObjectiveRows)
+    } else null
     val numerical = nodeView?.let {
         FloatDeductionCertificate.of(
             boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
@@ -668,6 +672,7 @@ internal fun LpEngine.sparseSafePrune(
                 preferredColumns = if (rowMeter != null && canFix && session.decisionLevel > 0) {
                     narrowedRowColumns(boundRel, session, cancellation)
                 } else null,
+                tuning = solveContext.tuning,
             ),
         ).also {
             sink.lp.observeCertification(
@@ -1057,7 +1062,7 @@ private fun LpEngine.boundPrune(
 // An empty numerical ray refutes the node without a combination a learned clause can cite.
 internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): LongArray? {
     if (numericalDeductions) return numericalRefutationRay(
-        model, floatRay, feasibilityTolerance = solveContext.feasibilityTolerance,
+        model, floatRay, feasibilityTolerance = solveContext.feasibilityTolerance, tuning = solveContext.tuning,
     )
     return solveContext.certificationPolicy.acceptNullable(
         LpCertifier.EXACT_FARKAS,
@@ -1068,7 +1073,7 @@ internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, si
                 it == FarkasRoute.ROUNDED,
                 it == FarkasRoute.NONE,
             )
-        }, observer = sink.lp.certificationObserver(LpRoute.NODE)),
+        }, observer = sink.lp.certificationObserver(LpRoute.NODE), tuning = solveContext.tuning),
     )
 }
 

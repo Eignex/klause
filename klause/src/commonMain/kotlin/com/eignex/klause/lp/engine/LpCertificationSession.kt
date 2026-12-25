@@ -28,8 +28,9 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         workLimit: Long = 0L,
     ): CertifiedLpResult = observedClaim(claim, observer) { observation ->
         if (context.numericalDeductions && acceptFloatInfeasibility) {
-            numericalLpRefutation(model, solver, result, cancellation, observation, context.feasibilityTolerance)
-                ?.let { return@observedClaim it }
+            numericalLpRefutation(
+                model, solver, result, cancellation, observation, context.feasibilityTolerance, context.tuning,
+            )?.let { return@observedClaim it }
         }
         // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions one that is not
         // accepted leaves the solve undecided; otherwise it falls through to the exact ladder.
@@ -79,6 +80,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             sparsePointRecovery = context.sparsePointRecovery, claim = claim,
             reconstructionLimits = context.reconstructionLimits(model, certWork),
             basisLimits = context.basisLimits,
+            tuning = context.tuning,
         )
         ladderTimer.finish(certified.verdict.name)
         certified
@@ -98,7 +100,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         if (result == null || !result.optimal || cancellation()) return null
         val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_ACCEPTANCE)
         val float = if (context.numericalDeductions) result.takeIf(floatAccept)
-        else floatOptimum(model, result, floatAccept, floatOffset, cancellation, observer)
+        else floatOptimum(model, result, floatAccept, floatOffset, cancellation, observer, context.tuning)
         timer.finish(if (float != null) "ACCEPTED" else "REFUSED")
         return float
     }
@@ -130,8 +132,9 @@ internal fun numericalRefutationRay(
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LongArray? {
-    val cited = floatFarkasRay(model, ray, cancellation, feasibilityTolerance)
+    val cited = floatFarkasRay(model, ray, cancellation, feasibilityTolerance, tuning)
     return if (cancellation()) null else cited ?: LongArray(0)
 }
 
@@ -142,12 +145,13 @@ internal fun numericalLpRefutation(
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpResult? {
     if (cancellation()) return CertifiedLpResult(null, null, null, null, null, false, { null })
     if (result != null || (model.exactState != null && solver.solvedExactState !== model.exactState)) return null
     val ray = solver.infeasibleRay ?: return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_REFUTATION)
-    val refutation = numericalRefutationRay(model, ray, cancellation, feasibilityTolerance)
+    val refutation = numericalRefutationRay(model, ray, cancellation, feasibilityTolerance, tuning)
     timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
     return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
 }
@@ -191,16 +195,19 @@ private fun floatOptimum(
     offset: Double,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): FloatLpResult? {
-    val verdict = provenFloatOptimum(model, result, offset, cancellation, observer)
+    val verdict = provenFloatOptimum(model, result, offset, cancellation, observer, tuning)
     if (verdict == FloatDualVerdict.ACCEPTED) return result.takeIf(floatAccept)
     if (verdict == FloatDualVerdict.REFUSED || cancellation()) return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.CLEANUP)
     val cleanup = RevisedSimplex(
         model,
         cancellation,
-        iterationLimit = CLEANUP_PIVOTS,
+        refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
+        iterationLimit = tuning.cleanupPivots,
         primalPricingTolerance = CLEANUP_PRICING_TOLERANCE,
+        tuning = tuning,
     ).use {
         val cleaned = it.solvePrimal(result.basis)
         timer.finish(it.lastTermination?.name ?: "OTHER", it.lastWorkOps, it.lastPivots)
@@ -209,7 +216,8 @@ private fun floatOptimum(
         ?.takeIf { it.optimal && !cancellation() }
         ?: return null
     return cleanup.takeIf {
-        provenFloatOptimum(model, it, offset, cancellation, observer) == FloatDualVerdict.ACCEPTED && floatAccept(it)
+        provenFloatOptimum(model, it, offset, cancellation, observer, tuning) == FloatDualVerdict.ACCEPTED &&
+            floatAccept(it)
     }
 }
 
@@ -221,6 +229,7 @@ private fun provenFloatOptimum(
     offset: Double,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): FloatDualVerdict {
     if (floatDualFeasible(model, result, offset)) return FloatDualVerdict.ACCEPTED
     val timer = LpPhaseTimer(observer, LpSolvePhase.EXACT_DUALS)
@@ -228,7 +237,8 @@ private fun provenFloatOptimum(
         model,
         result.basis,
         result.duals,
-        cancellation.shorten(EXACT_DUAL_BUDGET_FRACTION),
+        cancellation.shorten(tuning.exactDualBudgetFraction),
+        tuning = tuning,
     )
     val verdict = exact.duals?.let { floatDualVerdict(model, result, offset, exactDuals = it) }
         ?: FloatDualVerdict.WRONG_SIGNED

@@ -431,7 +431,7 @@ class LpReplayTest {
             0L,
             LpReplaySolverKind.TABLEAU,
             componentSplit = false,
-            refactorUpdateLimit = DEFAULT_REFACTOR_UPDATE_LIMIT + 1,
+            refactorUpdateLimit = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit + 1,
         )
 
         assertFails { LpReplay.replay(LpCapture.capture(LpBuilder().build(Sense.MINIMIZE), settings, emptyList())) }

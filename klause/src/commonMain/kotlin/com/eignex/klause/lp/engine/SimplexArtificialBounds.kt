@@ -6,6 +6,7 @@ import kotlin.math.abs
 internal class SimplexArtificialBounds(
     private val status: Array<VarStatus>,
     private val observations: SimplexObservations,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private var artificialLower: DoubleArray? = null
     private var artificialUpper: DoubleArray? = null
@@ -103,7 +104,9 @@ internal class SimplexArtificialBounds(
             if (lower.isFinite()) magnitude = maxOf(magnitude, lower)
             if (upper.isFinite()) magnitude = maxOf(magnitude, upper)
         }
-        return (ARTIFICIAL_BOUND_FACTOR * magnitude).coerceIn(ARTIFICIAL_BOUND_FLOOR, ARTIFICIAL_BOUND_CEILING)
+        val floor = tuning.artificialBoundFloor
+        val ceiling = maxOf(floor, tuning.artificialBoundCeiling)
+        return (tuning.artificialBoundFactor * magnitude).coerceIn(floor, ceiling)
     }
 
     fun seats(): Int {
@@ -125,10 +128,11 @@ internal class SimplexArtificialBounds(
         val numVars = status.size
         val lower = artificialLower ?: return
         val upper = artificialUpper ?: return
+        val widening = tuning.artificialBoundWidening
         for (j in 0 until numVars) {
             when (status[j]) {
-                VarStatus.AT_LOWER -> if (!lower[j].isNaN()) lower[j] *= ARTIFICIAL_BOUND_WIDENING
-                VarStatus.AT_UPPER -> if (!upper[j].isNaN()) upper[j] *= ARTIFICIAL_BOUND_WIDENING
+                VarStatus.AT_LOWER -> if (!lower[j].isNaN()) lower[j] *= widening
+                VarStatus.AT_UPPER -> if (!upper[j].isNaN()) upper[j] *= widening
                 else -> Unit
             }
         }

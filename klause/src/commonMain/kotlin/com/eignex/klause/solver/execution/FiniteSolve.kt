@@ -116,11 +116,16 @@ internal class FiniteSolveRequest(
     // model handed over without one, the one its own tolerance selects. Under a positive feasibility tolerance LP
     // deductions hold within tolerances; every other source, and `--exact`, which zeroes it, certifies them exactly.
     val lpSolveContext: LpSolveContext get() {
-        val invocation = shape.sourceInvocation ?: return LpSolveContext.forProblem(shape.problem)
+        val lpEngineTuning = executionOptions.tuning.lpEngine
+        val invocation = shape.sourceInvocation ?: return LpSolveContext.forProblem(
+            shape.problem,
+            tuning = lpEngineTuning,
+        )
         return LpSolveContext.finite(
             numerical = invocation.arithmetic == SourceArithmetic.NUMERICAL,
             feasibilityTolerance = invocation.source.semantics.effective.feasibilityTolerance
                 .simplexFeasibilityTolerance(),
+            tuning = lpEngineTuning,
         )
     }
 }

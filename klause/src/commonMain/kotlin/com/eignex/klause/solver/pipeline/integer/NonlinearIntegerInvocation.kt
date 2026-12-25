@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -127,11 +128,14 @@ internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     factorQuadratic: PreparedFactorQuadratic? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): OpenTheoryExecution = if (engine.pureLocalSearch) {
     incompleteOpenExecution(objective, TerminationReason.Unsupported)
         .withSourceSemantics(preparedPlan.sourceSemantics)
 } else {
-    optimizeNumericalNonlinearInteger(projection, params, objective, maximize, onAccepted, factorQuadratic, bnbTuning)
+    optimizeNumericalNonlinearInteger(
+        projection, params, objective, maximize, onAccepted, factorQuadratic, bnbTuning, lpEngineTuning,
+    )
 }
 
 internal class NonlinearIntegerInvocation(

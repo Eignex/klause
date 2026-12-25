@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
@@ -24,6 +25,7 @@ internal data class CoreGuidedWorkerConfig(
     private val continueProductive: Boolean = false,
     private val numericalLp: Boolean = false,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
@@ -34,6 +36,8 @@ internal data class CoreGuidedWorkerConfig(
     override fun withNumericalLp(): CoreGuidedWorkerConfig = copy(numericalLp = true)
 
     fun withBacktrackTuning(tuning: BacktrackTuning): CoreGuidedWorkerConfig = copy(backtrackTuning = tuning)
+
+    fun withLpEngineTuning(tuning: LpEngineTuning): CoreGuidedWorkerConfig = copy(lpEngineTuning = tuning)
 
     internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig = copy(maximumMillis = 2_000L, continueProductive = true)
 
@@ -72,8 +76,8 @@ internal data class CoreGuidedWorkerConfig(
             workerLabel,
             site.armId,
             CoreGuidedSolver(
-                problem, LpSolveContext.forProblem(problem, numericalLp), maximumWork, maximumMillis, coreRefinement,
-                continueProductive, nativeWatchProjection = matched?.nativeProjection,
+                problem, LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning), maximumWork,
+                maximumMillis, coreRefinement, continueProductive, nativeWatchProjection = matched?.nativeProjection,
                 backtrackTuning = backtrackTuning,
             ).session(),
             params,

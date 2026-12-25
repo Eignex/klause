@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -53,6 +54,7 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
             run.callbacks,
             request.tuning.localSearch,
             request.tuning.backtrack,
+            request.tuning.lpEngine,
         )
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
     }
@@ -66,6 +68,7 @@ internal fun executeSourceHeuristic(
     callbacks: SourceExecutionCallbacks,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): OpenTheoryExecution = OpenTheoryPipeline.searchWithoutTheory(
     plan,
     params,
@@ -76,4 +79,5 @@ internal fun executeSourceHeuristic(
     callbacks.onLinearIncumbent,
     localSearchTuning,
     backtrackTuning,
+    lpEngineTuning,
 )

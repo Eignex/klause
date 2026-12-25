@@ -47,7 +47,7 @@ internal fun runNumericalSpatialBnb(
         graph = build.graph,
         config = config,
         witnessChecker = witnessChecker,
-        solveContext = LpSolveContext.finite(true, simplexTolerance),
+        solveContext = LpSolveContext.finite(true, simplexTolerance, tuning = config.lpEngineTuning),
         sink = sink,
         session = session,
         rootCpLevel = rootCpLevel,

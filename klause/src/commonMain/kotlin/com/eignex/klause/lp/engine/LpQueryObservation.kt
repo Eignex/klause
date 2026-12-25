@@ -23,7 +23,7 @@ internal class LpQueryObservation(
     val iterationLimit: Int = 0,
     val initialQuantum: Long? = null,
     val retainFundingStop: Boolean = false,
-    val refactorUpdateLimit: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
     val trackDegeneracy: Boolean = false,
     readBasis: () -> Basis?,
 ) {

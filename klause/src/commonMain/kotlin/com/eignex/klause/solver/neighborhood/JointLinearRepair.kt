@@ -17,6 +17,8 @@ import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.checkWitness
@@ -68,6 +70,7 @@ internal class JointLinearRepair(
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
@@ -406,6 +409,7 @@ internal class JointLinearRepair(
                 boundOrdered = boundOrdered, guidance = true, funding = funding,
                 useSourceGap = false,
                 observeExternalIncumbents = observeExternalIncumbents,
+                solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
                 bnbTuning = bnbTuning)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed

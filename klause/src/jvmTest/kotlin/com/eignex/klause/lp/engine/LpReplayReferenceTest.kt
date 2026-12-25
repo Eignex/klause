@@ -25,7 +25,7 @@ private object LpWave0ReplaySlice {
             seed = SEED,
             solverKind = LpReplaySolverKind.PERSISTENT,
             componentSplit = false,
-            refactorUpdateLimit = DEFAULT_REFACTOR_UPDATE_LIMIT,
+            refactorUpdateLimit = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
             pivotLimit = 0,
             workLimit = 0L,
             trackDegeneracy = false,
@@ -44,7 +44,7 @@ private object LpWave0ReplaySlice {
             solverKind = LpReplaySolverKind.PERSISTENT,
             componentSplit = false,
             pivotLimit = 1,
-            refactorUpdateLimit = DEFAULT_REFACTOR_UPDATE_LIMIT,
+            refactorUpdateLimit = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
         )
         val cancelSettings = LpReplaySettings(
             label = LABEL,
@@ -52,7 +52,7 @@ private object LpWave0ReplaySlice {
             solverKind = LpReplaySolverKind.PERSISTENT,
             componentSplit = false,
             cancellationPollLimit = 1,
-            refactorUpdateLimit = DEFAULT_REFACTOR_UPDATE_LIMIT,
+            refactorUpdateLimit = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
         )
         return listOf(
             LpWave0Workload("empty", empty, settings, listOf(LpReplayEvent.Solve())),

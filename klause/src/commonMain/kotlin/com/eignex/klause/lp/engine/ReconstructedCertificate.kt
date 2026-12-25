@@ -199,6 +199,7 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
 private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactPoint: Boolean = false,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -309,7 +310,7 @@ private class ReconstructionRun(
                 meter.basisRepair = ReconstructionBasisMetrics(decline = stop.reason.name)
                 return null
             }
-            return reconstructBasisDual(a, basis, layout, candidate, meter)
+            return reconstructBasisDual(a, basis, layout, candidate, meter, tuning.openPivotMaxCells)
         } finally {
             meter.basisWork += meter.spentWork - before
         }
@@ -349,6 +350,7 @@ internal fun reconstructCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
@@ -361,6 +363,7 @@ internal fun reconstructCertificate(
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
+    tuning = tuning,
     validate = { meter ->
         for (vector in listOfNotNull(primal, duals, ray)) {
             meter.step(vector.size.toLong())
@@ -377,6 +380,7 @@ internal fun reconstructRationalCertificate(
     ray: List<BigFraction>? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> values.map(meter::fraction) } },
@@ -384,6 +388,7 @@ internal fun reconstructRationalCertificate(
     ray?.let { values -> { meter -> values.map(meter::fraction) } },
     basis, cancellation, limits,
     capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
+    tuning = tuning,
 )
 
 private fun reconstructIeee(values: DoubleArray, meter: ReconstructionMeter): List<BigFraction> = values.map {
@@ -430,6 +435,7 @@ private fun reconstructCandidates(
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -450,8 +456,11 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter,
-            compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null)
+        val current = ReconstructionRun(
+            authority, meter,
+            compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null,
+            tuning = tuning,
+        )
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -499,12 +508,13 @@ private fun reconstructCandidates(
                     ray = y == null && rho != null, meter).also { violation = it }
                 meter.phase = ReconstructionPhase.SCHEDULE
                 val denominator = if (defect.isZero) {
-                    RECONSTRUCTION_FLOOR
+                    tuning.reconstructionFloor
                 } else {
                     reconstructionDenominator(
                         defect,
                         correction,
                         meter,
+                        tuning.reconstructionFloor,
                     )
                 }
                 if (denominator == previous) break
@@ -520,7 +530,7 @@ private fun reconstructCandidates(
                     if (goal != ReconstructionGoal.BOUND || current.bound == null) {
                         val vector = reconstructExactVector(y, denominator, meter)
                             ?: if (goal == ReconstructionGoal.BOUND) {
-                                reconstructRationalEntries(y, denominator, meter)
+                                reconstructRationalEntries(y, denominator, meter, tuning.reconstructionMaxTerms)
                             } else null
                         vector?.let {
                             val candidate = if (goal == ReconstructionGoal.BOUND) {
@@ -532,7 +542,7 @@ private fun reconstructCandidates(
                 }
                 if (rho != null && current.point == null) {
                     val vector = reconstructExactVector(rho, denominator, meter)
-                        ?: reconstructRationalEntries(rho, denominator, meter)
+                        ?: reconstructRationalEntries(rho, denominator, meter, tuning.reconstructionMaxTerms)
                     vector?.let {
                         current.dual(it, ray = true)
                         if (current.conflict == null) {
@@ -592,6 +602,7 @@ private fun reconstructRationalEntries(
     values: List<BigFraction>,
     denominator: BigInt,
     meter: ReconstructionMeter,
+    maxTerms: Int = LpEngineTuning.DEFAULT.reconstructionMaxTerms,
 ): List<BigFraction>? {
     meter.phase = ReconstructionPhase.VECTOR
     meter.storage(values.size.toLong() * 32L)
@@ -599,8 +610,13 @@ private fun reconstructRationalEntries(
     return values.mapIndexed { row, value ->
         meter.step()
         val floating = value.toDouble()
-        val part = reconstructRational(floating, maxDenominator = limit,
-            tolerance = RECONSTRUCTION_TOLERANCE * maxOf(1.0, kotlin.math.abs(floating)), onStep = { meter.step() })
+        val part = reconstructRational(
+            floating,
+            maxDenominator = limit,
+            tolerance = RECONSTRUCTION_TOLERANCE * maxOf(1.0, kotlin.math.abs(floating)),
+            maxTerms = maxTerms,
+            onStep = { meter.step() },
+        )
         if (part == null) {
             meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null
@@ -750,9 +766,12 @@ internal fun certifyLpConflictOnly(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = observedCertificate(LpClaim.CONTRADICTION, observer) { observation ->
     val timer = LpPhaseTimer(observation, LpSolvePhase.CONFLICT_CERTIFICATE)
-    val checked = reconstructCertificate(model, ray = ray, cancellation = cancellation, limits = limits)
+    val checked = reconstructCertificate(
+        model, ray = ray, cancellation = cancellation, limits = limits, tuning = tuning,
+    )
     val metrics = checked.metrics
     val conflict = checked.conflict
     val accepted = policy.acceptNullable(LpCertifier.RATIONAL, conflict)
@@ -792,6 +811,7 @@ internal fun certifyLpIntegerBoundOnly(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = observedCertificate(LpClaim.BOUND, observer) { observation ->
     val timer = LpPhaseTimer(observation, LpSolvePhase.BOUND_CERTIFICATE)
     val meter = ReconstructionMeter(limits, cancellation)
@@ -801,7 +821,9 @@ internal fun certifyLpIntegerBoundOnly(
         admitIntegerBoundInput(model, duals, meter)
         meter.phase = ReconstructionPhase.DUAL
         meter.dualChecks++
-        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_DUAL_SCALE_BITS, scan = { meter.step(4L) })
+        val certificate = integerCertifyUnchecked(
+            model, duals, tuning.defaultDualScaleBits, scan = { meter.step(4L) },
+        )
         if (certificate == null) {
             decline = ReconstructionDecline.CANDIDATE
         } else {
@@ -836,6 +858,7 @@ internal fun certifyLpBoundOnly(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = observedCertificate(LpClaim.BOUND, observer) { observation ->
     val timer = LpPhaseTimer(observation, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
@@ -844,6 +867,7 @@ internal fun certifyLpBoundOnly(
         { ReconstructionAuthority(model, it) },
         goal = ReconstructionGoal.BOUND,
         inputObserver = observation,
+        tuning = tuning,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())

@@ -32,6 +32,7 @@ internal fun triangularCrashBasis(
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
     violatedRows: BooleanArray? = null,
+    minCrashPivotRatio: Double = LpEngineTuning.DEFAULT.minCrashPivotRatio,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
     require(violatedRows == null || violatedRows.size == model.m)
@@ -103,7 +104,7 @@ internal fun triangularCrashBasis(
                 }
             }
             if (pivotRow < 0 || !largestMagnitude.isFinite() ||
-                pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
+                pivotMagnitude / largestMagnitude < minCrashPivotRatio
             ) continue
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
@@ -138,7 +139,7 @@ internal fun triangularCrashBasis(
             }
             if (remaining != 1 || largestMagnitude == 0.0 || !largestMagnitude.isFinite()) continue
             val ratio = pivotMagnitude / largestMagnitude
-            if (!ratio.isFinite() || ratio < MIN_CRASH_PIVOT_RATIO) continue
+            if (!ratio.isFinite() || ratio < minCrashPivotRatio) continue
             val required = !model.exactCost(model.slackCol(pivotRow)).isZero
             val bestRequired = bestRow >= 0 && !model.exactCost(model.slackCol(bestRow)).isZero
             val better = when {
@@ -198,6 +199,7 @@ internal fun forwardFeasibilityCrashBasis(
     tolerance: Double,
     cancellation: ExecutionControl,
     workLimit: Long,
+    minCrashPivotRatio: Double = LpEngineTuning.DEFAULT.minCrashPivotRatio,
     addColumn: (DoubleArray, Double, Int) -> Unit,
 ): CrashBasisAttempt {
     require(workLimit > 0L && tolerance >= 0.0)
@@ -301,7 +303,7 @@ internal fun forwardFeasibilityCrashBasis(
             if (!violated(row, current)) continue
             val value = values[entry]
             val magnitude = abs(value)
-            if (magnitude / largest < MIN_CRASH_PIVOT_RATIO) continue
+            if (magnitude / largest < minCrashPivotRatio) continue
             val upperSide = current > upper[row] + tolerance
             val endpoint = if (upperSide) upper[row] else lower[row]
             val delta = (current - endpoint) / value

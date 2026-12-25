@@ -45,8 +45,12 @@ internal class LpProbeSolver(
             owner = null
             retained?.close()
             if (cancellation()) return null
-            newRetainedLpSolver(model, cancellation, factory = context.engineFactory,
-                numericalDeductions = context.numericalDeductions).also { owner = it }
+            newRetainedLpSolver(
+                model, cancellation, factory = context.tunedEngineFactory,
+                numericalDeductions = context.numericalDeductions,
+                feasibilityTolerance = context.feasibilityTolerance,
+                tuning = context.tuning,
+            ).also { owner = it }
         }
         val result = try {
             if (reused) solver.resolveBounds() else solver.solvePrimal()

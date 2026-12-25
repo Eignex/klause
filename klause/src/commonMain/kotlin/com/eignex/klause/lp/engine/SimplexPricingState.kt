@@ -5,7 +5,12 @@ import com.eignex.klause.simplex.basis.IndexedVector
 // Dual edge weights γ_i for leaving selection: exact dual steepest edge (Forrest & Goldfarb 1992)
 // when sparse and initialized from an all-logical basis or carried weights, switching to verified
 // Devex when weight FTRANs become dense or carried weights are unavailable.
-internal class SimplexPricingState(m: Int, numVars: Int) {
+internal class SimplexPricingState(
+    m: Int,
+    numVars: Int,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+) {
+    private val dseMinWeight = tuning.dseMinWeight
     val gamma = DoubleArray(m) { 1.0 }
     val order = IntArray(numVars)
     val scratch = IntArray(numVars)
@@ -42,7 +47,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
     }
 
     fun setPendingWeight(row: Int, trueWeight: Double) {
-        gamma[row] = if (trueWeight.isFinite() && trueWeight > DSE_MIN_WEIGHT) trueWeight else DSE_MIN_WEIGHT
+        gamma[row] = if (trueWeight.isFinite() && trueWeight > dseMinWeight) trueWeight else dseMinWeight
     }
 
     fun finishSteepestEdge() {
@@ -82,9 +87,9 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         trueWeight: Double,
         pivotRowNorm: Double,
     ): Boolean {
-        if (tau != null && tau.size >= DSE_MIN_ADAPTIVE_ROWS) {
-            if (tau.density > DSE_MAX_DENSITY) {
-                if (++denseWeightSolves >= DSE_DENSE_SWITCH_COUNT) {
+        if (tau != null && tau.size >= tuning.dseMinAdaptiveRows) {
+            if (tau.density > tuning.dseMaxDensity) {
+                if (++denseWeightSolves >= tuning.dseDenseSwitchCount) {
                     initDevex()
                     return true
                 }
@@ -95,16 +100,17 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         val pivot = alpha[r]
         val rScale = pivotRowNorm / pivot
         val pivotWeight = rScale * rScale
+        val minWeight = dseMinWeight
         if (tau != null) {
             alpha.forEachStored { i, v ->
                 if (i != r) {
                     val ratio = v / pivot
                     val updated = gamma[i] + ratio * (ratio * trueWeight - 2.0 * tau[i])
-                    gamma[i] = if (updated.isFinite() && updated > DSE_MIN_WEIGHT) updated else DSE_MIN_WEIGHT
+                    gamma[i] = if (updated.isFinite() && updated > minWeight) updated else minWeight
                 }
             }
         }
-        gamma[r] = if (pivotWeight.isFinite() && pivotWeight > DSE_MIN_WEIGHT) pivotWeight else DSE_MIN_WEIGHT
+        gamma[r] = if (pivotWeight.isFinite() && pivotWeight > minWeight) pivotWeight else minWeight
         return false
     }
 
@@ -123,7 +129,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
     }
 
     fun correctWeight(row: Int, trueWeight: Double) {
-        val floor = if (steepestEdge) DSE_MIN_WEIGHT else 1.0
+        val floor = if (steepestEdge) dseMinWeight else 1.0
         gamma[row] = if (trueWeight.isFinite() && trueWeight > floor) trueWeight else floor
     }
 }

@@ -13,6 +13,7 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.forProblem
@@ -43,6 +44,7 @@ internal class NumericalJointRepair(
     maximumSliceInstructions: Long = COMPANION_SLICE_WORK,
     private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val external: () -> Sample?,
 ) {
     private enum class FirstWitnessDive(val rens: Boolean, val direction: NumericalDiveDirection) {
@@ -70,7 +72,7 @@ internal class NumericalJointRepair(
         it.grant(it.remainingWork)
     }
     private val state = OpenTheorySolveState(params)
-    private val solveContext = LpSolveContext.forProblem(model, numerical = true)
+    private val solveContext = LpSolveContext.forProblem(model, numerical = true, tuning = lpEngineTuning)
     private val integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance)
     private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { solveContext },
         onWork = state.smt::observeSourceLp, funding = funding)

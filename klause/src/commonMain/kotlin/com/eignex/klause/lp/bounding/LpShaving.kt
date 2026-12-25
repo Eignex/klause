@@ -326,7 +326,7 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
     val simplex = newTableauCutSolver(
         model,
         token,
-        factory = solveContext.engineFactory,
+        factory = solveContext.tunedEngineFactory,
         pricing = pricingOptions,
         feasibilityTolerance = solveContext.feasibilityTolerance,
     )
@@ -340,11 +340,16 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         if (result != null) return@use false
         val floatRay = simplex.infeasibleRay ?: return@use false
         if (numericalDeductions) {
-            return@use numericalRefutationRay(model, floatRay, token, solveContext.feasibilityTolerance) != null
+            return@use numericalRefutationRay(
+                model, floatRay, token, solveContext.feasibilityTolerance, solveContext.tuning,
+            ) != null
         }
         solveContext.certificationPolicy.acceptNullable(
             LpCertifier.EXACT_FARKAS,
-            integerFarkasRay(model, floatRay, observer = rootCertificationObserver()),
+            integerFarkasRay(
+                model, floatRay, scaleBits = solveContext.tuning.defaultDualScaleBits,
+                observer = rootCertificationObserver(), tuning = solveContext.tuning,
+            ),
         ) != null
     }
 }

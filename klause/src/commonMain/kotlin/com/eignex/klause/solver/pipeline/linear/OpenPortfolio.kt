@@ -18,6 +18,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.localSearchSupports
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
@@ -104,6 +105,7 @@ internal class OpenPortfolio(
     private val completeOnly: Boolean = false,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
@@ -260,6 +262,7 @@ internal class OpenPortfolio(
                                 publicationInvocation = binding,
                                 gapTolerance = request.gapTolerance,
                                 bnbTuning = bnbTuning,
+                                lpEngineTuning = lpEngineTuning,
                             ) {
                                 incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
                             }
@@ -346,7 +349,9 @@ internal class OpenPortfolio(
 
     // The theory exactly as the default open route decides it.
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
-        (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, bnbTuning)
+        (OpenTheoryPipeline.execute(
+            request, params, FiniteEngine.FIXED, 1, null, bnbTuning, lpEngineTuning = lpEngineTuning,
+        )
             as OpenTheoryExecution.Satisfy).result
 
     private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =

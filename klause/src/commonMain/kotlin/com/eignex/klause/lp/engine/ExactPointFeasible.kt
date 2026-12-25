@@ -15,15 +15,20 @@ internal fun exactPointWitness(
     primal: DoubleArray,
     observer: LpCertificationObserver? = null,
     scans: LpScanCount = LpScanCount(model),
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ExactLpWitness? {
     val point = if (primal.size == model.n && primal.all { it.isFinite() } && model.finiteExactInput()) {
         val direct = primal.map { checkNotNull(BigFraction.ofDouble(it)) }
         scans.scan(exactBits(direct))
         checkedLpWitness(model, direct) ?: run {
             var common = BIG_ONE
-            val limit = bigIntOf(MAX_POINT_DENOMINATOR)
+            val limit = bigIntOf(tuning.maxPointDenominator)
             val candidate = primal.map { value ->
-                val part = reconstructRational(value, maxDenominator = MAX_POINT_DENOMINATOR) ?: return@run null
+                val part = reconstructRational(
+                    value,
+                    maxDenominator = tuning.maxPointDenominator,
+                    maxTerms = tuning.reconstructionMaxTerms,
+                ) ?: return@run null
                 val denominator = bigIntOf(part.denominator)
                 common = common / common.gcd(denominator) * denominator
                 if (common > limit) return@run null
@@ -55,6 +60,7 @@ internal fun recoverExactPointWitness(
     request: LpRefinementRequest,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ExactPointRecovery {
     val meter = RefinementMeter(request.effectiveLimits(), request.pointCache, cancellation, perAttempt = true)
     var witness: ExactLpWitness? = null
@@ -72,13 +78,18 @@ internal fun recoverExactPointWitness(
         meter.charge(model.n.toLong(), model.n.toLong() * 8L)
         for (value in primal) {
             meter.charge(64L, 256L)
-            val part = reconstructRational(value, maxDenominator = MAX_POINT_DENOMINATOR)
-                ?: meter.stop(LpRefinementDecline.CANDIDATE)
+            val part = reconstructRational(
+                value,
+                maxDenominator = tuning.maxPointDenominator,
+                maxTerms = tuning.reconstructionMaxTerms,
+            ) ?: meter.stop(LpRefinementDecline.CANDIDATE)
             candidate += meter.number(BigFraction.of(part.numerator, part.denominator))
         }
         val scan = scanPoint(model, candidate, meter)
-        while (scan != null && scan.violations.isNotEmpty() && repairs < MAX_POINT_REPAIRS) {
-            val correction = choosePointCorrection(model, scan, candidate, meter) ?: break
+        while (scan != null && scan.violations.isNotEmpty() && repairs < tuning.maxPointRepairs) {
+            val correction = choosePointCorrection(
+                model, scan, candidate, meter, tuning.maxPointRepairCandidates,
+            ) ?: break
             candidate[correction.column] = meter.pointAdd(
                 candidate[correction.column],
                 correction.delta,
@@ -191,6 +202,7 @@ private fun choosePointCorrection(
     scan: PointScan,
     candidate: List<BigFraction>,
     meter: RefinementMeter,
+    maxRepairCandidates: Int,
 ): PointCorrection? {
     val violation = scan.violations.first()
     var best: PointCorrection? = null
@@ -206,7 +218,7 @@ private fun choosePointCorrection(
         }
         val a = coefficient ?: continue
         if (a.isZero) continue
-        if (++candidates > MAX_POINT_REPAIR_CANDIDATES) return null
+        if (++candidates > maxRepairCandidates) return null
         val bounds = model.exactBounds(j)
         val value = scan.shifted[j]
         if (bounds.lower?.let { meter.pointCompare(value, it.number.value) <= 0 } == true ||
@@ -258,4 +270,5 @@ internal fun exactPointFeasible(
     model: LpModel,
     primal: DoubleArray,
     observer: LpCertificationObserver? = null,
-): Boolean = exactPointWitness(model, primal, observer) != null
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+): Boolean = exactPointWitness(model, primal, observer, tuning = tuning) != null

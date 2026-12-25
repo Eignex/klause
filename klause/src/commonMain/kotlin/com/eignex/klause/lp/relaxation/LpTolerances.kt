@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.simplexToleranceFor
@@ -21,7 +22,9 @@ internal fun SourceTolerance?.simplexFeasibilityTolerance(): Double {
 internal fun LpSolveContext.Companion.forProblem(
     problem: Problem,
     numerical: Boolean = problem.semantics.relaxesFeasibility,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpSolveContext = finite(
     numerical = numerical,
     feasibilityTolerance = problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance(),
+    tuning = tuning,
 )

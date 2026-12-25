@@ -65,6 +65,7 @@ private class RefinementRun(
     private val meter: RefinementMeter,
     private val sourceModel: LpModel,
     private val sourceFactors: ExactBasisCache,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val source by lazy { RefinementAuthority(requireNotNull(sourceModel.exactState), meter) }
     val candidate = RefinedCandidate()
@@ -162,6 +163,7 @@ private class RefinementRun(
                 basis,
                 cancellation = meter.token,
                 limits = meter.proofLimits(),
+                tuning = tuning,
             )
         } else {
             verifyRationalCertificate(
@@ -453,6 +455,7 @@ private class RefinementRun(
             primal = hint,
             cancellation = meter.token,
             limits = meter.proofLimits(),
+            tuning = tuning,
         )
         meter.record(checked)
         val point = checked.witness ?: return null
@@ -512,6 +515,7 @@ private class RefinementRun(
                         ray = attempt.first.infeasibleRay,
                         cancellation = meter.token,
                         limits = meter.proofLimits(),
+                        tuning = tuning,
                     )
                     meter.record(checked)
                     output.accept(checked)
@@ -758,6 +762,7 @@ internal fun refineLp(
     diagnostic: LpRefinementPath? = null,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     grant: LpCertificationGrant? = null,
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpRefinementResult {
     val state = model.exactState
     val cache = request.cache
@@ -797,7 +802,7 @@ internal fun refineLp(
         diagnostic?.stage = LpRefinementStage.RUN
         meter.metrics = meter.metrics.copy(eligible = true)
         val factors = preferredBasisCache?.takeIf { preferBasis && basis != null } ?: ExactBasisCache()
-        val current = RefinementRun(request, meter, model, factors)
+        val current = RefinementRun(request, meter, model, factors, tuning)
         run = current
         current.run(primal, duals, basis, witness, needPoint, direction, reconstructInitial, preferBasis,
             claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION)

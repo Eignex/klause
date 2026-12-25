@@ -17,7 +17,7 @@ internal class LpScopedSolver(
     initial: LpExactState,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val context: LpSolveContext = LpSolveContext.Production,
-    private val refactorUpdateLimit: Int = DEFAULT_REFACTOR_UPDATE_LIMIT,
+    private val refactorUpdateLimit: Int = context.tuning.defaultRefactorUpdateLimit,
     private var iterationLimit: Int = 0,
     private var workLimit: Long = 0L,
     private val trackDegeneracy: Boolean = false,
@@ -381,6 +381,7 @@ internal class LpScopedSolver(
             reconstructionLimits = context.reconstructionLimits(working, certWork),
             basisLimits = context.basisLimits,
             boundTarget = boundTarget,
+            tuning = context.tuning,
         )
         observation?.finish(certified, certified.certificationReused)
         if (token()) return null
@@ -457,6 +458,7 @@ internal class LpScopedSolver(
             reconstructionLimits = limits,
             basisLimits = context.basisLimits,
             boundTarget = BigFraction.ZERO,
+            tuning = context.tuning,
         )
         if (token()) {
             clearPartialCache()
@@ -521,7 +523,7 @@ internal class LpScopedSolver(
             var missingColumn = -1
             var missingUpper = false
             val checked = certifyLpBound(
-                working, floatRes.duals, observer, context.certificationPolicy, token,
+                working, floatRes.duals, observer, context.certificationPolicy, token, context.tuning,
             ) { column, upper ->
                 missingColumn = column
                 missingUpper = upper
@@ -1129,7 +1131,7 @@ internal class LpScopedSolver(
         token: ExecutionControl,
         workBudget: Long,
     ): Boolean = try {
-        val factory = context.engineFactory
+        val factory = context.tunedEngineFactory
         val adoptScalars = (factory as? LpScalarAdoptionFactory)?.let { it::prepareScalarAdoption }
         val fork = (factory as? LpScalarForkFactory)?.takeIf { adoptScalars == null }
         components.appendLocalRows(next, token, workBudget, componentAdmission, fork = fork?.let { copying ->
@@ -1139,7 +1141,7 @@ internal class LpScopedSolver(
             }
         }, adoptScalars = adoptScalars) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
-                childWork, trackDegeneracy, context.engineFactory,
+                childWork, trackDegeneracy, factory,
                 componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance)
         }
     } catch (primary: Throwable) {
@@ -1283,13 +1285,13 @@ internal class LpScopedSolver(
                             if (componentBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
                             constructionStarted = true
                             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
-                                remaining, trackDegeneracy, context.engineFactory,
+                                remaining, trackDegeneracy, context.tunedEngineFactory,
                                 componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance)
                         },
                         { parent, parts, solvers, isolated ->
                             ComponentLpSolver(
                                 parent, parts, solvers, isolated, context.numericalDeductions,
-                                context.feasibilityTolerance,
+                                context.feasibilityTolerance, context.tuning,
                             )
                         },
                         accept = componentAdmission?.let { admission ->
@@ -1306,6 +1308,7 @@ internal class LpScopedSolver(
                                 }
                             }
                         },
+                        maxUnadmittedOwners = context.tuning.maxUnadmittedComponentOwners,
                     )
                 } catch (_: LpProjectionStop) {
                     if (monolithicPreparationWork == null || token() || token.admission?.exhausted == true) return null
@@ -1325,7 +1328,7 @@ internal class LpScopedSolver(
                     iterationLimit,
                     remainingWork,
                     trackDegeneracy,
-                    context.engineFactory,
+                    context.tunedEngineFactory,
                     pricing,
                     context.feasibilityTolerance,
                 )

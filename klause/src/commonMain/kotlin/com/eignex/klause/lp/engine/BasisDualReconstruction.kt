@@ -17,7 +17,8 @@ internal fun reconstructBasisDual(
     layout: LogicalBasisLayout,
     candidate: List<BigFraction>,
     meter: ReconstructionMeter,
-): List<BigFraction>? = BasisDualRun(authority, basis, layout, candidate, meter).run()
+    openPivotMaxCells: Int = LpEngineTuning.DEFAULT.openPivotMaxCells,
+): List<BigFraction>? = BasisDualRun(authority, basis, layout, candidate, meter, openPivotMaxCells).run()
 
 private class BasisDualRun(
     private val a: ReconstructionAuthority,
@@ -25,6 +26,7 @@ private class BasisDualRun(
     private val layout: LogicalBasisLayout,
     candidate: List<BigFraction>,
     private val meter: ReconstructionMeter,
+    private val openPivotMaxCells: Int = LpEngineTuning.DEFAULT.openPivotMaxCells,
 ) {
     private class Deferred(val row: Int, val pivot: BigFraction, val rhs: BigFraction,
         val others: List<Pair<Int, BigFraction>>)
@@ -308,7 +310,7 @@ private class BasisDualRun(
     private fun selectOpenPivots(group: List<Int>, selected: List<Int>): List<Int>? {
         if (selected.isEmpty()) return emptyList()
         val cells = selected.size.toLong() * group.size
-        if (cells > minOf(meter.limits.maxEntries, OPEN_PIVOT_MAX_CELLS)) return null
+        if (cells > minOf(meter.limits.maxEntries, openPivotMaxCells.toLong())) return null
         meter.step(cells + a.m)
         meter.storage(128L + cells * 8L + a.m * 4L + selected.size * 80L + group.size)
         val local = IntArray(a.m) { -1 }

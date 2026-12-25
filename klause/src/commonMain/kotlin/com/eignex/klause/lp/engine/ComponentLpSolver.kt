@@ -22,6 +22,7 @@ internal class ComponentLpSolver(
     private val isolated: IntArray,
     private val numericalDeductions: Boolean = false,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
@@ -30,7 +31,7 @@ internal class ComponentLpSolver(
     val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
     private class CheckedBound(val policy: LpCertificationPolicy, val bound: CertifiedLpBound)
     private var checkedBounds = arrayOfNulls<CheckedBound>(parts.size)
-    private var deductions = ComponentLpDeductionCache(parts.size)
+    private var deductions = ComponentLpDeductionCache(parts.size, tuning)
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var activeChild: LpSolver? = null
     private var activeStaging: LpComponentStaging? = null
@@ -722,9 +723,9 @@ internal class ComponentLpSolver(
         val failed = failedBlock?.takeIf { it.matchingState } ?: return null
         val child = failed.part.model
         val liftWork = model.m.toLong() + child.m
-        if (!canCheck(child.farkasWorkBound() + liftWork)) return null
+        if (!canCheck(child.farkasWorkBound(tuning.maxExactFarkasFolds) + liftWork)) return null
         var checkedWork = 0L
-        val local = floatFarkasRay(child, failed.ray, cancellation, feasibilityTolerance) { checkedWork += it }
+        val local = floatFarkasRay(child, failed.ray, cancellation, feasibilityTolerance, tuning) { checkedWork += it }
         if (local == null || cancellation()) {
             // A refused speculative check leaves the ordinary parent route pending.
             onAdditionalWork(checkedWork)
@@ -881,8 +882,10 @@ internal class ComponentLpSolver(
     ): CertifiedLpBound? {
         checkedBounds[index]?.takeIf { it.policy === policy }?.let { return it.bound }
         val part = parts[index]
-        if (result == null) return certifyLpBound(part.model, DoubleArray(part.model.m), observer, policy)
-        return certifyLpBound(part.model, result.duals, observer, policy)?.also {
+        if (result == null) {
+            return certifyLpBound(part.model, DoubleArray(part.model.m), observer, policy, tuning = tuning)
+        }
+        return certifyLpBound(part.model, result.duals, observer, policy, tuning = tuning)?.also {
             if (part.model.exactState != null) checkedBounds[index] = CheckedBound(policy, it)
         }
     }
@@ -913,7 +916,7 @@ internal class ComponentLpSolver(
                 exact.witness,
             ) ?: policy.acceptNullable(
                 LpCertifier.EXACT_POINT,
-                exactPointWitness(part.model, result.primal, observer),
+                exactPointWitness(part.model, result.primal, observer, tuning = tuning),
             ) ?: return null
             for (column in part.cols.indices) point[part.cols[column]] = witness.primal[column]
         }
@@ -1064,6 +1067,7 @@ internal fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
     engine: (LpModel, ExecutionControl, Int) -> LpSolver,
     component: (LpModel, List<LpNeighborhood>, List<LpSolver>, IntArray) -> T,
     accept: LpComponentAdmission? = null,
+    maxUnadmittedOwners: Int = LpEngineTuning.DEFAULT.maxUnadmittedComponentOwners,
 ): T? {
     val n = model.n
     val m = model.m
@@ -1123,7 +1127,7 @@ internal fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
         model, rowIndex, accept?.ownerMergeWork ?: 0L, cancellation, projection,
     ) ?: return null
     val groups = if (accept == null) {
-        coarsened.packExcessBlocks(model, rowIndex, MAX_UNADMITTED_COMPONENT_OWNERS, cancellation, projection)
+        coarsened.packExcessBlocks(model, rowIndex, maxUnadmittedOwners, cancellation, projection)
             ?: return null
     } else coarsened
     if (accept != null) {

@@ -100,6 +100,7 @@ internal fun exactBasisDuals(
     start: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ExactDualLimits = ExactDualLimits(),
+    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ExactDualsOutcome {
     val exact = model.exactState?.model ?: return declined(ExactDualDecline.SHAPE)
     val m = exact.m
@@ -109,7 +110,7 @@ internal fun exactBasisDuals(
     }
     val meter = ExactDualMeter(limits, cancellation)
     return try {
-        ExactDualRefinement(model, exact, basic, meter).run(start)
+        ExactDualRefinement(model, exact, basic, meter, tuning).run(start)
     } catch (stop: ExactDualStop) {
         declined(stop.reason, meter.steps)
     }
@@ -158,6 +159,7 @@ private class ExactDualRefinement(
     private val exact: ExactLpModel,
     private val basic: IntArray,
     private val meter: ExactDualMeter,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val m = exact.m
     private val scaling = LpScalingView.create(model)
@@ -226,7 +228,7 @@ private class ExactDualRefinement(
             val rhs = DoubleArray(m)
             val solution = DoubleArray(m)
             val vector = IndexedVector(m)
-            var nextAttempt = EXACT_DUAL_FIRST_ATTEMPT_BITS
+            var nextAttempt = tuning.exactDualFirstAttemptBits
             var best = Int.MIN_VALUE
             var stalled = 0
             while (true) {
@@ -237,7 +239,7 @@ private class ExactDualRefinement(
                     val r = residual[k]
                     if (r.isZero) continue
                     top = maxOf(top, r.top)
-                    precision = minOf(precision, (scale[k] - r.top).toInt() - EXACT_DUAL_PRECISION_MARGIN)
+                    precision = minOf(precision, (scale[k] - r.top).toInt() - tuning.exactDualPrecisionMargin)
                 }
                 if (top == Int.MIN_VALUE) return verified(exactOf(y))
                 if (precision >= nextAttempt) {
@@ -246,10 +248,10 @@ private class ExactDualRefinement(
                 }
                 if (precision > limits.maxBits) throw ExactDualStop(ExactDualDecline.BITS)
                 if (meter.steps >= limits.maxSteps) throw ExactDualStop(ExactDualDecline.STEPS)
-                if (precision >= best + EXACT_DUAL_MIN_GAIN_BITS) {
+                if (precision.toLong() >= best.toLong() + tuning.exactDualMinGainBits) {
                     best = precision
                     stalled = 0
-                } else if (++stalled >= EXACT_DUAL_STALL_STEPS) {
+                } else if (++stalled >= tuning.exactDualStallSteps) {
                     throw ExactDualStop(ExactDualDecline.STALLED)
                 }
                 val shift = -top

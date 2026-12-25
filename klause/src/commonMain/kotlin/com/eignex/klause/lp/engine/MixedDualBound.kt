@@ -13,18 +13,20 @@ internal fun nodeDualCertificate(
     onAdditionalCertificate: ((LpDeductionCertificate) -> Unit)? = null,
     sharedMeter: MixedCertificateMeter? = null,
     preferredColumns: IntArray? = null,
-    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
+    scaleBits: Int? = null,
     requireIntegerPrimary: Boolean = false,
+    tuning: LpEngineTuning = sharedMeter?.tuning ?: LpEngineTuning.DEFAULT,
 ): LpDeductionCertificate? {
-    if (!model.hasContinuous) return integerCertify(model, duals, scaleBits, observer)
-    val meter = sharedMeter ?: MixedCertificateMeter(cancellation)
+    val effectiveScaleBits = scaleBits ?: tuning.defaultDualScaleBits
+    if (!model.hasContinuous) return integerCertify(model, duals, effectiveScaleBits, observer)
+    val meter = sharedMeter ?: MixedCertificateMeter(cancellation, tuning)
     val initialWork = meter.work
     val certificate = try {
         meter.poll()
         val state = model.exactState ?: throw LpProjectionStop()
         meter.reserve(model.numVars.toLong() * 16L + model.m * 8L + 128L)
         val integer = meter.attempt(observer, "INTEGER") {
-            integerCertifyUnchecked(model, duals, scaleBits, allowMixed = true, scan = meter::step)
+            integerCertifyUnchecked(model, duals, effectiveScaleBits, allowMixed = true, scan = meter::step)
         }
         if (requireIntegerPrimary) {
             integer
@@ -180,7 +182,7 @@ private fun integralObjectiveRows(model: LpModel, meter: MixedCertificateMeter):
             lower.number.value == upper.number.value && slack < state.baseModel.numVars &&
             bounds == state.baseModel.column(slack).bounds
         ) {
-            if (candidates.size == MAX_INTEGRAL_OBJECTIVE_ROWS) throw LpProjectionStop()
+            if (candidates.size == meter.tuning.maxIntegralObjectiveRows) throw LpProjectionStop()
             meter.reserve(64L)
             candidates.add(row to meter.read(coefficient))
         }
@@ -224,7 +226,9 @@ private fun objectiveBoxCertificate(model: LpModel, meter: MixedCertificateMeter
     val state = model.exactState ?: return null
     meter.reserve(model.numVars.toLong() * 16L + model.m * 24L + 512L)
     val zero = DoubleArray(model.m)
-    return integerCertifyUnchecked(model, zero, DEFAULT_DUAL_SCALE_BITS, allowMixed = true, scan = meter::step)
+    return integerCertifyUnchecked(
+        model, zero, meter.tuning.defaultDualScaleBits, allowMixed = true, scan = meter::step,
+    )
         ?: mixedCertificate(model, state, List(model.m) { BigFraction.ZERO }, meter)
 }
 
@@ -282,7 +286,7 @@ private fun integralObjectiveExpressionCertificate(
     val duals = DoubleArray(model.m)
     duals[row] = proposed
     val certificate = integerCertifyUnchecked(
-        model, duals, DEFAULT_DUAL_SCALE_BITS, allowMixed = true, scan = meter::step,
+        model, duals, meter.tuning.defaultDualScaleBits, allowMixed = true, scan = meter::step,
     ) ?: return null
     return certificate.takeIf { meter.read(it.exactMultiplier(row)) == multiplier }
 }
@@ -314,7 +318,7 @@ private fun mixedCertificate(
     duals: DoubleArray,
     meter: MixedCertificateMeter,
 ): LpDeductionCertificate? {
-    val rounded = roundDuals(model, duals) ?: return null
+    val rounded = roundDuals(model, duals, meter.tuning.defaultDualScaleBits) ?: return null
     val y = List(model.m) { row ->
         meter.read(BigFraction.ofLong(rounded.mult[row]) * BigFraction.ofLong(rounded.scale).reciprocal())
     }
@@ -330,7 +334,12 @@ private fun reconstructedMixedCertificate(
     if (duals.size != model.m) return null
     meter.reserve(model.m * 8L)
     val y = List(model.m) { row ->
-        val rational = reconstructRational(duals[row], onStep = meter::reconstructionStep) ?: return null
+        val rational = reconstructRational(
+            duals[row],
+            maxDenominator = meter.tuning.reconstructionMaxDenominator,
+            maxTerms = meter.tuning.reconstructionMaxTerms,
+            onStep = meter::reconstructionStep,
+        ) ?: return null
         meter.multiply(BigFraction.ofLong(rational.numerator), BigFraction.ofLong(rational.denominator).reciprocal())
     }
     return mixedCertificate(model, state, y, meter)
@@ -395,7 +404,7 @@ private fun finiteEndpointCancellation(
                     val support = state.activeSide(slack, proposed > cost) ?: continue
                     if (support.witness >= 0L || support.side.premises != null) continue
                 }
-                if (attempts++ == MIXED_ENDPOINT_MAX_REPAIRS) return null
+                if (attempts++ == meter.tuning.mixedEndpointMaxRepairs) return null
                 val previous = y[entry.row]
                 y[entry.row] = proposed
                 mixedCertificate(model, state, y, meter)?.let { return it }
@@ -440,7 +449,7 @@ private fun repairMixedEndpoints(
     meter: MixedCertificateMeter,
 ): LpDeductionCertificate? {
     meter.reserve(model.m * 16L)
-    val rounded = roundDuals(model, duals) ?: return null
+    val rounded = roundDuals(model, duals, meter.tuning.defaultDualScaleBits) ?: return null
     val inverseScale = meter.read(BigFraction.ofLong(rounded.scale).reciprocal())
     val y = MutableList(model.m) { meter.multiply(BigFraction.ofLong(rounded.mult[it]), inverseScale) }
     clampMixedMultipliers(model, y, meter)
@@ -582,7 +591,10 @@ internal class MixedDualBound(
         BigFraction.ofLong(improvingMax) - BigFraction.ofLong(sourceConstant) - bound
 }
 
-internal class MixedCertificateMeter(private val cancellation: ExecutionControl) {
+internal class MixedCertificateMeter(
+    private val cancellation: ExecutionControl,
+    internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+) {
     private val stride = PollStride()
     private val polling = cancellation.stopPolling
     private var reason = "UNSUPPORTED"
@@ -620,8 +632,8 @@ internal class MixedCertificateMeter(private val cancellation: ExecutionControl)
         if (polling?.due(work.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             ) ?: stride.due(work)
         ) poll ()
-        if (work < 0L || bytes < 0L || work > MIXED_CERTIFICATE_MAX_WORK - this.work ||
-            bytes > MIXED_CERTIFICATE_MAX_ALLOCATION - allocation
+        if (work < 0L || bytes < 0L || work > tuning.mixedCertificateMaxWork - this.work ||
+            bytes > tuning.mixedCertificateMaxAllocation - allocation
         ) {
             reason = "RESOURCE_LIMIT"
             throw LpProjectionStop()
@@ -632,7 +644,7 @@ internal class MixedCertificateMeter(private val cancellation: ExecutionControl)
 
     fun read(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
-        if (bits > MIXED_CERTIFICATE_MAX_SCALAR_BITS) {
+        if (bits > tuning.mixedCertificateMaxScalarBits) {
             reason = "SCALAR_WIDTH"
             throw LpProjectionStop()
         }

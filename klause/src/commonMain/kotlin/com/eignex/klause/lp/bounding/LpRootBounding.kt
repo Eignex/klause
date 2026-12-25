@@ -11,6 +11,7 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
@@ -376,7 +377,8 @@ private fun LpEngine.retainedRootLowerBound(
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
         val cert = FloatDeductionCertificate.of(
-            model, duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+            model, duals, null, FloatNodeView(model, solveContext.tuning.maxIntegralObjectiveRows),
+            feasibilityTolerance = solveContext.feasibilityTolerance,
         ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
@@ -428,7 +430,9 @@ private fun LpEngine.checkRetainedRootBound(
 ): BigFraction? {
     val observer = rootCertificationObserver()
     val integer = if (model.exactState != null) {
-        certifyLpIntegerBoundOnly(model, duals, limits, cancellation, observer, solveContext.certificationPolicy)
+        certifyLpIntegerBoundOnly(
+            model, duals, limits, cancellation, observer, solveContext.certificationPolicy, solveContext.tuning,
+        )
     } else null
     integer?.bound?.let { return it.value }
     if (cancellation.pollStop()) return null
@@ -437,7 +441,7 @@ private fun LpEngine.checkRetainedRootBound(
     if (work <= 0L || allocation <= 0L) return null
     return certifyLpBoundOnly(
         model, duals, limits.copy(maxWork = work, maxAllocation = allocation), cancellation,
-        observer, solveContext.certificationPolicy,
+        observer, solveContext.certificationPolicy, tuning = solveContext.tuning,
     ).bound?.value
 }
 
