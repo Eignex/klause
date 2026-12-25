@@ -102,8 +102,8 @@ internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
     }
 }
 
-/** Optimize the request's captured objective and observe exact incumbent improvements. */
-fun OpenTheoryPipeline.optimize(
+// Optimize the request's captured objective and observe exact incumbent improvements.
+internal fun OpenTheoryPipeline.optimize(
     request: TranscendentalTheoryRequest,
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,

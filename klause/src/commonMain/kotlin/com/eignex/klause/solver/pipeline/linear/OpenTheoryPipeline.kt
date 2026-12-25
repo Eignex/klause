@@ -42,16 +42,13 @@ import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
 import kotlin.time.TimeSource
 
-/** Executes an open-model request without exposing individual theory implementations to callers. */
-object OpenTheoryPipeline {
-    /**
-     * Run what the open lane does before any theory sees the model, and stop: the source-safe passes, then
-     * the bound closing. For a caller inspecting a presolve configuration.
-     *
-     * Inspection only: a pass may resolve a Boolean column away and leave it unconstrained, and the
-     * reconstruction that recovers it stays with the preparation. A caller that wants a witness runs
-     * [execute], which lifts one before it leaves the route.
-     */
+internal object OpenTheoryPipeline {
+    // Run what the open lane does before any theory sees the model, and stop: the source-safe passes, then
+    // the bound closing. For a caller inspecting a presolve configuration.
+    //
+    // Inspection only: a pass may resolve a Boolean column away and leave it unconstrained, and the
+    // reconstruction that recovers it stays with the preparation. A caller that wants a witness runs
+    // execute, which lifts one before it leaves the route.
     fun prepare(request: OpenTheoryRequest): OpenPreparation {
         val source = request.model.prepareOpenSource(
             request.minimizedObjective,
@@ -95,18 +92,16 @@ object OpenTheoryPipeline {
         }
     }
 
-    /**
-     * Execute [request] on the open portfolio: its theory route as one arm — the descent when it optimizes — and
-     * local-search arms over the source columns beside it, every local-search witness checked against the source
-     * model. The arms run on up to [cores] lanes at once.
-     */
+    // Execute request on the open portfolio: its theory route as one arm — the descent when it optimizes — and
+    // local-search arms over the source columns beside it, every local-search witness checked against the source
+    // model. The arms run on up to cores lanes at once.
     fun executePortfolio(
         request: OpenTheoryRequest,
         params: TheoryParams = TheoryParams(),
         cores: Int = 1,
     ): OpenTheoryExecution = executePortfolio(request, params, cores, null)
 
-    /** Run the open portfolio and observe each verified exact source improvement after installation. */
+    // Run the open portfolio and observe each verified exact source improvement after installation.
     fun executePortfolio(
         request: OpenTheoryRequest,
         params: TheoryParams,
@@ -134,11 +129,9 @@ object OpenTheoryPipeline {
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, integralMinimizer(request, objective), stop))
     }
 
-    /**
-     * Search [model], an open model no theory decides as a whole. Independent complete fragments can refute it;
-     * local search supplies whole-source witnesses and incumbents for [objective], minimized, without optimality.
-     * A model of continuous columns alone is searched only when [searchesContinuousOnly].
-     */
+    // Search model, an open model no theory decides as a whole. Independent complete fragments can refute it;
+    // local search supplies whole-source witnesses and incumbents for objective, minimized, without optimality.
+    // A model of continuous columns alone is searched only when searchesContinuousOnly.
     fun searchWithoutTheory(
         model: Problem,
         params: TheoryParams = TheoryParams(),
@@ -174,7 +167,7 @@ object OpenTheoryPipeline {
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, minimizer = null, stop))
     }
 
-    internal fun engineFor(request: OpenTheoryRequest): OpenTheoryEngine = OpenTheoryEngine(
+    fun engineFor(request: OpenTheoryRequest): OpenTheoryEngine = OpenTheoryEngine(
         request.model,
         request.route,
         request.presolveConfig,
@@ -185,12 +178,10 @@ object OpenTheoryPipeline {
         request.componentPlan,
     )
 
-    /**
-     * Execute [request] the way [engine] asks: [FiniteEngine.MIXED] on the open portfolio, the theory beside local
-     * search; [FiniteEngine.BACKTRACK] and [FiniteEngine.FIXED] through the theory alone; [FiniteEngine.LOCAL_SEARCH]
-     * with exact-coordinate repair alone, which never refutes the model or proves an optimum. [FiniteEngine.ALNS]
-     * adaptively selects repair block sizes. A portfolio runs on up to [cores] lanes.
-     */
+    // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
+    // search; FiniteEngine.BACKTRACK and FiniteEngine.FIXED through the theory alone; FiniteEngine.LOCAL_SEARCH
+    // with exact-coordinate repair alone, which never refutes the model or proves an optimum. FiniteEngine.ALNS
+    // adaptively selects repair block sizes. A portfolio runs on up to cores lanes.
     fun execute(
         request: OpenTheoryRequest,
         params: TheoryParams,
@@ -198,10 +189,8 @@ object OpenTheoryPipeline {
         cores: Int = 1,
     ): OpenTheoryExecution = execute(request, params, engine, cores, null)
 
-    /**
-     * Observe verified exact original-source improvements. Callback failures propagate after worker cleanup;
-     * the returned optimization retains its latest accepted publication for final rendering.
-     */
+    // Observe verified exact original-source improvements. Callback failures propagate after worker cleanup;
+    // the returned optimization retains its latest accepted publication for final rendering.
     fun execute(
         request: OpenTheoryRequest,
         params: TheoryParams,
@@ -210,7 +199,7 @@ object OpenTheoryPipeline {
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     ): OpenTheoryExecution = execute(request, params, engine, cores, onAccepted, BnbTuning.DEFAULT)
 
-    internal fun execute(
+    fun execute(
         request: OpenTheoryRequest,
         params: TheoryParams,
         engine: FiniteEngine,
@@ -272,11 +261,9 @@ object OpenTheoryPipeline {
     private fun unsupportedExecution(objective: LinearObjective?): OpenTheoryExecution =
         incompleteOpenExecution(objective, TerminationReason.Unsupported)
 
-    /**
-     * Search [model], an open model no theory decides as a whole, using [engine]. Complete and mixed execution
-     * retain independent arithmetic refutations. Local search supplies checked source witnesses; a complete
-     * engine leaves the source undecided when none of its admitted components refutes it.
-     */
+    // Search model, an open model no theory decides as a whole, using engine. Complete and mixed execution
+    // retain independent arithmetic refutations. Local search supplies checked source witnesses; a complete
+    // engine leaves the source undecided when none of its admitted components refutes it.
     fun searchWithoutTheory(
         model: Problem,
         params: TheoryParams,
@@ -285,7 +272,6 @@ object OpenTheoryPipeline {
         cores: Int = 1,
     ): OpenTheoryExecution = searchWithoutTheory(model, params, objective, engine, cores, null)
 
-    /** Observe exact improvements for a heuristic-only minimized objective. */
     fun searchWithoutTheory(
         model: Problem,
         params: TheoryParams,
@@ -295,10 +281,8 @@ object OpenTheoryPipeline {
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     ): OpenTheoryExecution = searchWithoutTheory(model, params, objective, engine, cores, false, onAccepted)
 
-    /**
-     * Search a minimized execution objective while publishing its original direction. When [maximize] is true,
-     * [objective] is the negated source objective; accepted values restore that source direction.
-     */
+    // Search a minimized execution objective while publishing its original direction. When maximize is true,
+    // objective is the negated source objective; accepted values restore that source direction.
     fun searchWithoutTheory(
         model: Problem,
         params: TheoryParams,
@@ -312,7 +296,7 @@ object OpenTheoryPipeline {
         heuristicObserved(model, params, objective, engine, cores, values, publication)
     }
 
-    internal fun searchWithoutTheory(
+    fun searchWithoutTheory(
         preparedSource: PreparedSourcePlan,
         params: TheoryParams,
         objective: LinearObjective?,
@@ -320,7 +304,7 @@ object OpenTheoryPipeline {
         maximize: Boolean = false,
     ): OpenTheoryExecution = searchWithoutTheory(preparedSource, params, objective, engine, maximize, 1, null)
 
-    internal fun searchWithoutTheory(
+    fun searchWithoutTheory(
         preparedSource: PreparedSourcePlan,
         params: TheoryParams,
         objective: LinearObjective?,
@@ -434,11 +418,10 @@ object OpenTheoryPipeline {
         }
     }
 
-    /** Execute [request] through its selected complete theory route. */
     fun execute(request: OpenTheoryRequest, params: TheoryParams = TheoryParams()): OpenTheoryExecution =
         execute(request, params, null)
 
-    /** Execute the complete theory and observe its verified exact original-source improvements. */
+    // Execute the complete theory and observe its verified exact original-source improvements.
     fun execute(
         request: OpenTheoryRequest,
         params: TheoryParams,

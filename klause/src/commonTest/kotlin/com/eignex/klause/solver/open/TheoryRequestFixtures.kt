@@ -1,0 +1,16 @@
+package com.eignex.klause.solver.open
+
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.PolynomialRealProblem
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+
+internal fun NonlinearIntegerProblem.pipelineRequest() = NonlinearIntegerTheoryRequest(this)
+
+internal fun PolynomialRealProblem.pipelineRequest() = PolynomialTheoryRequest(this)
+
+internal fun TranscendentalProblem.pipelineRequest() = TranscendentalTheoryRequest(this)
+
+// A shared model without finite integers or exactly encodable factors has no polynomial completion.
+internal fun Problem.pipelineRequest() = preparePolynomialExecutionPlan().polynomialRequest()
