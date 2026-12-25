@@ -83,10 +83,10 @@ class SymmetryBreakingTest {
 
     // Its first and third columns of either kind occur in no factor.
     private val halfRead = intProblem(
-            Array(4) { IntDomain(0, 2) },
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-            Clause(intArrayOf(pos(1), pos(3))),
-            numBoolVars = 4,
+        Array(4) { IntDomain(0, 2) },
+        Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
+        Clause(intArrayOf(pos(1), pos(3))),
+        numBoolVars = 4,
     ).bake()
 
     @Test
