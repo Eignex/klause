@@ -10,6 +10,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.maintainedState
+import com.eignex.klause.localsearch.sweptState
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -377,13 +379,8 @@ class Xcsp3CompilerTest {
                     </variables><constraints><intension>eq($function(x,y),r)</intension></constraints></instance>""",
             )
             val problem = parsed.problem
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, parsed.definitionHints))
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, 0L)
-            state.assignment.setInt(1, 0L)
-            sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-            state.recompute()
+            val state = sweep.maintainedState(problem, 0L, 0L, factors = problem.factors)
 
             for ((variable, value) in listOf(0 to 2L, 1 to 1L, 0 to 0L)) {
                 val move = Move.IntSet(variable, value)
@@ -408,13 +405,8 @@ class Xcsp3CompilerTest {
                     </variables><constraints><intension>eq(r,$function(x,y))</intension></constraints></instance>""",
             )
             val problem = parsed.problem
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, parsed.definitionHints))
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, 1L)
-            state.assignment.setInt(1, 1L)
-            sweep.sweep(state.assignment, state.rootDomains, problem.factors)
-            state.recompute()
+            val state = sweep.maintainedState(problem, 1L, 1L, factors = problem.factors)
             val move = Move.IntSet(0, if (function == "max") 2L else 0L)
             val predicted = state.netDelta(move)
 
@@ -714,7 +706,8 @@ class Xcsp3CompilerTest {
     @Test
     fun `clipped min and max outputs should remain violated and repair searched inputs`() {
         for (extreme in listOf("min", "max")) {
-            val parsed = Xcsp3.parse(
+            val fixed = if (extreme == "min") 3L else 1L
+            val state = sweptState(
                 """
                 <instance><variables><var id="x">0..4</var><var id="y">0..4</var>
                 <var id="r">1..3</var></variables><constraints>
@@ -722,17 +715,9 @@ class Xcsp3CompilerTest {
                 <intension>ne(r,x)</intension>
                 </constraints></instance>
                 """.trimIndent(),
+                fixed, if (extreme == "min") 0L else 4L,
+                pins = Assumptions(ints = mapOf(0 to fixed)),
             )
-            val problem = parsed.problem
-            val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
-            val fixed = if (extreme == "min") 3L else 1L
-            val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(0 to fixed)))
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            val initial = if (extreme == "min") 0L else 4L
-            state.assignment.setInt(0, fixed)
-            state.assignment.setInt(1, initial)
-            sweep.sweep(state.assignment, state.rootDomains)
-            state.recompute()
             assertEquals(if (extreme == "min") 1L else 3L, state.assignment.intValue(2))
             assertTrue(state.cost > 0)
             state.moveSink.addChannelingIntSet(state, 2, 2L)
@@ -778,27 +763,20 @@ class Xcsp3CompilerTest {
     @Test
     fun `independent output constraints should repair through maintained extrema`() {
         for (extreme in listOf("min", "max")) {
-            val parsed = Xcsp3.parse(
+            val fixed = if (extreme == "min") 3L else 1L
+            val state = sweptState(
                 """
                 <instance><variables><var id="x">0..4</var><var id="y">0..4</var>
                 <var id="r">1..3</var></variables><constraints>
                 <intension>eq(r,$extreme(x,y))</intension>
                 <intension>ne(r,x)</intension></constraints></instance>
                 """.trimIndent(),
+                fixed, fixed,
+                pins = Assumptions(ints = mapOf(0 to fixed)),
             )
-            val problem = parsed.problem
-            val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
-            val fixed = if (extreme == "min") 3L else 1L
-            val pins = Assumptions(ints = mapOf(0 to fixed))
-            val state = LocalSearchState(problem.bake(), Random(0), pins)
-            state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, fixed)
-            state.assignment.setInt(1, fixed)
-            sweep.sweep(state.assignment, state.rootDomains)
-            state.recompute()
             assertTrue(state.cost > 0L)
 
-            val factorId = problem.factors.lastIndex
+            val factorId = state.problem.factors.lastIndex
             state.factors[factorId].proposeRepairMoves(state, factorId, state.moveSink)
             state.apply(state.moveSink.list.single())
 

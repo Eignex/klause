@@ -276,13 +276,9 @@ class DefinitionalSweepTest {
                 Element(0, 1, longArrayOf(1), arrIsVars = false, indexOffset = 0),
                 IntDomain(-1, 1), IntDomain(0, 0),
             )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
-            state.assignment.setInt(0, index)
             val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
-            state.invariants = sweep.network(2, 0)
-            sweep.sweep(state.assignment, state.rootDomains, problem.factors)
 
-            state.recompute()
+            val state = sweep.maintainedState(problem, index, seed = 5, factors = problem.factors)
 
             assertEquals(0L, state.assignment.intValue(1))
             assertEquals(1L, state.cost)

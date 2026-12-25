@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.DivModDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.bigIntOf
@@ -46,12 +47,8 @@ class DivModInvariantTest {
     @Test
     fun `maintained quotient and remainder should follow dividend moves together`() {
         val source = intProblem(DivMod(0, bigIntOf(3), 1, 2), IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2))
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         val sweep = assertNotNull(DefinitionalSweep.infer(source))
-        state.invariants = sweep.network(source.numIntVars, source.numBoolVars)
-        state.assignment.setInt(0, 7)
-        sweep.sweep(state.assignment, state.rootDomains, source.factors)
-        state.recompute()
+        val state = sweep.maintainedState(source, 7, seed = 1, factors = source.factors)
 
         state.apply(Move.IntSet(0, -7))
 
