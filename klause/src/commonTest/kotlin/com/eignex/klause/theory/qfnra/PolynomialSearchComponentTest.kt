@@ -1,11 +1,17 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ClauseSearchComponent
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.explainAtoms
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,6 +87,124 @@ class PolynomialSearchComponentTest {
             session.popTo(0)
             assertIs<ComponentResult.Consistent>(session.propagate())
             assertEquals(0L, session.intLowerBound(0))
+        }
+    }
+
+    @Test
+    fun `propagate conflict returns compact explanation excluding unrelated Booleans`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const y Real) (declare-const z Real)
+            (declare-const b0 Bool) (declare-const b1 Bool) (declare-const b2 Bool)
+            (assert (and
+                (=> b0 (and (> x 0) (> y 0) (< (* x y) 0)))
+                (=> b1 (= z 1))
+                (=> b2 (> z 0))))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation)
+            val session = SearchSession(listOf(component))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            val explanation = assertNotNull(conflict.explanation)
+            assertEquals(listOf(Lit.make(0, false)), explanation.literals.toList())
+        }
+    }
+
+    @Test
+    fun `integer upper bound conflict explanation excludes lower bound and unrelated Booleans`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const k Real) (declare-const z Real)
+            (declare-const b0 Bool) (declare-const b1 Bool)
+            (assert (and (= (* x x) k) (=> b0 (= z 1)) (=> b1 (= z 1))))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation, mapOf(0 to 1))
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(source.boolCount))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            val lower = SearchDecision.IntAtLeast(0, -1L)
+            assertIs<ComponentResult.Consistent>(session.push(lower))
+            val upper = SearchDecision.IntAtMost(0, -1L)
+
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(upper))
+
+            val explanation = assertNotNull(conflict.explanation)
+            val upperLit = assertNotNull(session.atomLiteral(upper))
+            assertEquals(listOf(upperLit xor 1), explanation.literals.toList())
+        }
+    }
+
+    @Test
+    fun `root unsatisfiable formula produces empty explanation in prepareInitialization`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real)
+            (assert (= (+ (* x x) 1) 0))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation)
+            val session = SearchSession(listOf(component))
+
+            val pending = component.prepareInitialization(session)
+            var result: ComponentResult? = null
+            while (result == null) result = pending.next()
+
+            val conflict = assertIs<ComponentResult.Conflict>(result)
+            val explanation = assertNotNull(conflict.explanation)
+            assertEquals(emptyList(), explanation.literals.toList())
+        }
+    }
+
+    @Test
+    fun `check conflict returns compact CAD explanation excluding unrelated Booleans`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const y Real)
+            (declare-const b0 Bool) (declare-const b1 Bool)
+            (assert (and (=> b0 (= (+ (* x x) 1) 0)) (=> b1 (= y 2))))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation)
+            val session = SearchSession(listOf(component))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertEquals(listOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toList())
+            val leafCheck = assertIs<ComponentCheck.Infeasible>(component.check(session))
+            assertEquals(listOf(Lit.make(0, false)), assertNotNull(leafCheck.explanation).literals.toList())
+        }
+    }
+
+    @Test
+    fun `compact conflict explanation lets SearchSession backjump over exponential Boolean branches`() {
+        val dummyCount = 14
+        val decls = (0 until dummyCount).joinToString(" ") { "(declare-const d$it Bool)" }
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) $decls (declare-const b0 Bool) (declare-const b1 Bool)
+            (assert (and (=> b0 (= (+ (* x x) 1) 0)) (=> b1 (= (+ (* x x) 1) 0))))
+        """.trimIndent())
+        // Clause component requires (b0 or b1) while the polynomial component refutes b0 and b1 individually.
+        val clauses = listOf(Clause(intArrayOf(Lit.make(dummyCount, true), Lit.make(dummyCount + 1, true))))
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        service.invocation().use { invocation ->
+            val component = PolynomialSearchComponent(service, invocation)
+            val session = SearchSession(listOf(ClauseSearchComponent(clauses), component))
+
+            val outcome = session.solve(
+                numBoolVars = source.boolCount,
+                params = SearchSolveParams(maxDecisions = 100L),
+            )
+
+            assertIs<SearchResult.Exhausted>(outcome)
         }
     }
 }

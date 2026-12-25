@@ -69,12 +69,15 @@ internal class PolynomialSearchComponent(
             return@sequence
         }
         val current = bounds.signature(context)
-        val pending = invocation.prepareCheck(bounds.condition(current), ExecutionControl { context.cancelled() })
+        val pending = invocation.prepareCheck(bounds.condition(current), ExecutionControl { context.cancelled() },
+            collectConflictCore = true)
         val result = awaitResult(pending)
         retain(current, result)
         yield(when (result) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
-            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict()
+            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
+                bounds.explainConflict(current, result.conflictCore, context),
+            )
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
         })
     }.iterator()
@@ -82,9 +85,12 @@ internal class PolynomialSearchComponent(
     override fun propagate(context: SearchContext): ComponentResult {
         val tightening = bounds.tighten(context)
         if (tightening != ComponentResult.Consistent) return tightening
-        return when (evaluate(context)) {
+        val current = bounds.signature(context)
+        return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
-            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict()
+            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
+                bounds.explainConflict(current, result.conflictCore, context),
+            )
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
             null -> ComponentResult.Indeterminate
         }
@@ -97,9 +103,12 @@ internal class PolynomialSearchComponent(
                 lower == null || lower != context.intUpperBound(variable)
             }
         ) return ComponentCheck.Indeterminate
-        return when (evaluate(context)) {
+        val current = bounds.signature(context)
+        return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentCheck.Feasible
-            is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible()
+            is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible(
+                bounds.explainConflict(current, result.conflictCore, context),
+            )
             is QfNraResult.Unknown, null -> ComponentCheck.Indeterminate
         }
     }
@@ -110,12 +119,12 @@ internal class PolynomialSearchComponent(
         capture?.let { model.contribute(completedSearchSample, it(accepted.assignment, context)) }
     }
 
-    private fun evaluate(context: SearchContext): QfNraResult? {
+    private fun evaluate(context: SearchContext, current: PolynomialSignature): QfNraResult? {
         if (context.cancelled()) return null
-        val current = bounds.signature(context)
         if (signature == current) return outcome
         if (!context.consumeCheck()) return null
-        val result = invocation.check(bounds.condition(current), ExecutionControl { context.cancelled() })
+        val result = invocation.check(bounds.condition(current), ExecutionControl { context.cancelled() },
+            collectConflictCore = true)
         retain(current, result)
         return result
     }
@@ -160,7 +169,9 @@ internal class PolynomialSearchBounds(
         val bounds = invocation.bounds(condition(current), columns,
             ExecutionControl { context.cancelled() }, workAllowance)
         if (bounds.stopped) return ComponentResult.Indeterminate
-        if (bounds.infeasible) return ComponentResult.Conflict(context.explainAtoms(premise))
+        if (bounds.infeasible) {
+            return ComponentResult.Conflict(explainConflict(current, bounds.conflictCore, context))
+        }
         for ((source, column) in integerColumns) {
             val lower = bounds.lower[column]?.ceilLongOrNull()
             if (lower != null && current.lower[column]?.let { lower > it } != false) {
@@ -189,6 +200,43 @@ internal class PolynomialSearchBounds(
             return if (fixed.isEmpty()) converted else fixed + converted
         }
         return PolynomialCondition(current.bools, numeric(current.lower), numeric(current.upper))
+    }
+
+    fun explainConflict(
+        current: PolynomialSignature,
+        core: PolynomialConflictCore?,
+        context: SearchContext,
+    ) = context.explainAtoms(buildConflictPremise(current, core, context))
+
+    private fun buildConflictPremise(
+        current: PolynomialSignature,
+        core: PolynomialConflictCore?,
+        context: SearchContext,
+    ): SearchAtomPremise {
+        val premises = ArrayList<SearchAtomPremise>()
+        if (core == null) {
+            for ((id, truth) in current.bools) {
+                premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
+            }
+            for ((source, column) in integerColumns) {
+                if (column in current.lower) premises += context.intLowerBoundPremise(source)
+                if (column in current.upper) premises += context.intUpperBoundPremise(source)
+            }
+        } else {
+            for (id in core.bools) {
+                val truth = current.bools[id] ?: continue
+                premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
+            }
+            for ((source, column) in integerColumns) {
+                if (column in core.lower && column in current.lower) {
+                    premises += context.intLowerBoundPremise(source)
+                }
+                if (column in core.upper && column in current.upper) {
+                    premises += context.intUpperBoundPremise(source)
+                }
+            }
+        }
+        return SearchAtomPremise.All(premises)
     }
 
     fun invalidate() {

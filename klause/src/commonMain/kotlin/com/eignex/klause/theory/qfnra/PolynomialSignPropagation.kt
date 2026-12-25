@@ -37,16 +37,20 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         arithmetic.step()
         ALL_SIGNS
     }
+    // For each variable and sign bit (0=NEG, 1=ZERO, 2=POS), the constraint index that eliminated that bit, or -1.
+    private val signReasons = IntArray(realCount * SIGN_BITS) { -1 }
     private val adjacent = Array(realCount) {
         arithmetic.step()
         IntArrayList()
     }
     private val constraints = ArrayList<SignConstraint>()
+    private val constraintTags = IntArrayList()
     private val domainTrailVars = IntArrayList()
     private val domainTrailPrev = IntArrayList()
     private val pending = IntArrayDeque()
     private var checking = false
     private var refuted = false
+    private var conflictConstraint = -1
 
     fun checkpoint(): Checkpoint {
         check(!checking && !refuted)
@@ -64,7 +68,14 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         while (domainTrailVars.size > checkpoint.domainTrailSize) {
             arithmetic.step()
             val last = domainTrailVars.size - 1
-            domains[domainTrailVars[last]] = domainTrailPrev[last]
+            val variable = domainTrailVars[last]
+            val previous = domainTrailPrev[last]
+            val restored = previous and domains[variable].inv()
+            domains[variable] = previous
+            val base = variable * SIGN_BITS
+            if (restored and NEGATIVE_SIGN != 0) signReasons[base] = -1
+            if (restored and ZERO_SIGN != 0) signReasons[base + 1] = -1
+            if (restored and POSITIVE_SIGN != 0) signReasons[base + 2] = -1
             domainTrailVars.truncateTo(last)
             domainTrailPrev.truncateTo(last)
         }
@@ -79,8 +90,10 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
                 list.truncateTo(list.size - 1)
             }
         }
+        constraintTags.truncateTo(checkpoint.constraintCount)
         checking = false
         refuted = false
+        conflictConstraint = -1
     }
 
     fun domains(): PolynomialSignDomains {
@@ -88,11 +101,47 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         return PolynomialSignDomains(domains)
     }
 
-    fun prepare(atoms: List<PolynomialAtom>): Iterator<Boolean?> = sequence {
-        check(!checking && !refuted)
-        checking = true
-        for (atom in atoms) {
+    // Causal subset of constraint tags (or indices when no tags were supplied) sufficient to re-derive the conflict.
+    fun conflictCoreTags(): IntArray {
+        check(refuted && conflictConstraint >= 0)
+        val visited = BooleanArray(constraints.size)
+        val queue = IntArrayDeque()
+        val result = IntArrayList()
+        visited[conflictConstraint] = true
+        queue.addLast(conflictConstraint)
+        while (queue.isNotEmpty()) {
             arithmetic.step()
+            val current = queue.removeFirst()
+            result.add(constraintTags[current])
+            val variables = constraints[current].variables
+            for (pos in variables.indices) {
+                arithmetic.step()
+                val variable = variables[pos]
+                val eliminated = ALL_SIGNS and domains[variable].inv()
+                if (eliminated == 0) continue
+                val base = variable * SIGN_BITS
+                if (eliminated and NEGATIVE_SIGN != 0) enqueueReason(signReasons[base], visited, queue)
+                if (eliminated and ZERO_SIGN != 0) enqueueReason(signReasons[base + 1], visited, queue)
+                if (eliminated and POSITIVE_SIGN != 0) enqueueReason(signReasons[base + 2], visited, queue)
+            }
+        }
+        return result.toIntArray()
+    }
+
+    private fun enqueueReason(reason: Int, visited: BooleanArray, queue: IntArrayDeque) {
+        if (reason >= 0 && !visited[reason]) {
+            visited[reason] = true
+            queue.addLast(reason)
+        }
+    }
+
+    fun prepare(atoms: List<PolynomialAtom>, tags: IntArray? = null): Iterator<Boolean?> = sequence {
+        check(!checking && !refuted)
+        require(tags == null || tags.size == atoms.size)
+        checking = true
+        for (i in atoms.indices) {
+            arithmetic.step()
+            val atom = atoms[i]
             val index = constraints.size
             val constraint = compileConstraint(atom, arithmetic)
             val variables = constraint.variables
@@ -103,16 +152,19 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
                 adjacent[variable].add(index)
             }
             constraints.add(constraint)
+            constraintTags.add(tags?.get(i) ?: index)
             pending.addLast(index)
             yield(null)
         }
         while (pending.isNotEmpty()) {
             arithmetic.step()
-            val constraint = constraints[pending.removeFirst()]
+            val constraintIndex = pending.removeFirst()
+            val constraint = constraints[constraintIndex]
             constraint.queued = false
-            if (propagateConstraint(constraint)) {
+            if (propagateConstraint(constraintIndex, constraint)) {
                 arithmetic.step()
                 refuted = true
+                conflictConstraint = constraintIndex
                 yield(true)
                 return@sequence
             }
@@ -123,7 +175,7 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         yield(false)
     }.iterator()
 
-    private fun propagateConstraint(constraint: SignConstraint): Boolean {
+    private fun propagateConstraint(constraintIndex: Int, constraint: SignConstraint): Boolean {
         if (possibleSigns(constraint, domains, arithmetic) and constraint.allowed == 0) return true
         val variables = constraint.variables
         var changed = false
@@ -137,6 +189,11 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
             if (restricted == previous) continue
             domainTrailVars.add(variable)
             domainTrailPrev.add(previous)
+            val eliminated = previous and restricted.inv()
+            val base = variable * SIGN_BITS
+            if (eliminated and NEGATIVE_SIGN != 0) signReasons[base] = constraintIndex
+            if (eliminated and ZERO_SIGN != 0) signReasons[base + 1] = constraintIndex
+            if (eliminated and POSITIVE_SIGN != 0) signReasons[base + 2] = constraintIndex
             domains[variable] = restricted
             changed = true
             enqueueNeighbors(variable)
@@ -172,6 +229,7 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
     class Checkpoint(val constraintCount: Int, val domainTrailSize: Int)
 
     companion object {
+        private const val SIGN_BITS = 3
         val EMPTY_CHECKPOINT = Checkpoint(0, 0)
     }
 }

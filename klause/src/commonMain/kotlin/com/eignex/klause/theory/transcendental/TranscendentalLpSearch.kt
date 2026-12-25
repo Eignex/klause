@@ -171,7 +171,7 @@ internal class TranscendentalLpSearch(
             )
         }
         val baseGraph = when (baseBuilt) {
-            ExactPolynomialGraphBuild.Infeasible -> return RegionOpenOutcome.INFEASIBLE
+            is ExactPolynomialGraphBuild.Infeasible -> return RegionOpenOutcome.INFEASIBLE
             ExactPolynomialGraphBuild.Unsupported -> return RegionOpenOutcome.UNAVAILABLE
             is ExactPolynomialGraphBuild.Ready -> baseBuilt.graph
         }

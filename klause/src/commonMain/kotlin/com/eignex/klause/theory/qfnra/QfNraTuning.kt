@@ -27,3 +27,21 @@ internal const val QFNRA_STEP_MAX_WORK: Long = 32768L
 // Single-row active-set guesses tried in convex quadratic optimum and recession shortcuts; later rows fall back to
 // exact objective image or continued enumeration.
 internal const val QUADRATIC_ACTIVE_ROW_GUESSES: Int = 64
+
+// Boolean CDCL search over polynomial formulas: VSIDS decay and rescale threshold match the shared search defaults.
+// The initial tie-break scale keeps source leaf order (Booleans before atoms) before conflicts bump activities.
+internal const val QFNRA_CDCL_VAR_DECAY: Double = 0.95
+internal const val QFNRA_CDCL_ACTIVITY_RESCALE: Double = 1e100
+internal const val QFNRA_CDCL_INITIAL_TIE_BREAK: Double = 1e-12
+
+// Base conflict interval multiplied by the Luby sequence for periodic Boolean restarts; exceeding restarts to root
+// (or assumption) level while retaining all learned clauses, activities and saved phases.
+internal const val QFNRA_CDCL_RESTART_BASE: Long = 100L
+
+// Learned clauses with LBD at most this are glue clauses retained across reductions, matching SearchLearnedDbParams.
+internal const val QFNRA_CDCL_GLUE_LBD: Int = 2
+
+// Learned-clause database reduction cap: exceeding drops the lower-quality half of non-glue, non-reason learned
+// clauses and raises the cap by QFNRA_CDCL_LEARNED_LIMIT_GROWTH so progress is never blocked.
+internal const val QFNRA_CDCL_INITIAL_LEARNED_LIMIT: Int = 2000
+internal const val QFNRA_CDCL_LEARNED_LIMIT_GROWTH: Int = 500
