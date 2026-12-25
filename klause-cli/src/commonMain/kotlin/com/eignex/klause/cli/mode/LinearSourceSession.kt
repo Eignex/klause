@@ -43,7 +43,6 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
-import kotlin.time.TimeMark
 
 internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
     private var state = LinearSourceOutputState()
@@ -61,11 +60,10 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     protected fun solveDeferredMip(
         model: DeferredSource,
         context: RunContext,
-        start: TimeMark,
         analyticOnDecline: Boolean = false,
     ): Solvable {
         val attachment = SourceAttachment(model, context.config.problemSettings())
-        val (invocation, lpStats, started) = context.routeLinearSource(attachment, start)
+        val (invocation, lpStats) = context.routeLinearSource(attachment)
         val metadata = invocation.deferredMetadata as? MipPreparedMetadata
         describeSource(
             model.semantics,
@@ -74,14 +72,13 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             analytic = metadata?.analytic ?: analyticOnDecline,
         )
         warnDroppedCoefficients(model.semantics, metadata, context.diagnostic)
-        return deferredMipSolvable(invocation, metadata, lpStats, started)
+        return deferredMipSolvable(invocation, metadata, lpStats)
     }
 
     private fun deferredMipSolvable(
         invocation: PreparedSourceInvocation,
         metadata: MipPreparedMetadata?,
         lpStats: LpStats,
-        started: TimeMark,
     ): Solvable {
         val original = invocation.source.originalSource
         if (original is LinearSourceProblem || original is QuadraticSourceProblem) {
@@ -95,7 +92,6 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
                     renderLinearSourceWitness(witness, output.numerical)
                 },
                 routingLpStats = lpStats,
-                started = started,
                 sourceInvocation = invocation,
             )
         }
@@ -107,7 +103,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             else -> null
         }
         fun solvable(render: (Sample) -> String, renderOpen: (OpenTheoryAssignment) -> String) =
-            preparedSourceSolvable(invocation, render, renderOpen, started, lpStats)
+            preparedSourceSolvable(invocation, render, renderOpen, lpStats)
         if (namedMaps != null && functionColumns != null) {
             return solvable(
                 render = { error("source requires its exact coordinate renderer") },

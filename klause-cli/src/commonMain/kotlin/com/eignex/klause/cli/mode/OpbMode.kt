@@ -21,6 +21,7 @@ internal object OpbMode : CliMode {
         override fun load(path: String, context: RunContext): Solvable {
             val overrides = context.sourceOverrides(opbSemantics)
             val document = openInputText(path).useSource { Opb.parse(it, overrides) }
+            context.clock.sourceRead()
             val size = "bool=${document.numDeclaredVars} statements=${document.statements.size}"
             // Only the declared x1..xN belong in the `v` line, not the auxiliary indicators.
             return booleanSourceSolvable(path, document, size, context) { renderPbModel(document.numDeclaredVars, it) }

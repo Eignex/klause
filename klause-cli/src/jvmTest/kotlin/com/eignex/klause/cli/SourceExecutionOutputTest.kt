@@ -9,6 +9,8 @@ import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.stats.RunClock
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
@@ -29,11 +31,9 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 
 class SourceExecutionOutputTest {
-    private val started = TestTimeSource().markNow()
+    private val clock = RunClock { 0L }
     private val value = SourceValue.Rational(BigFraction.ONE)
     private val unbounded = SourceAnswer.Unbounded(
         OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf())), value,
@@ -47,7 +47,7 @@ class SourceExecutionOutputTest {
 
     private fun reported(statement: ResultStatement): RecordingOutput {
         val output = RecordingOutput(SmtLibOutput())
-        reportResult(statement, output, ArithmeticPublication(output), started)
+        reportResult(statement, output, ArithmeticPublication(output), clock)
         return output
     }
 
@@ -71,23 +71,21 @@ class SourceExecutionOutputTest {
     }
 
     @Test
-    fun `the solve time should count from the start of the run and not from the engine clock`() {
-        val clock = TestTimeSource()
-        val started = clock.markNow()
-        val times = mutableListOf<Long>()
+    fun `the reported times should come from the clock of the run and not from the engine clock`() {
+        val clock = scriptedClock(0L, 30L, 40L).apply { sourceRead() }
+        val reported = mutableListOf<RunTimes>()
         val output = object : RecordingOutput(SmtLibOutput()) {
-            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-                times += solveTimeMs
+            override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
+                reported += times
             }
         }
         val statement = undecided(
             SolveStats(run = RunStats(wallMs = 7L)), finite = FiniteRun(Verdict.UNKNOWN, solutions = 0L),
         )
-        clock += 40.milliseconds
 
-        reportResult(statement, output, ArithmeticPublication(output), started, statistics = true)
+        reportResult(statement, output, ArithmeticPublication(output), clock, statistics = true)
 
-        assertEquals(listOf(40L), times)
+        assertEquals(listOf(RunTimes(parseMs = 30L, totalMs = 40L)), reported)
     }
 
     @Test
@@ -98,7 +96,7 @@ class SourceExecutionOutputTest {
 
         reportResult(
             ResultStatement(SourceAnswer.Undecided(), SolveStats.EMPTY, optimizes = true),
-            output, publication, started,
+            output, publication, clock,
         )
 
         assertEquals(Verdict.BEST_FOUND, output.verdict)
@@ -121,7 +119,7 @@ class SourceExecutionOutputTest {
         ))
         assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
         val solvable = preparedSourceSolvable(
-            invocation, { error("open source is not finite") }, { "point" }, started,
+            invocation, { error("open source is not finite") }, { "point" },
         )
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()

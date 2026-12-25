@@ -16,6 +16,7 @@ import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.parseFlatZincWitness
 import com.eignex.klause.cli.output.softVerdictCause
 import com.eignex.klause.cli.readInputText
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.caStatPairs
 import com.eignex.klause.cli.stats.lpStatPairs
 import com.eignex.klause.cli.stats.lsStatPairs
@@ -24,6 +25,7 @@ import com.eignex.klause.cli.stats.portfolioStatPairs
 import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.cli.stats.timeStatPairs
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
@@ -67,6 +69,8 @@ internal object MiniZincMode : CliMode {
                     semanticOverrides = overrides,
                 )
             }
+            val applier = mzn.oznPath?.let { OznApplier(readInputText(it)) }
+            context.clock.sourceRead()
             val original = program.sourceProgram
             sourceSemantics = original.semantics
             floatSource = original.floatVarsByName.isNotEmpty()
@@ -74,7 +78,6 @@ internal object MiniZincMode : CliMode {
                 "parsed $path: bools=${original.problem.numBoolVars} ints=${original.problem.numIntVars} " +
                     "factors=${original.problem.numFactors}"
             }
-            val applier = mzn.oznPath?.let { OznApplier(readInputText(it)) }
             val render: (Sample) -> String = { sample ->
                 val text = applier?.render(original, sample, mzn.outputObjective)
                     ?: writeFlatZincSolution(original, sample, mzn.outputObjective)
@@ -86,7 +89,7 @@ internal object MiniZincMode : CliMode {
             val objective = original.linearObjective()
             val maximize = original.solve is SolveDirective.Maximize
             val sourceObjective = if (maximize) objective?.negated() else objective
-            val (invocation, lpStats, started) = context.routeSource(
+            val (invocation, lpStats) = context.routeSource(
                 prepare = program::prepareSourceExecution,
             ) { stop ->
                 context.sourceRequest(program.sourceAttachment(), stop, sourceObjective, maximize)
@@ -97,7 +100,7 @@ internal object MiniZincMode : CliMode {
                 if (mzn.completeAssignment) withCompleteAssignment(original, text) {
                     writeFlatZincSolution(original.copy(outputItems = null), assignment, true)
                 } else text
-            }, started, lpStats)
+            }, lpStats)
         }
 
         private fun withCompleteAssignment(
@@ -253,8 +256,8 @@ internal class MiniZincOutput(
     }
 
     // stats is EMPTY when the verdict reports no engine counters; time and solution count are always known.
-    override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        println("%%%mzn-stat: solveTime=${solveTimeMs / 1000.0}")
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
+        printStatPairs("%%%mzn-stat:", timeStatPairs(times))
         println("%%%mzn-stat: solutions=$solutions")
         if (floatSource) println("%%%mzn-stat: floatApproximation=false")
         // Presolve runs before any engine, so its summary is backend-independent.
@@ -267,8 +270,8 @@ internal class MiniZincOutput(
                 printStatPairs("%%%mzn-stat:", searchStatPairs(stats))
                 printStatPairs("%%%mzn-stat:", caStatPairs(stats))
             }
-            printStatPairs("%%%mzn-stat:", openTheoryStatPairs(stats, solveTimeMs))
-            printStatPairs("%%%mzn-stat:", lsStatPairs(stats, solveTimeMs))
+            printStatPairs("%%%mzn-stat:", openTheoryStatPairs(stats, times.solveMs))
+            printStatPairs("%%%mzn-stat:", lsStatPairs(stats, times.solveMs))
         }
         printStatPairs("%%%mzn-stat:", lpStatPairs(stats))
         printStatPairs("%%%mzn-stat:", portfolioStatPairs(stats))

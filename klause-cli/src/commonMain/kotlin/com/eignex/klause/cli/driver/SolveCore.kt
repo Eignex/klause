@@ -9,6 +9,7 @@ import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
 import com.eignex.klause.cli.stats.presolveEffortStats
 import com.eignex.klause.cli.usageError
@@ -45,11 +46,11 @@ internal object SolveCore {
         val options = context.options
         val invocationStats = cliInvocationStats(context, rawSolvable.rendering)
         val output = object : ForwardingOutput(protocol) {
-            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
+            override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
                 protocol.onAllowanceStatistics(context.debugStats?.pairs().orEmpty())
                 protocol.onAllowanceStatistics(nodeBudgetStatPairs(context.nodeBudget))
                 protocol.onAllowanceStatistics(invocationStats.pairs(stats))
-                protocol.onStatistics(stats, solveTimeMs, solutions)
+                protocol.onStatistics(stats, times, solutions)
             }
         }
         val publication = ArithmeticPublication(output)
@@ -252,7 +253,7 @@ internal object SolveCore {
                 )
                 reportResult(
                     finiteStatement(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample)),
-                    output, publication, solvable.started, context.statistics, solvable.routingLpStats,
+                    output, publication, context.clock, context.statistics, solvable.routingLpStats,
                 ) { budgetSpent(context, it) }
             }
         }

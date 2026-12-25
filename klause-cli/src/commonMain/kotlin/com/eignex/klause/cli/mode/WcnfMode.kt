@@ -20,6 +20,7 @@ internal object WcnfMode : CliMode {
         override fun load(path: String, context: RunContext): Solvable {
             val overrides = context.sourceOverrides(wcnfSemantics)
             val document = openInputText(path).useSource { Dimacs.parseWcnf(it, overrides) }
+            context.clock.sourceRead()
             val size = "vars=${document.numOriginalBoolVars} hard-clauses=${document.hardClauses.size} " +
                 "soft-clauses=${document.softClauses.size}"
             return booleanSourceSolvable(path, document, size, context) {

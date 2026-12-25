@@ -8,14 +8,14 @@ import kotlin.math.round
 
 internal fun solveStatPairs(
     stats: SolveStats,
-    solveTimeMs: Long,
+    times: RunTimes,
     solutions: Long,
     allowances: List<Pair<String, String>> = emptyList(),
     includeSearch: Boolean = stats.run.backend.isNotEmpty(),
     keepStat: (String) -> Boolean = { true },
     lpStatistics: (SolveStats) -> List<Pair<String, String>> = ::lpStatPairs,
 ): List<Pair<String, String>> = buildList {
-    add("solveTime" to (solveTimeMs / 1000.0).toString())
+    addAll(timeStatPairs(times))
     add("solutions" to solutions.toString())
     addAll(allowances)
     // Presolve and LP work can precede backend selection.
@@ -23,10 +23,10 @@ internal fun solveStatPairs(
     if (includeSearch) {
         searchStatPairs(stats).filterTo(this) { (key, _) -> keepStat(key) }
         addAll(caStatPairs(stats))
-        openTheoryStatPairs(stats, solveTimeMs).filterTo(this) { (key, _) -> keepStat(key) }
+        openTheoryStatPairs(stats, times.solveMs).filterTo(this) { (key, _) -> keepStat(key) }
     }
     addAll(lpStatistics(stats))
-    addAll(lsStatPairs(stats, solveTimeMs))
+    addAll(lsStatPairs(stats, times.solveMs))
     addAll(portfolioStatPairs(stats))
 }
 

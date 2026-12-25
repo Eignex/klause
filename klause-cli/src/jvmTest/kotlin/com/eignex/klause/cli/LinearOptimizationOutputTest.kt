@@ -4,6 +4,7 @@ import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
@@ -25,7 +26,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
-import kotlin.time.TestTimeSource
 
 @RunWith(Parameterized::class)
 class LinearOptimizationOutputTest(
@@ -80,7 +80,7 @@ class LinearOptimizationOutputTest(
 
         reportResult(
             linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output),
-            started = TestTimeSource().markNow(),
+            clock = RunClock { 0L },
         ) { exhausted }
 
         assertEquals(expected, output.verdict?.name)

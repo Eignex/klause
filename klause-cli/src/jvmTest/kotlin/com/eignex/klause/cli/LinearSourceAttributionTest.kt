@@ -4,6 +4,7 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.stats.SolveStats
@@ -84,7 +85,7 @@ class LinearSourceAttributionTest(
                 attributed += objective
             }
 
-            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) = Unit
+            override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) = Unit
         }
 
         SolveCore.solve(solvable, context, output)

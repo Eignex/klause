@@ -4,6 +4,7 @@ import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.softVerdictCause
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SmtSessionModel
@@ -62,8 +63,8 @@ internal class SmtSessionOutput(
         if (optimize) comment(optimization.completion(verdict))
         if (status == "unknown") reason?.let(comment)
     }
-    override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        onAllowanceStatistics(solveStatPairs(stats, solveTimeMs, solutions, includeSearch = true))
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
+        onAllowanceStatistics(solveStatPairs(stats, times, solutions, includeSearch = true))
     }
     override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
         statistics += pairs

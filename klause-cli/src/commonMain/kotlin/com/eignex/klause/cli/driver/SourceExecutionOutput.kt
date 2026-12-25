@@ -7,6 +7,7 @@ import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.asArithmetic
+import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.execution.NativeEvidence
@@ -19,7 +20,6 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.process.printErrorLine
 import kotlin.time.Duration
-import kotlin.time.TimeMark
 
 internal fun solveCapturedSource(
     solvable: Solvable,
@@ -59,7 +59,7 @@ internal fun solveCapturedSource(
     )
     val statement = exactSourceStatement(result, rendering.render)
     reportResult(
-        statement, output, publication, solvable.started, context.statistics, solvable.routingLpStats, budgetSpent,
+        statement, output, publication, context.clock, context.statistics, solvable.routingLpStats, budgetSpent,
     )
     logPreparationWork(context, controls.presolveBudget)
 }
@@ -76,7 +76,7 @@ internal fun reportResult(
     statement: ResultStatement,
     output: OutputProtocol,
     publication: ArithmeticPublication,
-    started: TimeMark,
+    clock: RunClock,
     statistics: Boolean = false,
     routingLpStats: LpStats = LpStats(),
     budgetSpent: (timedOut: Boolean) -> Boolean = { it },
@@ -95,7 +95,7 @@ internal fun reportResult(
     if (!statistics) return
     // A structured output writes its record with the common statistics, so counters sent later would be lost.
     output.onAllowanceStatistics(statement.counters)
-    reportStatistics(statement, output, routingLpStats, started, solutions)
+    reportStatistics(statement, output, routingLpStats, clock, solutions)
 }
 
 private fun sendVerdictContext(
@@ -140,7 +140,7 @@ private fun reportStatistics(
     statement: ResultStatement,
     output: OutputProtocol,
     routingLpStats: LpStats,
-    started: TimeMark,
+    clock: RunClock,
     solutions: Long,
 ) {
     val engine = statement.stats
@@ -149,5 +149,5 @@ private fun reportStatistics(
         lp = engine.lp.mergedWith(routingLpStats),
         presolve = statement.preparation ?: engine.presolve,
     )
-    output.onStatistics(stats, started.elapsedNow().inWholeMilliseconds, solutions)
+    output.onStatistics(stats, clock.times(), solutions)
 }

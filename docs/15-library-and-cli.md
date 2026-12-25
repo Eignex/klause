@@ -164,13 +164,17 @@ as written. In the default output, a conclusion that need not hold for the forma
 ranges is also stated in a comment instead of the usual closing line. The `json`, `human`
 and `status` outputs give the verdict beside the label.
 
-**Limits.** `-t` sets a time limit. `--param node-limit=N` limits search effort instead,
+**Limits.** `-t` sets a time limit. It counts from before the file is read, so a long parse
+leaves less time to solve. The parse itself is not interrupted, and a run whose limit passes
+during it ends undecided. `--param node-limit=N` limits search effort instead,
 and together with `--reproducible`, a fixed seed and a single core it makes runs
 repeatable. `--presolve` and `--lp` set how much effort goes into those parts. They accept
 a level and individual techniques to add or remove, as in `--presolve default,-symmetry`.
 
 **Statistics.** `-s` prints what the solver did: which route was taken, how much presolve
-removed, how the workers spent their turns and why the run stopped. The keys follow the
+removed, how the workers spent their turns and why the run stopped. The time is given as
+parse time, solve time and their total. In an SMT-LIB script each check has its own three
+times, counted from the answer before it. The keys follow the
 implementation, so scripts should rely on the verdict and the objective instead.
 
 A few behaviors are easy to miss because the flag list does not mention them:

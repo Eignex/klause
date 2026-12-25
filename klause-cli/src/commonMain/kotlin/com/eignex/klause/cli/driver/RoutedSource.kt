@@ -10,29 +10,26 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-// `started` is where the reported solve time counts from.
 internal data class RoutedSource(
     val invocation: PreparedSourceInvocation,
     val lpStats: LpStats,
-    val started: TimeMark,
 )
 
 internal fun RunContext.routeSource(
-    start: TimeMark = TimeSource.Monotonic.markNow(),
     onPrepared: (PreparedSourceInvocation) -> Unit = {},
     prepare: (SourceSetupRequest, (LpStats) -> Unit) -> PreparedSourceInvocation = SourceSetup::prepare,
     request: (ExecutionControl) -> SourceSetupRequest,
 ): RoutedSource {
+    val start = TimeSource.Monotonic.markNow()
     var lpStats = LpStats()
     val invocation = routingPreparationCancellation().use { scope ->
         prepare(request(scope.control)) { lpStats = it }
     }
     onPrepared(invocation)
     logRoute(invocation, start.elapsedNow().inWholeMilliseconds)
-    return RoutedSource(invocation, lpStats, start)
+    return RoutedSource(invocation, lpStats)
 }
 
 internal fun RunContext.sourceRequest(
@@ -55,9 +52,6 @@ internal fun RunContext.sourceRequest(
     )
 }
 
-internal fun RunContext.routeLinearSource(
-    source: SourceAttachment,
-    start: TimeMark = TimeSource.Monotonic.markNow(),
-): RoutedSource = routeSource(start) { stop ->
+internal fun RunContext.routeLinearSource(source: SourceAttachment): RoutedSource = routeSource { stop ->
     sourceRequest(source, stop, linearToleranceEnvelope = options.sourceOptions.linearToleranceEnvelope)
 }

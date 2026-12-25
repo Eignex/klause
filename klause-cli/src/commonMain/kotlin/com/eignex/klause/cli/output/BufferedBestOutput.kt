@@ -1,5 +1,6 @@
 package com.eignex.klause.cli.output
 
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.lpStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.solveStatPairs
@@ -105,9 +106,9 @@ internal abstract class BufferedBestOutput : OutputProtocol {
         printStatPairs(commentPrefix, pairs)
     }
 
-    final override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
+    final override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
         val pairs = solveStatPairs(
-            stats, solveTimeMs, solutions, keepStat = ::keepStat, lpStatistics = ::lpStatisticPairs,
+            stats, times, solutions, keepStat = ::keepStat, lpStatistics = ::lpStatisticPairs,
         )
         printStatPairs(commentPrefix, pairs)
     }
