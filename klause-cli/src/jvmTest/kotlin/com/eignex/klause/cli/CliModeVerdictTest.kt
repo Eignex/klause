@@ -12,6 +12,7 @@ import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -458,7 +459,7 @@ class CliModeVerdictTest {
                     ca = ConflictAnalysisStats(notApplicable = SumResult(3.0), nonAsserting = SumResult(2.0)),
                     openTheoryClauses = OpenTheoryClauseStats(learned = 7),
                 ),
-                solveTimeMs = 0,
+                RunTimes(parseMs = 0L, totalMs = 0L),
                 solutions = 0,
             )
         }

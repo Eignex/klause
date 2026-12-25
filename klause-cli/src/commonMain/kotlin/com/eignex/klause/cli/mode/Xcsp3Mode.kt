@@ -28,6 +28,7 @@ internal object Xcsp3Mode : CliMode {
             val parsed = openInputText(path).useSource { source ->
                 Xcsp3.parse(source, context.config.problemSettings(), semanticOverrides = overrides)
             }
+            context.clock.sourceRead()
             cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
                 "parsed ${fileName(path)}: bool=${parsed.problem.numBoolVars} int=${parsed.problem.numIntVars} " +
                     "factors=${parsed.problem.numFactors}"

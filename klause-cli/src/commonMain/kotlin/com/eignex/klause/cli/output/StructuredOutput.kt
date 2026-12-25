@@ -1,6 +1,8 @@
 package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.config.OutputFormat
+import com.eignex.klause.cli.stats.RunTimes
+import com.eignex.klause.cli.stats.TIME_STATS
 import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
@@ -116,8 +118,8 @@ internal class StructuredOutput(
         allowanceStats += pairs
     }
 
-    override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        collectedStats = solveStatPairs(stats, solveTimeMs, solutions, allowanceStats)
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {
+        collectedStats = solveStatPairs(stats, times, solutions, allowanceStats)
         flushFinal()
     }
 
@@ -194,7 +196,7 @@ internal class StructuredOutput(
         if (stats.isNullOrEmpty()) return
         appendLine("stats:")
         for ((key, value) in stats) {
-            val formatted = if (key == "solveTime") "${value}s" else value
+            val formatted = if (key in TIME_STATS) "${value}s" else value
             appendLine("  $key: $formatted")
         }
     }

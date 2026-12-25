@@ -71,7 +71,7 @@ internal fun solveLinearSource(
     }
     reportResult(
         linearSourceStatement(result, solvable.optimize, context.numerical, ::publish),
-        output, publication, solvable.started, context.statistics, solvable.routingLpStats, budgetSpent,
+        output, publication, context.clock, context.statistics, solvable.routingLpStats, budgetSpent,
     )
     logPreparationWork(context, controls.presolveBudget)
 }

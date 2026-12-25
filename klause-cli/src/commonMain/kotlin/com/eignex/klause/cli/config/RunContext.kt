@@ -6,6 +6,7 @@ import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.platformDebugStats
 import com.eignex.klause.cli.stats.CliDebugStats
 import com.eignex.klause.cli.stats.CliRoutingStats
+import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SemanticOverrides
@@ -49,7 +50,8 @@ internal fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VAL
 internal class RunContext(
     val options: CliOptions = CliOptions(),
     val config: KlauseConfig = KlauseConfig.DEFAULT,
-    val deadlineAtMs: Long? = options.timeLimitMs?.let { nowMillis() + it },
+    val clock: RunClock = RunClock(),
+    val deadlineAtMs: Long? = options.timeLimitMs?.let { clock.startedAtMs + it },
     deadline: Cancellation? = null,
     private val presolveTimeCancellationOverride: ExecutionControl? = null,
     diagnostic: (String) -> Unit = ::printErrorLine,

@@ -22,6 +22,7 @@ internal object DimacsMode : CliMode {
         override fun load(path: String, context: RunContext): Solvable {
             val overrides = context.sourceOverrides(dimacsSemantics)
             val document = openInputText(path).useSource { Dimacs.parse(it, overrides) }
+            context.clock.sourceRead()
             val size = "bool=${document.numBoolVars} clauses=${document.clauses.size}"
             return booleanSourceSolvable(path, document, size, context) { renderDimacsModel(document.numBoolVars, it) }
         }

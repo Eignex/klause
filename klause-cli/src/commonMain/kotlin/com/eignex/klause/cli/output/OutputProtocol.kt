@@ -1,5 +1,6 @@
 package com.eignex.klause.cli.output
 
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
@@ -60,7 +61,7 @@ internal interface OutputProtocol {
 
     fun onComplete(verdict: Verdict)
 
-    fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long)
+    fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long)
 
     fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {}
 
@@ -105,8 +106,8 @@ internal open class ForwardingOutput(protected val delegate: OutputProtocol) : A
 
     override fun onComplete(verdict: Verdict) = delegate.onComplete(verdict)
 
-    override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) =
-        delegate.onStatistics(stats, solveTimeMs, solutions)
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) =
+        delegate.onStatistics(stats, times, solutions)
 
     override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) =
         delegate.onAllowanceStatistics(pairs)

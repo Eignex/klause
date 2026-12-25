@@ -1,5 +1,9 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.util.Cancellation
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -12,6 +16,34 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SmtLibSessionCliTest {
+    @Test
+    fun `each query should count its times from the answer before it`() {
+        val source = sourceFile(".smt2", "(declare-const x Int) (assert (<= 2 x 5)) (check-sat) (check-sat)")
+        // Start, read and report for the first query, then the same for the second.
+        val clock = scriptedClock(0L, 10L, 15L, 15L, 21L, 40L)
+        val context = RunContext(CliOptions(engine = "cp", parallel = 1, statistics = true), clock = clock)
+
+        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
+
+        val first = listOf("solveTime" to 5L, "parseTime" to 10L, "totalTime" to 15L)
+        val second = listOf("solveTime" to 19L, "parseTime" to 6L, "totalTime" to 25L)
+        assertEquals(first + second, printedTimes(text))
+    }
+
+    @Test
+    fun `a script stopped before its first answer should report its time as parse time`() {
+        val source = sourceFile(".smt2", "(declare-const x Int) (assert (<= 2 x 5)) (check-sat)")
+        val context = RunContext(
+            CliOptions(engine = "cp", parallel = 1, statistics = true),
+            clock = scriptedClock(0L, 25L), deadline = Cancellation { true },
+        )
+
+        val text = captureStdout { SmtLibMode.newSession().runCommands(source.absolutePath, context) }
+
+        assertEquals("unknown", text.lines().first())
+        assertEquals(listOf("solveTime" to 0L, "parseTime" to 25L, "totalTime" to 25L), printedTimes(text))
+    }
+
     @Test
     fun `an output channel open failure preserves stdout and command execution`() {
         val source = File.createTempFile("smt-channel-failure", ".smt2")
