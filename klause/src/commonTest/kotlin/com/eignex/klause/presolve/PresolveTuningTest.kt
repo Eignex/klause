@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.objective.LinearObjective
@@ -20,6 +21,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PresolveTuningTest {
@@ -66,13 +68,13 @@ class PresolveTuningTest {
             Array(2) { IntDomain(0, 10) },
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-        )
+        ).bake()
         val zeroRounds = PresolveConfig.DEFAULT.withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 0))
         val skipped = Presolver.run(problem, zeroRounds)
         val normal = Presolver.run(problem, PresolveConfig.DEFAULT)
 
-        assertEquals(IntDomain(0, 10), skipped.problem.intDomains[0])
-        assertEquals(IntDomain(4, 4), normal.problem.intDomains[0])
+        assertEquals(IntDomain(0, 10), skipped.problem.rootIntDomains()[0])
+        assertEquals(IntDomain(4, 4), normal.problem.rootIntDomains()[0])
     }
 
     @Test
@@ -80,20 +82,23 @@ class PresolveTuningTest {
         val problem = intProblem(
             arrayOf(IntDomain(0, 4), IntDomain(0, 2)),
             Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 0),
+        ).bake()
+        val noCarve = assertNotNull(
+            PresolveMatrixCodec.loadFinite(
+                problem,
+                tuning = PresolveTuning.DEFAULT.copy(diophantineDomainSpanCap = 0L),
+            ),
         )
-        val noCarve = PresolveMatrixCodec.loadFinite(
-            problem,
-            tuning = PresolveTuning.DEFAULT.copy(diophantineDomainSpanCap = 0L),
-        )!!
-        MatrixRowSweep.sweep(noCarve, noCarve.newCursor(), ExecutionControl.Never)
+        MatrixRowSweep.sweep(noCarve, noCarve.newCursor(), control = ExecutionControl.Never)
 
-        val defaultCarve = PresolveMatrixCodec.loadFinite(problem)!!
-        MatrixRowSweep.sweep(defaultCarve, defaultCarve.newCursor(), ExecutionControl.Never)
+        val defaultCarve = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
+        MatrixRowSweep.sweep(defaultCarve, defaultCarve.newCursor(), control = ExecutionControl.Never)
 
-        val noCarveDom = noCarve.columns.closedIntDomainOrNull(0)!!
-        val defaultDom = defaultCarve.columns.closedIntDomainOrNull(0)!!
-        assertTrue(noCarveDom.contains(1L))
-        assertEquals(IntDomain.of(longArrayOf(0L, 2L, 4L)), defaultDom)
+        val noCarveDom = assertNotNull(noCarve.columns.closedIntDomainOrNull(0))
+        val defaultDom = assertNotNull(defaultCarve.columns.closedIntDomainOrNull(0))
+        assertTrue(1L in noCarveDom && 3L in noCarveDom)
+        assertTrue(1L !in defaultDom && 3L !in defaultDom)
+        assertTrue(0L in defaultDom && 2L in defaultDom && 4L in defaultDom)
     }
 
     @Test
@@ -118,10 +123,10 @@ class PresolveTuningTest {
                 "presolve.diophantine-domain-span-cap=16",
             ),
         )
-
-        val result = SourceExecutionRequest.fromOptions(invocation, options).execute()
-        val optimal = assertIs<SourceAnswer.Optimal>(result.answer)
-
-        assertEquals(SourceValue.Exact(BigFraction.of(10L)), optimal.objective)
+        val request = SourceExecutionRequest(invocation, options)
+        val result = SourceSetup.execute(request)
+        val answer = assertIs<SourceAnswer.Optimal>(result.answer)
+        val rational = assertIs<SourceValue.Rational>(answer.value)
+        assertEquals(BigFraction.ofLong(10L), rational.value)
     }
 }
