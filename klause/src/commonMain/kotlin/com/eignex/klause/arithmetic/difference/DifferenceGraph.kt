@@ -37,57 +37,6 @@ internal class DifferenceGraph(val numVars: Int) {
         return from.size - 1
     }
 
-    // An edge cycle of negative total weight, or null when the search finds none or `cancelled` stops it.
-    // Null reports no deduction; it does not prove consistency.
-    fun negativeCycle(active: BooleanArray? = null, cancelled: () -> Boolean = { false }): IntArray? =
-        negativeCycleWithPotential(active, cancelled, null)
-
-    fun negativeCycleWithPotential(
-        active: BooleanArray?,
-        cancelled: () -> Boolean,
-        onFeasible: ((LongArray) -> Unit)?,
-    ): IntArray? {
-        val n = numVars
-        if (n == 0 || size == 0) return null
-        // The virtual source makes every distance start finite and equal, which is exactly what a
-        // zero-weight edge to each vertex would do, without materialising the edges.
-        val dist = LongArray(n)
-        val predEdge = IntArray(n) { -1 }
-        var changed = -1
-        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-        var overflow = false
-        repeat(n + 1) {
-            if (cancelled()) return null
-            changed = -1
-            for (e in 0 until size) {
-                if (--untilPoll <= 0) {
-                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                    if (cancelled()) return null
-                }
-                if (active != null && !active[e]) continue
-                val u = from[e]
-                val v = to[e]
-                val relaxed = dist[u] + weight[e]
-                // A relaxation that overflows is not a real improvement; the guard keeps a wrapped
-                // sum from inventing a cycle that the constraints do not contain.
-                if (addOverflows(dist[u], weight[e])) {
-                    overflow = true
-                    continue
-                }
-                if (relaxed < dist[v]) {
-                    dist[v] = relaxed
-                    predEdge[v] = e
-                    changed = v
-                }
-            }
-            if (changed == -1) {
-                if (onFeasible != null && !overflow && !cancelled()) onFeasible(dist)
-                return null
-            }
-        }
-        return extractCycle(changed, predEdge)
-    }
-
     fun potentials(
         active: BooleanArray? = null,
         cancelled: () -> Boolean = { false },
@@ -234,25 +183,6 @@ internal class DifferenceGraph(val numVars: Int) {
             if (!changed) return ShortestPaths.Found(dist, reachable)
         }
         return ShortestPaths.Infeasible
-    }
-
-    private fun extractCycle(seed: Int, predEdge: IntArray): IntArray? {
-        var v = seed
-        repeat(numVars) {
-            val e = predEdge[v]
-            if (e < 0) return null
-            v = from[e]
-        }
-        val start = v
-        val edges = IntArrayList()
-        var cur = start
-        do {
-            val e = predEdge[cur]
-            if (e < 0) return null
-            edges.add(e)
-            cur = from[e]
-        } while (cur != start && edges.size <= size)
-        return if (cur == start) edges.toIntArray() else null
     }
 
     private fun addOverflows(a: Long, b: Long): Boolean {
