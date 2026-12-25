@@ -72,6 +72,8 @@ private class RefinementRun(
     var unboundedness: ExactLpUnboundedness? = null
     var unboundednessUsesBasis = false
     var sourceSingularBasis: Basis? = null
+    var sourceBasisChecked = false
+    private var initialBasis: Basis? = null
 
     fun run(
         primal: DoubleArray?,
@@ -84,6 +86,7 @@ private class RefinementRun(
         preferBasis: Boolean,
         feasibleOnly: Boolean,
     ) {
+        initialBasis = basis
         candidate.basis = basis
         if (preferBasis && basis != null && sourceModel.m <= meter.basisLimits().factor.dimension) {
             meter.diagnostic?.stage = LpRefinementStage.SOURCE_BASIS
@@ -401,6 +404,9 @@ private class RefinementRun(
             if (model.exactState === sourceModel.exactState) sourceSingularBasis = basis
             output.basis = null
             meter.stop(LpRefinementDecline.CANDIDATE)
+        }
+        if (model.exactState === sourceModel.exactState && basis === initialBasis && checked.metrics.decline == null) {
+            sourceBasisChecked = true
         }
         checked.witness?.let { output.acceptPoint(it, true) }
         checked.bound?.let { output.acceptBound(it, true) }
@@ -847,5 +853,6 @@ internal fun refineLp(
         run?.unboundednessUsesBasis == true,
         run?.sourceSingularBasis,
         metrics,
+        sourceBasisChecked = run?.sourceBasisChecked == true,
     )
 }

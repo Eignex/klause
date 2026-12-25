@@ -76,10 +76,10 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         val certified = certifyLpResult(
             model, solver, result, cancellation, observation, context.certificationPolicy,
             counterResults ?: checked, continuationCache = continuation, refinement = refinement,
-            continuationLimits = continuationLimits,
+            continuationLimits = continuationLimits.fundedFor(certWork),
             sparsePointRecovery = context.sparsePointRecovery, claim = claim,
             reconstructionLimits = context.reconstructionLimits(model, certWork),
-            basisLimits = context.basisLimits,
+            basisLimits = context.basisLimits.fundedFor(certWork),
             tuning = context.tuning,
         )
         ladderTimer.finish(certified.verdict.name)

@@ -4,7 +4,9 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationPhase
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -375,6 +377,45 @@ class LpExactContinuationTest {
         assertEquals(BigFraction.ofLong(2), assertNotNull(changed.witness).primal[0])
         assertTrue(changed.metrics.invalidated)
         assertEquals(1, changed.metrics.builds)
+    }
+
+    @Test
+    fun `unkeyed large models should invalidate cached continuation instead of declining`() {
+        // 300 columns without exactState exceeds MAX_EXACT_STATE_KEY_VALUES so exactLpStateKey returns null.
+        val model = LpBuilder().apply {
+            val vars = IntArray(300) { addVar(0L, 10L) }
+            addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.GE, 2L)
+        }.build(Sense.MINIMIZE)
+        assertNull(exactLpStateKey(model))
+        val basis = Basis(intArrayOf(300), Array(301) { if (it == 300) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val cache = LpExactContinuationCache()
+
+        val first = continueExactLp(model, basis, cache)
+        val second = continueExactLp(model, basis, cache)
+
+        assertEquals(BigFraction.ofLong(2L), assertNotNull(first.witness).primal[0])
+        assertEquals(BigFraction.ofLong(2L), assertNotNull(second.witness).primal[0])
+        assertTrue(second.metrics.invalidated)
+        assertNull(second.metrics.decline)
+    }
+
+    @Test
+    fun `default continuation limits should admit scalars wider than 4096 bits`() {
+        val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 5000, BIG_ONE))
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
+            listOf(wide),
+            listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
+            listOf(ExactLpRow()),
+            ExactLpObjective(List(2) { ExactLpNumber.of(0L) }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+
+        val result = continueExactLp(model, basis)
+
+        assertEquals(wide.value, assertNotNull(result.witness).primal.single())
+        assertNull(result.metrics.decline)
     }
 
     @Test

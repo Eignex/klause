@@ -430,7 +430,6 @@ internal val LP_ENGINE_TUNING_SCHEMA: TuningSchema<LpEngineTuning> = TuningSchem
     engine = "lp",
     default = LpEngineTuning.DEFAULT,
     fields = listOf(
-        intTuningField("max-simplex-restarts", min = 0) { t, v -> t.copy(maxSimplexRestarts = v) },
         intTuningField("default-refactor-update-limit", min = 1) { t, v -> t.copy(defaultRefactorUpdateLimit = v) },
         doubleTuningField("refactor-relative-residual-tolerance", min = 0.0, minInclusive = false) { t, v ->
             t.copy(refactorRelativeResidualTolerance = v)
@@ -496,15 +495,6 @@ internal val LP_ENGINE_TUNING_SCHEMA: TuningSchema<LpEngineTuning> = TuningSchem
             t.copy(defaultDualScaleBits = v)
         },
         intTuningField("max-exact-farkas-folds", min = 0) { t, v -> t.copy(maxExactFarkasFolds = v) },
-        intTuningField("max-integral-objective-rows", min = 0) { t, v -> t.copy(maxIntegralObjectiveRows = v) },
-        longTuningField("mixed-certificate-max-work", min = 0L) { t, v -> t.copy(mixedCertificateMaxWork = v) },
-        longTuningField("mixed-certificate-max-allocation", min = 0L) { t, v ->
-            t.copy(mixedCertificateMaxAllocation = v)
-        },
-        intTuningField("mixed-certificate-max-scalar-bits", min = 1) { t, v ->
-            t.copy(mixedCertificateMaxScalarBits = v)
-        },
-        intTuningField("mixed-endpoint-max-repairs", min = 0) { t, v -> t.copy(mixedEndpointMaxRepairs = v) },
         doubleTuningField("tableau-min-violation", min = 0.0, minInclusive = false) { t, v ->
             t.copy(tableauMinViolation = v)
         },

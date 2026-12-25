@@ -11,7 +11,6 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.propagation.bake
@@ -74,14 +73,17 @@ class LpRowGenerationTest {
     }
 
     @Test
-    fun `working solves share the pivot limit of a full solve`() {
+    fun `working solves share an explicit pivot limit and leave omitted pivots unbounded`() {
         val model = tradeoffModel()
-        val limits = ArrayList<Int>()
+        val explicitLimits = ArrayList<Int>()
+        val unboundedLimits = ArrayList<Int>()
 
-        generation(model, pivotLimits = limits).solve()
+        generation(model, pivotLimit = 100, pivotLimits = explicitLimits).solve()
+        generation(model, pivotLimits = unboundedLimits).solve()
 
-        assertEquals(SimplexSolveControl.defaultPivotLimit(model.m, model.numVars).toInt(), limits.first())
-        assertTrue(limits.size > 1 && limits.last() < limits.first())
+        assertEquals(100, explicitLimits.first())
+        assertTrue(explicitLimits.size > 1 && explicitLimits.last() < explicitLimits.first())
+        assertTrue(unboundedLimits.size > 1 && unboundedLimits.all { it == 0 })
     }
 
     @Test
@@ -132,10 +134,11 @@ class LpRowGenerationTest {
     private fun generation(
         model: LpModel,
         workLimit: Long = 0L,
+        pivotLimit: Int = 0,
         pivotLimits: MutableList<Int> = ArrayList(),
         newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) },
     ) = LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
-        ExecutionControl.Never, workLimit, pivotLimit = 0,
+        ExecutionControl.Never, workLimit, pivotLimit = pivotLimit,
         { working, _, pivots ->
             pivotLimits.add(pivots)
             newSolver(working)

@@ -391,14 +391,15 @@ internal fun certifyLpResult(
     val pairing = observer?.let { LpRejectionPairing() }
     var completed = false
     return runFinally({ pairing?.report(requireNotNull(observer), completed) }) {
+        val certWork = solveCertificationWork(0L, 0L, cancellation)
         val effectiveLimits = reconstructionLimits ?: ReconstructionLimits().sizedFor(
             model,
-            work = solveCertificationWork(0L, 0L, cancellation),
+            work = certWork,
         )
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
-            continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            effectiveLimits, basisLimits, certificationGrant, boundTarget, tuning,
+            continuationLimits.fundedFor(certWork), fullContinuation, refinement, sparsePointRecovery, claim, pairing,
+            effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant, boundTarget, tuning,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -732,9 +733,9 @@ private fun certifyLpResultWithin(
     ) {
         refine()
     }
-    val refinementUnavailable = refined == null || refined.metrics.decline == LpRefinementDecline.DISABLED ||
-        refined.metrics.decline == LpRefinementDecline.AUTHORITY
-    if (result != null && refinementUnavailable &&
+    val sourceBasisUnchecked = refined == null || (!refined.sourceBasisChecked && refined.sourceSingularBasis == null)
+    if (result != null && sourceBasisUnchecked &&
+        claim.needsMore(numericalBound, numericalWitness) &&
         claim.needsMore(bound, witness) && !stopped()
     ) {
         val checked = verifyExactBasis(

@@ -329,6 +329,19 @@ internal fun continueExactLp(
 internal fun ExactContinuationLimits.admitsDimensions(model: LpModel): Boolean =
     admitsDimensions(model.m, model.numVars)
 
+internal fun ExactContinuationLimits.fundedFor(
+    work: Long? = null,
+    allocation: Long? = null,
+): ExactContinuationLimits {
+    if (work == null && allocation == null) return this
+    val workLimit = work?.coerceAtLeast(0L) ?: maxWork
+    val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+    return copy(
+        maxWork = minOf(maxWork, workLimit),
+        maxAllocation = minOf(maxAllocation, allocationLimit),
+    )
+}
+
 internal fun ReconstructionDecline.continuationDecline(): ContinuationDecline = when (this) {
     ReconstructionDecline.CANCELLED -> ContinuationDecline.CANCELLED
     ReconstructionDecline.WORK -> ContinuationDecline.WORK
@@ -387,9 +400,6 @@ private fun selectContinuation(
             exactLpStateKey(model)
         } else {
             null
-        }
-        if (model.exactState == null && key == null && cache.headings != null) {
-            throw ContinuationStop(ContinuationDecline.RESUME_KEY)
         }
         budget.step(model.numVars.toLong() + model.m, (model.numVars.toLong() + model.m) * 32L)
         val headings = basis.basicVars.toList()

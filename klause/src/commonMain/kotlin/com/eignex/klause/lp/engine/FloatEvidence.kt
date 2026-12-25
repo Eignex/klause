@@ -4,6 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
+import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -577,12 +578,12 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
     model: LpModel,
-    maxIntegralObjectiveRows: Int = LpEngineTuning.DEFAULT.maxIntegralObjectiveRows,
+    private val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
     val rows = lazy { RowView(evidence) }
-    val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence, maxIntegralObjectiveRows) }
+    val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence, cancellation) }
 }
 
 // For `LpSolveContext.numericalDeductions`. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
@@ -1186,7 +1187,7 @@ private fun isFloatInteger(value: Double, error: Double): Boolean =
 @Suppress("ReturnCount")
 private fun floatIntegralObjectiveRows(
     view: FloatEvidenceModel,
-    maxIntegralObjectiveRows: Int = LpEngineTuning.DEFAULT.maxIntegralObjectiveRows,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): IntArray? {
     if (view.hasLongOnlyData()) {
         val model = view.model
@@ -1209,7 +1210,7 @@ private fun floatIntegralObjectiveRows(
     }
     val extFrac = external - round(external)
     if (continuous < 0) return directIntegralObjective(view, scale, constant, extFrac)
-    return equalityIntegralObjective(view, continuous, scale, constant, extFrac, maxIntegralObjectiveRows)
+    return equalityIntegralObjective(view, continuous, scale, constant, extFrac, cancellation)
 }
 
 @Suppress("ReturnCount")
@@ -1256,25 +1257,35 @@ private fun equalityIntegralObjective(
     scale: Double,
     constant: Double,
     extFrac: Double,
-    maxIntegralObjectiveRows: Int,
+    cancellation: ExecutionControl,
 ): IntArray? {
+    val stride = PollStride()
     val objCost = view.cost(objective)
-    val rows = IntArray(maxIntegralObjectiveRows)
-    val aObjs = DoubleArray(maxIntegralObjectiveRows)
-    val fixedSlacks = DoubleArray(maxIntegralObjectiveRows)
     var count = 0
     view.forEachInColumn(objective) { row, a ->
-        if (a != 0.0 && count < maxIntegralObjectiveRows) {
+        if (a != 0.0) {
             val fixed = view.globalEqualitySlack(row)
-            if (fixed != null && fixed.isFinite()) {
-                rows[count] = row
-                aObjs[count] = a
-                fixedSlacks[count] = fixed
-                count++
-            }
+            if (fixed != null && fixed.isFinite()) count++
         }
     }
     if (count == 0) return null
+    val rows = IntArray(count)
+    val aObjs = DoubleArray(count)
+    val fixedSlacks = DoubleArray(count)
+    val rowToCandidate = IntArray(view.m) { -1 }
+    var filled = 0
+    view.forEachInColumn(objective) { row, a ->
+        if (a != 0.0) {
+            val fixed = view.globalEqualitySlack(row)
+            if (fixed != null && fixed.isFinite()) {
+                rows[filled] = row
+                aObjs[filled] = a
+                fixedSlacks[filled] = fixed
+                rowToCandidate[row] = filled
+                filled++
+            }
+        }
+    }
     val valid = BooleanArray(count) { true }
     val multipliers = DoubleArray(count)
     val exactMult = BooleanArray(count)
@@ -1284,6 +1295,7 @@ private fun equalityIntegralObjective(
     val constTerms = IntArray(count)
     var active = 0
     for (k in 0 until count) {
+        if (stride.due(1L) && cancellation()) return null
         val m = objCost / aObjs[k]
         val rhs = view.rhs(rows[k])
         val fixed = fixedSlacks[k]
@@ -1319,67 +1331,89 @@ private fun equalityIntegralObjective(
     }
     if (active == 0) return null
     val coeffs = DoubleArray(count)
+    val touchedStamp = IntArray(count)
+    val touched = IntArrayList()
+    var stamp = 0
+    fun checkCandidate(k: Int, c: Double, integral: Boolean, origin: Double) {
+        if (!valid[k]) return
+        val a = coeffs[k]
+        if (a == 0.0 && c == 0.0) return
+        if (!integral) {
+            valid[k] = false
+            active--
+            return
+        }
+        val intCost: Double
+        val scaledErr: Double
+        if (scale == 1.0 && exactFloatInteger(c) && (a == 0.0 || (exactMult[k] && exactFloatInteger(a)))) {
+            val prod = multipliers[k] * a
+            val raw = c - prod
+            if (!raw.isFinite() || abs(prod) >= INTEGRAL_DOUBLE_LIMIT || abs(raw) >= INTEGRAL_DOUBLE_LIMIT) {
+                valid[k] = false
+                active--
+                return
+            }
+            intCost = round(raw)
+            scaledErr = 0.0
+        } else {
+            val prod = multipliers[k] * a
+            val raw = c - prod
+            val scaled = raw / scale
+            val rawErr = if (a == 0.0) 0.0 else 8 * UNIT_ROUNDOFF * (abs(c) + abs(prod))
+            scaledErr = (rawErr + (if (scale == 1.0) 0.0 else 4 * UNIT_ROUNDOFF * abs(raw))) / scale
+            if (!isFloatInteger(scaled, scaledErr)) {
+                valid[k] = false
+                active--
+                return
+            }
+            intCost = round(scaled)
+        }
+        if (intCost != 0.0 && origin != 0.0) {
+            if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) {
+                valid[k] = false
+                active--
+                return
+            }
+            val originFrac = origin - round(origin)
+            if (originFrac != 0.0) {
+                val term = intCost * originFrac
+                constSum[k] -= term
+                constMag[k] += abs(term)
+                constErr[k] += scaledErr * abs(originFrac)
+                constTerms[k]++
+            }
+        }
+    }
     for (j in 0 until view.n) {
         if (j == objective) continue
-        coeffs.fill(0.0)
+        if (stride.due(1L) && cancellation()) return null
+        stamp++
+        touched.clear()
         view.forEachInColumn(j) { row, a ->
-            for (k in 0 until count) {
-                if (valid[k] && rows[k] == row) coeffs[k] += a
+            val k = rowToCandidate[row]
+            if (k >= 0 && valid[k]) {
+                if (touchedStamp[k] != stamp) {
+                    touchedStamp[k] = stamp
+                    touched.add(k)
+                }
+                coeffs[k] += a
             }
         }
         val c = view.cost(j)
         val integral = view.integral(j)
         val origin = view.origin(j)
-        for (k in 0 until count) {
-            if (!valid[k]) continue
-            val a = coeffs[k]
-            if (a == 0.0 && c == 0.0) continue
-            if (!integral) {
-                valid[k] = false
-                active--
-                continue
+        if (c == 0.0) {
+            for (idx in 0 until touched.size) {
+                if (stride.due(1L) && cancellation()) return null
+                checkCandidate(touched[idx], 0.0, integral, origin)
             }
-            val intCost: Double
-            val scaledErr: Double
-            if (scale == 1.0 && exactFloatInteger(c) && (a == 0.0 || (exactMult[k] && exactFloatInteger(a)))) {
-                val prod = multipliers[k] * a
-                val raw = c - prod
-                if (!raw.isFinite() || abs(prod) >= INTEGRAL_DOUBLE_LIMIT || abs(raw) >= INTEGRAL_DOUBLE_LIMIT) {
-                    valid[k] = false
-                    active--
-                    continue
-                }
-                intCost = round(raw)
-                scaledErr = 0.0
-            } else {
-                val prod = multipliers[k] * a
-                val raw = c - prod
-                val scaled = raw / scale
-                val rawErr = if (a == 0.0) 0.0 else 8 * UNIT_ROUNDOFF * (abs(c) + abs(prod))
-                scaledErr = (rawErr + (if (scale == 1.0) 0.0 else 4 * UNIT_ROUNDOFF * abs(raw))) / scale
-                if (!isFloatInteger(scaled, scaledErr)) {
-                    valid[k] = false
-                    active--
-                    continue
-                }
-                intCost = round(scaled)
-            }
-            if (intCost != 0.0 && origin != 0.0) {
-                if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) {
-                    valid[k] = false
-                    active--
-                    continue
-                }
-                val originFrac = origin - round(origin)
-                if (originFrac != 0.0) {
-                    val term = intCost * originFrac
-                    constSum[k] -= term
-                    constMag[k] += abs(term)
-                    constErr[k] += scaledErr * abs(originFrac)
-                    constTerms[k]++
-                }
+        } else {
+            for (k in 0 until count) {
+                if (stride.due(1L) && cancellation()) return null
+                checkCandidate(k, c, integral, origin)
             }
         }
+        for (idx in 0 until touched.size) coeffs[touched[idx]] = 0.0
         if (active == 0) return null
     }
     for (k in 0 until count) {

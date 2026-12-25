@@ -250,6 +250,63 @@ class RefinementLifecycleTest {
     }
 
     @Test
+    fun `funded refinement should run past six rounds and scale past five hundred twelve bits`() {
+        val zero = ExactLpNumber.of(0L)
+        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 600))
+        val state = LpExactState(
+            ExactLpModel(
+                listOf(exactEntries(1L)),
+                listOf(tiny),
+                listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
+                listOf(ExactLpRow()),
+                ExactLpObjective(listOf(tiny, zero)),
+            ),
+        )
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
+        var maxExponent = 0
+        var calls = 0
+        val factory = persistentDecorator { delegate, model ->
+            object : PersistentLpSolver by delegate {
+                private var current = assertNotNull(model.exactState)
+                override val lastPivots = 1
+                override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+                    current = state
+                    return delegate.adopt(state, token)
+                }
+                override fun solve(warm: Basis?): FloatLpResult {
+                    calls++
+                    val rhs = current.model.rhs(0).value
+                    val exponent = 600 - (rhs.denominatorBitLength() - rhs.numeratorBitLength())
+                    maxExponent = maxOf(maxExponent, exponent)
+                    // Return exact primal step once scaled past 512 bits (round 8).
+                    val primal = if (calls >= 8) rhs.toDouble() else 0.0
+                    val dual = if (calls >= 8) current.model.objective.cost(0).value.toDouble() else 0.0
+                    return FloatLpResult(basis, 0.0, duals = doubleArrayOf(dual), primal = doubleArrayOf(primal))
+                }
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+            }
+        }
+        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
+            val result = refineLp(
+                assertNotNull(state.toWorkingModel()),
+                LpRefinementRequest(
+                    owner,
+                    owner.refinementCache,
+                    LpRefinementLimits(maxAuxiliaries = 0).fundedFor(),
+                ),
+                doubleArrayOf(0.0),
+                doubleArrayOf(0.0),
+                basis,
+            )
+
+            assertTrue(calls >= 8)
+            assertTrue(maxExponent > 512)
+            assertEquals(tiny.value, assertNotNull(result.witness).primal.single())
+        }
+    }
+
+    @Test
     fun `failed child adoption should retire the child and preserve source availability`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)

@@ -65,11 +65,9 @@ internal fun definedRowBounds(
             }
         }
     }
-    var attempts = 0
     for (row in rows.indices) {
         meter.step()
         if (continuousCounts[row] < 2 || rows[row].isEmpty() || !state.rows.row(row).active) continue
-        if (attempts++ == 8) break
         projectDefinedRow(state, row, rows, definitions, meter, completed)
     }
 }
@@ -133,7 +131,6 @@ private fun projectDefinedRow(
             coefficients[term.column] = meter.add(coefficients[term.column] ?: BigFraction.ZERO, term.coefficient)
             continue
         }
-        if (support.size == 128) return
         support.add(definition)
         val pivot = rows[definition].first {
             meter.step()

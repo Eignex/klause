@@ -1,9 +1,20 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.RowGcds
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
@@ -76,31 +87,25 @@ internal fun rowLatticeBounds(
                 BigFraction.ofLong(gcd - 1L))
         ) continue
         val interval = targetInterval(state, term.column, ordinary, meter) ?: continue
-        if (interval.first > interval.last ||
-            meter.less(BigFraction.ofLong(15L),
-                meter.add(BigFraction.ofLong(interval.last), BigFraction.ofLong(interval.first).negated()))
-        ) continue
-        meter.step()
-        val allowedLower = positiveRemainder(rangeLower, gcd)
-        meter.step()
-        val allowedUpper = positiveRemainder(rangeUpper, gcd)
-        var first: Long? = null
-        var last: Long? = null
-        var value = interval.first
-        while (true) {
-            meter.step()
-            val residue = rowResidue(checkNotNull(term.integerCoefficient), value, gcd, meter)
-            val allowed = rangeLower <= rangeUpper && if (allowedLower <= allowedUpper) {
-                residue in allowedLower..allowedUpper
+        if (interval.first > interval.last) continue
+        val coefficient = checkNotNull(term.integerCoefficient)
+        val (first, last) = if (rangeLower > rangeUpper) {
+            null to null
+        } else {
+            val g = bigIntOf(gcd)
+            val allowedLower = bigIntOf(positiveRemainder(rangeLower, gcd))
+            val length = (bigIntOf(rangeUpper) - bigIntOf(rangeLower)) + BIG_ONE
+            val span = bigIntOf(interval.last) - bigIntOf(interval.first)
+            val startOffset = minModularOffset(coefficient, interval.first, coefficient, g, allowedLower, length, meter)
+            if (startOffset == null || startOffset > span) {
+                null to null
             } else {
-                residue >= allowedLower || residue <= allowedUpper
+                val endOffset = checkNotNull(
+                    minModularOffset(coefficient, interval.last, -coefficient, g, allowedLower, length, meter),
+                )
+                (bigIntOf(interval.first) + startOffset).toLongExact() to
+                    (bigIntOf(interval.last) - endOffset).toLongExact()
             }
-            if (allowed) {
-                if (first == null) first = value
-                last = value
-            }
-            if (value == interval.last) break
-            value++
         }
         val lo = first ?: interval.last.takeIf { it != Long.MAX_VALUE }?.plus(1L)
         val hi = last ?: interval.first.takeIf { it != Long.MIN_VALUE }?.minus(1L)
@@ -168,9 +173,53 @@ private fun positiveRemainder(value: Long, divisor: Long): Long {
     return if (remainder < 0L) remainder + divisor else remainder
 }
 
-private fun rowResidue(coefficient: Long, value: Long, divisor: Long, meter: MixedCertificateMeter): Long {
-    meter.reserve(256L)
-    val product = meter.multiply(BigFraction.ofLong(coefficient), BigFraction.ofLong(value))
-    val remainder = (product.num.remainderOf(bigIntOf(divisor))).toLongExact()
-    return if (remainder < 0L) remainder + divisor else remainder
+private fun positiveMod(value: BigInt, modulus: BigInt): BigInt {
+    val remainder = value.remainderOf(modulus)
+    return if (remainder.signum() < 0) remainder + modulus else remainder
+}
+
+// Smallest t >= 0 with (coefficient * start + step * t) mod g in [allowedLower, allowedLower + length - 1] (mod g),
+// where 1 <= length < g; null if no such t exists.
+private fun minModularOffset(
+    coefficient: Long,
+    start: Long,
+    step: Long,
+    g: BigInt,
+    allowedLower: BigInt,
+    length: BigInt,
+    meter: MixedCertificateMeter,
+): BigInt? {
+    meter.step()
+    val r0 = positiveMod(bigIntOf(coefficient) * bigIntOf(start), g)
+    val s0 = positiveMod(allowedLower - r0, g)
+    if (s0.isZero() || s0 + length > g) return BIG_ZERO
+    val stepMod = positiveMod(bigIntOf(step), g)
+    if (stepMod.isZero()) return null
+    val lo = s0
+    val hi = s0 + length - BIG_ONE
+    val d = stepMod.gcd(g)
+    val reducedLo = (lo + d - BIG_ONE) / d
+    val reducedHi = hi / d
+    if (reducedLo > reducedHi) return null
+    return minModRange(stepMod / d, g / d, reducedLo, reducedHi, meter)
+}
+
+// Smallest t >= 0 with lo <= (a * t) mod m <= hi, given 0 < a < m and 0 < lo <= hi < m.
+private fun minModRange(
+    a: BigInt,
+    m: BigInt,
+    lo: BigInt,
+    hi: BigInt,
+    meter: MixedCertificateMeter,
+): BigInt? {
+    meter.step()
+    val first = (lo + a - BIG_ONE) / a
+    val last = hi / a
+    if (first <= last) return first
+    val nextA = m.remainderOf(a)
+    if (nextA.isZero()) return null
+    val nextLo = a - hi.remainderOf(a)
+    val nextHi = a - lo.remainderOf(a)
+    val k = minModRange(nextA, a, nextLo, nextHi, meter) ?: return null
+    return (m * k + lo + a - BIG_ONE) / a
 }

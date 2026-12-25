@@ -633,7 +633,7 @@ internal fun LpEngine.sparseSafePrune(
     activateCutAttribution(boundRel)
     val additionalCertificates = ArrayList<LpDeductionCertificate>(2)
     val nodeView = if (numericalDeductions) {
-        FloatNodeView(boundRel.model, solveContext.tuning.maxIntegralObjectiveRows)
+        FloatNodeView(boundRel.model, cancellation)
     } else null
     val numerical = nodeView?.let {
         FloatDeductionCertificate.of(

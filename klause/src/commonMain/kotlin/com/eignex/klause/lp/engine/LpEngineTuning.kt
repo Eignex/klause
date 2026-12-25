@@ -24,9 +24,8 @@ internal const val RECONSTRUCTION_BYTES_PER_WORK: Long = 64L
 // Must satisfy `Int128.ceilDivPow2`'s 0..62 and `1L shl k`.
 internal const val MAX_DUAL_SCALE_BITS: Int = 40
 
-// Exceeding MAX_EXACT_STATE_KEY_VALUES skips LpCounterResults caching (and throws RESUME_KEY in LpExactContinuation
-// when a prior continuation was cached without exactState); values outside COMPACT_AUTHORITY_SCALAR_RADIUS allocate
-// fresh scalars.
+// Exceeding MAX_EXACT_STATE_KEY_VALUES skips LpCounterResults caching (and invalidates the prior unkeyed cache entry
+// in LpExactContinuation); values outside COMPACT_AUTHORITY_SCALAR_RADIUS allocate fresh scalars.
 internal const val MAX_EXACT_STATE_KEY_VALUES: Long = 4096L
 internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 
@@ -35,8 +34,6 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 // `FloatLpMargins.kt` so they can be read beside the engine tolerances.
 @Suppress("LongParameterList")
 internal data class LpEngineTuning(
-    // Restarts one float simplex solve may take; exceeding stops with LpFloatTermination.NUMERICAL.
-    val maxSimplexRestarts: Int = 4,
     // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
     val defaultRefactorUpdateLimit: Int = 64,
     // Relative residual tolerance triggering adaptive basis refactorization (default in `FloatLpMargins.kt`).
@@ -112,15 +109,6 @@ internal data class LpEngineTuning(
     // Exact folds one Farkas ray may take before its check; exceeding returns null and falls back to an uncited
     // refutation ray or parent route.
     val maxExactFarkasFolds: Int = 8,
-    // Global equality rows inspected on the continuous objective column for integral rounding; rows past this cap are
-    // skipped (FloatEvidence) or abort the check (MixedDualBound), losing integral objective rounding.
-    val maxIntegralObjectiveRows: Int = 8,
-    // Mixed dual-bound deduction meter and repair caps: exceeding work, allocation, or scalar bits aborts mixed dual
-    // deduction with LpProjectionStop; exceeding repair attempts returns null from endpoint repair.
-    val mixedCertificateMaxWork: Long = 250_000L,
-    val mixedCertificateMaxAllocation: Long = 16L * 1024L * 1024L,
-    val mixedCertificateMaxScalarBits: Int = 128,
-    val mixedEndpointMaxRepairs: Int = 8,
     // Minimum tableau-cut violation score (default in `FloatLpMargins.kt`) and largest candidate divisors evaluated
     // per tableau row for optional GMI/MIR cut generation; smaller divisors are skipped.
     val tableauMinViolation: Double = DEFAULT_TABLEAU_MIN_VIOLATION,
@@ -138,7 +126,6 @@ internal data class LpEngineTuning(
     internal val reconstructionFloor: BigInt get() = BIG_ONE shl reconstructionFloorBits
 
     private fun validateSimplex() {
-        require(maxSimplexRestarts >= 0) { "maxSimplexRestarts must be non-negative" }
         require(defaultRefactorUpdateLimit >= 1) { "defaultRefactorUpdateLimit must be positive" }
         require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
             "refactorRelativeResidualTolerance must be positive"
@@ -205,11 +192,6 @@ internal data class LpEngineTuning(
             "defaultDualScaleBits must be in [0, $MAX_DUAL_SCALE_BITS]"
         }
         require(maxExactFarkasFolds >= 0) { "maxExactFarkasFolds must be non-negative" }
-        require(maxIntegralObjectiveRows >= 0) { "maxIntegralObjectiveRows must be non-negative" }
-        require(mixedCertificateMaxWork >= 0L) { "mixedCertificateMaxWork must be non-negative" }
-        require(mixedCertificateMaxAllocation >= 0L) { "mixedCertificateMaxAllocation must be non-negative" }
-        require(mixedCertificateMaxScalarBits >= 1) { "mixedCertificateMaxScalarBits must be positive" }
-        require(mixedEndpointMaxRepairs >= 0) { "mixedEndpointMaxRepairs must be non-negative" }
         require(tableauMinViolation.isFinite() && tableauMinViolation > 0.0) { "tableauMinViolation must be positive" }
         require(maxTableauCutDivisors >= 0) { "maxTableauCutDivisors must be non-negative" }
         require(maxComponentDeductionCacheBytes >= 0L) { "maxComponentDeductionCacheBytes must be non-negative" }

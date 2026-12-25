@@ -15,10 +15,10 @@ import kotlin.jvm.JvmField
 internal data class ReconstructionLimits(
     val maxCoordinates: Int = Int.MAX_VALUE,
     val maxEntries: Int = Int.MAX_VALUE,
-    val maxBits: Int = 4096,
-    val maxWork: Long = 250000L,
-    val maxAllocation: Long = 16L * 1024L * 1024L,
-    val maxAttempts: Int = 4,
+    val maxBits: Int = Int.MAX_VALUE,
+    val maxWork: Long = Long.MAX_VALUE,
+    val maxAllocation: Long = Long.MAX_VALUE,
+    val maxAttempts: Int = Int.MAX_VALUE,
     // Threshold above which BasisDualReconstruction switches from full component solves to
     // partial open-direction repair.
     val maxBasisDimension: Int = 128,
@@ -27,7 +27,7 @@ internal data class ReconstructionLimits(
     init {
         require(maxCoordinates >= 0 && maxEntries >= 0 && maxBits >= 24)
         require(maxBasisDimension >= 0 && maxBasisFill >= 0)
-        require(maxWork >= 0L && maxAllocation >= 0L && maxAttempts in 0..64)
+        require(maxWork >= 0L && maxAllocation >= 0L && maxAttempts >= 0)
     }
 
     fun sizedFor(
@@ -35,8 +35,9 @@ internal data class ReconstructionLimits(
         work: Long? = null,
         allocation: Long? = null,
     ): ReconstructionLimits {
-        val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
-        val allocationLimit = allocation?.coerceAtLeast(0L) ?: maxOf(maxAllocation, fundedAllocation(workLimit))
+        val workLimit = work?.coerceAtLeast(0L) ?: maxWork
+        val allocationLimit = allocation?.coerceAtLeast(0L)
+            ?: if (work == null) maxAllocation else fundedAllocation(workLimit)
         return copy(
             maxCoordinates = model.numVars,
             maxEntries = model.reconstructionEntries(),

@@ -326,7 +326,7 @@ class MixedDualBoundTest {
     }
 
     @Test
-    fun `oversized authoritative arithmetic should withhold mixed deductions`() {
+    fun `wide authoritative arithmetic should succeed when funded and withhold under tight budget`() {
         val source = assertNotNull(
             LpBuilder().apply {
                 addRealVar(0.0, 1.0, cost = 1.0)
@@ -336,9 +336,58 @@ class MixedDualBoundTest {
         val objective = ExactLpObjective(listOf(ExactLpNumber.of(wide)))
         val model = assertNotNull(LpExactState(source.withObjective(objective)).toWorkingModel())
 
-        val certificate = nodeDualCertificate(model, doubleArrayOf())
+        val funded = assertNotNull(nodeDualCertificate(model, doubleArrayOf()))
+        assertEquals(BigFraction.ZERO, funded.exactObjectiveBound())
 
-        assertNull(certificate)
+        val capped = nodeDualCertificate(
+            model,
+            doubleArrayOf(),
+            sharedMeter = MixedCertificateMeter(ExecutionControl.Never, maxWork = 1L),
+        )
+        assertNull(capped)
+    }
+
+    @Test
+    fun `integral objective detection should scan past eight equality rows on the objective column`() {
+        val model = mixedModel {
+            val x = addVar(0L, 10L)
+            val z = addRealVar(0.0, 10.0, cost = 1.0)
+            val auxiliaries = IntArray(9) { addRealVar(0.0, 10.0) }
+            for (aux in auxiliaries) {
+                addRealRow(intArrayOf(z, aux), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+            }
+            addRealRow(intArrayOf(x, z), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
+        }
+
+        val certificate = assertNotNull(nodeDualCertificate(model, DoubleArray(10)))
+
+        assertEquals(listOf(9), certificate.integralObjectiveRows()?.toList())
+    }
+
+    @Test
+    fun `finite endpoint cancellation should inspect past eight candidates`() {
+        val model = mixedModel {
+            val x = addVar(0L, 10L, cost = 1L)
+            val openReals = IntArray(9) { addRealVar(0.0, 5.0, cost = 1.0) }
+            val extra = addRealVar(0.0, 5.0, cost = 0.0)
+            for (i in 0 until 8) {
+                // Non-cancelling singleton rows whose slack lacks upper bound so cancellation skips or fails.
+                addRealRow(intArrayOf(openReals[i], x), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
+            }
+            addRealRow(intArrayOf(openReals[8], x), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
+            addRealRow(intArrayOf(extra, x), doubleArrayOf(1.0, 1.0), Relation.GE, 1.0)
+        }
+        val extras = ArrayList<LpDeductionCertificate>()
+        val certificate = assertNotNull(
+            nodeDualCertificate(
+                model,
+                DoubleArray(10),
+                onAdditionalCertificate = { extras.add(it) },
+            ),
+        )
+
+        assertTrue(certificate.exactObjectiveBound() >= BigFraction.ZERO)
+        assertTrue(extras.isNotEmpty())
     }
 
     @Test

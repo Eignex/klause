@@ -223,6 +223,15 @@ class RationalBasisFactorsTest {
         }
     }
 
+    @Test
+    fun `default rational basis limits should admit scalars wider than 4096 bits`() {
+        val wide = power(5000)
+        val factors = ready(listOf(listOf(wide))).factors
+        val solution = solved(factors, listOf(wide))
+
+        assertEquals(listOf(BigFraction.ONE), solution.values)
+    }
+
     private fun reference(matrix: List<List<BigFraction>>, rhs: List<BigFraction>): List<BigFraction> {
         val n = matrix.size
         val augmented = Array(n) { i -> (matrix[i] + rhs[i]).toMutableList() }

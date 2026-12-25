@@ -190,7 +190,6 @@ class EngineTuningTest {
     fun `parsing lp engine tuning keys should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
-                "lp.max-simplex-restarts=4",
                 "lp.default-refactor-update-limit=100",
                 "lp.refactor-relative-residual-tolerance=1e-7",
                 "lp.min-crash-pivot-ratio=0.05",
@@ -211,7 +210,6 @@ class EngineTuningTest {
         )
 
         val expected = LpEngineTuning.DEFAULT.copy(
-            maxSimplexRestarts = 4,
             defaultRefactorUpdateLimit = 100,
             refactorRelativeResidualTolerance = 1e-7,
             minCrashPivotRatio = 0.05,
