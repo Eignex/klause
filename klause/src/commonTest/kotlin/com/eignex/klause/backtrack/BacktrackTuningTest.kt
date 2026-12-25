@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.selector.RegressionVariableSelector
+import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -16,7 +17,6 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.SourceAnswer
