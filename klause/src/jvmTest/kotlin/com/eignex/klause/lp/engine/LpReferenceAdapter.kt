@@ -34,7 +34,7 @@ internal class LpReferenceAdapter(
     fun solve(model: LpModel, enforcedRows: BooleanArray? = null): LpReferenceResult {
         val data = exactData(model, enforcedRows)
             ?: return LpReferenceResult.Declined(LpReferenceDecline.NON_FINITE_INPUT)
-        val referenceModel = ExactRationalFeasibilityModel(model.n, data.rows, data.upper)
+        val referenceModel = ExactRationalFeasibilityModel(model.n, data.rows, List(model.n) { null })
         val feasibility = bigRationalOutcome(referenceModel, cancellation, maxPivots)
         when (feasibility.feasibility) {
             RationalFeasibility.INFEASIBLE -> return LpReferenceResult.Infeasible
@@ -107,19 +107,13 @@ private class ExactModelData(
     val shifts: List<BigFraction>,
     val objectiveConstant: BigFraction,
     val rows: List<ExactRationalInequality>,
-    val upper: List<BigFraction?>,
 ) {
     fun unshift(witness: List<BigFraction>): List<BigFraction> =
         witness.mapIndexed { column, value -> value + shifts[column] }
 
     fun accepts(witness: List<BigFraction>): Boolean {
         if (witness.size != costs.size) return false
-        for (column in witness.indices) {
-            if (witness[column] < BigFraction.ZERO) return false
-            if (upper[column]?.let { witness[column] > it } == true) {
-                return false
-            }
-        }
+        if (witness.any { it < BigFraction.ZERO }) return false
         return rows.all { row ->
             var activity = BigFraction.ZERO
             for (entry in row.columns.indices) {
@@ -139,7 +133,7 @@ private class ExactModelData(
             ExactRationalInequality(columns, coefficients, infimum),
             ExactRationalInequality(columns, coefficients.map(BigFraction::negated), infimum.negated()),
         )
-        return ExactRationalFeasibilityModel(costs.size, rows + equality, upper)
+        return ExactRationalFeasibilityModel(costs.size, rows + equality, List(costs.size) { null })
     }
 }
 
@@ -221,10 +215,19 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
             )
         }
     }
-    val structuralUpper = List(model.n) { column ->
-        if (model.hasFiniteUpper(column)) allUpper[column] - allLower[column] else null
+    // The reference cannot refute a model through a column bound, so upper bounds become rows.
+    for (column in 0 until model.n) {
+        if (model.hasFiniteUpper(column)) {
+            rows.add(
+                ExactRationalInequality(
+                    intArrayOf(column),
+                    listOf(BigFraction.ONE),
+                    allUpper[column] - allLower[column],
+                ),
+            )
+        }
     }
-    return ExactModelData(costs, effectiveShifts, effectiveConstant, rows, structuralUpper)
+    return ExactModelData(costs, effectiveShifts, effectiveConstant, rows)
 }
 
 private fun List<Double>.exact(): List<BigFraction>? {
