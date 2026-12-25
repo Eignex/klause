@@ -31,8 +31,9 @@ internal object BoundedVariableElimination {
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
         if (control()) return MatrixPassResult.INTERRUPTED
 
+        val tuning = matrix.tuning
         val savedCursor = cursor.copy()
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, BVE_WORK_WEIGHT, control)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, tuning.bveWorkWeight, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
@@ -77,12 +78,13 @@ internal object BoundedVariableElimination {
         eligible: BooleanArray,
         control: ExecutionControl,
     ): IntArray? {
+        val bveWorkWeight = matrix.tuning.bveWorkWeight
         val nb = matrix.numBoolVars
         val occ = matrix.occurrences
         val candidates = IntArrayList()
         val degrees = LongArray(nb)
         for (v in 0 until nb) {
-            if (control.stoppedAfter(BVE_WORK_WEIGHT)) return null
+            if (control.stoppedAfter(bveWorkWeight)) return null
             if (!eligible[v]) continue
             val deg = occ.boolDegree(v)
             if (deg == 0) continue
@@ -101,7 +103,7 @@ internal object BoundedVariableElimination {
                 var left = lo
                 var right = mid
                 for (out in lo until hi) {
-                    if (control.stoppedAfter(BVE_WORK_WEIGHT)) return null
+                    if (control.stoppedAfter(bveWorkWeight)) return null
                     scratch[out] = if (left < mid && (right >= hi || degrees[order[left]] <= degrees[order[right]])) {
                         order[left++]
                     } else {
@@ -126,7 +128,8 @@ internal object BoundedVariableElimination {
         eliminations: ArrayList<VarElim>,
         control: ExecutionControl,
     ): Int {
-        val work = PivotWork(control)
+        val tuning = matrix.tuning
+        val work = PivotWork(control, tuning.bvePivotWorkCap, tuning.bveWorkWeight)
         if (!work.visit()) return 0
         val posLit = Lit.make(v, true)
         val negLit = Lit.make(v, false)
@@ -163,7 +166,7 @@ internal object BoundedVariableElimination {
         if (posLits.isEmpty() || negLits.isEmpty()) {
             resolvents = emptyList()
         } else {
-            if (posLits.size.toLong() * negLits.size > BVE_RESOLVENT_PRODUCT_CAP) return 0
+            if (posLits.size.toLong() * negLits.size > tuning.bveResolventProductCap) return 0
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
@@ -175,7 +178,7 @@ internal object BoundedVariableElimination {
                     if (work.stopped) return 0
                     if (r == null) continue
                     if (r.isEmpty()) return -1
-                    if (r.size > BVE_RESOLVENT_WIDTH_CAP) return 0
+                    if (r.size > tuning.bveResolventWidthCap) return 0
                     if (seen.add(r.sorted())) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
@@ -219,18 +222,22 @@ internal object BoundedVariableElimination {
         return lits.toIntArray()
     }
 
-    private class PivotWork(private val cancellation: ExecutionControl) {
+    private class PivotWork(
+        private val cancellation: ExecutionControl,
+        private val pivotWorkCap: Int,
+        private val workWeight: Long,
+    ) {
         private var visits = 0
         var stopped = false
             private set
 
         fun visit(): Boolean {
-            if (visits >= BVE_PIVOT_WORK_CAP) {
+            if (visits >= pivotWorkCap) {
                 stopped = true
                 return false
             }
             visits++
-            cancellation.charge(BVE_WORK_WEIGHT)
+            cancellation.charge(workWeight)
             if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && cancellation()) stopped = true
             return !stopped
         }

@@ -1250,8 +1250,9 @@ internal object MatrixRowSweep {
                 continue
             }
             val v = Term.intVar(ref)
+            val spanCap = matrix.tuning.diophantineDomainSpanCap
             val dom = if (carveSmallDomains && columns.isIntClosed(v)) columns.closedIntDomainOrNull(v) else null
-            val live = dom?.spanOrNull(DIOPHANTINE_DOMAIN_SPAN_CAP)
+            val live = dom?.spanOrNull(spanCap)
             val curLo = if (columns.hasIntLower(v)) columns.intLower(v) else null
             val curHi = if (columns.hasIntUpper(v)) columns.intUpper(v) else null
             val nextLo = curLo?.let { addExactOrNull(it, floorMod(root - floorMod(it, mod), mod)) }
@@ -1287,7 +1288,7 @@ internal object MatrixRowSweep {
             }
             if (live != null) {
                 val updatedDom = columns.closedIntDomainOrNull(v) ?: continue
-                val updatedLive = updatedDom.spanOrNull(DIOPHANTINE_DOMAIN_SPAN_CAP) ?: continue
+                val updatedLive = updatedDom.spanOrNull(spanCap) ?: continue
                 val remove = LongArrayList()
                 var scanned = 0
                 while (scanned < updatedLive.size) {

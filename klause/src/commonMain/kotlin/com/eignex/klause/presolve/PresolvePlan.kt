@@ -19,15 +19,22 @@ enum class PresolveEmphasis(
     private val aliases: List<String> = emptyList(),
 ) {
     /** No presolve. */
-    OFF("off", emptySet(), 0, CAPPED_PROBE_BUDGET_PER_VAR, CAPPED_PROBE_TOTAL_BUDGET, aliases = listOf("none")),
+    OFF(
+        "off",
+        emptySet(),
+        0,
+        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
+        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
+        aliases = listOf("none"),
+    ),
 
     /** Cheap FAST reductions only, applied once. */
     CONSERVATIVE(
         "conservative",
         setOf(PresolveTiming.FAST),
         1,
-        CAPPED_PROBE_BUDGET_PER_VAR,
-        CAPPED_PROBE_TOTAL_BUDGET,
+        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
+        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
         aliases = listOf("fast"),
     ),
 
@@ -35,9 +42,9 @@ enum class PresolveEmphasis(
     DEFAULT(
         "default",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM),
-        MAX_PRESOLVE_ROUNDS,
-        CAPPED_PROBE_BUDGET_PER_VAR,
-        CAPPED_PROBE_TOTAL_BUDGET,
+        PresolveTuning.DEFAULT.maxPresolveRounds,
+        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
+        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
         aliases = listOf("auto"),
     ),
 
@@ -45,9 +52,9 @@ enum class PresolveEmphasis(
     AGGRESSIVE(
         "aggressive",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM, PresolveTiming.EXHAUSTIVE),
-        MAX_PRESOLVE_ROUNDS,
-        AGGRESSIVE_PROBE_BUDGET_PER_VAR,
-        AGGRESSIVE_PROBE_TOTAL_BUDGET,
+        PresolveTuning.DEFAULT.maxPresolveRounds,
+        PresolveTuning.DEFAULT.aggressiveProbeBudgetPerVar,
+        PresolveTuning.DEFAULT.aggressiveProbeTotalBudget,
     ),
     ;
 
@@ -83,6 +90,11 @@ class PresolveConfig(
         overrides.any { (pass, enabled) -> enabled && pass.stage == PresolvePass.Stage.PROBLEM }
     ) PresolveEmphasis.DEFAULT.maxRounds else emphasis.maxRounds,
 ) {
+    private var tuningValue: PresolveTuning = PresolveTuning.DEFAULT
+    private var maxRoundsExplicit: Boolean = maxRounds != defaultMaxRounds(emphasis, overrides, PresolveTuning.DEFAULT)
+
+    internal val tuning: PresolveTuning get() = tuningValue
+
     init {
         require(abortFraction.isFinite() && abortFraction in 0.0..1.0)
         require(maxRounds >= 0)
@@ -91,10 +103,22 @@ class PresolveConfig(
     }
 
     /** Per-variable cap on bake-time SAC `propagate` calls. */
-    fun probeBudgetPerVar(): Int = probeBudgetPerVarOverride ?: emphasis.probeBudgetPerVar
+    fun probeBudgetPerVar(): Int = probeBudgetPerVarOverride ?: when (emphasis) {
+        PresolveEmphasis.AGGRESSIVE -> tuningValue.aggressiveProbeBudgetPerVar
+        else -> tuningValue.cappedProbeBudgetPerVar
+    }
 
     /** Total cap on bake-time SAC `propagate` calls. */
-    fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: emphasis.probeTotalBudget
+    fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: when (emphasis) {
+        PresolveEmphasis.AGGRESSIVE -> tuningValue.aggressiveProbeTotalBudget
+        else -> tuningValue.cappedProbeTotalBudget
+    }
+
+    internal fun withTuning(tuning: PresolveTuning): PresolveConfig {
+        if (tuning == tuningValue) return this
+        val resolvedMaxRounds = if (maxRoundsExplicit) maxRounds else defaultMaxRounds(emphasis, overrides, tuning)
+        return copyWith(maxRounds = resolvedMaxRounds, maxRoundsExplicit = maxRoundsExplicit, tuning = tuning)
+    }
 
     /** Return a request-local effort plan, keeping unspecified limits. */
     fun withEffort(
@@ -102,9 +126,33 @@ class PresolveConfig(
         maxRounds: Int = this.maxRounds,
         probeBudgetPerVar: Int? = probeBudgetPerVarOverride,
         probeTotalBudget: Int? = probeTotalBudgetOverride,
-    ): PresolveConfig = PresolveConfig(
-        emphasis, overrides, probeBudgetPerVar, probeTotalBudget, abortFraction, maxRounds,
+    ): PresolveConfig = copyWith(
+        probeBudgetPerVarOverride = probeBudgetPerVar,
+        probeTotalBudgetOverride = probeTotalBudget,
+        abortFraction = abortFraction,
+        maxRounds = maxRounds,
+        maxRoundsExplicit = maxRoundsExplicit || maxRounds != this.maxRounds,
     )
+
+    private fun copyWith(
+        overrides: Map<PresolvePass, Boolean> = this.overrides,
+        probeBudgetPerVarOverride: Int? = this.probeBudgetPerVarOverride,
+        probeTotalBudgetOverride: Int? = this.probeTotalBudgetOverride,
+        abortFraction: Double = this.abortFraction,
+        maxRounds: Int = this.maxRounds,
+        maxRoundsExplicit: Boolean = this.maxRoundsExplicit,
+        tuning: PresolveTuning = this.tuningValue,
+    ): PresolveConfig = PresolveConfig(
+        emphasis,
+        overrides,
+        probeBudgetPerVarOverride,
+        probeTotalBudgetOverride,
+        abortFraction,
+        maxRounds,
+    ).also {
+        it.tuningValue = tuning
+        it.maxRoundsExplicit = maxRoundsExplicit
+    }
 
     /** Whether [pass] runs under [context]. */
     fun resolved(pass: PresolvePass, context: PresolveContext): Boolean =
@@ -153,32 +201,22 @@ class PresolveConfig(
         if (overrides[PresolvePass.BREAK_OBJECTIVE_SYMMETRIES] == true) {
             this
         } else {
-            PresolveConfig(
-                emphasis, overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false),
-                probeBudgetPerVarOverride, probeTotalBudgetOverride, abortFraction, maxRounds,
-            )
+            copyWith(overrides = overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false))
         }
 
     /** Disable solution-set-collapsing passes for a pure local-search route. */
-    fun forLocalSearch(): PresolveConfig = PresolveConfig(
-        emphasis,
-        overrides + PresolvePass.entries
+    fun forLocalSearch(): PresolveConfig = copyWith(
+        overrides = overrides + PresolvePass.entries
             .filter { !it.preservesSolutionSet && it != PresolvePass.ELIMINATE_AFFINE_SINGLETONS }
             .associateWith { false },
-        probeBudgetPerVarOverride,
-        probeTotalBudgetOverride,
-        abortFraction,
-        maxRounds,
     )
 
     // Soft clauses read the original literals directly. Keep hard deductions that preserve that coordinate frame.
-    internal fun forWeightedClauses(): PresolveConfig = PresolveConfig(
-        emphasis,
-        overrides + PresolvePass.entries.filter {
+    internal fun forWeightedClauses(): PresolveConfig = copyWith(
+        overrides = overrides + PresolvePass.entries.filter {
             it.stage != PresolvePass.Stage.CONSTRUCTION &&
                 it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
         }.associateWith { false },
-        probeBudgetPerVarOverride, probeTotalBudgetOverride, abortFraction, maxRounds,
     )
 
     /** Predefined plans and parser. */
@@ -216,5 +254,17 @@ class PresolveConfig(
 
         private fun passOf(id: String): PresolvePass =
             PresolvePass.fromId(id) ?: error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
+
+        private fun defaultMaxRounds(
+            emphasis: PresolveEmphasis,
+            overrides: Map<PresolvePass, Boolean>,
+            tuning: PresolveTuning,
+        ): Int = when (emphasis) {
+            PresolveEmphasis.OFF -> if (
+                overrides.any { (pass, enabled) -> enabled && pass.stage == PresolvePass.Stage.PROBLEM }
+            ) tuning.maxPresolveRounds else 0
+            PresolveEmphasis.CONSERVATIVE -> 1
+            PresolveEmphasis.DEFAULT, PresolveEmphasis.AGGRESSIVE -> tuning.maxPresolveRounds
+        }
     }
 }

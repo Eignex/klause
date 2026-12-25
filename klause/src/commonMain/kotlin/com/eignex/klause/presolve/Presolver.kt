@@ -35,11 +35,12 @@ enum class PresolveTiming {
 
 // Per entry unit, relative to one simplex operation, for non-matrix external transforms.
 // Matrix-native passes charge operations directly and use unit weight.
-internal val PresolvePass.baseWorkWeight: Long
-    get() = when {
-        stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
-        else -> DEFAULT_PASS_BASE_WORK_WEIGHT
-    }
+internal fun PresolvePass.baseWorkWeight(
+    defaultPassBaseWorkWeight: Long = PresolveTuning.DEFAULT.defaultPassBaseWorkWeight,
+): Long = when {
+    stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
+    else -> defaultPassBaseWorkWeight
+}
 
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
     liveFactors.toLong() + numBoolVars + numIntVars
@@ -100,11 +101,12 @@ private class MatrixRoundHost(
     initialCtx: PresolveContext,
     private val stop: ExecutionControl,
     private val finiteBase: BakedProblem? = null,
+    private val tuning: PresolveTuning = PresolveTuning.DEFAULT,
 ) : PresolveRoundEngine.RoundHost {
     var ctx: PresolveContext = initialCtx
     var matrix: PresolveMatrix? = null
         private set
-    val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase)
+    val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase, tuning = tuning)
     private val lane = if (isFinite) PresolveLane.FINITE else PresolveLane.SOURCE
 
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
@@ -161,6 +163,7 @@ private class MatrixRoundHost(
                 objective = ctx.linearObjective,
                 control = token,
                 foldSingleVar = false,
+                tuning = tuning,
             )
         } else {
             PresolveMatrixCodec.load(
@@ -168,6 +171,7 @@ private class MatrixRoundHost(
                 objective = ctx.linearObjective,
                 control = token,
                 foldSingleVar = false,
+                tuning = tuning,
             )
         } ?: return null
         matrix = loaded
@@ -525,12 +529,14 @@ object Presolver {
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
         val ctx = context.withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
+        val tuning = config.tuning
         val host = MatrixRoundHost(
             problem = problem,
             isFinite = false,
             passes = passes,
             initialCtx = ctx,
             stop = stop,
+            tuning = tuning,
         )
         val rounds = PresolveRoundEngine.run(
             passes,
@@ -539,6 +545,7 @@ object Presolver {
             ctx.presolveBudget,
             host,
             config.abortFraction,
+            tuning,
         )
         val m = host.matrix
         val folded = if (rounds.infeasible || m == null) null else foldLeftoverRows(m, passes, stop)
@@ -616,10 +623,11 @@ object Presolver {
             }
         }
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val tuning = config.tuning
         // Derive the underdetermined flag once from the original problem — later rounds shrink the factor
         // set, so a per-round ratio would spuriously read as underdetermined.
         val underdetermined = problem.factors.isNotEmpty() &&
-            problem.numIntVars.toLong() > problem.factors.size.toLong() * UNDERDETERMINED_RATIO
+            problem.numIntVars.toLong() > problem.factors.size.toLong() * tuning.underdeterminedRatio
         val ctx = context.withCancellation(stop)
             .withAffineUnderdetermined(underdetermined)
             .withPresolveBudget(context.presolveBudget)
@@ -630,6 +638,7 @@ object Presolver {
             initialCtx = ctx,
             stop = stop,
             finiteBase = problem,
+            tuning = tuning,
         )
 
         val fired = LinkedHashSet<PresolvePass>()
@@ -640,7 +649,7 @@ object Presolver {
         }
         if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
             val rounds = PresolveRoundEngine.run(
-                passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction,
+                passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction, tuning,
             )
             fired.addAll(rounds.fired)
             infeasible = infeasible || rounds.infeasible || host.matrix?.infeasible == true

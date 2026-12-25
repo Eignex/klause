@@ -45,7 +45,7 @@ internal object XorUnits {
             for (i in vars.indices) indexOf.put(vars[i], i)
             val words = (vars.size + 63) ushr 6
             val rowCount = system.rows.size
-            if (rowCount.toLong() * minOf(rowCount, vars.size) > XOR_ELIMINATION_WORK_CAP / words) {
+            if (rowCount.toLong() * minOf(rowCount, vars.size) > matrix.tuning.xorEliminationWorkCap / words) {
                 matrix.syncCursor(cursor)
                 return@use MatrixPassResult.UNCHANGED
             }

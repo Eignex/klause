@@ -50,7 +50,7 @@ internal object PresolveRoundEngine {
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
     // Any change re-enables every `PresolveTiming.FAST` pass. A costlier pass runs again only once the
-    // other passes have changed at least `RERUN_CHANGE_FRACTION` of the model it last ran over and met its
+    // other passes have changed at least `rerunChangeFraction` of the model it last ran over and met its
     // observed work per useful reduction. These are spending heuristics, not search-cost bounds.
     fun run(
         passes: List<PresolvePass>,
@@ -59,7 +59,11 @@ internal object PresolveRoundEngine {
         budget: PresolveBudget?,
         host: RoundHost,
         abortFraction: Double = 0.001,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): Result {
+        val rerunChangeFraction = tuning.rerunChangeFraction
+        val maxPassSliceDivisor = tuning.maxPassSliceDivisor
+        val defaultPassBaseWorkWeight = tuning.defaultPassBaseWorkWeight
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
         // The host's change counter just after an expensive pass last ran, so its own change never counts
@@ -82,7 +86,7 @@ internal object PresolveRoundEngine {
             }
             val after = unitsAfterRun[pass] ?: return true
             val changedSince = host.changedUnits() - after
-            return changedSince > 0 && changedSince >= RERUN_CHANGE_FRACTION * sizeAtRun.getValue(pass) &&
+            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass) &&
                 changedSince >= changeForCost.getValue(pass)
         }
 
@@ -95,7 +99,7 @@ internal object PresolveRoundEngine {
                 if (!due(pass)) continue
                 ranAtVersion[pass] = version
                 ranAny = true
-                val slice = budget?.let { sliceOf(it, cancellation, eligible) }
+                val slice = budget?.let { sliceOf(it, cancellation, eligible, maxPassSliceDivisor) }
                 eligible--
                 val size = host.modelSize()
                 budget?.recordPass(pass)
@@ -120,7 +124,7 @@ internal object PresolveRoundEngine {
                     unitsAfterRun[pass] = host.changedUnits()
                     sizeAtRun[pass] = size
                     val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
+                    changeForCost[pass] = observation?.changeForCost(pass, defaultPassBaseWorkWeight) ?: 0L
                 }
                 host.afterPass(pass)
             }
@@ -142,16 +146,24 @@ internal object PresolveRoundEngine {
         { sample -> reconstructs.foldRight(sample) { f, acc -> f(acc) } }
     }
 
-    private fun sliceOf(budget: PresolveBudget, cancellation: ExecutionControl, eligible: Int): ExecutionControl {
+    private fun sliceOf(
+        budget: PresolveBudget,
+        cancellation: ExecutionControl,
+        eligible: Int,
+        maxPassSliceDivisor: Int,
+    ): ExecutionControl {
         val budgetLeft = budget.remaining()
         val quotaLeft = cancellation.admission?.takeIf { it.quotaOwner === budget }?.quotaRemaining
         val left = if (quotaLeft != null) minOf(budgetLeft, quotaLeft) else budgetLeft
-        val share = if (eligible > 1) left / minOf(eligible, MAX_PASS_SLICE_DIVISOR) else left
+        val share = if (eligible > 1) left / minOf(eligible, maxPassSliceDivisor) else left
         return budget.slice(share) or cancellation
     }
 }
 
-private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
+private fun PresolveInvocationStats.changeForCost(
+    pass: PresolvePass,
+    defaultPassBaseWorkWeight: Long,
+): Long {
     val removedOccurrences = input.occurrences?.let { before -> output.occurrences?.let { before - it } } ?: 0L
     // Added factors and replaced rows alone do not establish useful yield. Tightening and net
     // representation reductions are proxies; neither promises better propagation or learning.
@@ -161,6 +173,6 @@ private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
     )
     // Self-metered passes charge visits directly; other passes normalize by their entry weight.
     // Ceiling divisions avoid overflow and make a costly empty or interrupted call require more change.
-    val entries = ceilDivLong(work, pass.baseWorkWeight.coerceAtLeast(1L))
+    val entries = ceilDivLong(work, pass.baseWorkWeight(defaultPassBaseWorkWeight).coerceAtLeast(1L))
     return ceilDivLong(entries, yield)
 }

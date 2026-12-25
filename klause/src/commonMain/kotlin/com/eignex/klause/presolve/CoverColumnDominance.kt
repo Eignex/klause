@@ -8,9 +8,14 @@ import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 
 internal object CoverColumnDominance {
-    private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
+    private class Work(
+        private val cancellation: ExecutionControl,
+        tuning: PresolveTuning,
+    ) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
-        private var remaining = COVER_DOMINANCE_MAX_INDEX_WORK
+        private val maxCompareWork = tuning.coverDominanceMaxCompareWork
+        private val compareWorkPerEntry = tuning.coverDominanceCompareWorkPerEntry
+        private var remaining = tuning.coverDominanceMaxIndexWork
         private var comparisonCredit = 0L
         val stopped: Boolean get() = scan.stopped || remaining == 0L
 
@@ -39,8 +44,8 @@ internal object CoverColumnDominance {
 
         fun beginComparisons(): Boolean {
             remaining = minOf(
-                COVER_DOMINANCE_MAX_COMPARE_WORK,
-                comparisonCredit * COVER_DOMINANCE_COMPARE_WORK_PER_ENTRY,
+                maxCompareWork,
+                comparisonCredit * compareWorkPerEntry,
             )
             return scan.check()
         }
@@ -67,7 +72,7 @@ internal object CoverColumnDominance {
     ): MatrixPassResult {
         if (costs.isEmpty() || matrix.numBoolVars == 0) return MatrixPassResult.UNCHANGED
         if (control()) return MatrixPassResult.INTERRUPTED
-        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work, control) }
+        return Work(control, matrix.tuning).use { work -> pinOnMatrixWithin(matrix, costs, work, control) }
     }
 
     private fun pinOnMatrixWithin(

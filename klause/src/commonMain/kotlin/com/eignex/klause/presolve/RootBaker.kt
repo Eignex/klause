@@ -52,11 +52,12 @@ object RootBaker {
         problem: BakedProblem,
         config: BakeConfig,
         cancellation: ExecutionControl = problem.cancellation,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): BakedProblem {
         val base = problem.baked
         if (base !is PropagationResult.Implied) return problem
         val extra = observeTier(problem, PresolvePass.PROBE_INT_HOLES, base, cancellation) { initial, token ->
-            BoundedIntegerProbing.bake(problem, initial, config, token)
+            BoundedIntegerProbing.bake(problem, initial, config, token, tuning)
         }
         return fold(problem, extra, cancellation)
     }

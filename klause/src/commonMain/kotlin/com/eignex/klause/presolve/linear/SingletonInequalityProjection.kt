@@ -31,13 +31,14 @@ internal object SingletonInequalityProjection {
         if (control()) return MatrixPassResult.INTERRUPTED
 
         PresolveScan(control).use { scan ->
+            val workWeight = matrix.tuning.projectionWorkWeight
             val columns = matrix.columns
             val occ = matrix.occurrences
             val steps = ArrayList<RebuildStep>()
             val eliminated = IntHashSet()
 
             for (x in 0 until matrix.numIntVars) {
-                scan.charge(PROJECTION_WORK_WEIGHT)
+                scan.charge(workWeight)
                 if (scan.poll()) break
                 if (occ.intDegree(x) != 1 || x in objectiveIntVars || x in eliminated) continue
                 val slots = matrix.liveIntSlots(x, scan)
@@ -76,7 +77,7 @@ internal object SingletonInequalityProjection {
                 var w = 0
                 var coeffFits = true
                 for (k in 0 until longRow.size) {
-                    scan.charge(PROJECTION_WORK_WEIGHT)
+                    scan.charge(workWeight)
                     if (scan.poll()) {
                         coeffFits = false
                         break

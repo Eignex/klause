@@ -39,8 +39,6 @@ internal class FloatDependentResult(
 // whose residual stays within their own slack are dropped, rows violating the combined slack refute the model, and
 // ambiguous or ill-conditioned rows stay in the matrix for the LP solver.
 internal object FloatDependentEqualities {
-    private const val MAX_ROW_ENTRIES = DEPENDENT_EQUALITIES_MAX_ROW_ENTRIES
-    private const val MAX_TOTAL_ENTRIES = DEPENDENT_EQUALITIES_MAX_TOTAL_ENTRIES
     private const val PIVOT_THRESHOLD = 0.1
     private const val MARKOWITZ_SEARCH_LIMIT = 8
     private const val MACHINE_EPS = 1.1102230246251565e-16
@@ -74,6 +72,8 @@ internal object FloatDependentEqualities {
         skipSlots: Bits?,
         scan: PresolveScan,
     ): FloatDependentResult {
+        val maxRowEntries = matrix.tuning.dependentEqualitiesMaxRowEntries
+        val maxTotalEntries = matrix.tuning.dependentEqualitiesMaxTotalEntries
         val columns = matrix.columns
         val colMap = MutableIntIntMap()
         val colRefs = IntArrayList()
@@ -107,7 +107,7 @@ internal object FloatDependentEqualities {
             droppableSlot: Int,
             rowRelaxed: Boolean,
         ): Boolean {
-            if (entries + raw.refs.size > MAX_TOTAL_ENTRIES) return false
+            if (entries + raw.refs.size > maxTotalEntries) return false
             var origMaxAbs = 0.0
             for (k in raw.vals.indices) {
                 val a = abs(raw.vals[k])
@@ -238,7 +238,7 @@ internal object FloatDependentEqualities {
                 if (scan.poll()) return FloatDependentResult(interrupted = true)
                 val isFloatTarget = mRow.hasReals || mRow is MatrixRow.DoubleRow || mRow.lowerDivisor != BIG_ONE
                 if (isFloatTarget) hasFloatTarget = true
-                val raw = extractMatrixRow(mRow, matrix.originOrNull(slot), columns, scan) ?: continue
+                val raw = extractMatrixRow(mRow, matrix.originOrNull(slot), columns, maxRowEntries, scan) ?: continue
                 if (scan.poll()) return FloatDependentResult(interrupted = true)
                 if (raw.refs.isEmpty()) {
                     if (!isFloatTarget) continue
@@ -266,7 +266,7 @@ internal object FloatDependentEqualities {
                     val isFloatTarget = declared.constants !is IntegralConstants ||
                         (0 until declared.size).any { Term.isReal(declared.ref(it)) }
                     if (isFloatTarget) hasFloatTarget = true
-                    val raw = extractLinearRow(declared, columns, scan) ?: continue
+                    val raw = extractLinearRow(declared, columns, maxRowEntries, scan) ?: continue
                     if (scan.poll()) return FloatDependentResult(interrupted = true)
                     if (raw.refs.isEmpty()) {
                         if (!isFloatTarget) continue
@@ -304,6 +304,8 @@ internal object FloatDependentEqualities {
             droppedActivity = DoubleArray(rowDroppedActList.size) { rowDroppedActList[it] },
             droppableSlotOf = droppableSlotOf,
             initialEntries = entries,
+            maxRowEntries = maxRowEntries,
+            maxTotalEntries = maxTotalEntries,
             scan = scan,
         )
         val result = elim.run()
@@ -331,9 +333,10 @@ internal object FloatDependentEqualities {
         row: MatrixRow,
         origin: Factor?,
         columns: MatrixColumns,
+        maxRowEntries: Int,
         scan: PresolveScan,
     ): ExtractedFloatRow? {
-        if (row.size > MAX_ROW_ENTRIES) return null
+        if (row.size > maxRowEntries) return null
         val n = row.size
         scan.charge(FLOAT_ROW_READ_WEIGHT * n)
         if (scan.poll()) return null
@@ -345,7 +348,7 @@ internal object FloatDependentEqualities {
                         floatOrigin.realCoefficients.sourceSize > floatOrigin.realCoefficients.size)
                 ) {
                     val single = origin.linearRows.singleOrNull() ?: return null
-                    return extractLinearRow(single, columns, scan)
+                    return extractLinearRow(single, columns, maxRowEntries, scan)
                 }
                 if (!row.lower.isFinite()) return null
                 for (k in 0 until n) if (!row.coeffs[k].isFinite()) return null
@@ -394,11 +397,12 @@ internal object FloatDependentEqualities {
     private fun extractLinearRow(
         row: LinearRow,
         columns: MatrixColumns,
+        maxRowEntries: Int,
         scan: PresolveScan,
     ): ExtractedFloatRow? {
         val constants = row.constants
         val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
-        if (sourceSize > MAX_ROW_ENTRIES) return null
+        if (sourceSize > maxRowEntries) return null
         scan.charge(FLOAT_ROW_READ_WEIGHT * (sourceSize.toLong() + 1L))
         if (scan.poll()) return null
 
@@ -643,6 +647,8 @@ internal object FloatDependentEqualities {
         private val droppedActivity: DoubleArray,
         private val droppableSlotOf: IntArrayList,
         initialEntries: Long,
+        private val maxRowEntries: Int,
+        private val maxTotalEntries: Long,
         private val scan: PresolveScan,
     ) {
         private val numRows = rowCols.size
@@ -653,11 +659,11 @@ internal object FloatDependentEqualities {
         private val rowRescale = DoubleArray(numRows) { 1.0 }
         private val combNorm = DoubleArray(numRows) { 1.0 }
 
-        private val rowDegreeHead = IntArray(MAX_ROW_ENTRIES + 1) { -1 }
+        private val rowDegreeHead = IntArray(maxRowEntries + 1) { -1 }
         private val rowPrev = IntArray(numRows) { -1 }
         private val rowNext = IntArray(numRows) { -1 }
         private val rowBucket = IntArray(numRows) { -1 }
-        private var minRowDegree = MAX_ROW_ENTRIES + 1
+        private var minRowDegree = maxRowEntries + 1
 
         private val singletonCols = IntArrayDeque()
         private val nonDroppableSingletons = IntArrayDeque()
@@ -668,8 +674,8 @@ internal object FloatDependentEqualities {
         private var totalActiveEntries = initialEntries
         private var hitEntryLimit = false
 
-        private val scratchCols = IntArray(MAX_ROW_ENTRIES + 1)
-        private val scratchVals = DoubleArray(MAX_ROW_ENTRIES + 1)
+        private val scratchCols = IntArray(maxRowEntries + 1)
+        private val scratchVals = DoubleArray(maxRowEntries + 1)
         private val removedCols = IntArrayList()
         private val fillCols = IntArrayList()
 
@@ -778,10 +784,10 @@ internal object FloatDependentEqualities {
         }
 
         private fun selectMarkowitzPivot(): Pair<Int, Int>? {
-            while (minRowDegree <= MAX_ROW_ENTRIES && rowDegreeHead[minRowDegree] < 0) {
+            while (minRowDegree <= maxRowEntries && rowDegreeHead[minRowDegree] < 0) {
                 minRowDegree++
             }
-            if (minRowDegree > MAX_ROW_ENTRIES) return null
+            if (minRowDegree > maxRowEntries) return null
 
             var bestP = -1
             var bestC = -1
@@ -791,7 +797,7 @@ internal object FloatDependentEqualities {
             var bestOrigMax = -1.0
             var inspected = 0
             var d = minRowDegree
-            while (d <= MAX_ROW_ENTRIES && inspected < MARKOWITZ_SEARCH_LIMIT) {
+            while (d <= maxRowEntries && inspected < MARKOWITZ_SEARCH_LIMIT) {
                 var r = rowDegreeHead[d]
                 while (r >= 0 && inspected < MARKOWITZ_SEARCH_LIMIT) {
                     inspected++
@@ -979,7 +985,7 @@ internal object FloatDependentEqualities {
                                     removedCols.add(colQ)
                                     recordCoeffError(colQ, abs(v))
                                 } else {
-                                    if (outSize >= MAX_ROW_ENTRIES) {
+                                    if (outSize >= maxRowEntries) {
                                         abortRow = true
                                         break
                                     }
@@ -994,7 +1000,7 @@ internal object FloatDependentEqualities {
                             ip++
                         }
                         colQ < colP -> {
-                            if (outSize >= MAX_ROW_ENTRIES) {
+                            if (outSize >= maxRowEntries) {
                                 abortRow = true
                                 break
                             }
@@ -1014,7 +1020,7 @@ internal object FloatDependentEqualities {
                             }
                             recordCoeffError(colP, prodErrorBound(-mult, pVals[ip], v))
                             if (v != 0.0) {
-                                if (outSize >= MAX_ROW_ENTRIES) {
+                                if (outSize >= maxRowEntries) {
                                     abortRow = true
                                     break
                                 }
@@ -1058,7 +1064,7 @@ internal object FloatDependentEqualities {
                 }
 
                 val nextTotalEntries = totalActiveEntries - qCols.size + outSize
-                if (nextTotalEntries > MAX_TOTAL_ENTRIES) {
+                if (nextTotalEntries > maxTotalEntries) {
                     retireRow(q)
                     hitEntryLimit = true
                     break

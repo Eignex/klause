@@ -39,12 +39,13 @@ internal object CompactFactorExpansion {
         factor: Factor,
         scan: PresolveScan,
     ): ExpansionOutcome {
-        val expansion = FactorExpansion(matrix, slot, scan, COMPACT_EXPANSION_WORK_WEIGHT)
+        val tuning = matrix.tuning
+        val expansion = FactorExpansion(matrix, slot, scan, tuning.compactExpansionWorkWeight)
         val emitted = expansion.emitted
         val status = when (factor) {
             is BinPacking -> buildBinPacking(matrix, factor, emitted, expansion::visit, expansion::freshBool)
             is ConflictTable -> buildConflictTable(matrix, factor, emitted, expansion::visit)
-            is SparseRegular -> buildSparseRegular(factor, emitted, expansion::visit)
+            is SparseRegular -> buildSparseRegular(factor, tuning.denseRegularCap, emitted, expansion::visit)
             else -> BuildStatus.SKIPPED
         }
         when (status) {
@@ -95,13 +96,14 @@ internal object CompactFactorExpansion {
         }
         if (activeVars.isEmpty()) return BuildStatus.READY
 
+        val maxExpandedBins = matrix.tuning.maxExpandedBins
         val varDomains = arrayOfNulls<LongArray>(activeVars.size)
         val binCounts = MutableLongIntMap()
         val candidateBins = LongArrayList()
         for (idx in 0 until activeVars.size) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val dom = matrix.columns.closedIntDomainOrNull(activeVars[idx]) ?: return BuildStatus.SKIPPED
-            val span = dom.spanOrNull(MAX_EXPANDED_BINS.toLong()) ?: return BuildStatus.SKIPPED
+            val span = dom.spanOrNull(maxExpandedBins.toLong()) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
             for (k in 0 until span.size) {
                 if (!visit()) return BuildStatus.INTERRUPTED
@@ -109,7 +111,7 @@ internal object CompactFactorExpansion {
                 values[k] = b
                 val prevCount = binCounts.getOrDefault(b, 0)
                 if (prevCount == 0) {
-                    if (candidateBins.size >= MAX_EXPANDED_BINS) return BuildStatus.SKIPPED
+                    if (candidateBins.size >= maxExpandedBins) return BuildStatus.SKIPPED
                     candidateBins.add(b)
                 }
                 binCounts.put(b, prevCount + 1)
@@ -166,13 +168,14 @@ internal object CompactFactorExpansion {
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
     ): BuildStatus {
+        val complementExpandCap = matrix.tuning.complementExpandCap
         val arity = factor.arity
         val doms = arrayOfNulls<LongArray>(arity)
         var product = 1L
         for (c in 0 until arity) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val dom = matrix.columns.closedIntDomainOrNull(factor.xs[c]) ?: return BuildStatus.SKIPPED
-            val span = dom.spanOrNull(COMPLEMENT_EXPAND_CAP / product) ?: return BuildStatus.SKIPPED
+            val span = dom.spanOrNull(complementExpandCap / product) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
             for (k in 0 until span.size) {
                 if (!visit()) return BuildStatus.INTERRUPTED
@@ -278,6 +281,7 @@ internal object CompactFactorExpansion {
 
     private fun buildSparseRegular(
         factor: SparseRegular,
+        denseRegularCap: Long,
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
     ): BuildStatus {
@@ -285,13 +289,13 @@ internal object CompactFactorExpansion {
         for (k in factor.symbols.indices) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val sym = factor.symbols[k]
-            if (sym < 1L || sym > DENSE_REGULAR_CAP) return BuildStatus.SKIPPED
+            if (sym < 1L || sym > denseRegularCap) return BuildStatus.SKIPPED
             if (sym > maxSym) maxSym = sym
         }
         val alphabetSize = maxSym.toInt()
         if (alphabetSize <= 0) return BuildStatus.SKIPPED
         val tableCells = factor.numStates.toLong() * alphabetSize.toLong()
-        if (tableCells > DENSE_REGULAR_CAP) return BuildStatus.SKIPPED
+        if (tableCells > denseRegularCap) return BuildStatus.SKIPPED
         val table = LongArray(tableCells.toInt())
         for (k in factor.symbols.indices) {
             if (!visit()) return BuildStatus.INTERRUPTED

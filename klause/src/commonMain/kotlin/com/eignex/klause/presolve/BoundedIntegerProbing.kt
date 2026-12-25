@@ -17,6 +17,7 @@ internal object BoundedIntegerProbing {
         base: PropagationResult.Implied,
         config: BakeConfig,
         cancellation: ExecutionControl,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): PropagationResult {
         if (problem.numIntVars == 0) return base
         if (config.probeTotalBudget == 0 || config.probeBudgetPerVar == 0) {
@@ -24,7 +25,7 @@ internal object BoundedIntegerProbing {
             return base
         }
         val budget = cancellation.presolveBudget() ?: return base
-        val token = cancellation or budget.slice(minOf(INTEGER_PROBE_MAX_WORK, budget.remaining() / 8))
+        val token = cancellation or budget.slice(minOf(tuning.integerProbeMaxWork, budget.remaining() / 8))
         if (token()) return base
         if (!budget.admitsRootConstruction(problem, token)) {
             token.interruptPresolveInvocation()
@@ -47,7 +48,7 @@ internal object BoundedIntegerProbing {
             }
             if (state.runCancelled || accounting()) return base
             val session = PropagationSession.prepared(state, accounting, null)
-            val result = ProbeRun(problem, base, config, session, accounting).run()
+            val result = ProbeRun(problem, base, config, session, accounting, tuning).run()
             if (result is PropagationResult.Unsat) return result
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
             val extra = state.rootDeductions(base.toAssumptions())
@@ -64,10 +65,12 @@ internal object BoundedIntegerProbing {
         private val config: BakeConfig,
         private val session: PropagationSession,
         private val cancellation: ExecutionControl,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ) {
         private val perVar = IntArray(problem.numIntVars)
         private var calls = 0
-        private var credit = INTEGER_PROBE_INITIAL_CREDIT
+        private var credit = tuning.integerProbeInitialCredit
+        private val creditPerRefutation = tuning.integerProbeCreditPerRefutation
         private val weights = DoubleArray(problem.numFactors) { 1.0 }
         private val rng = Random(config.probeSeed)
         private var stopped = false
@@ -139,7 +142,7 @@ internal object BoundedIntegerProbing {
                 for (factor in result.conflictFactors) if (factor in weights.indices) weights[factor] += 1.0
                 credit = minOf(
                     config.probeTotalBudget.toLong() - calls,
-                    credit.toLong() + INTEGER_PROBE_CREDIT_PER_REFUTATION,
+                    credit.toLong() + creditPerRefutation,
                 ).toInt()
                 acc = acc.withHole(variable, value)
                 if (!takeCall(variable)) {

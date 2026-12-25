@@ -102,7 +102,13 @@ class PresolveRoundEngineTest {
     }
 
     private fun runs(passes: List<PresolvePass>, host: ScriptedHost): List<PresolvePass> {
-        PresolveRoundEngine.run(passes, MAX_PRESOLVE_ROUNDS, ExecutionControl.Never, host.budget, host)
+        PresolveRoundEngine.run(
+            passes,
+            PresolveTuning.DEFAULT.maxPresolveRounds,
+            ExecutionControl.Never,
+            host.budget,
+            host,
+        )
         return host.runs
     }
 

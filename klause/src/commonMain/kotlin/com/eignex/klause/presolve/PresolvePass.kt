@@ -35,6 +35,7 @@ internal class MatrixPassState(
     val isFinite: Boolean,
     passes: List<PresolvePass>,
     val finiteBase: BakedProblem? = null,
+    tuning: PresolveTuning = PresolveTuning.DEFAULT,
 ) {
     val hasStrengthen = PresolvePass.STRENGTHEN_COEFFICIENTS in passes
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
@@ -42,7 +43,7 @@ internal class MatrixPassState(
     var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
     val parallelRows = MatrixParallelRows()
-    val subsets = SubsetDomination()
+    val subsets = SubsetDomination(tuning = tuning)
     val subsetCursor = MatrixChangeCursor()
     val globalCursor = MatrixChangeCursor()
     val affineCursor = MatrixChangeCursor()
@@ -472,14 +473,20 @@ enum class PresolvePass(
         )
 
         PROBE_OPEN_RANGES ->
-            Probing.probeIntervalOnMatrix(matrix, state.probeOpenCursor, PROBE_PASS_MAX_CANDIDATES, control)
+            Probing.probeIntervalOnMatrix(
+                matrix, state.probeOpenCursor, matrix.tuning.probePassMaxCandidates, control,
+            )
 
         PROBE -> {
             val base = state.finiteBase
             if (state.isFinite && base != null) {
-                Probing.probeFiniteOnMatrix(matrix, state.probeCursor, base, PROBE_PASS_MAX_CANDIDATES, control)
+                Probing.probeFiniteOnMatrix(
+                    matrix, state.probeCursor, base, matrix.tuning.probePassMaxCandidates, control,
+                )
             } else {
-                Probing.probeIntervalOnMatrix(matrix, state.probeCursor, PROBE_PASS_MAX_CANDIDATES, control)
+                Probing.probeIntervalOnMatrix(
+                    matrix, state.probeCursor, matrix.tuning.probePassMaxCandidates, control,
+                )
             }
         }
 
@@ -487,7 +494,7 @@ enum class PresolvePass(
             matrix,
             state.implicationCursor,
             isFinite = state.isFinite,
-            maxCandidates = IMPLICATION_GRAPH_MAX_CANDIDATES,
+            maxCandidates = matrix.tuning.implicationGraphMaxCandidates,
             objectiveBoolVars = ctx.objectiveBoolVars,
             finiteProblem = state.finiteBase,
             control = control,

@@ -89,7 +89,7 @@ fun SourceSetup.execute(
     // A function run's presolve is its engine's own, and only its counters tell such a run apart.
     val observed = result.preparationStats ?: result.evidence
         ?.takeIf { it is NativeEvidence.Open && result.work !is RouteWork.Transcendental }?.stats?.presolve
-    val config = request.presolveConfig ?: PresolveConfig.DEFAULT
+    val config = (request.presolveConfig ?: PresolveConfig.DEFAULT).withTuning(request.tuning.presolve)
     val effort = if (request.presolveBudget == null && observed?.effort != null) {
         observed.effort
     } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)

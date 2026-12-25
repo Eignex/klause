@@ -25,7 +25,11 @@ import kotlin.math.abs
 // The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {
 
-    private class Work(private val cancellation: ExecutionControl) {
+    private class Work(
+        private val cancellation: ExecutionControl,
+        private val maxScanWork: Long,
+        private val defaultWorkPerTerm: Long,
+    ) {
         var visits = 0L
             private set
         private var limit = Long.MAX_VALUE
@@ -43,8 +47,8 @@ internal object LinearSubSumAggregation {
             return true
         }
 
-        fun boundScan(terms: Long, workPerTerm: Long = SUB_SUM_SCAN_WORK_PER_TERM) {
-            limit = visits + minOf(SUB_SUM_MAX_SCAN_WORK, workPerTerm * terms)
+        fun boundScan(terms: Long, workPerTerm: Long = defaultWorkPerTerm) {
+            limit = visits + minOf(maxScanWork, workPerTerm * terms)
         }
 
         fun canScan(estimate: Long): Boolean = estimate <= limit - visits
@@ -68,7 +72,8 @@ internal object LinearSubSumAggregation {
     ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 3, control)?.let { return it }
 
-        val work = Work(control)
+        val tuning = matrix.tuning
+        val work = Work(control, tuning.subSumMaxScanWork, tuning.subSumScanWorkPerTerm)
         val definitions = collectMatrixDefinitions(matrix, work)
         if (work.stopped) return MatrixPassResult.INTERRUPTED
         if (definitions.isEmpty()) {
@@ -121,14 +126,18 @@ internal object LinearSubSumAggregation {
     ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 1, control)?.let { return it }
 
-        val work = Work(control)
+        val tuning = matrix.tuning
+        val maxSparseWidth = tuning.subSumMaxSparseWidth
+        val maxRatios = tuning.subSumMaxRatios
+        val maxScale = tuning.subSumMaxScale
+        val work = Work(control, tuning.subSumMaxScanWork, tuning.subSumScanWorkPerTerm)
         val equalities = IntArrayList()
         val equalityMagnitudes = LongArrayList()
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             if (!work.visit()) return MatrixPassResult.INTERRUPTED
             val row = matrix.rowOrNull(slot) ?: continue
-            if (!isSparsifiableEquality(row)) continue
+            if (!isSparsifiableEquality(row, maxSparseWidth)) continue
             val longRow = row as MatrixRow.LongRow
             PresolveMatrix.recordRowVisit(control, 1L)
             val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
@@ -142,7 +151,7 @@ internal object LinearSubSumAggregation {
         }
 
         val occ = matrix.occurrences
-        work.boundScan(maxOf(1L, matrix.liveTermCount), SUB_SUM_SPARSE_WORK_PER_TERM)
+        work.boundScan(maxOf(1L, matrix.liveTermCount), tuning.subSumSparseWorkPerTerm)
 
         var changed = false
         val rewritten = IntHashSet()
@@ -154,7 +163,7 @@ internal object LinearSubSumAggregation {
             val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow ?: continue
             val eqMag = equalityMagnitudes[e]
             val pivots = MutableIntLongMap(eqRow.size)
-            val estimate = sparseMatrixScanEstimate(eqRow, occ, pivots, work) ?: break
+            val estimate = sparseMatrixScanEstimate(eqRow, occ, pivots, maxRatios, work) ?: break
             if (!work.canScan(estimate)) continue
             val seen = IntHashSet()
             for (term in 0 until eqRow.size) {
@@ -169,11 +178,13 @@ internal object LinearSubSumAggregation {
                         continue
                     }
                     val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isSparsifiableTarget(targetRow) || eqRow.size > targetRow.size + 1) continue
+                    if (!isSparsifiableTarget(targetRow, maxSparseWidth) || eqRow.size > targetRow.size + 1) continue
                     PresolveMatrix.recordRowVisit(control, 1L)
                     val targetLong = targetRow as MatrixRow.LongRow
                     val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
-                    val replacement = sparsifyMatrixRow(targetLong, targetMag, eqRow, eqMag, pivots, work) ?: continue
+                    val replacement = sparsifyMatrixRow(
+                        targetLong, targetMag, eqRow, eqMag, pivots, maxScale, maxRatios, work,
+                    ) ?: continue
                     val foldEmpty = replacement.size == 0
                     matrix.replaceRow(
                         targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
@@ -211,10 +222,10 @@ internal object LinearSubSumAggregation {
             row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
     }
 
-    private fun isSparsifiableTarget(row: MatrixRow?): Boolean {
+    private fun isSparsifiableTarget(row: MatrixRow?, maxSparseWidth: Int): Boolean {
         if (!isExactIntMatrixRow(row)) return false
         val longRow = row as MatrixRow.LongRow
-        if (longRow.size > SUB_SUM_MAX_SPARSE_WIDTH) return false
+        if (longRow.size > maxSparseWidth) return false
         if ((longRow.hasLower || longRow.excluded) &&
             longRow.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD
         ) return false
@@ -222,8 +233,8 @@ internal object LinearSubSumAggregation {
         return true
     }
 
-    private fun isSparsifiableEquality(row: MatrixRow?): Boolean {
-        if (!isSparsifiableTarget(row)) return false
+    private fun isSparsifiableEquality(row: MatrixRow?, maxSparseWidth: Int): Boolean {
+        if (!isSparsifiableTarget(row, maxSparseWidth)) return false
         val longRow = row as MatrixRow.LongRow
         return !longRow.excluded && longRow.hasLower && longRow.hasUpper && longRow.lower == longRow.upper
     }
@@ -382,6 +393,7 @@ internal object LinearSubSumAggregation {
         eqRow: MatrixRow.LongRow,
         occ: com.eignex.klause.presolve.MatrixOccurrenceIndex,
         pivots: MutableIntLongMap,
+        maxRatios: Int,
         work: Work,
     ): Long? {
         var estimate = 0L
@@ -390,17 +402,20 @@ internal object LinearSubSumAggregation {
             val variable = Term.intVar(eqRow.refs[term])
             pivots.put(variable, eqRow.coeffs[term])
             val deg = occ.intDegree(variable).toLong()
-            estimate += (SUB_SUM_MAX_RATIOS + 2L) * deg * (1L + 2L * eqRow.size)
+            estimate += (maxRatios + 2L) * deg * (1L + 2L * eqRow.size)
         }
         return estimate
     }
 
+    @Suppress("LongParameterList")
     private fun sparsifyMatrixRow(
         target: MatrixRow.LongRow,
         targetMag: Long,
         equality: MatrixRow.LongRow,
         equalityMag: Long,
         pivots: MutableIntLongMap,
+        maxScale: Long,
+        maxRatios: Int,
         work: Work,
     ): MatrixRow? {
         val ratios = LinkedHashSet<Pair<Long, Long>>()
@@ -418,18 +433,21 @@ internal object LinearSubSumAggregation {
                 b = remainder
             }
             val scale = abs(pivot) / a
-            if (scale > SUB_SUM_MAX_SCALE) continue
+            if (scale > maxScale) continue
             val multiplier = (coefficient / a) * if (pivot < 0L) -1L else 1L
             ratios.add(scale to multiplier)
-            if (ratios.size == SUB_SUM_MAX_RATIOS) break
+            if (ratios.size == maxRatios) break
         }
         for ((scale, multiplier) in ratios) {
             if (!work.visit()) return null
-            subtractMatrixEquality(target, targetMag, equality, equalityMag, scale, multiplier, work)?.let { return it }
+            subtractMatrixEquality(
+                target, targetMag, equality, equalityMag, scale, multiplier, maxScale, work,
+            )?.let { return it }
         }
         return null
     }
 
+    @Suppress("LongParameterList")
     private fun subtractMatrixEquality(
         target: MatrixRow.LongRow,
         targetMag: Long,
@@ -437,9 +455,10 @@ internal object LinearSubSumAggregation {
         equalityMag: Long,
         scale: Long,
         multiplier: Long,
+        maxScale: Long,
         work: Work,
     ): MatrixRow? = try {
-        val growthLimit = minOf(SUB_SUM_OVERFLOW_GUARD, SUB_SUM_MAX_SCALE * maxOf(targetMag, equalityMag))
+        val growthLimit = minOf(SUB_SUM_OVERFLOW_GUARD, maxScale * maxOf(targetMag, equalityMag))
         val outRefs = IntArrayList(target.size + equality.size)
         val outCoeffs = LongArrayList(target.size + equality.size)
         var i = 0

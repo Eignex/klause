@@ -15,13 +15,14 @@ internal class MatrixOccurrenceIndex(
     numBoolVars: Int,
     val numIntVars: Int,
     val numRealVars: Int,
+    eagerRemoveLimit: Int = PresolveTuning.DEFAULT.occurrenceEagerRemoveLimit,
 ) {
     var numBoolVars: Int = numBoolVars
         private set
 
-    private val bools = ColumnOccurrences(numBoolVars)
-    private val ints = ColumnOccurrences(numIntVars)
-    private val reals = ColumnOccurrences(numRealVars)
+    private val bools = ColumnOccurrences(numBoolVars, eagerRemoveLimit)
+    private val ints = ColumnOccurrences(numIntVars, eagerRemoveLimit)
+    private val reals = ColumnOccurrences(numRealVars, eagerRemoveLimit)
 
     // Deduplicate during factor indexing and list compaction.
     private val varMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
@@ -246,7 +247,10 @@ internal class MatrixOccurrenceIndex(
 }
 
 // Occurrence lists and exact live degrees of the columns in one variable namespace.
-internal class ColumnOccurrences(count: Int) {
+internal class ColumnOccurrences(
+    count: Int,
+    private val eagerRemoveLimit: Int = PresolveTuning.DEFAULT.occurrenceEagerRemoveLimit,
+) {
     private var slots: Array<IntArrayList?> = arrayOfNulls(count)
     private var degrees = IntArray(count)
 
@@ -283,7 +287,7 @@ internal class ColumnOccurrences(count: Int) {
     fun removeOnEdit(v: Int, slot: Int) {
         degrees[v]--
         val list = slots[v] ?: return
-        if (list.size <= OCCURRENCE_EAGER_REMOVE_LIMIT) list.removeValueSwap(slot) else dirty.set(v)
+        if (list.size <= eagerRemoveLimit) list.removeValueSwap(slot) else dirty.set(v)
     }
 
     fun removeEagerly(v: Int, slot: Int) {

@@ -38,7 +38,7 @@ internal object ImplicationGraph {
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)) {
             return MatrixPassResult.UNCHANGED
         }
-        val work = GraphWork(control)
+        val work = GraphWork(control, matrix.tuning.implicationGraphWorkWeight)
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
         val implications = if (isFinite && finiteProblem != null && hasLiveUnfixedBool(matrix) &&
@@ -472,7 +472,10 @@ internal object ImplicationGraph {
         return if (work.check()) component else null
     }
 
-    private class GraphWork(private val cancellation: ExecutionControl) {
+    private class GraphWork(
+        private val cancellation: ExecutionControl,
+        private val workWeight: Long,
+    ) {
         private val poll = PollStride()
         private val budget = cancellation.presolveBudget()
         private var stopped = false
@@ -484,7 +487,7 @@ internal object ImplicationGraph {
 
         fun visit(): Boolean {
             if (stopped) return false
-            cancellation.charge(IMPLICATION_GRAPH_WORK_WEIGHT)
+            cancellation.charge(workWeight)
             return if (budget?.remaining() == 0L || poll.due()) check() else true
         }
     }

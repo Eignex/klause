@@ -53,8 +53,9 @@ internal object PresolveMatrixCodec {
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        ingest(problem, objective, scan, foldSingleVar, seedUnitClauses) { MatrixColumns.fromProblem(problem) }
+        ingest(problem, objective, scan, foldSingleVar, seedUnitClauses, tuning) { MatrixColumns.fromProblem(problem) }
     }
 
     // Ingests BakedProblem using its root-propagated domains and Boolean pins.
@@ -64,8 +65,9 @@ internal object PresolveMatrixCodec {
         objective: LinearObjective? = null,
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        ingest(problem, objective, scan, foldSingleVar) { MatrixColumns.fromBakedProblem(problem) }
+        ingest(problem, objective, scan, foldSingleVar, tuning = tuning) { MatrixColumns.fromBakedProblem(problem) }
     }
 
     private inline fun ingest(
@@ -74,10 +76,11 @@ internal object PresolveMatrixCodec {
         scan: PresolveScan,
         foldSingleVar: Boolean,
         seedUnitClauses: Boolean = true,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
         columns: () -> MatrixColumns,
     ): PresolveMatrix? {
         if (!chargeColumns(problem, scan)) return null
-        val matrix = PresolveMatrix(problem, columns(), objective)
+        val matrix = PresolveMatrix(problem, columns(), objective, tuning)
         val mask = problem.impliedFactorMask
         for (i in problem.factors.indices) {
             if (scan.poll()) return null

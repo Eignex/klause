@@ -87,6 +87,7 @@ internal object StructuralReduction {
                 candidateSlots = collected.toIntArray().also { it.sort() }
             }
 
+            val workWeight = matrix.tuning.structuralWorkWeight
             var domains: Array<IntDomain>? = null
             var clippedDeclarations = false
             var changed = false
@@ -96,7 +97,7 @@ internal object StructuralReduction {
                 domains?.let { return it }
                 val n = matrix.numIntVars
                 val arr = Array(n) { v ->
-                    if (!visit(scan)) {
+                    if (!visit(scan, workWeight)) {
                         interrupted = true
                         return null
                     }
@@ -122,7 +123,7 @@ internal object StructuralReduction {
                 val target: Factor
                 if (matrix.isNonLinear(slot)) {
                     val f = matrix.factorOrNull(slot) ?: continue
-                    if (!visit(scan)) {
+                    if (!visit(scan, workWeight)) {
                         interrupted = true
                         break@slotLoop
                     }
@@ -131,7 +132,7 @@ internal object StructuralReduction {
                 } else {
                     val origin = matrix.originOrNull(slot)
                     if (origin == null || isPlainLinearOrigin(origin)) continue
-                    if (!visit(scan)) {
+                    if (!visit(scan, workWeight)) {
                         interrupted = true
                         break@slotLoop
                     }
@@ -171,14 +172,14 @@ internal object StructuralReduction {
                 }
                 var allClosed = true
                 for (v in target.intVars) {
-                    if (!visit(scan)) {
+                    if (!visit(scan, workWeight)) {
                         interrupted = true
                         break@slotLoop
                     }
                     if (!matrix.columns.isIntClosed(v)) allClosed = false
                 }
                 for (v in target.boolVars) {
-                    if (!visit(scan)) {
+                    if (!visit(scan, workWeight)) {
                         interrupted = true
                         break@slotLoop
                     }
@@ -194,7 +195,7 @@ internal object StructuralReduction {
                     break@slotLoop
                 }
                 val reduction = target.structuralReduce(doms) as? FactorReduction.Rewrite ?: continue
-                if (!completeRewrite(reduction, scan)) {
+                if (!completeRewrite(reduction, scan, workWeight)) {
                     interrupted = true
                     break@slotLoop
                 }
@@ -265,19 +266,23 @@ internal object StructuralReduction {
 
     private val OPEN_PLACEHOLDER = IntDomain(0, 0)
 
-    private fun completeRewrite(reduction: FactorReduction.Rewrite, cancellation: PresolveScan): Boolean {
+    private fun completeRewrite(
+        reduction: FactorReduction.Rewrite,
+        cancellation: PresolveScan,
+        workWeight: Long,
+    ): Boolean {
         for (factor in reduction.replacement) {
-            if (!visit(cancellation)) return false
-            for (v in factor.intVars) if (!visit(cancellation)) return false
-            for (v in factor.boolVars) if (!visit(cancellation)) return false
+            if (!visit(cancellation, workWeight)) return false
+            for (v in factor.intVars) if (!visit(cancellation, workWeight)) return false
+            for (v in factor.boolVars) if (!visit(cancellation, workWeight)) return false
         }
-        for (bound in reduction.tightenedBounds) if (!visit(cancellation)) return false
+        for (bound in reduction.tightenedBounds) if (!visit(cancellation, workWeight)) return false
         return !cancellation()
     }
 
-    private fun visit(cancellation: PresolveScan): Boolean {
+    private fun visit(cancellation: PresolveScan, workWeight: Long): Boolean {
         if (cancellation.poll()) return false
-        cancellation.charge(STRUCTURAL_WORK_WEIGHT)
+        cancellation.charge(workWeight)
         return !cancellation.poll()
     }
 }

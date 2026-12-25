@@ -55,7 +55,7 @@ class PresolveOutcome(
 /**
  * The presolve driver, independent of any front-end representation. Presolve and the LP-relaxation harvest
  * iterate to a fixpoint, since a harvest's proven tightenings can unlock further reductions; a round runs
- * only when the previous harvest tightened the problem, up to [MAX_PRESOLVE_HARVEST_ROUNDS].
+ * only when the previous harvest tightened the problem, up to a bounded number of harvest rounds.
  */
 object PresolvePipeline {
 
@@ -78,6 +78,8 @@ object PresolvePipeline {
         if (problem is BakedProblem) {
             return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective, solutionCoverage)
         }
+        val tuning = config.tuning
+        presolveBudget?.tuning = tuning
         val mark = TimeSource.Monotonic.markNow()
         val context = PresolveContext.of(
             linearObjective,
@@ -92,7 +94,7 @@ object PresolvePipeline {
         val sourceControl = if (finiteLane && presolveBudget != null) {
             val minBakeWork = saturatedMul(
                 problem.rootConstructionEntries(problem.numFactors.toLong()),
-                ROOT_CONSTRUCTION_WEIGHT,
+                tuning.rootConstructionWeight,
             )
             val remaining = presolveBudget.remaining()
             val sourceAllowance = when {
@@ -165,6 +167,8 @@ object PresolvePipeline {
         val problem = prepared.source
         val sourceProblem = prepared.problem
         val presolveBudget = prepared.budget
+        val tuning = config.tuning
+        presolveBudget?.tuning = tuning
         val cancellation = phaseCancellation(callerCancellation, presolveBudget)
         // Resolved once and threaded through the context so every rebuild re-derives the probing.
         val bakeConfig = BakeConfig.from(config)
@@ -237,7 +241,11 @@ object PresolvePipeline {
                     zeroObjectivePricing, randomSeed,
                     minimumSpan = sourceProblem.settings.largeSpanThreshold, projections = sourceProjections,
                     numericalLp = numericalLp,
-                    maxFruitlessColumns = if (presolveBudget != null) MAX_FRUITLESS_PRE_BAKE_COLUMNS else Int.MAX_VALUE,
+                    maxFruitlessColumns = if (presolveBudget != null) {
+                        tuning.maxFruitlessPreBakeColumns
+                    } else {
+                        Int.MAX_VALUE
+                    },
                 ).also { result ->
                     if (result.problem !== sourceProblem) observation?.outcome = PresolveInvocationOutcome.CHANGED
                 }
@@ -278,7 +286,7 @@ object PresolvePipeline {
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
                 root.admitsPresolveComponentProof(token)
             ) {
-                val grant = minOf(MAX_PRE_PROBING_LP_WORK, presolveBudget.remaining() / 16L)
+                val grant = minOf(tuning.maxPreProbingLpWork, presolveBudget.remaining() / 16L)
                 if (grant > 0L) {
                     val stats = LpStatsSink(LpRoute.ROOT)
                     componentProofStats = stats
@@ -293,7 +301,11 @@ object PresolvePipeline {
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
-            val probed = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig, token) else explicit
+            val probed = if (boundedProbing) {
+                RootBaker.reseedBounded(explicit, bakeConfig, token, tuning)
+            } else {
+                explicit
+            }
             if (probed.baked is PropagationResult.Unsat) observation.preparationRefuted()
             root to probed
         }
@@ -326,7 +338,7 @@ object PresolvePipeline {
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
-        while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
+        while (!infeasible && round++ < tuning.maxPresolveHarvestRounds && !cancellation()) {
             val pre = Presolver.runInternal(
                 current,
                 config,

@@ -10,8 +10,8 @@ internal object OriginalClauseSubsumption {
     private const val NO_FLIP = -1
 
     internal class Limits(
-        val candidates: Long = CLAUSE_SUBSUMPTION_DEFAULT_CANDIDATES,
-        val literals: Long = CLAUSE_SUBSUMPTION_DEFAULT_LITERALS,
+        val candidates: Long = PresolveTuning.DEFAULT.clauseSubsumptionDefaultCandidates,
+        val literals: Long = PresolveTuning.DEFAULT.clauseSubsumptionDefaultLiterals,
     )
 
     // Subsumption and self-subsuming resolution directly over PresolveMatrix's Clause slots and
@@ -21,14 +21,19 @@ internal object OriginalClauseSubsumption {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        limits: Limits = Limits(),
+        limits: Limits = Limits(
+            candidates = matrix.tuning.clauseSubsumptionDefaultCandidates,
+            literals = matrix.tuning.clauseSubsumptionDefaultLiterals,
+        ),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
         if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) return MatrixPassResult.INTERRUPTED
 
+        val tuning = matrix.tuning
+        val maxWidth = tuning.clauseSubsumptionMaxWidth
         val savedCursor = cursor.copy()
-        val work = Work(control, limits)
+        val work = Work(control, limits, tuning.clauseSubsumptionMaxWork)
         val nb = matrix.numBoolVars
         val slotCap = maxOf(16, matrix.slotCount)
         var sigs = LongArray(slotCap) // 64-bit Bloom signature for eligible short clauses
@@ -46,7 +51,7 @@ internal object OriginalClauseSubsumption {
             if (!matrix.isLive(slot)) return null
             val clause = matrix.factorOrNull(slot) as? Clause ?: return null
             val lits = clause.literals
-            if (lits.isEmpty() || lits.size > CLAUSE_SUBSUMPTION_MAX_WIDTH || clause.tautological) return null
+            if (lits.isEmpty() || lits.size > maxWidth || clause.tautological) return null
             for (lit in lits) {
                 if (Lit.variable(lit) >= nb) return null
             }
@@ -174,7 +179,11 @@ internal object OriginalClauseSubsumption {
         return true
     }
 
-    private class Work(private val cancellation: ExecutionControl, private val limits: Limits) {
+    private class Work(
+        private val cancellation: ExecutionControl,
+        private val limits: Limits,
+        private val maxWork: Long,
+    ) {
         private val meter = cancellation.accounting
         private var visits = 0L
         private var candidates = 0L
@@ -183,7 +192,7 @@ internal object OriginalClauseSubsumption {
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= CLAUSE_SUBSUMPTION_MAX_WORK || ((meter != null || visits and 63L == 0L) && cancellation())) {
+            if (visits >= maxWork || ((meter != null || visits and 63L == 0L) && cancellation())) {
                 stop()
                 return false
             }
