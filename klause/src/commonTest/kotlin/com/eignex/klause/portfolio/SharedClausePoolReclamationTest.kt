@@ -83,55 +83,51 @@ class SharedClausePoolReclamationTest {
     }
 
     @Test
-    fun `reclamation keeps the better half of the pool`() {
-        val pool = SharedClausePool(cap = 16)
-        pool.publish((0 until 16).map { sharedPoolTestClause(it * 10, it) })
-
-        val result = pool.reclaim()
-
-        assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, result.status)
-        assertEquals((0 until 8).toList(), pool.drainSince(0).clauses.map { it.lbd })
-    }
-
-    @Test
-    fun `tiny reclamation allowances preserve the current generation and clauses`() {
+    fun `tiny compaction allowances preserve the current generation and clauses`() {
         for ((work, scratch) in listOf(0L to 1_000, 1_000L to 0, 12L to 1_000)) {
             val pool = SharedClausePool(cap = 4)
             pool.publish((0 until 4).map { sharedPoolTestClause(it * 10, it) })
             val before = pool.drainSince(0)
             var charged = 0L
 
-            val result = pool.reclaim(work, scratch, charge = { charged++ })
+            val published = pool.publish(listOf(sharedPoolTestClause(100, 1)),
+                maxWork = work, maxScratchEntries = scratch, charge = { charged++ })
 
-            assertEquals(SharedClausePool.ReclamationStatus.DEFERRED, result.status)
+            assertEquals(0, published)
             assertEquals(before.cursor, pool.drainSince(0).cursor)
             assertEquals(before.clauses, pool.drainSince(0).clauses)
-            assertEquals(charged, result.work)
-            assertTrue(result.work <= work)
-            assertTrue(result.scratchEntries <= scratch)
+            assertTrue(charged <= work)
         }
     }
 
     @Test
-    fun `cancelled reclamation leaves origins and stale consumer cursors intact`() {
+    fun `an overflowing publication cancelled at any charge should leave a whole generation`() {
         val clauses = (0 until 4).map { sharedPoolTestClause(it * 10, it) }
-        val reference = SharedClausePool(cap = 4)
-        clauses.forEachIndexed { origin, clause -> reference.publish(listOf(clause), origin = origin) }
-        val completeWork = reference.reclaim().work
-        for (cancelAt in listOf(0L, completeWork / 3L, completeWork * 2L / 3L, completeWork - 1L)) {
-            val pool = SharedClausePool(cap = 4)
+        fun fullPool() = SharedClausePool(cap = 4).also { pool ->
             clauses.forEachIndexed { origin, clause -> pool.publish(listOf(clause), origin = origin) }
-            val before = pool.drainSince(0)
-            var work = 0L
-
-            val result = pool.reclaim(cancelled = { work >= cancelAt }, charge = { work++ })
-
-            assertEquals(SharedClausePool.ReclamationStatus.CANCELLED, result.status)
-            val after = pool.drainSince(0)
-            assertEquals(before.cursor, after.cursor)
-            assertEquals(before.clauses, after.clauses)
-            assertContentEquals(before.origins, after.origins)
         }
+        val overflow = sharedPoolTestClause(100, 1)
+        val before = fullPool().drainSince(0)
+        val compacted = fullPool()
+        var complete = 0
+        assertEquals(1, compacted.publish(listOf(overflow), charge = { complete++ }))
+        val survivors = compacted.drainSince(0).clauses - overflow
+
+        val replaced = (0..complete).map { cancelAt ->
+            val pool = fullPool()
+            var charged = 0
+            pool.publish(listOf(overflow), cancelled = { charged >= cancelAt }, charge = { charged++ })
+            val after = pool.drainSince(0)
+            if (after.cursor == before.cursor) {
+                assertEquals(before.clauses, after.clauses)
+                assertContentEquals(before.origins, after.origins)
+            } else {
+                assertEquals(survivors, after.clauses - overflow)
+            }
+            after.cursor != before.cursor
+        }
+
+        assertEquals(setOf(false, true), replaced.toSet())
     }
 
     @Test
@@ -173,25 +169,5 @@ class SharedClausePoolReclamationTest {
 
         assertEquals(0, accepted)
         assertEquals(listOf(first), pool.drainSince(0).clauses)
-    }
-
-    @Test
-    fun `final reclamation debit cancellation preserves the published generation`() {
-        val clauses = (0 until 4).map { sharedPoolTestClause(it * 10, it) }
-        val control = SharedClausePool(cap = 4)
-        control.publish(clauses)
-        var required = 0
-        assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, control.reclaim(charge = { required++ }).status)
-        val pool = SharedClausePool(cap = 4)
-        pool.publish(clauses)
-        val before = pool.drainSince(0)
-        var charged = 0
-
-        val result = pool.reclaim(cancelled = { charged >= required }, charge = { charged++ })
-
-        assertEquals(SharedClausePool.ReclamationStatus.CANCELLED, result.status)
-        assertEquals(required, charged)
-        assertEquals(before.cursor, pool.drainSince(0).cursor)
-        assertEquals(before.clauses, pool.drainSince(0).clauses)
     }
 }

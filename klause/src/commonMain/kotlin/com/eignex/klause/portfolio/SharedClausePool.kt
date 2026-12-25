@@ -75,26 +75,6 @@ internal class SharedClausePool(
         published
     }
 
-    internal fun reclaim(
-        maxWork: Long = reclamationWork,
-        maxScratchEntries: Int = reclamationScratchEntries,
-        cancelled: () -> Boolean = { false },
-        charge: () -> Unit = {},
-    ): Reclamation = lock.withLock {
-        val budget = Budget(maxWork, maxScratchEntries, cancelled, charge)
-        val status = try {
-            budget.checkpoint()
-            if (store.size == 0) ReclamationStatus.UNCHANGED else {
-                compact(budget)
-                budget.checkpoint()
-                ReclamationStatus.RECLAIMED
-            }
-        } catch (_: Stopped) {
-            if (cancelled()) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED
-        }
-        Reclamation(status, budget.work, budget.scratchEntries)
-    }
-
     // A cursor from an older generation restarts at index 0.
     fun drainSince(cursor: Long): Drained = lock.withLock {
         val from = if (generationOf(cursor) == generation) indexOf(cursor) else 0
@@ -241,8 +221,8 @@ internal class SharedClausePool(
         private val cancelled: () -> Boolean,
         private val charge: () -> Unit,
     ) {
-        var work = 0L
-        var scratchEntries = 0
+        private var work = 0L
+        private var scratchEntries = 0
         private var countdown = 0
 
         init {
@@ -272,14 +252,6 @@ internal class SharedClausePool(
     }
 
     private class Stopped : RuntimeException()
-
-    internal enum class ReclamationStatus { RECLAIMED, UNCHANGED, DEFERRED, CANCELLED }
-
-    internal data class Reclamation(
-        val status: ReclamationStatus,
-        val work: Long,
-        val scratchEntries: Int,
-    )
 
     internal class Drained(val clauses: List<SharedClause>, val origins: IntArray, val cursor: Long)
 

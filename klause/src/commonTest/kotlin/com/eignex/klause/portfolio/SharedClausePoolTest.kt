@@ -647,7 +647,7 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `publication and reclamation outcomes should not depend on payload array identity`() {
+    fun `publication and compaction outcomes should not depend on payload array identity`() {
         fun freshBatch(booleanOnly: Boolean): List<SharedClause> = List(48) { i ->
             val bools = intArrayOf(i * 2, (i * 2) + 3)
             val atoms = if (booleanOnly || i % 2 == 0) LongArray(0)
@@ -666,11 +666,14 @@ class SharedClausePoolTest {
             return lo
         }
 
+        val overflow = listOf(sharedPoolTestClause(1_000, lbd = 1))
         for (booleanOnly in listOf(false, true)) {
-            val fullPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
-            assertEquals(48, fullPool.publish(freshBatch(booleanOnly), origin = 1))
-            assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, fullPool.reclaim().status)
-            val fullReclaimedKeys = fullPool.drainSince(0).clauses.map { it.key }
+            fun fullPool() = SharedClausePool(cap = 48, booleanOnly = booleanOnly).also {
+                assertEquals(48, it.publish(freshBatch(booleanOnly), origin = 1))
+            }
+            val compacted = fullPool()
+            assertEquals(1, compacted.publish(overflow))
+            val compactedKeys = compacted.drainSince(0).clauses.map { it.key }
 
             val publishCutoff = minimumBudget { budget ->
                 SharedClausePool(cap = 64, booleanOnly = booleanOnly)
@@ -681,12 +684,8 @@ class SharedClausePoolTest {
             assertTrue(partialCount in 24 until 48)
             val partialKeys = expectedPartial.drainSince(0).clauses.map { it.key }
 
-            val reclaimCutoff = minimumBudget { budget ->
-                val pool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
-                pool.publish(freshBatch(booleanOnly), origin = 1)
-                pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
-            }
-            assertTrue(reclaimCutoff > 0L)
+            val compactCutoff = minimumBudget { budget -> fullPool().publish(overflow, maxWork = budget) == 1 }
+            assertTrue(compactCutoff > 0L)
 
             repeat(15) {
                 val partialPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
@@ -696,26 +695,16 @@ class SharedClausePoolTest {
                 )
                 assertEquals(partialKeys, partialPool.drainSince(0).clauses.map { it.key })
 
-                val passPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
-                assertEquals(48, passPool.publish(freshBatch(booleanOnly), origin = 1))
-                assertEquals(
-                    SharedClausePool.ReclamationStatus.RECLAIMED,
-                    passPool.reclaim(maxWork = reclaimCutoff).status,
-                )
-                assertEquals(fullReclaimedKeys, passPool.drainSince(0).clauses.map { it.key })
-
-                val deferPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
-                assertEquals(48, deferPool.publish(freshBatch(booleanOnly), origin = 1))
-                assertEquals(
-                    SharedClausePool.ReclamationStatus.DEFERRED,
-                    deferPool.reclaim(maxWork = reclaimCutoff - 1L).status,
-                )
+                val passPool = fullPool()
+                assertEquals(1, passPool.publish(overflow, maxWork = compactCutoff))
+                assertEquals(compactedKeys, passPool.drainSince(0).clauses.map { it.key })
+                assertEquals(0, fullPool().publish(overflow, maxWork = compactCutoff - 1L))
             }
         }
     }
 
     @Test
-    fun `equal payload array contents should stay within linear publication and reclamation budgets`() {
+    fun `equal payload array contents should stay within linear publication and compaction budgets`() {
         val count = 256
         val distinct = List(count) { i ->
             SharedClause(intArrayOf(i * 2, i * 2 + 3), longArrayOf(i.toLong(), 0L, 1L, 0L), lbd = (i % 4) + 1)
@@ -739,21 +728,19 @@ class SharedClausePoolTest {
         }
 
         val publishBudget = minimumBudget { budget ->
-            SharedClausePool(cap = 512).publish(distinct, origin = 1, maxWork = budget) == count
+            SharedClausePool(cap = count).publish(distinct, origin = 1, maxWork = budget) == count
         } * 2L
-        val reclaimBudget = minimumBudget { budget ->
-            val pool = SharedClausePool(cap = 512)
+        val overflow = listOf(sharedPoolTestClause(1_000, lbd = 1))
+        val compactBudget = minimumBudget { budget ->
+            val pool = SharedClausePool(cap = count)
             pool.publish(distinct, origin = 1)
-            pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
+            pool.publish(overflow, maxWork = budget) == 1
         } * 2L
 
         for (clustered in listOf(sharedBoolContent, sharedAtomContent)) {
-            val pool = SharedClausePool(cap = 512)
+            val pool = SharedClausePool(cap = count)
             assertEquals(count, pool.publish(clustered, origin = 1, maxWork = publishBudget))
-            assertEquals(
-                SharedClausePool.ReclamationStatus.RECLAIMED,
-                pool.reclaim(maxWork = reclaimBudget).status,
-            )
+            assertEquals(1, pool.publish(overflow, maxWork = compactBudget))
         }
     }
 

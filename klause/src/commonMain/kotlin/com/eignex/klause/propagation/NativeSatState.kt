@@ -124,10 +124,6 @@ internal class NativeSatState(
         if (!sourceOnly) state.work += watchSeed.postingCount
     }
 
-    private fun IntArrayList.growTo(n: Int) {
-        while (size < n) add(0)
-    }
-
     private fun rowLiterals(h: Int): IntArray =
         if (h < baseCount) (baseFactors[h] as Clause).literals else learnedPayloads[h - baseCount]
 
