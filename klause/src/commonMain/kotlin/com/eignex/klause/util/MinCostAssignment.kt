@@ -66,18 +66,30 @@ internal class MinCostAssignment(private val numVars: Int, numValues: Int, edges
         addEdge(varNode(varIdx), valueNode(valueIdx), 1, optionCost)
     }
 
-    class Result(val feasible: Boolean, val cost: Long, val assignedValue: IntArray) {
+    class Result(
+        val feasible: Boolean,
+        val cost: Long,
+        val assignedValue: IntArray,
+        val stopped: Boolean = false,
+    ) {
         companion object {
-            fun infeasible(): Result = Result(false, 0L, emptyIntArray())
+            fun infeasible(): Result = Result(false, 0L, emptyIntArray(), stopped = false)
+
+            fun stopped(): Result = Result(false, 0L, emptyIntArray(), stopped = true)
         }
     }
 
     // Infeasible when fewer than numVars variables can be matched, which proves an AllDifferent node infeasible.
-    fun solve(): Result {
+    // Returns `stopped` when `admitWork` stops the solve early so the caller never mistakes an interruption for
+    // infeasibility.
+    fun solve(admitWork: (Long) -> Boolean = { true }): Result {
         var total = 0L
         val path = PathScratch(nodeCount)
         repeat(numVars) {
-            if (!shortestPath(path)) return Result.infeasible()
+            when (shortestPath(path, admitWork)) {
+                -1 -> return Result.stopped()
+                0 -> return Result.infeasible()
+            }
             total = addExact(total, path.dist[sink])
             var v = sink
             while (v != source) {
@@ -111,9 +123,11 @@ internal class MinCostAssignment(private val numVars: Int, numValues: Int, edges
         val queue = IntArrayDeque(nodeCount)
     }
 
-    private fun shortestPath(path: PathScratch): Boolean = with(path) {
-        // A completed traversal drains the queue and clears every inQueue flag. Only reached
-        // authorizes reading a distance or predecessor from this augmentation.
+    // Returns 1 if `sink` is reachable, 0 if not, or -1 if `admitWork` stopped the traversal.
+    private fun shortestPath(path: PathScratch, admitWork: (Long) -> Boolean): Int = with(path) {
+        // An interrupted traversal may leave vertices queued, so clear queue and flags upfront.
+        queue.clear()
+        inQueue.fill(false)
         reached.fill(false)
         dist[source] = 0L
         reached[source] = true
@@ -124,7 +138,13 @@ internal class MinCostAssignment(private val numVars: Int, numValues: Int, edges
             inQueue[u] = false
             val du = dist[u]
             var e = head[u]
+            var scanned = 0L
             while (e != -1) {
+                scanned++
+                if ((scanned and 0xFFL) == 0L) {
+                    if (!admitWork(scanned)) return -1
+                    scanned = 0L
+                }
                 if (cap[e] > 0) {
                     val nd = addExact(du, cost[e])
                     if (!reached[to[e]] || nd < dist[to[e]]) {
@@ -139,7 +159,8 @@ internal class MinCostAssignment(private val numVars: Int, numValues: Int, edges
                 }
                 e = nextEdge[e]
             }
+            if (!admitWork(scanned.coerceAtLeast(1L))) return -1
         }
-        reached[sink]
+        if (reached[sink]) 1 else 0
     }
 }

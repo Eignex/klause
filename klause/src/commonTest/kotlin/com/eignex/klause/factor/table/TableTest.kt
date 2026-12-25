@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -200,5 +201,28 @@ class TableTest {
         assertEquals(RelaxationCapability.NONE, table.executionCapabilities().relaxation)
         assertEquals(disabled.model.m, enabled.model.m)
         assertEquals(disabled.model.n, enabled.model.n)
+    }
+
+    @Test
+    fun `structural reduction should drop dead tuples beyond 4096 rows`() {
+        val rows = 5000
+        val tuples = LongArray(rows * 2) { idx ->
+            val r = idx / 2
+            if (r < 2) r.toLong() else 10L
+        }
+        val table = Table(intArrayOf(0, 1), tuples)
+        val reduced = table.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1)))
+        assertTrue(reduced is FactorReduction.Rewrite)
+        val kept = reduced.replacement.single() as Table
+        assertEquals(2, kept.numTuples)
+    }
+
+    @Test
+    fun `structural reduction should return unchanged when cancelled mid-scan`() {
+        val rows = 5000
+        val tuples = LongArray(rows * 2) { idx -> if (idx < 4) 0L else 10L }
+        val table = Table(intArrayOf(0, 1), tuples)
+        val reduced = table.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1)), ExecutionControl { true })
+        assertEquals(FactorReduction.Unchanged, reduced)
     }
 }

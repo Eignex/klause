@@ -21,6 +21,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.pipeline.solveSample
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -206,6 +207,49 @@ class MddTest {
         assertEquals(0L, state.intDomains[1].max)
         val reason = state.reasonOf(state.intMaxAntecedents[1])
         assertEquals(2, reason?.size)
+    }
+
+    @Test
+    fun `structural reduction should drop dead states beyond 100000 transitions`() {
+        val deadTransitions = 100_001
+        val layer0Records = 1 + deadTransitions
+        val transitions = LongArray((layer0Records + 2) * 3)
+        // Live path: state 0 --(1)--> state 0 --(2)--> state 0.
+        transitions[0] = 0L
+        transitions[1] = 1L
+        transitions[2] = 0L
+        // Dead transitions: state 0 --(5)--> state 1.
+        for (k in 1 until layer0Records) {
+            val base = k * 3
+            transitions[base] = 0L
+            transitions[base + 1] = 5L
+            transitions[base + 2] = 1L
+        }
+        val layer1Start = layer0Records * 3
+        transitions[layer1Start] = 0L
+        transitions[layer1Start + 1] = 2L
+        transitions[layer1Start + 2] = 0L
+        transitions[layer1Start + 3] = 1L
+        transitions[layer1Start + 4] = 2L
+        transitions[layer1Start + 5] = 0L
+
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, layer1Start, transitions.size),
+            transitions = transitions,
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+        )
+        val domains = arrayOf(IntDomain(1, 1), IntDomain(2, 2))
+
+        val reduced = assertIs<FactorReduction.Rewrite>(diagram.structuralReduce(domains))
+        val out = reduced.replacement.single() as Mdd
+        assertEquals(1, out.numStatesPerLayer[1])
+        assertEquals(2, out.transitions.size / out.recordStride)
+
+        assertEquals(FactorReduction.Unchanged, diagram.structuralReduce(domains, ExecutionControl { true }))
     }
 }
 

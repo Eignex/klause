@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.SchedulingView
 import com.eignex.klause.lp.relaxation.schedulingViews
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -11,6 +12,7 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.subExact
 
 // The preemptive relaxation of a cumulative: each task places work `Eᵢ = durᵢ·resᵢ` in `[estᵢ, lstᵢ + durᵢ)` at
@@ -22,39 +24,50 @@ import com.eignex.util.numbers.subExact
 // nogood cites only live start bounds.
 internal class CumulativeFlowBound(
     problem: Problem,
-    private val views: List<SchedulingView> = schedulingViews(problem).filter { it.starts.size in 2..FLOW_MAX_TASKS },
+    private val views: List<SchedulingView> = schedulingViews(problem).filter { it.starts.size >= 2 },
 ) : SchedulingFeasibilityBound {
 
     val applicable: Boolean get() = views.isNotEmpty()
 
-    override fun isInfeasible(session: PropagationSession): Boolean = views.any { infeasible(it, session) }
-
-    private fun infeasible(view: SchedulingView, session: PropagationSession): Boolean = try {
-        deficit(view, session) > 0L
-    } catch (_: CheckedLongOverflowException) {
-        false
-    }
-
-    override fun explain(session: PropagationSession): IntArray? {
+    override fun check(
+        session: PropagationSession,
+        cancellation: ExecutionControl,
+        workBudget: Long,
+    ): SchedulingCheckResult {
+        val meter = BoundWorkMeter(cancellation, workBudget)
+        var completed = true
         for (view in views) {
-            val clause = try {
-                if (deficit(view, session) > 0L) windowClause(view, session) else null
+            val infeasible = try {
+                deficit(view, session, meter) > 0L
             } catch (_: CheckedLongOverflowException) {
-                null
+                false
             }
-            if (clause != null) return clause
+            if (meter.stopped) {
+                completed = false
+                break
+            }
+            if (infeasible) {
+                return SchedulingCheckResult(
+                    infeasible = true,
+                    completed = true,
+                    workSpent = meter.spent,
+                    explanation = { windowClause(view, session) },
+                )
+            }
         }
-        return null
+        return SchedulingCheckResult(infeasible = false, completed = completed, workSpent = meter.spent)
     }
 
-    // `Σ Eᵢ − maxflow`: positive means infeasible.
-    private fun deficit(view: SchedulingView, session: PropagationSession): Long {
+    // `Σ Eᵢ − maxflow`: positive means infeasible; 0 whenever stopped early so an incomplete flow never prunes.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun deficit(view: SchedulingView, session: PropagationSession, meter: BoundWorkMeter): Long {
         val n = view.starts.size
         val est = LongArray(n)
         val deadline = LongArray(n)
         var totalWork = 0L
         val active = BooleanArray(n)
         for (i in 0 until n) {
+            if (!meter.charge(1L)) return 0L
             val dom = session.intDomain(view.starts[i])
             est[i] = dom.min
             deadline[i] = addExact(dom.max, view.durations[i])
@@ -68,39 +81,67 @@ internal class CumulativeFlowBound(
         val bps = breakpoints(est, deadline, active)
         if (bps.size < 2) return 0L
         val intervals = bps.size - 1
+        if (!meter.charge(bps.size.toLong())) return 0L
+
+        val taskStart = IntArray(n)
+        val taskEnd = IntArray(n)
+        val degrees = edgeDegrees(bps, est, deadline, active, taskStart, taskEnd, meter) ?: return 0L
+        var totalEdges = 0L
+        for (d in degrees) totalEdges = saturatedAdd(totalEdges, d.toLong())
+        if (totalEdges > Int.MAX_VALUE.toLong() || !meter.canAfford(totalEdges)) return 0L
 
         val source = 0
         val sink = n + intervals + 1
-        val flow = MaxFlow(edgeDegrees(bps, est, deadline, active))
+        val flow = MaxFlow(degrees, totalEdges.toInt())
         val cap = view.capacity
         for (i in 0 until n) {
             if (!active[i]) continue
+            if (!meter.charge(1L)) return 0L
             flow.addEdge(source, 1 + i, mulExact(view.durations[i], view.resources[i]))
         }
+        val intervalLen = LongArray(intervals)
         for (k in 0 until intervals) {
+            if (!meter.charge(1L)) return 0L
             val len = subExact(bps[k + 1], bps[k])
-            val node = n + 1 + k
-            flow.addEdge(node, sink, mulExact(cap, len))
-            for (i in 0 until n) {
-                if (!active[i]) continue
-                if (bps[k] >= est[i] && bps[k + 1] <= deadline[i]) {
-                    flow.addEdge(1 + i, node, mulExact(view.resources[i], len))
-                }
+            intervalLen[k] = len
+            flow.addEdge(n + 1 + k, sink, mulExact(cap, len))
+        }
+        for (i in 0 until n) {
+            if (!active[i]) continue
+            val start = taskStart[i]
+            val end = taskEnd[i]
+            if (!meter.charge((end - start).toLong())) return 0L
+            val resource = view.resources[i]
+            for (k in start until end) {
+                flow.addEdge(1 + i, n + 1 + k, mulExact(resource, intervalLen[k]))
             }
         }
-        return subExact(totalWork, flow.solve(source, sink))
+        val flowed = flow.solve(source, sink, meter)
+        if (meter.stopped) return 0L
+        return subExact(totalWork, flowed)
     }
 
     // Each active task covers a contiguous run of intervals. Count interval degrees by a prefix sum
     // of starts and ends, including the reverse edge at the other end of every connection.
-    private fun edgeDegrees(bps: LongArray, est: LongArray, deadline: LongArray, active: BooleanArray): IntArray {
+    private fun edgeDegrees(
+        bps: LongArray,
+        est: LongArray,
+        deadline: LongArray,
+        active: BooleanArray,
+        taskStart: IntArray,
+        taskEnd: IntArray,
+        meter: BoundWorkMeter,
+    ): IntArray? {
         val firstInterval = active.size + 1
         val sink = firstInterval + bps.lastIndex
         val degrees = IntArray(sink + 1)
         for (i in active.indices) {
             if (!active[i]) continue
+            if (!meter.charge(1L)) return null
             val start = bps.binarySearchLong(est[i])
             val end = bps.binarySearchLong(deadline[i])
+            taskStart[i] = start
+            taskEnd[i] = end
             degrees[0]++
             degrees[i + 1] = 1 + end - start
             degrees[firstInterval + start]++
@@ -108,6 +149,7 @@ internal class CumulativeFlowBound(
         }
         var covering = 0
         for (node in firstInterval until sink) {
+            if (!meter.charge(1L)) return null
             covering += degrees[node]
             degrees[node] = covering + 1
         }
@@ -140,9 +182,8 @@ internal class CumulativeFlowBound(
 }
 
 // Dinic (1970) max flow.
-private class MaxFlow(degrees: IntArray) {
+private class MaxFlow(degrees: IntArray, edgeCount: Int) {
     private val numNodes = degrees.size
-    private val edgeCount = degrees.sum()
     private val to = IntArrayList(edgeCount)
     private val cap = LongArrayList(edgeCount)
     private val head = Array(numNodes) { IntArrayList(degrees[it]) }
@@ -156,23 +197,27 @@ private class MaxFlow(degrees: IntArray) {
         cap.add(0L) // edges come in pairs, so e xor 1 is the partner
     }
 
-    fun solve(s: Int, t: Int): Long {
+    fun solve(s: Int, t: Int, meter: BoundWorkMeter): Long {
         var total = 0L
         val level = IntArray(numNodes)
         val iter = IntArray(numNodes)
         val queue = IntArray(numNodes)
-        while (bfs(s, t, level, queue)) {
+        while (true) {
+            val reachable = bfs(s, t, level, queue, meter)
+            if (reachable <= 0) break
             for (i in iter.indices) iter[i] = 0
-            while (true) {
-                val f = dfs(s, t, Long.MAX_VALUE, level, iter)
+            while (!meter.stopped) {
+                val f = dfs(s, t, Long.MAX_VALUE, level, iter, meter)
                 if (f == 0L) break
                 total = addExact(total, f)
             }
+            if (meter.stopped) break
         }
         return total
     }
 
-    private fun bfs(s: Int, t: Int, level: IntArray, queue: IntArray): Boolean {
+    // Returns 1 if `t` is reachable, 0 if not, or -1 if stopped by work budget or cancellation.
+    private fun bfs(s: Int, t: Int, level: IntArray, queue: IntArray, meter: BoundWorkMeter): Int {
         for (i in level.indices) level[i] = -1
         level[s] = 0
         queue[0] = s
@@ -181,6 +226,7 @@ private class MaxFlow(degrees: IntArray) {
         while (qi < size) {
             val u = queue[qi++]
             val edges = head[u]
+            if (!meter.charge(edges.size.toLong().coerceAtLeast(1L))) return -1
             for (j in 0 until edges.size) {
                 val e = edges[j]
                 if (cap[e] > 0L && level[to[e]] < 0) {
@@ -189,18 +235,23 @@ private class MaxFlow(degrees: IntArray) {
                 }
             }
         }
-        return level[t] >= 0
+        return if (level[t] >= 0) 1 else 0
     }
 
-    private fun dfs(u: Int, t: Int, pushed: Long, level: IntArray, iter: IntArray): Long {
+    private fun dfs(u: Int, t: Int, pushed: Long, level: IntArray, iter: IntArray, meter: BoundWorkMeter): Long {
         if (u == t) return pushed
         val edges = head[u]
+        var inspected = 0L
         while (iter[u] < edges.size) {
             val e = edges[iter[u]]
             val v = to[e]
+            inspected++
+            if ((inspected and 0xFFL) == 0L && !meter.charge(inspected)) return 0L
             if (cap[e] > 0L && level[v] == level[u] + 1) {
-                val d = dfs(v, t, minOf(pushed, cap[e]), level, iter)
+                val d = dfs(v, t, minOf(pushed, cap[e]), level, iter, meter)
+                if (meter.stopped) return 0L
                 if (d > 0L) {
+                    if (!meter.charge(inspected)) return 0L
                     cap[e] -= d
                     cap[e xor 1] += d
                     return d
@@ -208,6 +259,7 @@ private class MaxFlow(degrees: IntArray) {
             }
             iter[u]++
         }
+        if (inspected > 0L) meter.charge(inspected)
         return 0L
     }
 }

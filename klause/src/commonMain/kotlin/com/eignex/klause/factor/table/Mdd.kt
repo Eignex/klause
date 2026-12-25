@@ -15,6 +15,8 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.ir.overlapsRange
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -134,99 +136,126 @@ class Mdd(
         return if (lo == hi) lo in d else d.overlapsRange(lo, hi)
     }
 
-    private inline fun forEachRecord(layer: Int, visit: (p: Int, src: Int, dst: Int) -> Unit) {
+    private inline fun forEachRecord(
+        layer: Int,
+        scan: ScanMeter,
+        visit: (p: Int, src: Int, dst: Int) -> Unit,
+    ): Boolean {
         var p = layerStarts[layer]
         val end = layerStarts[layer + 1]
+        var pending = 0L
         while (p < end) {
             visit(p, transitions[p].toInt(), transitions[p + 2].toInt())
             p += recordStride
+            if (++pending == 256L) {
+                if (!scan.visit(pending)) return false
+                pending = 0L
+            }
         }
+        return pending == 0L || scan.visit(pending)
     }
 
     // Drops states that are not both reachable and co-reachable under `domains` and renumbers the survivors
     // densely, baking in once what propagation would redo for the whole solve. An emptied layer is left to the
     // propagator to refute.
+    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
+        structuralReduce(domains, ExecutionControl.Never)
+
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")
-    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
+    internal fun structuralReduce(domains: Array<IntDomain>, control: ExecutionControl): FactorReduction {
         val records = transitions.size / recordStride
-        if (records == 0 || records > MDD_MINIMIZE_RECORD_CAP || initial !in 0 until numStatesPerLayer[0]) {
+        if (records == 0 || initial !in 0 until numStatesPerLayer[0]) {
             return Unchanged
         }
         val n = seq.size
-        val fwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        fwd[0][initial] = true
-        for (i in 0 until n) {
-            val d = domains[seq[i]]
-            forEachRecord(i) { p, src, dst ->
-                if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) && dst in fwd[i + 1].indices) {
-                    fwd[i + 1][dst] = true
-                }
+        return ScanMeter(control).use { scan ->
+            val fwd = Array(n + 1) { l ->
+                if (!scan.visit(numStatesPerLayer[l].toLong().coerceAtLeast(1L))) return@use Unchanged
+                BooleanArray(numStatesPerLayer[l])
             }
-        }
-        val bwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        for (a in accepting) if (a in 0 until numStatesPerLayer[n] && fwd[n][a]) bwd[n][a] = true
-        for (i in n - 1 downTo 0) {
-            val d = domains[seq[i]]
-            forEachRecord(i) { p, src, dst ->
-                if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) &&
-                    dst in bwd[i + 1].indices && bwd[i + 1][dst]
-                ) {
-                    bwd[i][src] = true
-                }
-            }
-        }
-        val liveId = Array(n + 1) { l -> IntArray(numStatesPerLayer[l]) { -1 } }
-        val newCounts = IntArray(n + 1)
-        for (l in 0..n) {
-            var id = 0
-            for (s in 0 until numStatesPerLayer[l]) if (fwd[l][s] && bwd[l][s]) liveId[l][s] = id++
-            if (id == 0) return Unchanged
-            newCounts[l] = id
-        }
-        if (newCounts.contentEquals(numStatesPerLayer)) return Unchanged
-        val newTransitions = LongArrayList()
-        val newSymbolHi = if (symbolHi != null) LongArrayList() else null
-        var anyInterval = false
-        val newStarts = IntArray(n + 1)
-        for (i in 0 until n) {
-            newStarts[i] = newTransitions.size
-            val d = domains[seq[i]]
-            forEachRecord(i) { p, src, dst ->
-                if (src in liveId[i].indices && liveId[i][src] >= 0 && dst in liveId[i + 1].indices &&
-                    liveId[i + 1][dst] >= 0 && recordMatches(d, p)
-                ) {
-                    val lo = transitions[p + 1]
-                    newTransitions.add(liveId[i][src].toLong())
-                    newTransitions.add(lo)
-                    newTransitions.add(liveId[i + 1][dst].toLong())
-                    if (recordStride == 4) newTransitions.add(transitions[p + 3])
-                    if (newSymbolHi != null) {
-                        val hi = recordSymbolHi(p)
-                        if (hi > lo) anyInterval = true
-                        newSymbolHi.add(hi)
+            fwd[0][initial] = true
+            for (i in 0 until n) {
+                val d = domains[seq[i]]
+                val ok = forEachRecord(i, scan) { p, src, dst ->
+                    if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) && dst in fwd[i + 1].indices) {
+                        fwd[i + 1][dst] = true
                     }
                 }
+                if (!ok) return@use Unchanged
             }
-        }
-        newStarts[n] = newTransitions.size
-        val newAccepting = IntArrayList()
-        for (a in accepting) {
-            if (a in 0 until numStatesPerLayer[n] && fwd[n][a] && bwd[n][a]) newAccepting.add(liveId[n][a])
-        }
-        return Rewrite(
-            listOf(
-                Mdd(
-                    seq,
-                    newCounts,
-                    newStarts,
-                    newTransitions.toLongArray(),
-                    liveId[0][initial],
-                    newAccepting.toIntArray(),
-                    recordStride,
-                    cost,
-                    if (anyInterval) requireNotNull(newSymbolHi).toLongArray() else null,
+            val bwd = Array(n + 1) { l ->
+                if (!scan.visit(numStatesPerLayer[l].toLong().coerceAtLeast(1L))) return@use Unchanged
+                BooleanArray(numStatesPerLayer[l])
+            }
+            for (a in accepting) if (a in 0 until numStatesPerLayer[n] && fwd[n][a]) bwd[n][a] = true
+            for (i in n - 1 downTo 0) {
+                val d = domains[seq[i]]
+                val ok = forEachRecord(i, scan) { p, src, dst ->
+                    if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) &&
+                        dst in bwd[i + 1].indices && bwd[i + 1][dst]
+                    ) {
+                        bwd[i][src] = true
+                    }
+                }
+                if (!ok) return@use Unchanged
+            }
+            val liveId = Array(n + 1) { l ->
+                if (!scan.visit(numStatesPerLayer[l].toLong().coerceAtLeast(1L))) return@use Unchanged
+                IntArray(numStatesPerLayer[l]) { -1 }
+            }
+            val newCounts = IntArray(n + 1)
+            for (l in 0..n) {
+                var id = 0
+                for (s in 0 until numStatesPerLayer[l]) if (fwd[l][s] && bwd[l][s]) liveId[l][s] = id++
+                if (id == 0) return@use Unchanged
+                newCounts[l] = id
+            }
+            if (newCounts.contentEquals(numStatesPerLayer)) return@use Unchanged
+            val newTransitions = LongArrayList()
+            val newSymbolHi = if (symbolHi != null) LongArrayList() else null
+            var anyInterval = false
+            val newStarts = IntArray(n + 1)
+            for (i in 0 until n) {
+                newStarts[i] = newTransitions.size
+                val d = domains[seq[i]]
+                val ok = forEachRecord(i, scan) { p, src, dst ->
+                    if (src in liveId[i].indices && liveId[i][src] >= 0 && dst in liveId[i + 1].indices &&
+                        liveId[i + 1][dst] >= 0 && recordMatches(d, p)
+                    ) {
+                        val lo = transitions[p + 1]
+                        newTransitions.add(liveId[i][src].toLong())
+                        newTransitions.add(lo)
+                        newTransitions.add(liveId[i + 1][dst].toLong())
+                        if (recordStride == 4) newTransitions.add(transitions[p + 3])
+                        if (newSymbolHi != null) {
+                            val hi = recordSymbolHi(p)
+                            if (hi > lo) anyInterval = true
+                            newSymbolHi.add(hi)
+                        }
+                    }
+                }
+                if (!ok) return@use Unchanged
+            }
+            newStarts[n] = newTransitions.size
+            val newAccepting = IntArrayList()
+            for (a in accepting) {
+                if (a in 0 until numStatesPerLayer[n] && fwd[n][a] && bwd[n][a]) newAccepting.add(liveId[n][a])
+            }
+            Rewrite(
+                listOf(
+                    Mdd(
+                        seq,
+                        newCounts,
+                        newStarts,
+                        newTransitions.toLongArray(),
+                        liveId[0][initial],
+                        newAccepting.toIntArray(),
+                        recordStride,
+                        cost,
+                        if (anyInterval) requireNotNull(newSymbolHi).toLongArray() else null,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 }

@@ -1,8 +1,9 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.bound.BOUND_WORK_PER_CHECK
+import com.eignex.klause.bound.BoundWorkFunding
 import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.bound.CumulativeFlowBound
-import com.eignex.klause.bound.FLOW_MAX_TASKS
 import com.eignex.klause.bound.LagrangianBound
 import com.eignex.klause.bound.LagrangianDualBound
 import com.eignex.klause.bound.SchedulingFeasibilityBound
@@ -2260,6 +2261,7 @@ internal class LpEngine(
         private val checkEvery: Int,
     ) : RelaxationBound {
         private var checkCounter = 0
+        private val funding = BoundWorkFunding(BOUND_WORK_PER_CHECK)
         override val applicable: Boolean get() = true
 
         override fun prune(
@@ -2268,16 +2270,21 @@ internal class LpEngine(
             objectiveVar: Int,
             objectiveAscending: Boolean,
         ): Boolean {
-            if (++checkCounter % checkEvery != 0 || !bound.isInfeasible(session)) return false
+            val budget = funding.observeCheck()
+            if (checkCounter++ % checkEvery != 0 || budget <= 0L) return false
+            val outcome = bound.check(session, params.cancellation, budget)
+            funding.recordOutcome(outcome.workSpent, outcome.completed)
+            if (!outcome.infeasible) return false
             lastPruneBound = Double.POSITIVE_INFINITY
             sink.scheduling.observeEnergeticPrune()
-            lpNogoods?.let { pool -> bound.explain(session)?.let { pool.add(it) } }
+            lpNogoods?.let { pool -> outcome.explanation?.invoke()?.let { pool.add(it) } }
             return true
         }
     }
 
     private inner class LagrangianArm(private val bound: LagrangianDualBound) : RelaxationBound {
         private var multipliers = LongArray(bound.multiplierCount)
+        private val funding = BoundWorkFunding(BOUND_WORK_PER_CHECK)
         override val applicable: Boolean get() = true
 
         override fun prune(
@@ -2286,8 +2293,18 @@ internal class LpEngine(
             objectiveVar: Int,
             objectiveAscending: Boolean,
         ): Boolean {
-            val res = bound.computeBound(session, effectiveBound, multipliers, params.lpPlan.lagrangianIterations)
-                ?: return false
+            val budget = funding.observeCheck()
+            if (budget <= 0L) return false
+            val outcome = bound.evaluateBound(
+                session = session,
+                incumbent = effectiveBound,
+                startMultipliers = multipliers,
+                iterations = params.lpPlan.lagrangianIterations,
+                cancellation = params.cancellation,
+                workBudget = budget,
+            )
+            funding.recordOutcome(outcome.workSpent, outcome.completed)
+            val res = outcome.result ?: return false
             multipliers = res.multipliers
             if (res.prune) sink.scheduling.observeLagrangianPrune()
             return res.prune
@@ -2535,7 +2552,7 @@ internal class LpEngine(
             val views = prepareSchedulingViews(problem)
             val bounded = ArrayList<com.eignex.klause.lp.relaxation.SchedulingView>()
             for (i in views.indices) {
-                if (views[i].starts.size in 2..FLOW_MAX_TASKS) bounded.add(views[i])
+                if (views[i].starts.size >= 2) bounded.add(views[i])
                 if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
             cumulativeFlowBound = CumulativeFlowBound(problem, bounded).takeIf { it.applicable }

@@ -439,4 +439,16 @@ class LpAutoConfigTest {
         assertEquals(expected, actual)
         assertTrue(expected.nValue)
     }
+
+    @Test
+    fun `energetic cadence should account for cumulatives beyond 256 tasks`() {
+        val n = 300
+        val p = intProblem(
+            Array(n) { IntDomain(0, 10) },
+            Cumulative(IntArray(n) { it }, LongArray(n) { 1L }, LongArray(n) { 1L }, capacity = 2L),
+        )
+        val plan = LpAutoConfig.resolve(p, LpConfig.AUTO)
+        assertTrue(plan.energeticReasoning)
+        assertTrue(plan.energeticEvery > 1)
+    }
 }

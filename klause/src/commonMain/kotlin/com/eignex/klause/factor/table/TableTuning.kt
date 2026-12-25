@@ -15,10 +15,6 @@ internal const val SPARSE_REGULAR_MAX_REPAIR_MOVES: Int = 4
 internal const val ELEMENT_MAX_EXTRA_REPAIRS: Int = 2
 internal const val ELEMENT_MAX_EXTRA_POSITIONS: Int = 32
 
-// Above these sizes `structuralReduce` returns `Unchanged` in presolve and leaves filtering to search propagation.
-internal const val TABLE_REDUCE_TUPLE_CAP: Int = 4096
-internal const val MDD_MINIMIZE_RECORD_CAP: Int = 100_000
-
 // Widest interior range that a conflict table removes value by value; wider interior intervals keep endpoint trimming.
 internal const val CONFLICT_TABLE_INTERIOR_PRUNE_CAP: ULong = 64UL
 
