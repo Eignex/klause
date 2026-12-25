@@ -15,9 +15,11 @@ import com.eignex.util.collections.MutableIntIntMap
 // Recovers 2- and 3-literal XOR equations from clauses at a safe root, eliminates each connected
 // component over GF(2) to derive root contradictions and units, and attaches surviving coupled
 // components directly to the live PropagationSession as GaussianXor propagators.
-internal class ParityInprocessingPass : InprocessingPass {
+internal class ParityInprocessingPass(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
-    override val spending = InprocessingSpending(InprocessingKind.Parity)
+    override val spending = InprocessingSpending(InprocessingKind.Parity, tuning)
 
     private var initialAttempted = false
     private var completedOnce = false
@@ -56,8 +58,8 @@ internal class ParityInprocessingPass : InprocessingPass {
         params: BacktrackParams,
         budget: InprocessingBudget,
     ) {
-        val scratchLimit = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_SCRATCH_BYTES)
-        val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).toInt().coerceAtLeast(0))
+        val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxScratchBytes)
+        val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
         val beforePins = session.explanationState.boolPinOrder.size
@@ -74,7 +76,7 @@ internal class ParityInprocessingPass : InprocessingPass {
 
         val derivedPins = IntArrayList()
         val attached = ArrayList<GaussianXor>()
-        val attachByteCap = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_ATTACH_BYTES)
+        val attachByteCap = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxAttachBytes)
         var attachedBytes = 0L
         val components = partitionComponents(extracted, budget) ?: return
         for (component in components) {
@@ -140,7 +142,7 @@ internal class ParityInprocessingPass : InprocessingPass {
         }
         val learnedCount = session.learnedClauseCount
         if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, PARITY_MAX_LEARNED_BINARY_SCAN)
+            val scanLimit = minOf(learnedCount, tuning.parityMaxLearnedBinaryScan)
             var checked = 0
             for (index in learnedCount - 1 downTo 0) {
                 if (checked >= scanLimit) break

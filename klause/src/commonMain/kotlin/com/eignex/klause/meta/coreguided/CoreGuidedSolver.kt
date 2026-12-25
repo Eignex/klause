@@ -2,6 +2,7 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.Session
@@ -24,8 +25,9 @@ internal class CoreGuidedSolver(
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
     private val nativeWatchProjection: PropagationProblem? = null,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) :
-    Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext),
+    Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext, tuning = backtrackTuning),
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = StatelessSession(this)
 
@@ -37,7 +39,7 @@ internal class CoreGuidedSolver(
         }
         return CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
             maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive,
-            nativeWatchProjection = nativeWatchProjection)
+            nativeWatchProjection = nativeWatchProjection, backtrackTuning = backtrackTuning)
     }
 
     override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =

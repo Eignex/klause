@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.componentReuseInspection
@@ -24,7 +25,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.CheckedLongOverflowException
 
-internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable {
+internal class PumpComponentOwner(
+    private val engine: LpEngine,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : AutoCloseable {
     internal class Source(val declared: Array<IntDomain>, val baked: Array<IntDomain>?)
 
     internal class ObjectiveEdit(
@@ -209,7 +213,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         if (work <= 1L) return decline("OBJECTIVE_FUNDING")
         val ready = reportPreparation(current.solver) {
             // Cumulative preparation is also bounded by the work the root can offer this edit.
-            current.solver.restrictPreparation(LpCertificationGrant(work, PUMP_COMPONENT_STORAGE_BYTES))
+            current.solver.restrictPreparation(LpCertificationGrant(work, tuning.pumpComponentStorageBytes))
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
         }
         if (!ready) return decline("OBJECTIVE_ADOPTION")

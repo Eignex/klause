@@ -4,6 +4,7 @@ import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.LearnedSweep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.pollStop
+import com.eignex.util.numbers.saturatedAdd
 
 // Reduces either learned store at node boundaries on a conflict schedule. Propagation pays for every retained
 // row, so a reduction runs once an interval of recorded conflicts has passed, retires a share of the rows idle since
@@ -15,12 +16,14 @@ import com.eignex.klause.util.pollStop
 // so a general pass may run at any decision level. Native retirement protects root reasons only, so a native pass
 // runs at decision level 0, and the native cap ceiling stays with the restart passes. No pass runs while a repair
 // binding is open: the rows admitted under it retire together at unbind.
-internal class LearnedStoreSchedule {
+internal class LearnedStoreSchedule(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) {
     private var observedPasses = -1L
     private var passAdmissions = 0L
     private var resumeAt = 0L
     private var sweepPending = false
-    private var interval = LEARNED_FIRST_REDUCTION_CONFLICTS
+    private var interval = tuning.learnedFirstReductionConflicts
     private var nextReduction = -1L
 
     // Native cap windows also start at restarts, with their own retention rule, and continue there; the schedule
@@ -32,7 +35,7 @@ internal class LearnedStoreSchedule {
         passAdmissions = 0L
         resumeAt = 0L
         sweepPending = false
-        interval = LEARNED_FIRST_REDUCTION_CONFLICTS
+        interval = tuning.learnedFirstReductionConflicts
         nextReduction = -1L
         ownsNativeWindow = false
     }
@@ -48,7 +51,7 @@ internal class LearnedStoreSchedule {
         }
         if (native && session.decisionLevel != 0) return
         observePasses(session)
-        if (nextReduction < 0L) nextReduction = conflicts + interval
+        if (nextReduction < 0L) nextReduction = saturatedAdd(conflicts, interval)
         val admissions = session.learnedAdmissions
         var started = false
         if (admissions >= resumeAt) {
@@ -57,9 +60,9 @@ internal class LearnedStoreSchedule {
 
                 conflicts >= nextReduction -> {
                     started = true
-                    interval += LEARNED_REDUCTION_INTERVAL_INCREMENT
-                    nextReduction = conflicts + interval
-                    reduce(session, params, cap, LEARNED_IDLE_RETIRED_PER_MILLE)
+                    interval = saturatedAdd(interval, tuning.learnedReductionIntervalIncrement)
+                    nextReduction = saturatedAdd(conflicts, interval)
+                    reduce(session, params, cap, tuning.learnedIdleRetiredPerMille)
                 }
 
                 !native && session.reducibleLearnedClauseCount > cap &&
@@ -119,5 +122,5 @@ internal class LearnedStoreSchedule {
         sweepPending = false
     }
 
-    private fun capInterval(cap: Int): Long = (cap / LEARNED_CAP_ADMISSION_DIVISOR).coerceAtLeast(1).toLong()
+    private fun capInterval(cap: Int): Long = (cap / tuning.learnedCapAdmissionDivisor).coerceAtLeast(1).toLong()
 }

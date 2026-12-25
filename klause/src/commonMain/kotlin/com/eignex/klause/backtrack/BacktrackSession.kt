@@ -113,6 +113,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
             projection = solver.propagationProjection(params.nativeSat ?: true),
             singleModel = true,
             rebindable = true,
+            tuning = solver.tuning,
         )
     }
 

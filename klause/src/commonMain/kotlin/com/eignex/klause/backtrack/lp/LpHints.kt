@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
@@ -24,10 +25,11 @@ internal class LpHints(
     numericalCheckedHistory: Boolean = false,
     committed: () -> Unit = {},
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : LpHintSink {
     private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val checkedHistory = if (numericalCheckedHistory) {
-        LpCheckedDirectionalHistory(observe, charge, committed)
+        LpCheckedDirectionalHistory(observe, charge, committed, tuning)
     } else null
     private var freshRecord = false
 

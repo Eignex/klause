@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.LocalSearchTuning
@@ -145,6 +146,41 @@ class EngineTuningTest {
         assertEquals(expected, parsed.localSearch)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
+        assertEquals(BacktrackTuning.DEFAULT, parsed.backtrack)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `parsing backtrack tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "backtrack.learned-first-reduction-conflicts=500",
+                "backtrack.root-literal-limit=4096",
+                "backtrack.clause-primal-max-cost-variables=32",
+                "backtrack.lp-branch-min-score=1e-6",
+                "backtrack.lp-branch-scan-cap=2048",
+                "backtrack.lb-tree-budget=128",
+                "backtrack.pump-rounds=10",
+                "backtrack.regression-prop-squash=8.0",
+                "backtrack.regression-activity-decay=0.9",
+            ),
+        )
+
+        val expected = BacktrackTuning.DEFAULT.copy(
+            learnedFirstReductionConflicts = 500L,
+            rootLiteralLimit = 4096,
+            clausePrimalMaxCostVariables = 32,
+            lpBranchMinScore = 1e-6,
+            lpBranchScanCap = 2048,
+            lbTreeBudget = 128L,
+            pumpRounds = 10,
+            regressionPropSquash = 8.0,
+            regressionActivityDecay = 0.9,
+        )
+        assertEquals(expected, parsed.backtrack)
+        assertEquals(BnbTuning.DEFAULT, parsed.bnb)
+        assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
+        assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
         assertFalse(parsed.isDefault)
     }
 
@@ -243,6 +279,17 @@ class EngineTuningTest {
             "localsearch.real-pivot-weight=1.5",
             "localsearch.default-violated-sample=0",
             "localsearch.default-metropolis-temperature=0.0",
+            "backtrack.learned-cap-admission-divisor=0",
+            "backtrack.learned-idle-retired-per-mille=1001",
+            "backtrack.root-literal-limit=0",
+            "backtrack.clause-primal-time-divisor=0",
+            "backtrack.lp-branch-min-score=-1e-9",
+            "backtrack.root-crash-work-limit=0",
+            "backtrack.checked-history-work-share=0",
+            "backtrack.pump-min-flip=0",
+            "backtrack.regression-prop-squash=0.0",
+            "backtrack.regression-activity-decay=0.0",
+            "backtrack.regression-activity-decay=1.01",
         )
         for (entry in invalid) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {
@@ -281,6 +328,7 @@ class EngineTuningTest {
                 it.id.startsWith("bnb.") ||
                     it.id.startsWith("presolve.") ||
                     it.id.startsWith("localsearch.") ||
+                    it.id.startsWith("backtrack.") ||
                     it.id == "tune"
             },
         )

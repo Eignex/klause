@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.snapshotAssignment
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.ContiguousDomain
@@ -39,6 +40,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -404,9 +406,10 @@ internal fun LpEngine.lpFeasibilityPump(
     cancellation: ExecutionControl,
     initial: Sample? = null,
     accept: (Sample) -> Sample? = { it },
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): Sample? {
-    val components = if (automaticRootPumpComponents) PumpComponentOwner(this) else null
-    return components.use { feasibilityPump(objective, cancellation, initial, accept, it) }
+    val components = if (automaticRootPumpComponents) PumpComponentOwner(this, tuning) else null
+    return components.use { feasibilityPump(objective, cancellation, initial, accept, it, tuning) }
 }
 
 private fun LpEngine.feasibilityPump(
@@ -415,6 +418,7 @@ private fun LpEngine.feasibilityPump(
     initial: Sample?,
     accept: (Sample) -> Sample?,
     components: PumpComponentOwner?,
+    tuning: BacktrackTuning,
 ): Sample? {
     val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
     var solved = solveRelaxation(objective, cancellation, components = components) ?: return null
@@ -422,9 +426,9 @@ private fun LpEngine.feasibilityPump(
     val rng = Random(params.randomSeed ?: 0L)
     var restarts = 0
     var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
-        admitPumpPreparation(solved.first, cancellation)
+        admitPumpPreparation(solved.first, cancellation, tuning)
     } else null
-    repeat(PUMP_ROUNDS) { step ->
+    repeat(tuning.pumpRounds) { step ->
         if (cancellation()) return null
         val (relaxation, primal) = solved
         val intTarget = LongArray(problem.numIntVars) { v ->
@@ -439,8 +443,9 @@ private fun LpEngine.feasibilityPump(
             if (step == 0 && seed != null) seed.boolValue(b) else col in 0 until primal.size && primal[col] >= 0.5
         }
         if (!seen.add(pumpKey(intTarget, boolTarget))) {
-            if (++restarts > PUMP_MAX_RESTARTS) return null
-            val flips = PUMP_MIN_FLIP + rng.nextInt(PUMP_MIN_FLIP + 1)
+            if (++restarts > tuning.pumpMaxRestarts) return null
+            val minFlip = tuning.pumpMinFlip.toLong()
+            val flips = saturatedAdd(minFlip, rng.nextLong(minFlip + 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             perturbRounding(relaxation, primal, intTarget, boolTarget, flips, rng)
             seen.add(pumpKey(intTarget, boolTarget))
         }
@@ -608,6 +613,7 @@ private class PumpPreparation(
 private fun LpEngine.admitPumpPreparation(
     base: LpRelaxation,
     cancellation: ExecutionControl,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PumpPreparation? {
     val model = base.model
     val started = TimeSource.Monotonic.markNow()
@@ -628,7 +634,7 @@ private fun LpEngine.admitPumpPreparation(
             base.intColOf.size + base.boolColOf.size + base.hullFactorIds.size + 2L * domains +
             (base.preparationTemplates?.storageUnits ?: 0L)
         outcome = "STORAGE"
-        if (storage > PUMP_ASSEMBLY_MAX_STORAGE_UNITS) return null
+        if (storage > tuning.pumpAssemblyMaxStorageUnits) return null
         outcome = "ALLOWANCE"
         if (lpWorkAllowanceSpent(admission + objectiveWork) ||
             rootPrimalWorkBudget().let { it > 0L && it <= admission + objectiveWork }

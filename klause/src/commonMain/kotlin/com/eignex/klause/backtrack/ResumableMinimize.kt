@@ -106,6 +106,7 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // Paused occurs only in pausable mode.
@@ -337,7 +338,8 @@ internal class ResumableMinimize(
                 committed = sink.lp::observeCheckedVariableCommit,
                 numericalCheckedHistory = solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance)
+                feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance,
+                tuning = solver.tuning)
         } else
             null
 
@@ -364,8 +366,8 @@ internal class ResumableMinimize(
     private var rootRoundingAttempted = false
     private var restartRootTargetsPending = false
     private var treeBudgetExhausted = false
-    private val inprocessing = Inprocessing.from(params, sink.search)
-    private val learnedStoreSchedule = LearnedStoreSchedule()
+    private val inprocessing = Inprocessing.from(params, sink.search, solver.tuning)
+    private val learnedStoreSchedule = LearnedStoreSchedule(solver.tuning)
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
 
@@ -530,6 +532,7 @@ internal class ResumableMinimize(
             session, params, sink, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
+            tuning = solver.tuning,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
@@ -996,8 +999,11 @@ internal class ResumableMinimize(
                     (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
                 } ?: params.solveBudgetMillis
                 val activeBudget = remaining?.let {
-                    minOf(it / CLAUSE_PRIMAL_TIME_DIVISOR, CLAUSE_PRIMAL_ACTIVE_MILLIS).coerceAtLeast(0L)
-                } ?: CLAUSE_PRIMAL_ACTIVE_MILLIS
+                    minOf(
+                        it / solver.tuning.clausePrimalTimeDivisor,
+                        solver.tuning.clausePrimalActiveMillis,
+                    ).coerceAtLeast(0L)
+                } ?: solver.tuning.clausePrimalActiveMillis
                 clausePrimal = MonotoneClausePrimal.create(
                     solver, objective, params, runEndToken(), activeBudget,
                 )?.also { resources.own(it) }
@@ -1362,7 +1368,7 @@ internal class ResumableMinimize(
         initialCandidate = null
         val token = if (params.cancellation.workScheduled())
             params.cancellation else
-            params.cancellation or ExecutionControl.after(LP_VERIFY_BUDGET)
+            params.cancellation or ExecutionControl.after(solver.tuning.lpVerifyBudgetMillis.milliseconds)
         // A pooled point this run cannot adopt still guides its first dive.
         val accepted = engineLeaf(sample, token) ?: return null.also { if (!token()) guideBy(sample) }
         return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
@@ -1478,7 +1484,7 @@ internal class ResumableMinimize(
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
             val seed = lpEngine.lbTreeSearch(objective, rootToken, currentAssumptions, params.toleranceCheck,
-                complete = realLeaf::complete, nodeBudget = params.nodeBudget)
+                complete = realLeaf::complete, nodeBudget = params.nodeBudget, tuning = solver.tuning)
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {
                 recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
@@ -1537,7 +1543,10 @@ internal class ResumableMinimize(
         rootStage = if (rounded == null && canResumeRootRounding()) RootStage.RoundingPending else RootStage.Complete
         if (rootStage == RootStage.RoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
-        if (rounded == null) lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept)
+        if (rounded == null) {
+            lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept,
+                tuning = solver.tuning)
+        }
         return installed
     }
 
@@ -1737,7 +1746,7 @@ internal class ResumableMinimize(
             if (incumbents.current() == null) {
                 lpEngine.pickRootComponent(session, params.cancellation)?.let { return it }
             }
-            return lpEngine.lpBranchPick(session, lpHints)
+            return lpEngine.lpBranchPick(session, lpHints, solver.tuning)
         }
 
         override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =

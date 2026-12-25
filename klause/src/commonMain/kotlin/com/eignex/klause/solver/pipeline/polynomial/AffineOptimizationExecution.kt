@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.objective.LinearObjective
@@ -58,7 +59,8 @@ internal fun OpenTheoryPipeline.optimize(
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): QuadraticOptimizationExecution = minimize(
     request.affineOperation(objective, sense), objective.toQuadraticObjectiveSpec(), params, engine, sense, cores,
-    onAccepted, bnbTuning,
+    onAccepted, bnbTuning, backtrackTuning,
 )

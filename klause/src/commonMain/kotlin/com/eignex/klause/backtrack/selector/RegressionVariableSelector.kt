@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -27,12 +28,21 @@ import kotlin.random.Random
 class RegressionVariableSelector private constructor(
     private val newBandit: () -> RegressionContextualBandit<*>,
     private val scoreCap: Int,
+    private val propSquash: Double = BacktrackTuning.DEFAULT.regressionPropSquash,
+    private val activityDecay: Double = BacktrackTuning.DEFAULT.regressionActivityDecay,
 ) : VariableSelector {
 
     private val bandit: RegressionContextualBandit<*> = newBandit()
 
     /** A fresh selector with the same config and an unlearned bandit. */
-    override fun fresh() = RegressionVariableSelector(newBandit, scoreCap)
+    override fun fresh() = RegressionVariableSelector(newBandit, scoreCap, propSquash, activityDecay)
+
+    internal fun withTuning(tuning: BacktrackTuning): RegressionVariableSelector = RegressionVariableSelector(
+        newBandit,
+        scoreCap,
+        tuning.regressionPropSquash,
+        tuning.regressionActivityDecay,
+    )
 
     // The previous decision, rewarded at the next pick once its outcome is observable.
     private var pendingFeatures: DoubleArray? = null
@@ -87,7 +97,7 @@ class RegressionVariableSelector private constructor(
             1.0
         } else {
             val delta = (session.propagationCount - pendingPropCount).coerceAtLeast(0L).toDouble()
-            (delta / (delta + REGRESSION_PROP_SQUASH)).coerceIn(0.0, 1.0)
+            (delta / (delta + propSquash)).coerceIn(0.0, 1.0)
         }
         bandit.update(0, DenseVector.wrap(f), reward, 1.0)
         pendingFeatures = null
@@ -161,7 +171,7 @@ class RegressionVariableSelector private constructor(
         conflicts++
         for (v in boolVars) bump(act, lc, v)
         for (v in intVars) bump(act, lc, numBoolVars + v)
-        bumpInc /= REGRESSION_ACTIVITY_DECAY
+        bumpInc /= activityDecay
         if (bumpInc > REGRESSION_RESCALE_THRESHOLD) {
             for (i in act.indices) act[i] /= REGRESSION_RESCALE_THRESHOLD
             maxActivity /= REGRESSION_RESCALE_THRESHOLD

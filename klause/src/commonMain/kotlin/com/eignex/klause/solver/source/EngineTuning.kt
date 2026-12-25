@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchTuning
@@ -361,11 +362,74 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
     ),
 )
 
+internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSchema(
+    engine = "backtrack",
+    default = BacktrackTuning.DEFAULT,
+    fields = listOf(
+        intTuningField("learned-cap-admission-divisor", min = 1) { t, v -> t.copy(learnedCapAdmissionDivisor = v) },
+        longTuningField("learned-first-reduction-conflicts", min = 1L) { t, v ->
+            t.copy(learnedFirstReductionConflicts = v)
+        },
+        longTuningField("learned-reduction-interval-increment", min = 0L) { t, v ->
+            t.copy(learnedReductionIntervalIncrement = v)
+        },
+        intTuningField("learned-idle-retired-per-mille", min = 0, max = 1000) { t, v ->
+            t.copy(learnedIdleRetiredPerMille = v)
+        },
+        intTuningField("probe-neighborhood-clauses", min = 0) { t, v -> t.copy(probeNeighborhoodClauses = v) },
+        intTuningField("probe-neighborhood-literals", min = 0) { t, v -> t.copy(probeNeighborhoodLiterals = v) },
+        intTuningField("root-literal-limit", min = 1) { t, v -> t.copy(rootLiteralLimit = v) },
+        intTuningField("probe-implication-limit", min = 0) { t, v -> t.copy(probeImplicationLimit = v) },
+        intTuningField("subsumption-index-clauses", min = 1) { t, v -> t.copy(subsumptionIndexClauses = v) },
+        longTuningField("parity-work-cap", min = 0L) { t, v -> t.copy(parityWorkCap = v) },
+        longTuningField("parity-max-scratch-bytes", min = 0L) { t, v -> t.copy(parityMaxScratchBytes = v) },
+        longTuningField("parity-max-attach-bytes", min = 0L) { t, v -> t.copy(parityMaxAttachBytes = v) },
+        intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
+        longTuningField("lp-verify-budget-millis", min = 0L) { t, v -> t.copy(lpVerifyBudgetMillis = v) },
+        longTuningField("clause-primal-time-divisor", min = 1L) { t, v -> t.copy(clausePrimalTimeDivisor = v) },
+        longTuningField("clause-primal-active-millis", min = 0L) { t, v -> t.copy(clausePrimalActiveMillis = v) },
+        longTuningField("clause-primal-default-call-millis", min = 0L) { t, v ->
+            t.copy(clausePrimalDefaultCallMillis = v)
+        },
+        longTuningField("clause-primal-polishing-budget-millis", min = 0L) { t, v ->
+            t.copy(clausePrimalPolishingBudgetMillis = v)
+        },
+        intTuningField("clause-primal-max-cost-variables", min = 0) { t, v ->
+            t.copy(clausePrimalMaxCostVariables = v)
+        },
+        doubleTuningField("lp-branch-min-score", min = 0.0) { t, v -> t.copy(lpBranchMinScore = v) },
+        intTuningField("lp-branch-scan-cap", min = 0) { t, v -> t.copy(lpBranchScanCap = v) },
+        longTuningField("lb-tree-budget", min = 0L) { t, v -> t.copy(lbTreeBudget = v) },
+        longTuningField("root-crash-work-limit", min = 1L) { t, v -> t.copy(rootCrashWorkLimit = v) },
+        intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
+        intTuningField("directional-history-max-candidates", min = 0) { t, v ->
+            t.copy(directionalHistoryMaxCandidates = v)
+        },
+        longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
+        longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
+        longTuningField("checked-history-max-work", min = 0L) { t, v -> t.copy(checkedHistoryMaxWork = v) },
+        intTuningField("pump-rounds", min = 0) { t, v -> t.copy(pumpRounds = v) },
+        intTuningField("pump-max-restarts", min = 0) { t, v -> t.copy(pumpMaxRestarts = v) },
+        intTuningField("pump-min-flip", min = 1) { t, v -> t.copy(pumpMinFlip = v) },
+        longTuningField("pump-assembly-max-storage-units", min = 0L) { t, v ->
+            t.copy(pumpAssemblyMaxStorageUnits = v)
+        },
+        longTuningField("pump-component-storage-bytes", min = 0L) { t, v -> t.copy(pumpComponentStorageBytes = v) },
+        doubleTuningField("regression-prop-squash", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(regressionPropSquash = v)
+        },
+        doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+            t.copy(regressionActivityDecay = v)
+        },
+    ),
+)
+
 // Immutable bundle of per-engine tuning structs parsed once from internal `--tune` overrides.
 internal data class EngineTuning(
     val bnb: BnbTuning = BnbTuning.DEFAULT,
     val presolve: PresolveTuning = PresolveTuning.DEFAULT,
     val localSearch: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    val backtrack: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     val isDefault: Boolean get() = this == DEFAULT
 
@@ -376,6 +440,7 @@ internal data class EngineTuning(
             BNB_TUNING_SCHEMA.engine,
             PRESOLVE_TUNING_SCHEMA.engine,
             LOCALSEARCH_TUNING_SCHEMA.engine,
+            BACKTRACK_TUNING_SCHEMA.engine,
         )
 
         fun parse(overrides: List<String>): EngineTuning {
@@ -384,6 +449,7 @@ internal data class EngineTuning(
             var bnb = BnbTuning.DEFAULT
             var presolve = PresolveTuning.DEFAULT
             var localSearch = LocalSearchTuning.DEFAULT
+            var backtrack = BacktrackTuning.DEFAULT
             for (raw in overrides) {
                 val eq = raw.indexOf('=')
                 if (eq <= 0 || eq == raw.lastIndex) {
@@ -408,12 +474,14 @@ internal data class EngineTuning(
                     PRESOLVE_TUNING_SCHEMA.engine -> presolve = PRESOLVE_TUNING_SCHEMA.apply(presolve, key, value)
                     LOCALSEARCH_TUNING_SCHEMA.engine ->
                         localSearch = LOCALSEARCH_TUNING_SCHEMA.apply(localSearch, key, value)
+                    BACKTRACK_TUNING_SCHEMA.engine ->
+                        backtrack = BACKTRACK_TUNING_SCHEMA.apply(backtrack, key, value)
                     else -> pipelineConfigError(
                         "unknown tuning engine `$engine`; valid engines: ${engines.sorted().joinToString()}",
                     )
                 }
             }
-            return EngineTuning(bnb = bnb, presolve = presolve, localSearch = localSearch)
+            return EngineTuning(bnb = bnb, presolve = presolve, localSearch = localSearch, backtrack = backtrack)
         }
     }
 }

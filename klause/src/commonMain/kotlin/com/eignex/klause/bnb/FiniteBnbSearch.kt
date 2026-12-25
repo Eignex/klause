@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.GapBoundedSearch
@@ -46,6 +47,7 @@ internal class FiniteBnbSearch(
             0.0
         },
     ),
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : SlicePausableSearch, GapBoundedSearch {
 
     private val sink = SolveStatsSink(backend = "bnb", lpProbeRoute = LpRoute.NODE)
@@ -152,7 +154,7 @@ internal class FiniteBnbSearch(
                     FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                         // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
                         fallback = com.eignex.klause.backtrack.BacktrackSolver(
-                            problem, solveContext,
+                            problem, solveContext, tuning = backtrackTuning,
                         ).resumable(objective, params.copy(objectiveBoundSupplier = ::externalBound))
                     }
                 }

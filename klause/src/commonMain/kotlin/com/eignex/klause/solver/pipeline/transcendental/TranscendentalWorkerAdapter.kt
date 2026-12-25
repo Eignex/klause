@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.transcendental
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
@@ -78,6 +79,7 @@ internal class TranscendentalWorkerAdapter(
     private val composition: SharedTranscendentalModel? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -100,7 +102,9 @@ internal class TranscendentalWorkerAdapter(
     private var strategyStats = SolveStats.EMPTY
     private var decisions = 0L
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
-        composition?.let { FiniteTranscendentalWorker(it, service, params, root, stop, ::capture, localSearchTuning) }
+        composition?.let {
+            FiniteTranscendentalWorker(it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning)
+        }
     }
 
     private fun assumptions(): TranscendentalCondition {

@@ -5,7 +5,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
 
-internal class RootProbeImplications {
+internal class RootProbeImplications(
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) {
     private var pending = 0L
     private var alternative = 0L
     private var reason = -1
@@ -20,7 +22,7 @@ internal class RootProbeImplications {
     val hasContinuation: Boolean get() = pending != 0L
 
     fun reserve(params: BacktrackParams, budget: InprocessingBudget): Boolean {
-        if (!params.rootProbeImplications || admissions >= PROBE_IMPLICATION_LIMIT) return false
+        if (!params.rootProbeImplications || admissions >= tuning.probeImplicationLimit) return false
         if (!fundable(params)) {
             budget.note("ImplicationUnfundable")
             return false
@@ -69,7 +71,7 @@ internal class RootProbeImplications {
             clearPending()
             return true
         }
-        if (!fundable(params) || admissions >= PROBE_IMPLICATION_LIMIT) {
+        if (!fundable(params) || admissions >= tuning.probeImplicationLimit) {
             if (!budget.visit()) return false
             budget.note("ImplicationUnfundable")
             clearPending()
@@ -92,8 +94,9 @@ internal class RootProbeImplications {
         }
         var keys = history
         if (keys == null) {
-            if (budget.remaining < PROBE_IMPLICATION_LIMIT || !budget.visit(PROBE_IMPLICATION_LIMIT)) return false
-            keys = LongArray(PROBE_IMPLICATION_LIMIT)
+            val limit = tuning.probeImplicationLimit
+            if (budget.remaining < limit || !budget.visit(limit)) return false
+            keys = LongArray(limit)
             history = keys
         }
         while (lookup < historySize) {
@@ -155,16 +158,18 @@ internal class RootProbeImplications {
         return advance(session, params, budget)
     }
 
-    private fun fundable(params: BacktrackParams): Boolean =
-        minOf(params.inprocessingWork, params.inprocessingProbeWork) >=
-            PROBE_IMPLICATION_LIMIT + PROBE_IMPLICATION_REASON_WORK + PROBE_IMPLICATION_ADMISSION_WORK &&
-            params.learnedMemoryScratchBytes >= HISTORY_BYTES + 2L * Int.SIZE_BYTES + ALTERNATIVE_BYTES
+    private fun fundable(params: BacktrackParams): Boolean {
+        val limit = tuning.probeImplicationLimit.toLong()
+        val historyBytes = limit * Long.SIZE_BYTES
+        return minOf(params.inprocessingWork, params.inprocessingProbeWork) >=
+            limit + PROBE_IMPLICATION_REASON_WORK + PROBE_IMPLICATION_ADMISSION_WORK &&
+            params.learnedMemoryScratchBytes >= historyBytes + 2L * Int.SIZE_BYTES + ALTERNATIVE_BYTES
+    }
 
     private fun key(a: Int, b: Int): Long =
         (minOf(a, b).toLong() shl Int.SIZE_BITS) or maxOf(a, b).toLong()
 
     companion object {
-        private const val HISTORY_BYTES = PROBE_IMPLICATION_LIMIT * Long.SIZE_BYTES * 1L
         private const val ALTERNATIVE_BYTES = Long.SIZE_BYTES + Int.SIZE_BYTES
     }
 }

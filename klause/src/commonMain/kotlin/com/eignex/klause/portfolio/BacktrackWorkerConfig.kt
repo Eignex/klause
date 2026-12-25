@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
@@ -59,6 +60,7 @@ internal data class BacktrackWorkerConfig(
     private val optimalityGap: OptimalityGap? = null,
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
+    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
@@ -81,6 +83,8 @@ internal data class BacktrackWorkerConfig(
         copy(onRootPoint = observer)
 
     fun withBnbTuning(tuning: BnbTuning): BacktrackWorkerConfig = copy(bnbTuning = tuning)
+
+    fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
@@ -282,6 +286,7 @@ internal data class BacktrackWorkerConfig(
                     },
                     tuning = bnbTuning,
                 ),
+                backtrackTuning = backtrackTuning,
             )
             worker = PortfolioWorker.ofMinimize(
                 label = workerLabel,
@@ -308,7 +313,7 @@ internal data class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection)
+        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, backtrackTuning)
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,
@@ -365,7 +370,12 @@ internal data class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
-        val solver = BacktrackSolver(problem, LpSolveContext.forProblem(problem, numericalLp), pools?.nativeProjection)
+        val solver = BacktrackSolver(
+            problem,
+            LpSolveContext.forProblem(problem, numericalLp),
+            pools?.nativeProjection,
+            backtrackTuning,
+        )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         worker = PortfolioWorker.of(
             workerLabel,

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.portfolio.finiteObjectiveBound
@@ -50,6 +51,7 @@ internal fun solveOpenBlocks(
     publication: SourcePublicationObserver,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): OpenTheoryExecution? {
     val stop = params.cancellation.includingStop(params.timeout)
     // An unattained infimum needs a checked approach in the original source scope.
@@ -94,9 +96,9 @@ internal fun solveOpenBlocks(
     }
     return composeOpenBlocks(request, layout, params, blocks, values, publication) { index, controls ->
         when (val target = targets[index]) {
-            is OpenBlockTarget.Finite -> solveIndependentFinite(target.selection, controls)
+            is OpenBlockTarget.Finite -> solveIndependentFinite(target.selection, controls, backtrackTuning)
             is OpenBlockTarget.Open -> OpenTheoryPipeline.execute(
-                target.request, controls, engine, cores, null, bnbTuning, localSearchTuning,
+                target.request, controls, engine, cores, null, bnbTuning, localSearchTuning, backtrackTuning,
             )
         }
     }

@@ -265,17 +265,23 @@ internal class Inprocessing(
     companion object {
         // Seeded searches get no loop: a pass derives clauses by propagating at the current root, and under
         // assumption pins those derivations would be stored as unconditional learned clauses.
-        fun from(params: BacktrackParams, stats: SearchStatsSink? = null): Inprocessing? {
+        fun from(
+            params: BacktrackParams,
+            stats: SearchStatsSink? = null,
+            tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+        ): Inprocessing? {
             if (!params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty) return null
             val passes = buildList {
                 // Parity recovery runs first so GF(2) root units and GaussianXor systems exist before other passes.
-                if (params.inprocessingWork > 0L && params.inprocessingRootWork > 0L) add(ParityInprocessingPass())
+                if (params.inprocessingWork > 0L && params.inprocessingRootWork > 0L) {
+                    add(ParityInprocessingPass(tuning))
+                }
                 // Subsumption before vivification: it only shrinks the database, so vivification probes the
                 // surviving clauses instead of ones about to be dropped.
-                if (params.rootProbeBatch > 0) add(RootProbingPass())
-                if (params.rootSimplification) add(RootSimplificationPass())
-                if (params.subsumption) add(Subsumption())
-                if (params.vivification) add(VivificationPass())
+                if (params.rootProbeBatch > 0) add(RootProbingPass(tuning))
+                if (params.rootSimplification) add(RootSimplificationPass(tuning))
+                if (params.subsumption) add(Subsumption(tuning))
+                if (params.vivification) add(VivificationPass(tuning = tuning))
             }
             if (passes.isEmpty()) return null
             return Inprocessing(passes, params.inprocessingCadence, stats)

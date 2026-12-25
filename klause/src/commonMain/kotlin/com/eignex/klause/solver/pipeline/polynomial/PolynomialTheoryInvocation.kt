@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.result.MinimizeResult
@@ -56,8 +57,9 @@ internal fun OpenTheoryPipeline.minimize(
     cores: Int,
     bnbTuning: BnbTuning,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialOptimizationExecution = minimizePolynomial(
-    request, objective, params, engine, cores, bnbTuning, localSearchTuning,
+    request, objective, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning,
 ).withSourceSemantics(request.preparedPlan.sourceSemantics)
 
 @Suppress("LongParameterList")
@@ -69,6 +71,7 @@ private fun minimizePolynomial(
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialOptimizationExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -89,8 +92,9 @@ private fun minimizePolynomial(
     val strategy = if (gap == null) params.strategy else params.strategy.copy(
         backtrack = params.strategy.backtrack.copy(
             optimalityGap = OptimalityGap(gap, integral = true)))
-    val completed = PolynomialStrategyAdapters(operation, shared, scope, strategy, stop, cores, localSearchTuning)
-        .minimize(objective, engine)
+    val completed = PolynomialStrategyAdapters(
+        operation, shared, scope, strategy, stop, cores, localSearchTuning, backtrackTuning,
+    ).minimize(objective, engine)
     val result = when (completed) {
         is MinimizeResult.Optimal -> completed.copy(sample = request.capture(completed.sample))
         is MinimizeResult.BestFound -> completed.copy(sample = request.capture(completed.sample))
@@ -149,8 +153,10 @@ internal fun OpenTheoryPipeline.execute(
     cores: Int,
     bnbTuning: BnbTuning,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-): PolynomialTheoryExecution = executePolynomial(request, params, engine, cores, bnbTuning, localSearchTuning)
-    .withSourceSemantics(request.preparedPlan.sourceSemantics)
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+): PolynomialTheoryExecution = executePolynomial(
+    request, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning,
+).withSourceSemantics(request.preparedPlan.sourceSemantics)
 
 @Suppress("LongParameterList")
 internal fun executePolynomial(
@@ -160,6 +166,7 @@ internal fun executePolynomial(
     cores: Int,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -185,7 +192,7 @@ internal fun executePolynomial(
         shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED, bnbTuning = bnbTuning,
     )
     val solved = PolynomialStrategyAdapters(
-        request.preparedPlan, shared, scope, params.strategy, stop, cores, localSearchTuning,
+        request.preparedPlan, shared, scope, params.strategy, stop, cores, localSearchTuning, backtrackTuning,
     ).solve(engine)
     val result = solved.withStats(request.preparationStats(solved.stats))
     var stats = scope.stats
