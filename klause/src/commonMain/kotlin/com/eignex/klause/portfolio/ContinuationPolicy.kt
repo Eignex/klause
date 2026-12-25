@@ -82,7 +82,7 @@ internal class ContinuationPolicy(
     fun recordAcceptedImprovement(claim: PortfolioClaim) {
         val budget = continuationBudget ?: return
         decisionContinuation = null
-        claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - settings.improvementProofShare)).toLong()
+        claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - IMPROVEMENT_PROOF_SHARE)).toLong()
     }
 
     // A decision-heavy productive slice estimates the next turn's decision demand. Reserve

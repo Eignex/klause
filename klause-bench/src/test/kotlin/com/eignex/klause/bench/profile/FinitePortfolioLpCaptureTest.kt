@@ -610,8 +610,7 @@ class FinitePortfolioLpCaptureTest {
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
         assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=true",
-            "phase-retention=0.25", "reseed-stale-threshold=3",
-            "portfolio-proof-share=0.5"), parameters)
+            "phase-retention=0.25", "reseed-stale-threshold=3"), parameters)
     }
 
     @Test
@@ -633,7 +632,6 @@ class FinitePortfolioLpCaptureTest {
         }
 
         assertNull(parameters["source-incumbent-completion"])
-        assertEquals("0.5", parameters["portfolio-proof-share"])
     }
 
     @ParameterizedTest
@@ -664,8 +662,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=false",
-            "portfolio-proof-share=0.5"), parameters)
+        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=false"), parameters)
     }
 
     @ParameterizedTest
@@ -735,7 +732,6 @@ class FinitePortfolioLpCaptureTest {
         }
 
         assertEquals("4000", parameters["companion-active-ms"])
-        assertEquals("0.5", parameters["portfolio-proof-share"])
     }
 
     @ParameterizedTest

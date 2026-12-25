@@ -6561,8 +6561,6 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-phaseSaving>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.phaseSaving.<get-phaseSaving>|<get-phaseSaving>(){}[0]
         final val portfolioProgress // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioProgress|{}portfolioProgress[0]
             final fun <get-portfolioProgress>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioProgress.<get-portfolioProgress>|<get-portfolioProgress>(){}[0]
-        final val portfolioProofShare // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioProofShare|{}portfolioProofShare[0]
-            final fun <get-portfolioProofShare>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Double> // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioProofShare.<get-portfolioProofShare>|<get-portfolioProofShare>(){}[0]
         final val portfolioWork // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioWork|{}portfolioWork[0]
             final fun <get-portfolioWork>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Long> // com.eignex.klause.solver.source/ExecutionOption.Companion.portfolioWork.<get-portfolioWork>|<get-portfolioWork>(){}[0]
         final val presolveAbortFraction // com.eignex.klause.solver.source/ExecutionOption.Companion.presolveAbortFraction|{}presolveAbortFraction[0]
