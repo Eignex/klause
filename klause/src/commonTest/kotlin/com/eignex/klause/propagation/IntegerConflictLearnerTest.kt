@@ -115,30 +115,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `disabled row admission should keep the completed derivation and clause fallback`() {
-        val sessions = listOf(false, true).map { admission ->
-            PropagationSession(doublingProblem(), pbLearning = false).apply {
-                enableIntegerRowLearning()
-                configureIntegerRowAdmission(admission)
-                assertIs<PropagationResult.Implied>(pinIntAtMost(2, 7))
-            }
-        }
-
-        val conflicts = sessions.map { assertIs<PropagationResult.Unsat>(it.pinIntAtLeast(0, 2)) }
-
-        val suppressed = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflicts[0].learnedClause)
-        val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflicts[1].learnedClause)
-        assertEquals(row.fallbackClause, suppressed.fallbackClause)
-        assertEquals(sessions[1].work, sessions[0].work)
-        sessions[0].popToLevel(suppressed.backjumpLevel)
-        assertIs<PropagationResult.Implied>(sessions[0].addLearnedIntegerRow(suppressed))
-        assertEquals(1L, sessions[0].learnedLifecycle()["learningIntegerDerived"])
-        assertEquals(1L, sessions[0].learnedLifecycle()["learningIntegerAdmissionDeclined"])
-        assertEquals(1L, sessions[0].learnedLifecycle()["learningClauseAdmitted"])
-        assertEquals(0L, sessions[0].learnedLifecycle()["learningIntegerAdmitted"] ?: 0L)
-    }
-
-    @Test
     fun `a table endpoint should preserve an available arithmetic assertion`() {
         val native = PropagationSession(Problem(0, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 1)), arrayOf(

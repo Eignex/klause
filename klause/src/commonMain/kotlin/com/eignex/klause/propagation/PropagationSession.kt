@@ -1120,10 +1120,6 @@ class PropagationSession private constructor(
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
     }
 
-    internal fun configureIntegerRowAdmission(enabled: Boolean) {
-        state.integerRowAdmission = enabled
-    }
-
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         state.integerRowLearning = true
@@ -1149,13 +1145,8 @@ class PropagationSession private constructor(
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
-        if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
-            if (result is PropagationResult.Unsat || fixpointCancelled) return result
-        } else {
-            state.integerRowAdmissionsDeclined++
-            state.arithmeticLearningTrace?.record("integer.decline.admission-disabled")
-        }
+        val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+        if (result is PropagationResult.Unsat || fixpointCancelled) return result
         val fallback = learned.fallbackClause
         return registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
             state.addLearnedClause(Clause(fallback.literals), fallback.lbd)
@@ -1656,7 +1647,6 @@ class PropagationSession private constructor(
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
             "learningIntegerProbeSkips" to it.integerRowProbeSkips,
-            "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },
             "learningIntegerRetired" to counts.getOrElse("learningIntegerRetired") { 0L },

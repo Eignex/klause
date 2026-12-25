@@ -48,7 +48,6 @@ internal val BACKTRACK_EDITS = ExecutionOptionEdits<BacktrackParams>(ExecutionOp
     ExecutionOption.lpRootCuts.sets { copy(lpPlan = lpPlan.copy(rootCutHarvest = it)) }
     ExecutionOption.pbLearning.sets { copy(pbLearning = it) }
     ExecutionOption.integerRowLearning.sets { copy(integerRowLearning = it) }
-    ExecutionOption.integerRowAdmission.sets { copy(integerRowAdmission = it) }
     ExecutionOption.arithmeticLearningWork.sets(::requireLearningAllowance) { copy(arithmeticLearningWork = it) }
     ExecutionOption.arithmeticLearningAllocationBytes.sets(::requireLearningAllowance) {
         copy(arithmeticLearningAllocationBytes = it)
