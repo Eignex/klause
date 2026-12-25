@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.numbers.BIG_ONE
@@ -111,8 +112,7 @@ internal class RealDifferenceGraph(val numVars: Int) {
         val baseEps = if (zeroNode in 0 until numVars) offsets[zeroNode] else 0L
         var anyStrictOffset = false
         for (i in 0 until numVars) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (offsets[i] != baseEps) {
                 anyStrictOffset = true
                 break
@@ -120,15 +120,13 @@ internal class RealDifferenceGraph(val numVars: Int) {
         }
         if (!anyStrictOffset) {
             return Array(numVars) { i ->
-                stop.charge(exactWorkUnits(values[i], baseVal))
-                if (stop()) return null
+                if (stop.stoppedAfter(exactWorkUnits(values[i], baseVal))) return null
                 values[i] - baseVal
             }
         }
         var minRatio: BigFraction? = null
         for (e in 0 until size) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (active != null && !active[e]) continue
             val u = from[e]
             val v = to[e]
@@ -145,8 +143,7 @@ internal class RealDifferenceGraph(val numVars: Int) {
         return Array(numVars) { i ->
             val pDiff = values[i] - baseVal
             val kDiff = bigIntOf(offsets[i]) - bigIntOf(baseEps)
-            stop.charge(exactWorkUnits(pDiff, delta))
-            if (stop()) return null
+            if (stop.stoppedAfter(exactWorkUnits(pDiff, delta))) return null
             if (kDiff.signum() == 0) pDiff else pDiff + BigFraction.of(kDiff, BIG_ONE) * delta
         }
     }
@@ -1007,8 +1004,7 @@ internal class RealDifferenceEngine private constructor(
         val baseEps = potEps[zeroNode]
         var anyStrictOffset = false
         for (i in 0 until numNodes) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (potEps[i] != baseEps) {
                 anyStrictOffset = true
                 break
@@ -1017,8 +1013,7 @@ internal class RealDifferenceEngine private constructor(
         if (!anyStrictOffset) {
             val denBig = bigIntOf(scaleDen)
             return Array(numNodes) { i ->
-                stop.charge(1)
-                if (stop()) return null
+                if (stop.stoppedAfter()) return null
                 val diff = subExactOrNull(potVal[i], baseVal)
                 if (diff != null) BigFraction.of(diff, scaleDen)
                 else BigFraction.of(bigIntOf(potVal[i]) - bigIntOf(baseVal), denBig)
@@ -1026,8 +1021,7 @@ internal class RealDifferenceEngine private constructor(
         }
         var minRatio: BigFraction? = null
         for (i in 0 until activeTrail.size) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val e = activeTrail[i]
             val u = source[e]
             val v = target[e]
@@ -1041,8 +1035,7 @@ internal class RealDifferenceEngine private constructor(
         val deltaScaled = chooseDelta(minRatio)
         val invDen = if (scaleDen == 1L) BigFraction.ONE else BigFraction.of(1L, scaleDen)
         return Array(numNodes) { i ->
-            stop.charge(2)
-            if (stop()) return null
+            if (stop.stoppedAfter(2)) return null
             val pDiff = BigFraction.of(bigIntOf(potVal[i]) - bigIntOf(baseVal), BIG_ONE)
             val kDiff = bigIntOf(potEps[i]) - bigIntOf(baseEps)
             val scaled = if (kDiff.signum() == 0) pDiff else pDiff + BigFraction.of(kDiff, BIG_ONE) * deltaScaled
@@ -1056,8 +1049,7 @@ internal class RealDifferenceEngine private constructor(
         val baseEps = potEps[zeroNode]
         var anyStrictOffset = false
         for (i in 0 until numNodes) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             if (potEps[i] != baseEps) {
                 anyStrictOffset = true
                 break
@@ -1065,15 +1057,13 @@ internal class RealDifferenceEngine private constructor(
         }
         if (!anyStrictOffset) {
             return Array(numNodes) { i ->
-                stop.charge(exactWorkUnits(exactPotVal[i], baseVal))
-                if (stop()) return null
+                if (stop.stoppedAfter(exactWorkUnits(exactPotVal[i], baseVal))) return null
                 exactPotVal[i] - baseVal
             }
         }
         var minRatio: BigFraction? = null
         for (i in 0 until activeTrail.size) {
-            stop.charge(1)
-            if (stop()) return null
+            if (stop.stoppedAfter()) return null
             val e = activeTrail[i]
             val u = source[e]
             val v = target[e]
@@ -1090,8 +1080,7 @@ internal class RealDifferenceEngine private constructor(
         return Array(numNodes) { i ->
             val pDiff = exactPotVal[i] - baseVal
             val kDiff = bigIntOf(potEps[i]) - bigIntOf(baseEps)
-            stop.charge(exactWorkUnits(pDiff, delta))
-            if (stop()) return null
+            if (stop.stoppedAfter(exactWorkUnits(pDiff, delta))) return null
             if (kDiff.signum() == 0) pDiff else pDiff + BigFraction.of(kDiff, BIG_ONE) * delta
         }
     }
@@ -1161,8 +1150,7 @@ internal class RealDifferenceEngine private constructor(
             val strict = BooleanArray(edgeCount)
             val exactWeights = Array(edgeCount) { BigFraction.ZERO }
             for (i in 0 until edgeCount) {
-                stop.charge(2)
-                if (stop()) return null
+                if (stop.stoppedAfter(2)) return null
                 val edge = fragment.edges[i]
                 val s = fragment.nodeOf(edge.source)
                 val t = fragment.nodeOf(edge.target)
@@ -1172,8 +1160,7 @@ internal class RealDifferenceEngine private constructor(
                 strict[i] = edge.strict
                 exactWeights[i] = edge.bound
             }
-            stop.charge(edgeCount * 6L + fragment.numNodes * 10L)
-            if (stop()) return null
+            if (stop.stoppedAfter(edgeCount * 6L + fragment.numNodes * 10L)) return null
             return RealDifferenceEngine(
                 numNodes = fragment.numNodes,
                 source = source,

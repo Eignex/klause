@@ -29,6 +29,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.countingAdmitted
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicReference
@@ -50,8 +51,7 @@ internal fun LpRelaxation.authoritativeWithTemplates(
     val imported = try {
         if (model.exactState == null && model.doubleView == null) {
             model.authoritativeModel { index ->
-                token.charge(1L)
-                if (token()) throw LpTemplateImportCancelled()
+                if (token.stoppedAfter()) throw LpTemplateImportCancelled()
                 prepared(index)?.compatibleColumn(model, index, token).also {
                     if (token()) throw LpTemplateImportCancelled()
                     if (it != null) reused++
@@ -60,8 +60,7 @@ internal fun LpRelaxation.authoritativeWithTemplates(
         } else {
             val original = model.authoritativeModel() ?: return null
             val columns = List(original.numVars) { index ->
-                token.charge(1L)
-                if (token()) return null
+                if (token.stoppedAfter()) return null
                 val current = original.column(index)
                 val prepared = prepared(index)?.compatibleColumn(current, token)
                 if (token()) return null
@@ -164,8 +163,7 @@ internal data class LpIntegerBoundTemplate(
         if (previous != null && (previous.bounds.lower == null) == openLower &&
             (previous.bounds.upper == null) == openUpper
         ) return previous
-        cancellation.charge(COLUMN_WORK)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter(COLUMN_WORK)) return null
         val current = ExactLpColumn(
             ExactLpBounds(
                 if (openLower) null else ExactLpSide(ExactLpNumber.of(lower)),

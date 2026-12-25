@@ -15,7 +15,6 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
@@ -207,15 +206,7 @@ internal class NumericalLinearModel private constructor(
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
-            var rowScaleLoaded = false
-            var rowScale: ToleranceRowScale? = null
-            fun strictScale(): ToleranceRowScale? {
-                if (!rowScaleLoaded) {
-                    rowScale = problem.toleranceRowScale(stop)
-                    rowScaleLoaded = true
-                }
-                return rowScale
-            }
+            val strictScale by lazy(LazyThreadSafetyMode.NONE) { problem.toleranceRowScale(stop) }
             fun selector(choices: Int): Selector? {
                 if (choices < 2) return null
                 val bits = Int.SIZE_BITS - (choices - 1).countLeadingZeroBits()
@@ -244,7 +235,7 @@ internal class NumericalLinearModel private constructor(
                 if (form is LinearForm.Disjunction && form.rows.size > 1 && alternatives == null) return null
                 val rows = ArrayList<SelectedRow>()
                 val strictMargin = if (factor.statesStrictMargin(margin)) {
-                    strictRowMargin(margin, strictScale() ?: return null, factorIndex)
+                    strictRowMargin(margin, strictScale ?: return null, factorIndex)
                 } else BigFraction.ZERO
                 for (row in form.rows) {
                     if (stop() || funding.paused) return null
