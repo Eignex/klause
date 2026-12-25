@@ -102,6 +102,7 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         doubleTuningField("root-cut-slice-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(rootCutSliceFraction = v)
         },
+        intTuningField("rounding-heuristic-full-depth", min = 0) { t, v -> t.copy(roundingHeuristicFullDepth = v) },
         longTuningField("rounding-heuristic-cadence", min = 1L) { t, v -> t.copy(roundingHeuristicCadence = v) },
         doubleTuningField("default-pseudocost", min = 0.0, minInclusive = false) { t, v ->
             t.copy(defaultPseudocost = v)
@@ -111,6 +112,13 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         },
         intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },
         intTuningField("spatial-max-lp-bits", min = 1) { t, v -> t.copy(spatialMaxLpBits = v) },
+        intTuningField("spatial-exact-cut-anchor-max-bits", min = 1) { t, v ->
+            t.copy(spatialExactCutAnchorMaxBits = v)
+        },
+        intTuningField("spatial-exact-bound-max-bits", min = 1) { t, v -> t.copy(spatialExactBoundMaxBits = v) },
+        intTuningField("spatial-exact-rounding-bits", min = 1, max = 62) { t, v ->
+            t.copy(spatialExactRoundingBits = v)
+        },
         intTuningField("spatial-max-propagation-steps", min = 1) { t, v -> t.copy(spatialMaxPropagationSteps = v) },
         intTuningField("spatial-max-exact-propagation-steps", min = 1) { t, v ->
             t.copy(spatialMaxExactPropagationSteps = v)
@@ -139,6 +147,14 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
             t.copy(frontierRefutationMaxEntries = v)
         },
         longTuningField("frontier-refutation-max-work", min = 0L) { t, v -> t.copy(frontierRefutationMaxWork = v) },
+        intTuningField("frontier-refutation-max-verify-steps", min = 1) { t, v ->
+            t.copy(frontierRefutationMaxVerifySteps = v)
+        },
+        longTuningField("frontier-refutation-max-verify-polls", min = 1L) { t, v ->
+            t.copy(frontierRefutationMaxVerifyPolls = v)
+        },
+        intTuningField("compact-refutation-max-depth", min = 1) { t, v -> t.copy(compactRefutationMaxDepth = v) },
+        intTuningField("compact-refutation-max-visited", min = 1) { t, v -> t.copy(compactRefutationMaxVisited = v) },
         longTuningField("max-retained-coverage-bytes", min = 1L) { t, v -> t.copy(maxRetainedCoverageBytes = v) },
     ),
 )

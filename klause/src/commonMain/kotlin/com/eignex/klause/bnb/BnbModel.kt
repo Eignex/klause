@@ -215,12 +215,20 @@ internal enum class BnbBranchingMode {
 
 internal data class BnbConfig(
     val branchingMode: BnbBranchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST,
+    // Strong-branching reliability and probing caps: once a column reaches reliabilityThreshold observations
+    // per side it uses pseudocosts without probing; exceeding the total probe iteration budget,
+    // maxProbeCandidates, or probeLookahead non-improving probes stops probing and picks the best candidate
+    // scored so far; exceeding maxProbeIterationsPerSide stops that side's probe and falls back to its
+    // pseudocost estimate.
     val reliabilityThreshold: Int = 8,
     val initialProbeIterations: Long = 2_000L,
     val probeIterationRatio: Double = 0.5,
     val maxProbeIterationsPerSide: Int = 100,
     val maxProbeCandidates: Int = 12,
     val probeLookahead: Int = 4,
+    // Tree exploration limits: exceeding plungeLimit ends a plunge and returns to best-bound selection unless
+    // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes; a
+    // positive restartNodeInterval ends the current plunge after that many processed nodes.
     val plungeLimit: Int = 16,
     val restartNodeInterval: Long = 0L,
     val rootCutRounds: Boolean = true,

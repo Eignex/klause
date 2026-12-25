@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
@@ -43,7 +44,11 @@ internal class CompactRefutation(
 }
 
 internal fun compactRefutation(
-    source: SourceProofContext, evidence: SourceEvidence, pay: (Long, Long) -> Boolean,
+    source: SourceProofContext,
+    evidence: SourceEvidence,
+    pay: (Long, Long) -> Boolean,
+    maxDepth: Int = BnbTuning.DEFAULT.compactRefutationMaxDepth,
+    maxVisited: Int = BnbTuning.DEFAULT.compactRefutationMaxVisited,
 ): CompactRefutation? {
     val root = source.scope.condition
     val condition = evidence.scope.condition
@@ -56,7 +61,7 @@ internal fun compactRefutation(
         !condition.implies(root) || !root.sameBooleanPins(condition)
     ) return null
 
-    val scan = RefutationDependencies(source, condition, pay)
+    val scan = RefutationDependencies(source, condition, pay, maxDepth, maxVisited)
     if (!scan.visit(derivation.conflict, 0)) return null
     val bounds = scan.bounds ?: return null
     // A producer scope identical to the retained scope offers no weaker region to import.
@@ -76,6 +81,8 @@ private class RefutationDependencies(
     private val source: SourceProofContext,
     private val condition: SourceCondition,
     private val pay: (Long, Long) -> Boolean,
+    private val maxDepth: Int,
+    private val maxVisited: Int,
 ) {
     private val root = source.scope.condition
     private var first: CompactRefutation.Side? = null
@@ -101,7 +108,7 @@ private class RefutationDependencies(
     }
 
     fun visit(term: SourceDerivation, depth: Int): Boolean {
-        if (depth >= 32 || visited++ >= 128 || !pay(1L, 0L)) return false
+        if (depth >= maxDepth || visited++ >= maxVisited || !pay(1L, 0L)) return false
         return when (term) {
             is SourceDerivation.Premise -> source.premise(term.id)?.let {
                 it.guardCount == 0 && it.integerPinCount == 0
