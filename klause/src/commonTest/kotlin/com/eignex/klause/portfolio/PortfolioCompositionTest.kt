@@ -102,53 +102,6 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `disabling automatic root maintenance should retain stock root parameters`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
-            .copy(rootMaintenance = false)
-        val stock = BacktrackParams(randomSeed = 0L)
-        for (problemClass in listOf(ProblemClass.Sat, ProblemClass.PseudoBoolean)) {
-            val facts = ProblemFacts.assumed(Kind.CSP, problemClass)
-
-            val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-                .map { it.recipe.build(1L, null) }
-
-            assertTrue(params.isNotEmpty())
-            for (arm in params) {
-                assertEquals(stock.rootSimplification, arm.rootSimplification)
-                assertEquals(stock.rootSimplifyBatch, arm.rootSimplifyBatch)
-                assertEquals(stock.rootProbeBatch, arm.rootProbeBatch)
-                assertEquals(stock.rootProbeWork, arm.rootProbeWork)
-                assertEquals(stock.rootProbeImplications, arm.rootProbeImplications)
-                assertEquals(stock.rootProbeBinaryGate, arm.rootProbeBinaryGate)
-                assertEquals(stock.rootProbeGeneralGate, arm.rootProbeGeneralGate)
-                assertEquals(stock.inprocessingWork, arm.inprocessingWork)
-                assertEquals(stock.inprocessingRootWork, arm.inprocessingRootWork)
-                assertEquals(stock.inprocessingProbeWork, arm.inprocessingProbeWork)
-                assertEquals(stock.inprocessingProbeInterval, arm.inprocessingProbeInterval)
-                assertEquals(stock.inprocessingInterval, arm.inprocessingInterval)
-                assertEquals(stock.inprocessingGrowth, arm.inprocessingGrowth)
-                assertEquals(stock.inprocessingCooldown, arm.inprocessingCooldown)
-                assertEquals(stock.inprocessingWarmupWork, arm.inprocessingWarmupWork)
-            }
-        }
-    }
-
-    @Test
-    fun `manual root settings should survive automatic policy opt out`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK).copy(
-            rootMaintenance = false,
-            btEdit = { it.copy(rootSimplification = true, rootProbeBatch = 7, inprocessingWork = 99L) },
-        )
-        val facts = ProblemFacts.assumed(Kind.CSP, ProblemClass.PseudoBoolean)
-
-        val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-            .map { it.recipe.build(1L, null) }
-
-        assertTrue(params.isNotEmpty())
-        assertTrue(params.all { it.rootSimplification && it.rootProbeBatch == 7 && it.inprocessingWork == 99L })
-    }
-
-    @Test
     fun `mixed and optimization pools should retain their root maintenance defaults`() {
         val scenarios = listOf(
             PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.MIXED),

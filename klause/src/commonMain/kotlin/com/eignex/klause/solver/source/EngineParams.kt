@@ -414,7 +414,6 @@ internal fun buildPortfolioScenario(
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val reproducible = p[ExecutionOption.reproducible] ?: false
-    val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
@@ -486,7 +485,6 @@ internal fun buildPortfolioScenario(
         companionActiveMillis = companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
         explicitArms = armsParam != null || ls != null || bt != null,
-        rootMaintenance = rootMaintenance,
         reproducible = reproducible,
     )
     clauseShareLbd?.let { scenario = scenario.copy(clauseShareMaxLbd = it) }

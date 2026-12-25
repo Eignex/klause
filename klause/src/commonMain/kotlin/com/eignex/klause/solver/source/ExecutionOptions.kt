@@ -848,13 +848,6 @@ class ExecutionOption<T> private constructor(
             PORTFOLIO,
         )
 
-        /** Apply automatic bounded root defaults in eligible curated satisfaction pools. Defaults to true. */
-        val rootMaintenance: ExecutionOption<Boolean> = bool(
-            "root-maintenance", CAT_PORTFOLIO,
-            "Enable automatic bounded root defaults in curated satisfaction pools.", "true",
-            PORTFOLIO,
-        )
-
         /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
         val coreRefinement: ExecutionOption<CoreRefinementMode> = ExecutionOption(
             "core-refinement", ValueKind.CORE_REFINEMENT, CAT_PORTFOLIO,
