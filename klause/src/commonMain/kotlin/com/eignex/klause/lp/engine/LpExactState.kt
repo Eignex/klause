@@ -632,7 +632,6 @@ internal class LpExactState private constructor(
 
     val matrixProjectionStatus: LpMatrixProjectionStatus? get() = projection?.status
     val projectedMatrixNonzeros: Int? get() = projection?.nonzeros
-    val matrixProjectionDeclined: Boolean get() = projectionAttempted && projection == null
     fun projectionLostNonzero(working: LpModel): Boolean? = vectors?.lostNonzero(working)
 
     fun projectedScalarChanges(previous: LpModel, working: LpModel): LpProjectedScalarChanges? {
