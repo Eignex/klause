@@ -88,7 +88,7 @@ class ExecutionOption<T> private constructor(
 
         ValueKind.CORE_REFINEMENT -> params.value.let { raw ->
             CoreRefinementMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: pipelineConfigError("engine param `$id` expects none|deletion|reasons, got `$raw`")
+                ?: pipelineConfigError("engine param `$id` expects ${kind.description}, got `$raw`")
         }
 
         ValueKind.VARIABLE_SELECTOR -> params.varSelectorKind()
@@ -877,7 +877,8 @@ class ExecutionOption<T> private constructor(
 
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = bool(
-            "portfolio-progress", CAT_PORTFOLIO, "Emit portfolio phase and lifecycle progress diagnostics.", "false",
+            "portfolio-progress", CAT_PORTFOLIO,
+            "Emit phase and lifecycle progress of a finite portfolio. Open sources accept it without effect.", "false",
             OPEN_STRATEGY, PORTFOLIO,
         )
 
