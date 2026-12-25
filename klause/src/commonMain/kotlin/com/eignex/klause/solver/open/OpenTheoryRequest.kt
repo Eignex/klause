@@ -38,58 +38,52 @@ class OpenPreparation internal constructor(
     val infeasible: Boolean,
 )
 
-/** A complete open-model solve request selected by the orchestration layer. */
-class OpenTheoryRequest internal constructor(
-    /** Source model whose complete theory route is selected by this pipeline. */
+internal class OpenTheoryRequest(
     val model: Problem,
-    /** Null requests satisfiability; a value requests optimization. */
+    // Null requests satisfiability; a value requests optimization.
     val objective: LinearObjective? = null,
-    /** Whether [objective] is maximized rather than minimized. */
+    // Whether objective is maximized rather than minimized.
     val maximize: Boolean = false,
     // Decomposition of the untransformed `model`, which a frontend routes and renders by. Preparation
     // retains it only for the identical model and projection binding; transformed sources select their own.
-    internal val componentPlan: ComponentPlan,
-    internal val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
-    internal val solutionSetSensitive: Boolean = false,
-    internal val presolveCancellation: ExecutionControl = ExecutionControl.Never,
+    val componentPlan: ComponentPlan,
+    val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
+    val solutionSetSensitive: Boolean = false,
+    val presolveCancellation: ExecutionControl = ExecutionControl.Never,
     // Shared with source passes.
-    internal val presolveBudget: PresolveBudget? = null,
-    /** Shared ownership preparation, retaining source identity through routing. */
+    val presolveBudget: PresolveBudget? = null,
+    // Shared ownership preparation, retaining source identity through routing.
     val preparedPlan: PreparedSourcePlan = model.preparedWithComponents(
         componentPlan, objective = objective, maximize = maximize,
     ),
-    internal val linearContext: SourceProofContext? = null,
+    val linearContext: SourceProofContext? = null,
     private val gapToleranceOverride: OptimalityTolerance? = null,
 ) {
-    /** Build a request and select its source decomposition. */
     constructor(
         model: Problem,
         objective: LinearObjective? = null,
         maximize: Boolean = false,
     ) : this(model, objective, maximize, model.componentPlan())
 
-    /** Complete open-theory route [model] declares, before source-safe preparation transforms it. */
+    // Complete open-theory route that the model declares, before source-safe preparation transforms it.
     val route: ProblemPipeline get() = componentPlan.theoryPipeline
 
     // Every phase below reads minimize-sense coefficients — source presolve pins a column by their sign —
     // so the request's sense is resolved once, here, rather than at each of them.
-    internal val minimizedObjective: LinearObjective?
+    val minimizedObjective: LinearObjective?
         get() = objective?.let { if (maximize) it.negated() else it }
 
-    internal val gapTolerance: OptimalityTolerance?
+    val gapTolerance: OptimalityTolerance?
         get() = gapToleranceOverride ?: if (linearContext != null) {
             linearContext.semantics?.effective?.optimalityTolerance
         } else preparedPlan.sourceSemantics?.effective?.optimalityTolerance
 
-    /**
-     * Whether a source-bound descent can execute [objective] without leaving the admitted theories. Complete affine
-     * source capture enables checked bounds, limits and source rays.
-     */
+    // Whether a source-bound descent can execute objective without leaving the admitted theories. Complete affine
+    // source capture enables checked bounds, limits and source rays.
     val canMinimize: Boolean
         get() = objective != null &&
             preparedPlan.capabilities.admission(ExecutionStrategy.COMPLETE, ExecutionOperation.OPTIMIZE).runnable
 
-    /** Return this request with the caller's resolved source-preparation policy. */
     fun withPresolve(
         config: PresolveConfig,
         solutionSetSensitive: Boolean = false,
@@ -109,7 +103,7 @@ class OpenTheoryRequest internal constructor(
         gapToleranceOverride,
     )
 
-    internal fun withPreparedPlan(
+    fun withPreparedPlan(
         plan: PreparedSourcePlan,
         gapTolerance: OptimalityTolerance? = gapToleranceOverride,
     ): OpenTheoryRequest = OpenTheoryRequest(
@@ -117,7 +111,7 @@ class OpenTheoryRequest internal constructor(
         presolveBudget, plan, linearContext, gapTolerance,
     )
 
-    /** Bind the source owner's complete exact affine premises, objective and original-coordinate semantics. */
+    // Bind the source owner's complete exact affine premises, objective and original-coordinate semantics.
     fun withLinearAuthority(context: SourceProofContext): OpenTheoryRequest {
         require(objective != null && context.affineObjectiveAvailable)
         require(context.scope.objective?.sense == if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE)
