@@ -35,8 +35,8 @@ internal data class PortfolioObservers(
 class SourceExecutionRequest private constructor(
     /** Source and operation selected once by setup. */
     val invocation: PreparedSourceInvocation,
-    /** Existing finite controls, constructed only when finite execution is selected. */
-    val finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)?,
+    // Builds the finite request, invoked only when finite execution is selected.
+    internal val finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)?,
     /** Native linear and heuristic controls, retaining their existing work currencies. */
     val theory: TheoryParams,
     /** Native polynomial and finite-composition controls. */
@@ -131,12 +131,12 @@ class SourceExecutionRequest private constructor(
 
     /**
      * Resolve common options once for the captured route. Omitted native limits use their parameter
-     * types' defaults. The finite factory supplies optional application hooks and policy defaults.
+     * types' defaults.
      */
     constructor(
         invocation: PreparedSourceInvocation,
         executionOptions: ExecutionOptions,
-        finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)? = null,
+        finiteOptions: SourceFiniteOptions = SourceFiniteOptions(),
         cores: Int = 1,
         randomSeed: Long? = null,
         nodeBudget: NodeBudget? = null,
@@ -147,7 +147,7 @@ class SourceExecutionRequest private constructor(
         presolveBudget: PresolveBudget? = null,
     ) : this(
         invocation, SourceExecutionPolicy(explicitPresolve = presolveConfig != null), executionOptions,
-        finiteRequest, cores, randomSeed, nodeBudget, timeout, cancellation, presolveConfig,
+        finiteOptions, cores, randomSeed, nodeBudget, timeout, cancellation, presolveConfig,
         presolveCancellation, presolveBudget,
     )
 
@@ -156,7 +156,7 @@ class SourceExecutionRequest private constructor(
         invocation: PreparedSourceInvocation,
         policy: SourceExecutionPolicy,
         executionOptions: ExecutionOptions = ExecutionOptions(),
-        finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)? = null,
+        finiteOptions: SourceFiniteOptions = SourceFiniteOptions(),
         cores: Int = 1,
         randomSeed: Long? = null,
         nodeBudget: NodeBudget? = null,
@@ -168,7 +168,7 @@ class SourceExecutionRequest private constructor(
     ) : this(
         invocation,
         bindSourceExecutionControls(
-            invocation, executionOptions, finiteRequest, randomSeed, nodeBudget, cores, timeout, cancellation,
+            invocation, executionOptions, finiteOptions, randomSeed, nodeBudget, cores, timeout, cancellation,
             presolveConfig, presolveCancellation, presolveBudget, policy,
         ),
         cores,
@@ -191,8 +191,8 @@ class SourceExecutionRequest private constructor(
         controls.nodeBudget, policy, controls.prepareOnly, tuning = controls.tuning,
     )
 
-    /** Bind existing finite, linear or polynomial controls to their captured source. */
-    constructor(
+    // Bind native controls to their captured source.
+    internal constructor(
         invocation: PreparedSourceInvocation,
         finiteRequest: ((FiniteSolveShape) -> FiniteSolveRequest)? = null,
         theory: TheoryParams = TheoryParams(),
@@ -206,8 +206,8 @@ class SourceExecutionRequest private constructor(
         presolveCancellation, presolveBudget, null, null, theory.nodeBudget,
     )
 
-    /** Bind full native integer controls without replacing their polynomial or node ledger. */
-    constructor(
+    // Bind native integer controls without replacing their polynomial or node ledger.
+    internal constructor(
         invocation: PreparedSourceInvocation,
         nonlinearInteger: NonlinearIntegerTheoryParams,
         cores: Int = 1,
@@ -216,8 +216,8 @@ class SourceExecutionRequest private constructor(
         ExecutionControl.Never, null, nonlinearInteger, null, nonlinearInteger.nodeBudget,
     )
 
-    /** Bind full exact function controls without renewing the containing invocation. */
-    constructor(
+    // Bind exact function controls without renewing the containing invocation.
+    internal constructor(
         invocation: PreparedSourceInvocation,
         transcendental: TranscendentalTheoryParams,
         cores: Int = 1,

@@ -46,6 +46,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -304,7 +305,7 @@ class CliModePublicationTest {
         val progress = captureStdout {
             output.begin(optimize = true, maximize = false)
             execution = SourceSetup.execute(
-                SourceExecutionRequest(assertNotNull(solvable.sourceInvocation)),
+                SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
                 SourceExecutionCallbacks(onLinearIncumbent = { accepted ->
                     publication.publish(accepted.value, accepted.version) {
                         rendering.render(OpenTheoryAssignment.Sampled(accepted.sample))
@@ -458,7 +459,9 @@ class CliModePublicationTest {
         val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
         val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
         val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        val execution = SourceSetup.execute(SourceExecutionRequest(assertNotNull(solvable.sourceInvocation)))
+        val execution = SourceSetup.execute(
+            SourceExecutionRequest(assertNotNull(solvable.sourceInvocation), ExecutionOptions()),
+        )
         val result = assertIs<NativeEvidence.Quadratic>(execution.evidence).execution.result
         val point = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent
         val model = pipeline.render(polynomialAssignment(point.sample))

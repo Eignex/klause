@@ -6,11 +6,14 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.autoArms
+import com.eignex.klause.solver.source.prepareSource
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -20,7 +23,10 @@ import kotlin.test.assertFalse
 
 @RunWith(Parameterized::class)
 class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
-    private val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null)
+    private val source = SourceAttachment(Problem(0, 0, emptyArray(), emptyArray()))
+
+    private fun finiteRequest(policy: SourceExecutionPolicy, options: ExecutionOptions = ExecutionOptions()) =
+        SourceExecutionRequest(prepareSource(source, engine = engine), policy, options).finite()
 
     companion object {
         @JvmStatic
@@ -30,7 +36,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `finite policy defaults should follow the selected engine`() {
-        val request = SourceExecutionPolicy().finiteRequest(shape, engine)
+        val request = finiteRequest(SourceExecutionPolicy())
 
         assertEquals(if (engine == FiniteEngine.FIXED) 1 else autoArms(1), request.defaultArms)
         assertEquals(
@@ -45,7 +51,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
         val policy = SourceExecutionPolicy(portfolioArms = 7)
         val options = ExecutionOptions(ExecutionOption.arms(2))
 
-        val request = policy.finiteRequest(shape, engine, executionOptions = options)
+        val request = finiteRequest(policy, options)
 
         assertEquals(2, request.executionOptions.reader()[ExecutionOption.arms])
         assertEquals(if (engine == FiniteEngine.FIXED) 1 else 7, request.defaultArms)
@@ -56,15 +62,15 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
         val policy = SourceExecutionPolicy(lpCeiling = LpConfig.AUTO)
 
         if (engine == FiniteEngine.FIXED) {
-            assertFailsWith<PipelineConfigException> { policy.finiteRequest(shape, engine) }
+            assertFailsWith<PipelineConfigException> { finiteRequest(policy) }
         } else {
-            assertEquals(LpEmphasis.DEFAULT, policy.finiteRequest(shape, engine).lpConfig.emphasis)
+            assertEquals(LpEmphasis.DEFAULT, finiteRequest(policy).lpConfig.emphasis)
         }
     }
 
     @Test
     fun `application LP defaults should leave fixed execution without relaxation`() {
-        val request = SourceExecutionPolicy(portfolioLpCeiling = LpConfig.OFF).finiteRequest(shape, engine)
+        val request = finiteRequest(SourceExecutionPolicy(portfolioLpCeiling = LpConfig.OFF))
 
         assertEquals(LpEmphasis.OFF, request.lpConfig.emphasis)
         assertFalse(request.lpConfig.resolved(LpTechnique.CUTS))

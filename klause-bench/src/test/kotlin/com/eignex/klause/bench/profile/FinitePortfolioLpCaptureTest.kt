@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -713,9 +714,8 @@ class FinitePortfolioLpCaptureTest {
         ))
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
-        val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(parameters))
 
-        assertTrue(request.finiteRequest != null)
+        assertDoesNotThrow { SourceExecutionRequest(invocation, ExecutionOptions.parse(parameters)) }
     }
 
     @ParameterizedTest

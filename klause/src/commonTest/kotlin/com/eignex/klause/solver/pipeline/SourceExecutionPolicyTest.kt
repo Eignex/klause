@@ -24,6 +24,8 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceFiniteOptions
+import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -103,7 +105,7 @@ class SourceExecutionPolicyTest {
     }
 
     @Test
-    fun `deferred finite policy should retain containing controls and application hooks`() {
+    fun `finite requests should retain containing controls and caller hooks`() {
         val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
         val budget = NodeBudget(7)
         val stop = ExecutionControl { true }
@@ -119,12 +121,10 @@ class SourceExecutionPolicyTest {
             ExecutionOptions(ExecutionOption.seed(19L)),
             nodeBudget = budget,
             cancellation = stop,
-            finiteRequest = { shape ->
-                SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.BACKTRACK, onEvent = events)
-            },
+            finiteOptions = SourceFiniteOptions(onEvent = events),
         )
 
-        val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+        val finite = request.finite()
 
         assertSame(policy, request.policy)
         assertSame(budget, finite.nodeBudget)
@@ -165,7 +165,7 @@ class SourceExecutionPolicyTest {
             presolveConfig = PresolveConfig.DEFAULT
         )
 
-        val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+        val finite = request.finite()
 
         assertEquals(2, finite.presolveConfig.maxRounds)
         assertFalse(finite.explicitPresolveConfig)
@@ -188,7 +188,7 @@ class SourceExecutionPolicyTest {
         ).toLinearSourceProblem())
         val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE)
 
-        val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.BACKTRACK)
+        val request = SourceExecutionRequest(invocation, SourceExecutionPolicy()).finite()
 
         assertTrue(request.lpSolveContext.numericalDeductions)
     }
@@ -208,6 +208,6 @@ class SourceExecutionPolicyTest {
             semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = tolerance).resolve(),
         )
         val invocation = prepareSource(SourceAttachment(source))
-        return SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.BACKTRACK)
+        return SourceExecutionRequest(invocation, SourceExecutionPolicy()).finite()
     }
 }

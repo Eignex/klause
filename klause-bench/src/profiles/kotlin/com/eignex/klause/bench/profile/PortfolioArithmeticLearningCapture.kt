@@ -136,7 +136,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val request = SourceExecutionRequest(invocation, policy, ExecutionOptions.parse(pairs),
                     cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
                 val finiteRoute = invocation.executionKind == SourceExecutionKind.FINITE
-                val originalSnapshot = if (finiteRoute) snapshot(invocation.finiteShape().problem)
+                val originalSnapshot = if (finiteRoute) snapshot(invocation.finiteProblem)
                 else Snapshot(null, "finite route unavailable")
                 val original = originalSnapshot.json
                 var observed = request

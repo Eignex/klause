@@ -348,11 +348,13 @@ private fun canonicalBase(strategyName: String): String = when (strategyName) {
 private val LS_KNOWN_BASES = setOf("auto", "cbls", "walksat", "probsat", "sa", "fjump", "bare")
 private val LS_TABU_BASES = setOf("cbls", "walksat", "probsat", "sa", "bare")
 
-/**
- * The [provided] numeric knobs that neither the [canonical] base nor the [acceptanceValues] edits consume.
- * An unknown base consumes nothing here; its own factory reports the bad name.
- */
-fun ineffectiveNumerics(canonical: String, acceptanceValues: Set<String>, provided: List<String>): List<String> {
+// The provided numeric knobs that neither the canonical base nor the acceptanceValues edits consume.
+// An unknown base consumes nothing here; its own factory reports the bad name.
+internal fun ineffectiveNumerics(
+    canonical: String,
+    acceptanceValues: Set<String>,
+    provided: List<String>,
+): List<String> {
     if (canonical !in LS_KNOWN_BASES) return emptyList()
     val consumed = buildSet {
         if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) {

@@ -60,7 +60,6 @@ class SourceSolvableTest(private val direction: String) {
         assertEquals("x=$optimum" to optimum, points.last())
         assertEquals(Verdict.OPTIMAL, completed)
         val invocation = assertNotNull(solvable.sourceInvocation)
-        assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
         assertSame(source, invocation.source.originalSource)
     }
 

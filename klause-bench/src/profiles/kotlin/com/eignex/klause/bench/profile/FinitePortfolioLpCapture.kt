@@ -22,6 +22,7 @@ import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceFiniteOptions
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -211,19 +212,16 @@ internal object FinitePortfolioLpCapture {
                 out.resolve("queries.jsonl").bufferedWriter().use { records ->
                     out.resolve("events.jsonl").bufferedWriter().use { events ->
                         val request = SourceExecutionRequest(invocation, policy, ExecutionOptions.parse(pairs),
-                            finiteRequest = { shape ->
-                                policy.finiteRequest(shape, FiniteEngine.MIXED,
-                                    cancellation = stop, randomSeed = seed,
-                                    onPortfolioEvent = { worker, event ->
-                                        if (event.javaClass.simpleName in setOf(
-                                                "PortfolioDiagnostic", "CompanionComparison", "WorkerAdmission")) {
-                                            if (eventCount++ < 1024) events.appendLine(buildJsonObject {
-                                                put("worker", worker)
-                                                put("event", event.toString().take(4096))
-                                            }.toString()) else eventsDropped++
-                                        }
-                                    })
-                            }, cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
+                            finiteOptions = SourceFiniteOptions(onPortfolioEvent = { worker, event ->
+                                if (event.javaClass.simpleName in setOf(
+                                        "PortfolioDiagnostic", "CompanionComparison", "WorkerAdmission")) {
+                                    if (eventCount++ < 1024) events.appendLine(buildJsonObject {
+                                        put("worker", worker)
+                                        put("event", event.toString().take(4096))
+                                    }.toString()) else eventsDropped++
+                                }
+                            }),
+                            cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
                         val observer: (String, Double?, Any) -> Unit = { worker, cutoff, query ->
                             val started = System.nanoTime()
                             try {

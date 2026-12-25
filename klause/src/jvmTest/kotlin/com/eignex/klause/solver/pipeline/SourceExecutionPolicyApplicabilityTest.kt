@@ -35,21 +35,12 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
     private fun nativeInvocation() = prepareSource(sourceText?.let { admitSmt(it).source } ?: freeIntegerSource())
 
     @Test
-    fun `native sources should reject explicit finite LP policy before constructing workers`() {
+    fun `native sources should reject explicit finite LP policy`() {
         val invocation = nativeInvocation()
-        var calls = 0
 
         assertFailsWith<PipelineConfigException> {
-            SourceExecutionRequest(
-                invocation,
-                SourceExecutionPolicy(lpCeiling = LpConfig.OFF),
-                finiteRequest = { shape ->
-                    calls++
-                    SourceExecutionPolicy().finiteRequest(shape, invocation.request.engine)
-                },
-            )
+            SourceExecutionRequest(invocation, SourceExecutionPolicy(lpCeiling = LpConfig.OFF))
         }
-        assertEquals(0, calls)
     }
 
     @Test
