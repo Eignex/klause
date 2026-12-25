@@ -83,7 +83,7 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
         val invocation = prepareSource(
             source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
         )
-        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.engineRoute)
+        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
         val request = route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
             assertNotNull(invocation.linearSource).workingGapTolerance()).withPresolve(PresolveConfig.NONE)
         val context = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))

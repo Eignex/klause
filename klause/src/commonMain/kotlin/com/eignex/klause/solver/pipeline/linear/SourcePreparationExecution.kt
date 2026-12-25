@@ -16,7 +16,7 @@ import kotlin.time.TimeSource
 
 internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExecutionResult {
     val invocation = request.invocation
-    val route = invocation.engineRoute as SourceProblemRoute.OpenTheory
+    val route = invocation.route as SourceProblemRoute.OpenTheory
     val original = route.request
     val stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {

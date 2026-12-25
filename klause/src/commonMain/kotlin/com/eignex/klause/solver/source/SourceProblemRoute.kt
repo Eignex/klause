@@ -39,84 +39,59 @@ import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 
-/** A source model prepared for the finite or complete open-theory pipeline. */
-sealed interface SourceProblemRoute {
-    /** Polynomial completion of real constraints beside any finite factors of the source. */
+// What setup selected for a source. The route executors dispatch on it; callers outside the module read only the
+// reporting properties of `PreparedSourceInvocation`.
+internal sealed interface SourceProblemRoute {
+    // Polynomial completion of real constraints beside any finite factors of the source. `objective` is the original
+    // affine source objective, or null for satisfaction or a quadratic objective.
     data class Polynomial(
-        /** Source decomposition and exact continuous constraints. */
         val request: PolynomialTheoryRequest,
-        /** What the source is, which fixes its arithmetic and preparation. */
         val form: PolynomialRouteForm,
-        /** Original affine source objective, or null for satisfaction or a quadratic objective. */
         val objective: LinearObjective? = null,
-        /** Whether the source objective is maximized. */
         val maximize: Boolean = false,
     ) : SourceProblemRoute {
-        /** Shared source preparation used by every polynomial strategy. */
         val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
-    /** Integer polynomial search over the original, possibly open, integer declarations. */
-    class IntegerPolynomial internal constructor(
-        /** Original declarations and exact polynomial source formula. */
-        val request: NonlinearIntegerTheoryRequest,
-    ) : SourceProblemRoute {
-        /** Shared source preparation used by every integer polynomial strategy. */
+    // Integer polynomial search over the original, possibly open, integer declarations.
+    class IntegerPolynomial(val request: NonlinearIntegerTheoryRequest) : SourceProblemRoute {
         val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
-    /** Exact real functions over their original domains and declarations. */
-    class Functions internal constructor(
-        /** Original function source. */
-        val request: TranscendentalTheoryRequest,
-    ) : SourceProblemRoute {
-        /** Shared source preparation used by every function strategy. */
+    // Exact real functions over their original domains and declarations.
+    class Functions(val request: TranscendentalTheoryRequest) : SourceProblemRoute {
         val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
-    /** A source whose preparation was interrupted or that no route accepts, with the reason it stays undecided. */
-    class Declined internal constructor(
-        /** Containing interruption, exhausted resource or missing support. */
+    // A source whose preparation was interrupted or that no route accepts, with the reason it stays undecided.
+    class Declined(
         val reason: TerminationReason,
-        /** Diagnostic detail, if preparation captured any. */
         val detail: String?,
-        /** Execution family of the declined source. */
         val kind: SourceExecutionKind,
     ) : SourceProblemRoute
 
-    /** A fully bounded source model selected for deferred finite-domain preparation. */
+    // A fully bounded source model, kept canonical until deferred finite preparation.
     data class Finite(
-        /** Canonical logical model retained until deferred finite preparation. */
         val problem: Problem,
-        /** Component ownership selected from the same canonical source model. */
         val componentPlan: ComponentPlan,
-        /** Shared source preparation retaining the original source identity. */
         val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(preferFinite = true),
     ) : SourceProblemRoute
 
-    /** A supported open source model with its selected theory request. */
-    data class OpenTheory(
-        /** The complete open-theory request. */
-        val request: OpenTheoryRequest,
-    ) : SourceProblemRoute {
-        /** Shared source preparation used by every open strategy. */
+    // A supported open source model with its selected theory request.
+    data class OpenTheory(val request: OpenTheoryRequest) : SourceProblemRoute {
         val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
-    /** An open source model for which no complete route exists. */
+    // An open source model for which no complete route exists. `unplaceable` names the column and factor that prevented
+    // routing, when one column caused the refusal. Local search can still search `problem` for a witness.
     data class UnsupportedOpen(
-        /** The column and factor that prevented routing, when one specific column caused the refusal. */
         val unplaceable: UnplaceableColumn?,
-        /** The model as routing proved it, which local search can still search for a witness. */
         val problem: Problem,
-        /** Prepared ownership and explicit completion decline. */
         val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
     ) : SourceProblemRoute
 
-    /**
-     * Bounding the model's open sides refuted it over its genuinely open ranges, so the unbounded model is
-     * `unsat` and no lane needs to run.
-     */
+    // Bounding the model's open sides refuted it over its genuinely open ranges, so the unbounded model is `unsat` and
+    // no lane needs to run.
     data object Refuted : SourceProblemRoute
 }
 
@@ -130,6 +105,27 @@ internal val SourceProblemRoute.preparationDecline: TerminationReason?
             TerminationReason.BudgetExhausted.takeIf { preparedPlan.decline == PreparedPlanDecline.RESOURCE }
 
         else -> null
+    }
+
+// Reports print these names and tools read them back, so they change only with every reader.
+internal val SourceProblemRoute.reportedName: String
+    get() = when (this) {
+        is SourceProblemRoute.Finite -> "finite"
+
+        is SourceProblemRoute.OpenTheory -> "open"
+
+        is SourceProblemRoute.Polynomial -> when (form) {
+            PolynomialRouteForm.FACTOR_MODEL -> "polynomial"
+            PolynomialRouteForm.EXACT_OBJECTIVE, PolynomialRouteForm.ATTACHED_FORMULA -> "native-formula"
+        }
+
+        is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions -> "native-formula"
+
+        is SourceProblemRoute.UnsupportedOpen -> "unsupported"
+
+        is SourceProblemRoute.Declined -> "declined"
+
+        SourceProblemRoute.Refuted -> "refuted"
     }
 
 internal fun Problem.pipelineRoute(

@@ -47,8 +47,8 @@ internal fun PreparedSourceInvocation.partitionBlockHints(
     cancellation: ExecutionControl,
 ): List<ProjectedDefinitionHints>? {
     if (blocks.isEmpty()) return emptyList()
-    val route = engineRoute as? SourceProblemRoute.Finite ?: return null
-    val plan = requireNotNull(enginePlan)
+    val route = this.route as? SourceProblemRoute.Finite ?: return null
+    val plan = requireNotNull(preparedPlan)
     val workingReferences = selection.workingDefinitionReferences
     val hintSource = plan.finiteSourceMapping?.source ?: route.problem
     require(workingReferences != null || mapping.source === hintSource) {
@@ -162,9 +162,9 @@ internal fun PreparedSourceInvocation.heuristicHints(
     clausesOnly: Boolean = false,
     blockHints: ProjectedDefinitionHints? = null,
 ): PreparedSourceHints? {
-    val route = engineRoute as? SourceProblemRoute.Finite ?: return null
+    val route = this.route as? SourceProblemRoute.Finite ?: return null
     val workingReferences = selection.workingDefinitionReferences
-    val plan = requireNotNull(enginePlan)
+    val plan = requireNotNull(preparedPlan)
     if (blockHints == null) {
         val projection = requireNotNull(mapping) { "hint projection requires its source mapping" }
         val hintSource = plan.finiteSourceMapping?.source ?: route.problem

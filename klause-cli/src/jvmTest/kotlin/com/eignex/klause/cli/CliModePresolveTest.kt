@@ -11,7 +11,6 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.plan.ProblemPipeline
-import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 import kotlin.test.Test
@@ -253,8 +252,7 @@ class CliModePresolveTest {
         val loaded = SmtLibMode.newSession().load(source.absolutePath, context)
 
         val pipeline = assertIs<SourceRendering.ExactSource>(loaded.rendering)
-        val route = assertIs<SourceProblemRoute.OpenTheory>(pipeline.invocation.route)
-        assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
+        assertEquals(ProblemPipeline.EXACT_LIRA, pipeline.invocation.theoryPipeline)
         assertTrue(context.routingCancellation()())
         assertFalse(context.routingPreparationCancellation().control())
     }
