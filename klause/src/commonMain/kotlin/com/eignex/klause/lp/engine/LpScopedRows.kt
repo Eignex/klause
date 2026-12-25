@@ -174,8 +174,6 @@ internal class LpLayoutRemap(
     fun column(previous: Int): Int = columnMap[previous]
 }
 
-internal fun ExactLpModel.appendScopedRow(row: LpScopedRow): ExactLpModel = appendScopedRows(emptyList(), listOf(row))
-
 internal fun ExactLpModel.compactLayout(remap: LpLayoutRemap): ExactLpModel = ExactLpModel(
     remap.retainedColumns.map { column ->
         columnEntries(column).mapNotNull { entry ->

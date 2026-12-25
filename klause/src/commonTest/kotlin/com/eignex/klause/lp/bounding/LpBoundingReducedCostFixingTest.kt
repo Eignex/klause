@@ -336,7 +336,7 @@ class LpBoundingReducedCostFixingTest {
         val model = LpBuilder().apply {
             addVar(0L, 10L, cost = 1L)
             val y = addVar(1L, 4L)
-            val z = addOpenAboveVar(0L)
+            val z = addFreeVar(0L, null)
             val w = addVar(0L, 1L)
             addRow(intArrayOf(z, y, w), longArrayOf(1L, -1L, -1L), Relation.EQ, 2L)
         }.build(Sense.MINIMIZE)

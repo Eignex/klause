@@ -118,8 +118,9 @@ class LpWorkingModelTest {
             assertEquals(1, verifyExactBasis(model, basis, cache = cache).metrics.factoryCalls)
             val auxiliary = LpWorkingModel(
                 source,
-                source.model.appendScopedRow(
-                    scopedRow(1L, 0 to 1L, rhs = 2L, logical = exactColumn(0L, 0L), metadata = guardedRow(7)),
+                source.model.appendScopedRows(
+                    emptyList(),
+                    listOf(scopedRow(1L, 0 to 1L, rhs = 2L, logical = exactColumn(0L, 0L), metadata = guardedRow(7))),
                 ),
             )
             owner.withWorkingModel(auxiliary) { scope ->

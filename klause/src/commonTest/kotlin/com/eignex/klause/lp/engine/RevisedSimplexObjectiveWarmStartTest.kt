@@ -218,8 +218,8 @@ class RevisedSimplexObjectiveWarmStartTest {
     // Minimizes -x subject to x - y = 1 with both columns open above 0, which is unbounded.
     private fun openDifferenceTrail() = LpBoundTrail(
         assertNotNull(singleRowLp(longArrayOf(1, -1), Relation.EQ, 1) {
-            addOpenAboveVar(0, cost = -1)
-            addOpenAboveVar(0)
+            addFreeVar(0, null, cost = -1)
+            addFreeVar(0, null)
         }.authoritativeModel()),
     )
 }

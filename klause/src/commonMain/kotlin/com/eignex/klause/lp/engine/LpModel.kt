@@ -595,8 +595,6 @@ internal class LpBuilder {
         return j
     }
 
-    fun addOpenAboveVar(lower: Long, cost: Long = 0L, tag: Int = -1): Int = addFreeVar(lower, null, cost, tag)
-
     // Absent from CP search; a null or infinite side is genuinely open (±∞). The Long slot stays a placeholder zero
     // and the model is solved through the double view.
     fun addRealVar(lower: Double?, upper: Double?, cost: Double = 0.0, tag: Int = -1): Int {
