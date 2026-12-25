@@ -305,7 +305,7 @@ internal object FloatDependentEqualities {
             droppableSlotOf = droppableSlotOf,
             initialEntries = entries,
             maxRowEntries = maxRowEntries,
-            maxTotalEntries = maxTotalEntries,
+            maxTotalEntries = maxTotalEntries.toLong(),
             scan = scan,
         )
         val result = elim.run()

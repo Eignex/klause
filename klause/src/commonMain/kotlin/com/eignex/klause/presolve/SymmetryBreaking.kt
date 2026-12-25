@@ -219,7 +219,7 @@ internal object SymmetryBreaking {
             problem, active, variableHeldInts, variableHeldBools, cancellation, objective, tuning,
         )
         val scalarLex = scalarTotalOrders(
-            problem, generators, variableHeldInts, variableHeldBools, objective, cancellation,
+            problem, generators, variableHeldInts, variableHeldBools, objective, cancellation, tuning.symmetryKeyWorkWeight,
         )
         val valuePins = breakValueSymmetry(
             problem, active, heldInts, cancellation, chainPrecedence = true, tuning = tuning,
@@ -787,6 +787,7 @@ internal object SymmetryBreaking {
     // When every adjacent single transposition of an orbit is an automorphism, `o₀ ≤ o₁ ≤ …` is sound and
     // strictly stronger than the generator lex. A lockstep matrix orbit fails that check and is left to the
     // row-wise generator lex.
+    @Suppress("LongParameterList")
     private fun scalarTotalOrders(
         problem: Problem,
         generators: List<Pair<IntArray, IntArray>>,
@@ -794,11 +795,12 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         objective: LinearObjective? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
     ): List<Factor> {
         // Skips building the (potentially expensive) structural-key multiset when there is nothing to order.
         if (generators.isEmpty()) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
-        val checkCost = automorphismCheckCost(problem)
+        val checkCost = automorphismCheckCost(problem, keyWorkWeight)
         val dsInt = IntDisjointSet(problem.numIntVars)
         val dsBool = IntDisjointSet(problem.numBoolVars)
         for ((intMap, boolMap) in generators) {
