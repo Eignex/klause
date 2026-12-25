@@ -2,13 +2,10 @@ package com.eignex.klause.factor.bool.internals
 
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -16,22 +13,10 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
-// Base cliques from single factors: a cardinality with max 1, a binary clause `(l1 ∨ l2)` as at most one
-// of `{¬l1, ¬l2}`, and a positive-weight knapsack's heaviest literals.
-internal fun amoCliques(factors: List<Factor>): List<Set<Int>> = collectCliques(factors, includeKnapsacks = true)
-
-// A knapsack-implied clique holds only while its knapsack is present, so redundancy elimination must not
-// drop a knapsack by one; this set excludes them.
-internal fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> = collectCliques(
-    factors,
-    includeKnapsacks = false,
-)
-
-private fun collectCliques(
-    factors: List<Factor>,
-    includeKnapsacks: Boolean,
-    scan: ScanMeter? = null,
-): List<Set<Int>> {
+// Base cliques from single factors: a cardinality with max 1, and a binary clause `(l1 ∨ l2)` as at most one
+// of `{¬l1, ¬l2}`. A knapsack-implied clique holds only while its knapsack is present, so redundancy
+// elimination must not drop a knapsack by one; this set excludes them.
+private fun persistentAmoCliques(factors: List<Factor>, scan: ScanMeter? = null): List<Set<Int>> {
     val cliques = ArrayList<Set<Int>>()
     for (f in factors) {
         if (scan?.visit(CLIQUE_COLLECTION_WORK_PER_FACTOR) == false) return emptyList()
@@ -46,37 +31,10 @@ private fun collectCliques(
                 if (scan?.visit(2 * CLIQUE_COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
                 cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
             }
-
-            includeKnapsacks && f is PseudoBoolean -> pbKnapsackClique(f)?.let { cliques.add(it) }
         }
     }
     return cliques
 }
-
-// Only `≤` and `=` bound the activity from above.
-private fun pbKnapsackClique(pb: PseudoBoolean): Set<Int>? {
-    val constants = pb.integerConstants ?: return null
-    if (!permitsLongPseudoBoolean(constants)) return null
-    if (pb.op != PbOp.LE && pb.op != PbOp.EQ) return null
-    if (pb.literals.size < 2 || pb.bound < 0) return null
-    val order = argsortBy(pb.size) { a, b -> constants.coeff(a).compareTo(constants.coeff(b)) }
-    for (i in order) if (constants.coeff(i) <= 0) return null
-    // The suffix from the first index whose pair-sum with its neighbour exceeds the bound is a clique:
-    // its two smallest members already exceed b, so every pair does too.
-    val b = pb.bound
-    for (start in 0 until order.size - 1) {
-        if (constants.coeff(order[start]) + constants.coeff(order[start + 1]) > b) {
-            val clique = HashSet<Int>(order.size - start)
-            for (k in start until order.size) clique.add(pb.literals[order[k]])
-            return if (clique.size >= 2) clique else null
-        }
-    }
-    return null
-}
-
-internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionControl =
-    ExecutionControl.Never): List<Set<Int>> =
-    mergeCliques(amoCliques(factors).also { cancellation.chargeCollection(factors, it) }, cancellation)
 
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
@@ -89,7 +47,7 @@ internal fun maximalPersistentAmoCliques(
         return mergeCliques(cliques, cancellation)
     }
     val cliques = ScanMeter(cancellation).use { scan ->
-        collectCliques(factors, includeKnapsacks = false, scan).takeIf { scan.check() }
+        persistentAmoCliques(factors, scan).takeIf { scan.check() }
     } ?: return emptyList()
     return maximalPersistentAmoCliquesFromBase(cliques, cancellation, fundWork)
 }
