@@ -10,7 +10,7 @@ import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -71,7 +71,7 @@ internal fun executePolynomialRoute(
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -100,7 +100,7 @@ internal fun executePolynomialRoute(
         if (prepared.infeasible) return PolynomialRouteExecution.Refuted(prepared.stats)
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
         val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning, lpEngineTuning,
+            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning, lpTuning,
         )
         val stats = prepared.stats
         return when (numerical) {
@@ -139,15 +139,15 @@ internal fun executePolynomialRoute(
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
             prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
-            bnbTuning, backtrackTuning, lpEngineTuning,
+            bnbTuning, backtrackTuning, lpTuning.engine,
         )
         affine != null -> OpenTheoryPipeline.optimize(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
-            bnbTuning, backtrackTuning, lpEngineTuning,
+            bnbTuning, backtrackTuning, lpTuning.engine,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
             executePolynomialWithBlocks(
-                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpEngineTuning,
+                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpTuning,
             ),
             source?.stats,
         )

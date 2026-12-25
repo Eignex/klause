@@ -18,7 +18,7 @@ import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -57,10 +57,10 @@ internal fun executeNumericalNonlinearInteger(
     projection: FactorPolynomialProjection,
     params: NonlinearIntegerTheoryParams,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val search = searchNumericalNonlinearInteger(
-        projection, params, goal = null, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+        projection, params, goal = null, bnbTuning = bnbTuning, lpTuning = lpTuning,
     )
     val witness = search.incumbent
     val result = when {
@@ -85,7 +85,7 @@ internal fun optimizeNumericalNonlinearInteger(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     factorQuadratic: PreparedFactorQuadratic? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenTheoryExecution {
     val semantics = projection.original.semantics
     val publication = SourcePublicationObserver(onAccepted)
@@ -94,7 +94,7 @@ internal fun optimizeNumericalNonlinearInteger(
     )
     return publication.execute {
         val search = searchNumericalNonlinearInteger(
-            projection, params, goal, factorQuadratic, bnbTuning, lpEngineTuning,
+            projection, params, goal, factorQuadratic, bnbTuning, lpTuning,
         )
         val point = search.incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val value = goal.exactValue
@@ -171,7 +171,7 @@ private fun searchNumericalNonlinearInteger(
     goal: NumericalIntegerGoal?,
     factorQuadratic: PreparedFactorQuadratic? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): NumericalIntegerSearch {
     val polynomial = params.polynomial
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
@@ -294,14 +294,19 @@ private fun searchNumericalNonlinearInteger(
                 satisfactionOnly = goal == null,
                 discreteSource = source.numRealVars == 0,
                 tuning = bnbTuning,
-                lpEngineTuning = lpEngineTuning,
+                lpEngineTuning = lpTuning.engine,
             )
             val checker = SpatialWitnessChecker { point, _, checkStop ->
                 val sample = build.toSample(point, config.integralityTolerance)
                 if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
             }
             val rays = goal?.let {
-                NumericalSourceRays(working, if (it.maximize) it.objective.negated() else it.objective, tol) { id ->
+                NumericalSourceRays(
+                    working,
+                    if (it.maximize) it.objective.negated() else it.objective,
+                    tol,
+                    lpTuning,
+                ) { id ->
                     backtrack.assumptions.intValueOrNull(id) != null
                 }
             }?.takeIf { it.mayDescend }

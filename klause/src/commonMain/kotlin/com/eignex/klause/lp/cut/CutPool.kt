@@ -26,8 +26,8 @@ import kotlin.math.sqrt
 // context; raw cuts belong to their original column layout and are unavailable after remapping. Eviction
 // only loosens a relaxation.
 internal class CutPool(
-    val maxCuts: Int = CutTuning.DEFAULT.cutPoolMaxCuts,
-    private val maxConsecutiveInactive: Int = CutTuning.DEFAULT.cutPoolMaxConsecutiveInactive,
+    maxCuts: Int? = null,
+    maxConsecutiveInactive: Int? = null,
     private val prepareSources: Boolean = false,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val onPreparationWork: (Long) -> Unit = {},
@@ -36,6 +36,8 @@ internal class CutPool(
     private val tuning: CutTuning = CutTuning.DEFAULT,
     private val maxColumnLayoutUnits: Long = LpRelaxationTuning.DEFAULT.cutColumnLayoutMaxUnits,
 ) {
+    val maxCuts: Int = maxCuts ?: tuning.cutPoolMaxCuts
+    private val maxConsecutiveInactive: Int = maxConsecutiveInactive ?: tuning.cutPoolMaxConsecutiveInactive
     private val sourceIntervals = IntervalIndex<ScopedVector>()
     private val activeSourceIntervals = IntervalIndex<ScopedVector>()
     private val rawIntervals = IntervalIndex<RawVector>()

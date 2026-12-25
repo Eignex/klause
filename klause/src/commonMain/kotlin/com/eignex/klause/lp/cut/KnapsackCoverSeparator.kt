@@ -129,7 +129,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 coefficients.add(1L)
             }
         }
-        if (b <= maxLiftCapacity && coverCount < k) {
+        if (b <= maxLiftCapacity && b < Int.MAX_VALUE.toLong() && coverCount < k) {
             val groupOf = groups()
             val nonCover = IntArrayList(k - coverCount)
             for (i in 0 until k) if (!inCover[i]) nonCover.add(i)

@@ -86,14 +86,14 @@ internal class JointLinearRepair(
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
-    private val guidancePolicy: SparseSourceLpPolicy =
+    private val effectiveGuidancePolicy: SparseSourceLpPolicy =
         guidancePolicy ?: SparseSourceLpPolicy(quantum = lpTuning.sourceLpWorkQuantum)
     private val authority = LinearAuthority(budget, onLpShape = { shape ->
         if (shape.sparse) observe(shape.phase?.let { "jointRepairLpPhase_$it" } ?: "jointRepairLpNoPhase")
         if (!shape.admitted) observe("jointRepairLpDeclinedAttempts")
         stages["jointRepairLpMaxRows"] = maxOf(stages["jointRepairLpMaxRows"] ?: 0, shape.rows.toLong())
         stages["jointRepairLpMaxColumns"] = maxOf(stages["jointRepairLpMaxColumns"] ?: 0, shape.columns.toLong())
-    }, retainLp = true, guidancePolicy = guidancePolicy)
+    }, retainLp = true, guidancePolicy = effectiveGuidancePolicy)
     private var selection: JointRepairNeighborhood? = null
     private var rootPoint: Map<SourceCoordinate, Double>? = null
     private var rootStarted = false

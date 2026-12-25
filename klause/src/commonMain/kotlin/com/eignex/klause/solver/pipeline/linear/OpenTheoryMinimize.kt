@@ -438,6 +438,7 @@ internal class OpenTheoryMinimizer(
             point,
             (params.timeout.withAccounting(params.cancellation) or params.cancellation).shorten(0.5),
             state.smt::observeSourceLp,
+            lpTuning,
         )
         rayRefusedForEveryWitness = ray == false && model.statesOneBranch()
         return ray == true

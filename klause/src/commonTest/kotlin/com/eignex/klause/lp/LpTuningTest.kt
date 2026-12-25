@@ -1,19 +1,37 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpWorkBudget
+import com.eignex.klause.lp.bounding.harvestRootCuts
+import com.eignex.klause.lp.cut.CutContext
+import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpEntry
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.LpRelaxationTuning
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceAnswer
@@ -29,6 +47,7 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,32 +140,128 @@ class LpTuningTest {
     }
 
     @Test
-    fun `lp params should preserve tuning across copies and propagate into lp engine`() {
-        val custom = LpTuning.DEFAULT.copy(
-            bounding = LpBoundingTuning.DEFAULT.copy(minNodeWorkOps = 25_000L),
-            cut = CutTuning.DEFAULT.copy(cutPoolMaxCuts = 128),
-            relaxation = LpRelaxationTuning.DEFAULT.copy(maxCircuitArcs = 256),
-        )
-        val params = LpParams(lpPlan = LpPlan(bounding = true))
-            .withTuning(custom)
-            .withComponentReuseWorkHorizon(50_000L)
-            .copy(lpPlan = LpPlan(bounding = true, cuts = true))
+    fun `lp params should preserve tuning across copies into lp engine root cut harvesting`() {
         val problem = intProblem(
             Array(2) { IntDomain(0, 5) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 5),
         ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, objective)
+        val defaultParams = LpParams(lpPlan = LpPlan(bounding = true))
+            .withTuning(LpTuning.DEFAULT)
+            .withComponentReuseWorkHorizon(50_000L)
+            .copy(lpPlan = LpPlan(bounding = true, cuts = true))
+        val zeroRoundParams = LpParams(lpPlan = LpPlan(bounding = true))
+            .withTuning(LpTuning.DEFAULT.copy(bounding = LpBoundingTuning.DEFAULT.copy(cutPoolRounds = 0)))
+            .withComponentReuseWorkHorizon(50_000L)
+            .copy(lpPlan = LpPlan(bounding = true, cuts = true))
 
-        LpEngine(
+        val defaultCuts = LpEngine(
             problem,
-            LinearObjective(intCoefficients = longArrayOf(1L, 1L)),
-            params,
+            objective,
+            defaultParams,
             SolveStatsSink(backend = "test"),
-        ).use { engine ->
-            assertEquals(custom, engine.tuning)
-            assertEquals(25_000L, engine.boundingTuning.minNodeWorkOps)
-            assertEquals(128, engine.cutPool.maxCuts)
-            assertEquals(256, engine.relaxationTuning.maxCircuitArcs)
-        }
+        ).use { it.harvestRootCuts(relaxer, session, emptyList(), gomory = true, mir = true) }
+        val zeroRoundCuts = LpEngine(
+            problem,
+            objective,
+            zeroRoundParams,
+            SolveStatsSink(backend = "test"),
+        ).use { it.harvestRootCuts(relaxer, session, emptyList(), gomory = true, mir = true) }
+
+        assertTrue(defaultCuts.isNotEmpty())
+        assertTrue(zeroRoundCuts.isEmpty())
+    }
+
+    @Test
+    fun `model cut separator should skip overflowing zero half pairs when max int rhs is large`() {
+        val model = ExactLpModel(
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(-1L))),
+            ),
+            rhs = listOf(
+                ExactLpNumber.of(5_000_000_000_000_000_000L),
+                ExactLpNumber.of(5_000_000_000_000_000_001L),
+            ),
+            columns = listOf(
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = true),
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = true),
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+            ),
+            rows = List(2) { ExactLpRow(global = true) },
+            objective = ExactLpObjective(List(4) { ExactLpNumber.of(0L) }),
+        )
+
+        val cuts = ModelCutSeparator.separate(
+            exactModel = model,
+            lpModel = null,
+            basis = null,
+            primal = doubleArrayOf(0.5, 0.5),
+            numericalMode = false,
+            globalBoundsOnly = true,
+            tuning = CutTuning.DEFAULT.copy(modelCutMaxIntRhs = Long.MAX_VALUE),
+        )
+
+        assertTrue(cuts.all { it.rhs >= 0.0 })
+    }
+
+    @Test
+    fun `knapsack cover separator should keep bare cover when lift capacity exceeds int max`() {
+        val lits = IntArray(3) { Lit.make(it, true) }
+        val problem = boolProblem(
+            3,
+            PseudoBoolean(longArrayOf(2_000_000_000L, 2_000_000_000L, 100L), lits, PbOp.LE, 3_000_000_000L),
+        )
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, objective = null).build(session)
+        val primal = DoubleArray(relaxation.model.n)
+        primal[relaxation.boolColOf[0]] = 1.0
+        primal[relaxation.boolColOf[1]] = 0.8
+        primal[relaxation.boolColOf[2]] = 0.0
+
+        val cuts = KnapsackCoverSeparator().separate(
+            CutContext(
+                problem,
+                relaxation,
+                primal,
+                session,
+                tuning = CutTuning.DEFAULT.copy(maxCoverLiftCapacity = 3_500_000_000L),
+            ),
+        )
+
+        assertEquals(1, cuts.size)
+        assertEquals(1L, cuts.single().rhs)
+        assertEquals(2, cuts.single().terms.size)
+    }
+
+    @Test
+    fun `cut pool should honor overridden max consecutive inactive from tuning`() {
+        val cut = Cut(SparseLongRow.takeSorted(intArrayOf(0), longArrayOf(1L)), Relation.LE, 2L, global = true)
+        val defaultPool = CutPool()
+        val eagerPool = CutPool(tuning = CutTuning.DEFAULT.copy(cutPoolMaxConsecutiveInactive = 1))
+        defaultPool.add(cut)
+        eagerPool.add(cut)
+
+        defaultPool.observe(doubleArrayOf(0.0))
+        eagerPool.observe(doubleArrayOf(0.0))
+
+        assertEquals(1, defaultPool.size)
+        assertEquals(0, eagerPool.size)
+    }
+
+    @Test
+    fun `source lp budget should honor overridden default max operations from tuning`() {
+        val budget = SourceLpBudget(lpTuning = LpTuning.DEFAULT.copy(sourceLpDefaultMaxOperations = 1))
+
+        val first = budget.run(emptyList(), 0, ExecutionControl.Never) { "ok" }
+        val second = budget.run(emptyList(), 0, ExecutionControl.Never) { "ok" }
+
+        assertEquals("ok", first)
+        assertNull(second)
+        assertTrue(budget.operationDenied)
     }
 
     @Test

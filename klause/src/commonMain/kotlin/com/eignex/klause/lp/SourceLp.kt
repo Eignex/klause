@@ -53,7 +53,7 @@ internal class SourceLpSparseAdmission internal constructor(
 }
 
 internal class SourceLpBudget(
-    private val maxOperations: Int = LpTuning.DEFAULT.sourceLpDefaultMaxOperations,
+    maxOperations: Int? = null,
     // Unset by default: operation count and each operation's work and pivot limits bound the work, and only a caller
     // that asks for one gets a clock cap.
     private val maxActiveNanos: Long? = null,
@@ -64,6 +64,7 @@ internal class SourceLpBudget(
     val boundedInput: Boolean = true,
     val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
+    private val maxOperations: Int = maxOperations ?: lpTuning.sourceLpDefaultMaxOperations
     val context: LpSolveContext get() = solveContext()
     private var finishingExactQuery = false
     val paused: Boolean get() = if (finishingExactQuery) funding?.exhausted == true else funding?.paused == true

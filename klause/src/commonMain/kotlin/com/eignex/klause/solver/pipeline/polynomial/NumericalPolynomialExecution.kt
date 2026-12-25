@@ -27,7 +27,7 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -88,7 +88,7 @@ internal fun executeNumericalPolynomial(
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
@@ -105,7 +105,7 @@ internal fun executeNumericalPolynomial(
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(
         invocation, objective, polynomial.gapTolerance, budget, stop,
-        model, prepared, sink, params, native, publication, bnbTuning, lpEngineTuning,
+        model, prepared, sink, params, native, publication, bnbTuning, lpTuning,
     )
     return publication.execute {
         val spent = try {
@@ -135,7 +135,7 @@ private class NumericalPolynomialExecution(
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private val reducedSource = prepared.problem
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
@@ -244,7 +244,7 @@ private class NumericalPolynomialExecution(
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
                     tuning = bnbTuning,
-                    lpEngineTuning = lpEngineTuning,
+                    lpEngineTuning = lpTuning.engine,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
                     val rawSample = build.toSample(point, config.integralityTolerance)
@@ -284,7 +284,7 @@ private class NumericalPolynomialExecution(
                 }
                 val factorRays = if (quadraticSource == null && objective != null) {
                     val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
-                    NumericalSourceRays(model.source, minimized, feasibility) { id ->
+                    NumericalSourceRays(model.source, minimized, feasibility, lpTuning) { id ->
                         backtrack.assumptions.intValueOrNull(id) != null
                     }.takeIf { it.mayDescend }
                 } else null
