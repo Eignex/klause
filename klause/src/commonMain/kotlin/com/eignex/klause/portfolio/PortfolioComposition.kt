@@ -132,8 +132,6 @@ data class PortfolioScenario(
     val reportPortfolioProgress: Boolean = false,
     /** Whether the caller selected arm counts, including the ordinary default count. */
     val explicitArms: Boolean = false,
-    /** Apply bounded root defaults to eligible curated satisfaction recipes. */
-    val rootMaintenance: Boolean = true,
     /** Whether the LP deductions of the backtrack, core-guided, local-search and neighbourhood-repair arms accept
      *  float results within tolerances. A model with a positive feasibility tolerance sets it for a pool built
      *  without a solve request. */
@@ -342,7 +340,7 @@ internal object PortfolioComposition {
         val edit = scenario.btEdit
         if (scenario.kind != Kind.CSP) return edit
         val clausal = facts.profile.problemClass == ProblemClass.Sat
-        val boundedRoot = scenario.rootMaintenance && scenario.engine == EngineMix.BACKTRACK &&
+        val boundedRoot = scenario.engine == EngineMix.BACKTRACK &&
             scenario.annotationArm == null &&
             (clausal || facts.profile.problemClass == ProblemClass.PseudoBoolean) && !facts.profile.optimizing
         // Root cut harvesting spends a satisfaction arm's first slice before node refutation.

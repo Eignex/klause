@@ -13,7 +13,6 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.autoArms
@@ -26,7 +25,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PortfolioPlanTest {
@@ -51,30 +49,6 @@ class PortfolioPlanTest {
         satisfaction.copy(btEdit = { it }),
         satisfaction.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
     )
-
-    @Test
-    fun `root maintenance policy should resolve without editing backtrack recipes`() {
-        for (requested in listOf(null, false, true)) {
-            val settings = requested?.let { listOf("root-maintenance=$it") }.orEmpty()
-
-            val plan = FinitePipeline.planPortfolio(PortfolioPlanRequest(
-                engine = FiniteEngine.BACKTRACK,
-                optimize = false,
-                cores = 1,
-                executionOptions = ExecutionOptions.parse(settings),
-                randomSeed = 17L,
-                defaultArms = 6,
-                lpCeiling = LpConfig.AGGRESSIVE,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = null,
-                annotationArm = null,
-            ))
-            val scenario = assertIs<PortfolioPlan.Execute>(plan).scenario
-
-            assertEquals(requested != false, scenario.rootMaintenance)
-            assertEquals(null, scenario.btEdit)
-        }
-    }
 
     @Test
     fun `diagnostic work should require a single lane`() {
