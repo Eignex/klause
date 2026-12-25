@@ -60,30 +60,8 @@ internal class RealDifferencePropagation private constructor(
         stop: ExecutionControl,
         imply: ((Int, SearchExplanation) -> ComponentResult)?,
     ): ComponentResult? {
-        var interrupted = false
-        var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-        fun nativeStop(): Boolean {
-            if (!interrupted) interrupted = context.executionControls.exhausted
-            return interrupted
-        }
-        fun forcePoll(): Boolean {
-            remaining = DIFFERENCE_GUARD_POLL_INTERVAL
-            if (!nativeStop()) interrupted = context.cancelled() || stop.isCancelled()
-            return nativeStop()
-        }
-        fun advance(units: Long): Boolean {
-            if (nativeStop()) return true
-            if (units >= remaining) return forcePoll()
-            remaining -= units.toInt()
-            return false
-        }
-        val localStop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = advance(1)
-            override fun deadline() = stop.deadline()
-            override val accounting get() = stop.accounting
-            override val admission get() = admissionFrom(stop)
-        }
-        if (forcePoll()) return ComponentResult.Indeterminate
+        val localStop = DifferenceGuardStop(context, stop)
+        if (localStop.forcePoll()) return ComponentResult.Indeterminate
         var changed = false
         var diseqAdded = false
         if (!alwaysActivated) {
@@ -141,11 +119,11 @@ internal class RealDifferencePropagation private constructor(
         }
         if (changed || diseqAdded) activeDiseqChecked = false
         if (!activeDiseq.isEmpty() && !activeDiseqChecked) {
-            val diseqConflict = checkActiveDisequalities(localStop, ::forcePoll)
+            val diseqConflict = checkActiveDisequalities(localStop)
             if (diseqConflict != null) return diseqConflict
             activeDiseqChecked = true
         }
-        if (forcePoll()) return ComponentResult.Indeterminate
+        if (localStop.forcePoll()) return ComponentResult.Indeterminate
         return if (imply == null) {
             ComponentResult.Consistent
         } else {
@@ -154,10 +132,7 @@ internal class RealDifferencePropagation private constructor(
     }
 
     @Suppress("ReturnCount")
-    private fun checkActiveDisequalities(
-        stop: ExecutionControl,
-        forcePoll: () -> Boolean,
-    ): ComponentResult? {
+    private fun checkActiveDisequalities(stop: DifferenceGuardStop): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
         for (i in 0 until activeDiseq.size) {
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
@@ -168,9 +143,9 @@ internal class RealDifferencePropagation private constructor(
             val disequality = fragment.disequalities[dIdx]
             if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(dIdx))) continue
             val pathBack = engine.zeroReducedPath(t, s, stop)
-                ?: if (forcePoll()) return ComponentResult.Indeterminate else continue
+                ?: if (stop.forcePoll()) return ComponentResult.Indeterminate else continue
             val pathForward = engine.zeroReducedPath(s, t, stop)
-                ?: if (forcePoll()) return ComponentResult.Indeterminate else continue
+                ?: if (stop.forcePoll()) return ComponentResult.Indeterminate else continue
             val explanation = disequalityConflict(disequality.guard, pathBack, pathForward, stop)
                 ?: return ComponentResult.Indeterminate
             return ComponentResult.Conflict(explanation)
