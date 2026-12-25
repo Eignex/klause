@@ -10,7 +10,9 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.SparseRegular
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -194,7 +196,16 @@ internal object StructuralReduction {
                     interrupted = true
                     break@slotLoop
                 }
-                val reduction = target.structuralReduce(doms) as? FactorReduction.Rewrite ?: continue
+                val rawReduction = when (target) {
+                    is Table -> target.structuralReduce(doms, scan)
+                    is Mdd -> target.structuralReduce(doms, scan)
+                    else -> target.structuralReduce(doms)
+                }
+                if (scan.poll()) {
+                    interrupted = true
+                    break@slotLoop
+                }
+                val reduction = rawReduction as? FactorReduction.Rewrite ?: continue
                 if (!completeRewrite(reduction, scan, workWeight)) {
                     interrupted = true
                     break@slotLoop

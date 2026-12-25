@@ -9,6 +9,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
@@ -18,6 +19,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -308,5 +310,23 @@ class StructuralReductionTest {
         val out = reduced(problem)
         assertTrue(out.factors.none { it is NValue })
         assertEquals(2, out.factors.filterIsInstance<Linear>().size)
+    }
+
+    @Test
+    fun `table structural reduction should run beyond 4096 tuples and honor presolve budget`() {
+        val rows = 5000
+        val tuples = LongArray(rows * 2) { idx -> if (idx / 2 < 2) (idx / 2).toLong() else 10L }
+        val problem = intProblem(Table(intArrayOf(0, 1), tuples), IntDomain(0, 1), IntDomain(0, 1))
+
+        val tight = PresolveBudget(200L)
+        val (_, interrupted) = runStructural(problem, finite = true, control = tight.slice(200L))
+        assertTrue(interrupted.interrupted)
+        assertFalse(interrupted.changed)
+
+        val (matrix, done) = runStructural(problem, finite = true)
+        assertTrue(done.changed)
+        assertFalse(done.interrupted)
+        val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(2, out.factors.filterIsInstance<Table>().single().numTuples)
     }
 }

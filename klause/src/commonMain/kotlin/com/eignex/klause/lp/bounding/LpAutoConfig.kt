@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.bound.ENERGETIC_MAX_TASKS
+import com.eignex.klause.bound.BOUND_WORK_PER_CHECK
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -42,6 +42,7 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
 
 internal data class LpAdmission(
     val estimatedRows: Long,
@@ -72,17 +73,17 @@ internal data class LpAdmission(
  *  - **[LpPlan.cumulative]**: [CumulativeRelaxation] proves a makespan link for a scheduling global.
  *
  * Optional expanded hulls compete smallest-first for [KlauseConfig.lpMaxTableauCells]; linear rows
- * are admitted regardless of this hull budget. The Lagrangian and energetic bounds have their own
- * caps. Every flag is OR-ed onto `base`, so an explicit caller setting bypasses the guard and is
- * never turned off.
+ * are admitted regardless of this hull budget. The Lagrangian and scheduling bounds fund themselves
+ * from the solve's per-check work cadence. Every flag is OR-ed onto `base`, so an explicit caller
+ * setting bypasses the guard and is never turned off.
  */
 object LpAutoConfig {
 
     /**
      * Per-check operation budget the auto-derived [LpPlan.energeticEvery] normalises to:
-     * `cadence = ceil(Σ tasksᵢ³ / budget)` over the Cumulatives within the scan's own task cap.
+     * `cadence = ceil(Σ tasksᵢ³ / budget)`.
      */
-    const val ENERGETIC_OPS_PER_CHECK: Long = 1L shl 17
+    const val ENERGETIC_OPS_PER_CHECK: Long = BOUND_WORK_PER_CHECK
 
     /**
      * At [LpEmphasis.DEFAULT] an [LpTiming.EXHAUSTIVE] hull is still admitted when its estimated added
@@ -192,9 +193,8 @@ object LpAutoConfig {
                     cumulative = true
                     scheduling = true
                     completionCuts = completionCuts || f.starts.size >= 2
-                    // The scan skips factors above its own task cap.
                     val t = f.starts.size.toLong()
-                    if (t <= ENERGETIC_MAX_TASKS) energeticOps += t * t * t
+                    energeticOps = saturatedAdd(energeticOps, saturatedMul(saturatedMul(t, t), t))
                 }
 
                 is PseudoBoolean -> {

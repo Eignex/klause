@@ -16,6 +16,8 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.LongArrayList
 
 /**
@@ -132,38 +134,49 @@ class Table private constructor(
 
     // Drops tuples with a cell outside its domain. A single survivor pins every variable; no survivor is left to
     // the propagator to refute. Short-support cells need the propagator's cell logic, so only ground tables.
-    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-        if (hi != null || numTuples > TABLE_REDUCE_TUPLE_CAP) return Unchanged
-        var survivors: LongArrayList? = null
-        for (t in 0 until numTuples) {
-            var alive = true
-            var c = 0
-            while (c < arity) {
-                if (tuples[t * arity + c] !in domains[xs[c]]) {
-                    alive = false
-                    break
-                }
-                c++
-            }
-            if (alive) {
-                survivors?.let { kept ->
-                    for (k in 0 until arity) kept.add(tuples[t * arity + k])
-                }
-            } else if (survivors == null) {
-                survivors = LongArrayList(t * arity)
-                for (k in 0 until t * arity) survivors.add(tuples[k])
-            }
-        }
-        val kept = survivors ?: return Unchanged
-        val survivorCount = kept.size / arity
-        return when {
-            survivorCount == 0 -> Unchanged
+    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
+        structuralReduce(domains, ExecutionControl.Never)
 
-            survivorCount == 1 -> Rewrite(
-                List(arity) { c -> Linear(longArrayOf(1L), intArrayOf(xs[c]), LinearOp.EQ, kept[c]) },
-            )
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    internal fun structuralReduce(domains: Array<IntDomain>, control: ExecutionControl): FactorReduction {
+        if (hi != null) return Unchanged
+        return ScanMeter(control).use { scan ->
+            var survivors: LongArrayList? = null
+            for (t in 0 until numTuples) {
+                var alive = true
+                var c = 0
+                while (c < arity) {
+                    if (tuples[t * arity + c] !in domains[xs[c]]) {
+                        alive = false
+                        break
+                    }
+                    c++
+                }
+                if (!scan.visit((c + if (alive) 0 else 1).toLong().coerceAtLeast(1L))) return@use Unchanged
+                if (alive) {
+                    survivors?.let { kept ->
+                        for (k in 0 until arity) kept.add(tuples[t * arity + k])
+                    }
+                } else if (survivors == null) {
+                    if (t > 0 && !scan.visit(t.toLong() * arity)) return@use Unchanged
+                    survivors = LongArrayList(t * arity)
+                    for (k in 0 until t * arity) survivors.add(tuples[k])
+                }
+            }
+            val kept = survivors ?: return@use Unchanged
+            val survivorCount = kept.size / arity
+            when {
+                survivorCount == 0 -> Unchanged
 
-            else -> Rewrite(listOf(Table(xs, kept.toLongArray())))
+                survivorCount == 1 -> Rewrite(
+                    List(arity) { c -> Linear(longArrayOf(1L), intArrayOf(xs[c]), LinearOp.EQ, kept[c]) },
+                )
+
+                else -> {
+                    if (!scan.visit(kept.size.toLong())) return@use Unchanged
+                    Rewrite(listOf(Table(xs, kept.toLongArray())))
+                }
+            }
         }
     }
 }

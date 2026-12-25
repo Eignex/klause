@@ -19,6 +19,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 
 class PresolveSharedTest {
@@ -201,6 +202,35 @@ class PresolveSharedTest {
         val merged = mergeCliques(base, ExecutionControl { true })
 
         assertEquals(base.toSet(), merged.toSet())
+    }
+
+    @Test
+    fun `clique merge should extend cliques past 20 million neighbor visits when funded`() {
+        // Disjoint base cliques whose combined extension cost leaves only 8 units of a 20M cap,
+        // followed by a binary triangle (cost 16 per edge) that merges only without the fixed cap.
+        var nextLit = 0
+        fun disjoint(count: Int): Set<Int> = (nextLit until nextLit + count).toHashSet().also { nextLit += count }
+        val base = buildList {
+            repeat(20) { add(disjoint(707)) }
+            add(disjoint(54))
+            add(disjoint(10))
+            val a = nextLit++
+            val b = nextLit++
+            val c = nextLit++
+            add(setOf(a, b))
+            add(setOf(b, c))
+            add(setOf(a, c))
+        }
+        val triangle = setOf(nextLit - 3, nextLit - 2, nextLit - 1)
+
+        val merged = mergeCliques(base)
+        assertTrue(triangle in merged)
+
+        // Under a tight presolve budget slice, the merge stops cleanly instead of overrunning the slice.
+        val tight = PresolveBudget(50L)
+        val partial = mergeCliques(base, tight.slice(50L))
+        assertTrue(triangle !in partial)
+        assertEquals(0L, tight.remaining())
     }
 
     @Test

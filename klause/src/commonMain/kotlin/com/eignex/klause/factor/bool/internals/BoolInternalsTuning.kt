@@ -3,11 +3,6 @@ package com.eignex.klause.factor.bool.internals
 // Every tuning constant of the at-most-one clique analysis, in one place so that each can be read against the
 // others.
 
-// Counted in conflict-graph neighbour visits, which grow with clique overlap rather than clique count:
-// a few wide overlapping at-most-ones cost more than many disjoint binary ones. Once exhausted, remaining cliques are
-// kept unextended for the rest of the merge pass.
-internal const val CLIQUE_MERGE_WORK_BUDGET: Long = 20_000_000L
-
 // Mask on clique index for polling cancellation during clique extension (every 64 cliques).
 internal const val CLIQUE_MERGE_CANCEL_POLL_MASK: Int = 0x3F
 

@@ -4,8 +4,9 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -23,69 +24,105 @@ internal class CumulativeEnergeticBound(
 
     val applicable: Boolean get() = factors.isNotEmpty()
 
-    override fun isInfeasible(session: PropagationSession): Boolean =
-        factors.any { overloadedWindow(it, session) != null }
-
     // The nogood negates the bound atoms that pin each contributing task's mandatory overlap and the max
     // capacity. It follows from the constraint alone, so it is global and can be registered lazily at a restart.
-    override fun explain(session: PropagationSession): IntArray? {
+    override fun check(
+        session: PropagationSession,
+        cancellation: ExecutionControl,
+        workBudget: Long,
+    ): SchedulingCheckResult {
+        val meter = BoundWorkMeter(cancellation, workBudget)
+        var completed = true
         for (c in factors) {
-            val window = overloadedWindow(c, session) ?: continue
-            return windowClause(c, session, window)
+            val window = overloadedWindow(c, session, meter)
+            if (window != null) {
+                return SchedulingCheckResult(
+                    infeasible = true,
+                    completed = true,
+                    workSpent = meter.spent,
+                    explanation = { windowClause(c, session, window) },
+                )
+            }
+            if (meter.stopped) {
+                completed = false
+                break
+            }
         }
-        return null
+        return SchedulingCheckResult(infeasible = false, completed = completed, workSpent = meter.spent)
     }
 
     // An overflow must not wrap into a spurious "infeasible", so it reports "cannot prove infeasible".
-    private fun overloadedWindow(c: Cumulative, session: PropagationSession): OverloadedWindow? = try {
-        findOverloadedWindow(c, session)
+    private fun overloadedWindow(
+        c: Cumulative,
+        session: PropagationSession,
+        meter: BoundWorkMeter,
+    ): OverloadedWindow? = try {
+        findOverloadedWindow(c, session, meter)
     } catch (_: CheckedLongOverflowException) {
         null
     }
 
-    private fun findOverloadedWindow(c: Cumulative, session: PropagationSession): OverloadedWindow? {
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")
+    private fun findOverloadedWindow(
+        c: Cumulative,
+        session: PropagationSession,
+        meter: BoundWorkMeter,
+    ): OverloadedWindow? {
         val n = c.starts.size
-        if (n == 0 || n > ENERGETIC_MAX_TASKS) return null
+        if (n == 0) return null
         val capacity = if (c.capacityVar >= 0) session.intDomain(c.capacityVar).max else c.capacity
 
         val est = LongArray(n)
         val lst = LongArray(n)
         val dur = LongArray(n)
         val dem = LongArray(n)
-        val present = BooleanArray(n)
-        val starts = LongArrayList()
-        val ends = LongArrayList()
+        val taskIdx = IntArray(n)
+        var activeCount = 0
+        val startSet = LongHashSet()
+        val endSet = LongHashSet()
         for (i in 0 until n) {
+            if (!meter.charge(1L)) return null
             if (c.presents.isNotEmpty() && session.litTruth(c.presents[i]) != true) continue
             val sd = session.intDomain(c.starts[i])
-            est[i] = sd.min
-            lst[i] = sd.max
-            dur[i] = minOrConst(session, c.durationVars, i, c.durations[i])
-            dem[i] = minOrConst(session, c.resourceVars, i, c.resources[i])
-            if (dur[i] <= 0L || dem[i] <= 0L) continue
-            present[i] = true
-            starts.add(est[i])
-            ends.add(addExact(lst[i], dur[i]))
+            val taskEst = sd.min
+            val taskLst = sd.max
+            val taskDur = minOrConst(session, c.durationVars, i, c.durations[i])
+            val taskDem = minOrConst(session, c.resourceVars, i, c.resources[i])
+            if (taskDur <= 0L || taskDem <= 0L) continue
+            val slot = activeCount++
+            est[slot] = taskEst
+            lst[slot] = taskLst
+            dur[slot] = taskDur
+            dem[slot] = taskDem
+            taskIdx[slot] = i
+            startSet.add(taskEst)
+            endSet.add(addExact(taskLst, taskDur))
         }
+        if (activeCount == 0) return null
+
+        val starts = startSet.toLongArray().also { it.sort() }
+        val ends = endSet.toLongArray().also { it.sort() }
 
         // A subset of the energetic windows: left edges from earliest starts, right edges from latest completions.
-        for (a in 0 until starts.size) {
+        var firstEnd = 0
+        for (a in starts.indices) {
             val t1 = starts[a]
-            for (b in 0 until ends.size) {
+            while (firstEnd < ends.size && ends[firstEnd] <= t1) firstEnd++
+            for (b in firstEnd until ends.size) {
                 val t2 = ends[b]
-                if (t2 <= t1) continue
+                if (!meter.charge(activeCount.toLong())) return null
                 val width = subExact(t2, t1)
                 var required = 0L
-                for (i in 0 until n) {
-                    if (!present[i]) continue
+                for (i in 0 until activeCount) {
+                    if ((i and 0xFFF) == 0 && i > 0 && !meter.charge(0L)) return null
                     val overlap = mandatoryOverlap(est[i], lst[i], dur[i], t1, t2)
                     if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
                 }
                 if (required > mulExact(capacity, width)) {
-                    val contributes = BooleanArray(n) {
-                        present[it] && mandatoryOverlap(est[it], lst[it], dur[it], t1, t2) > 0L
+                    val contributes = BooleanArray(activeCount) {
+                        mandatoryOverlap(est[it], lst[it], dur[it], t1, t2) > 0L
                     }
-                    return OverloadedWindow(est, lst, dur, dem, contributes, capacity)
+                    return OverloadedWindow(activeCount, taskIdx, est, lst, dur, dem, contributes, capacity)
                 }
             }
         }
@@ -95,13 +132,14 @@ internal class CumulativeEnergeticBound(
     private fun windowClause(c: Cumulative, session: PropagationSession, window: OverloadedWindow): IntArray {
         val lits = IntArrayList()
         fun geNot(v: Int, k: Long) = lits.add(session.boundGeLit(v, k, positive = false))
-        for (i in c.starts.indices) {
-            if (!window.contributes[i]) continue
+        for (slot in 0 until window.activeCount) {
+            if (!window.contributes[slot]) continue
+            val i = window.taskIdx[slot]
             if (c.presents.isNotEmpty()) lits.add(Lit.negate(c.presents[i]))
-            geNot(c.starts[i], window.est[i])
-            lits.add(session.boundLeLit(c.starts[i], window.lst[i], positive = false))
-            if (c.durationVars.isNotEmpty()) geNot(c.durationVars[i], window.dur[i])
-            if (c.resourceVars.isNotEmpty()) geNot(c.resourceVars[i], window.dem[i])
+            geNot(c.starts[i], window.est[slot])
+            lits.add(session.boundLeLit(c.starts[i], window.lst[slot], positive = false))
+            if (c.durationVars.isNotEmpty()) geNot(c.durationVars[i], window.dur[slot])
+            if (c.resourceVars.isNotEmpty()) geNot(c.resourceVars[i], window.dem[slot])
         }
         if (c.capacityVar >= 0) lits.add(session.boundLeLit(c.capacityVar, window.capacity, positive = false))
         return lits.toIntArray()
@@ -119,7 +157,10 @@ internal class CumulativeEnergeticBound(
 }
 
 // A window whose mandatory energy exceeds its capacity, with the bounds that place each contributing task in it.
+@Suppress("LongParameterList")
 private class OverloadedWindow(
+    val activeCount: Int,
+    val taskIdx: IntArray,
     val est: LongArray,
     val lst: LongArray,
     val dur: LongArray,

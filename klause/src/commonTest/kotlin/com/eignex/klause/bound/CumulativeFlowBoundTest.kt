@@ -69,4 +69,24 @@ class CumulativeFlowBoundTest {
         assertTrue(clause != null && clause.isNotEmpty())
         assertTrue(clause.all { it >= 0 })
     }
+
+    @Test
+    fun `flow bound should detect over-subscription beyond 512 tasks`() {
+        val n = 600
+        val p = problem(n, spanHi = 0, durations = LongArray(n) { 2L }, resources = LongArray(n) { 1L }, capacity = 299L)
+        assertTrue(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
+    }
+
+    @Test
+    fun `flow bound should not claim infeasibility when work budget stops max flow early`() {
+        val n = 30
+        val domains = Array(n) { IntDomain(0L, it.toLong()) }
+        val p = intProblem(
+            domains,
+            Cumulative(IntArray(n) { it }, LongArray(n) { 2L }, LongArray(n) { 1L }, capacity = 1L),
+        )
+        val outcome = CumulativeFlowBound(p).check(PropagationSession(p), workBudget = 20L)
+        assertFalse(outcome.infeasible)
+        assertFalse(outcome.completed)
+    }
 }

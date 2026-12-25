@@ -106,6 +106,63 @@ class LagrangianBoundTest {
         assertTrue(tightened <= 6L)
     }
 
+    @Test
+    fun `bound should apply to an all-different block beyond 64 variables`() {
+        val n = 70
+        val p = intProblem(
+            Array(n) { IntDomain(0, (n - 1).toLong()) },
+            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+        )
+        val obj = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val lb = LagrangianBound(p, obj)
+        assertTrue(lb.applicable)
+        val r = assertNotNull(
+            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+        )
+        assertFalse(r.prune)
+        assertEquals((n.toLong() * (n - 1)) / 2L, ceil(r.boundNumerator, r.denominator))
+    }
+
+    @Test
+    fun `bound should cover disjoint blocks beyond 256 total variables`() {
+        val blocks = 6
+        val blockSize = 50
+        val total = blocks * blockSize
+        val domains = Array(total) { i ->
+            val max = if (i >= (blocks - 1) * blockSize) (blockSize - 2).toLong() else (blockSize - 1).toLong()
+            IntDomain(0L, max)
+        }
+        val factors = Array(blocks) { b ->
+            AllDifferent(IntArray(blockSize) { k -> b * blockSize + k }, domainMin = 0, domainSize = blockSize)
+        }
+        val p = intProblem(domains, *factors)
+        val lb = LagrangianBound(p, LinearObjective(intCoefficients = LongArray(total) { 1L }))
+        assertTrue(lb.applicable)
+        val r = assertNotNull(
+            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+        )
+        assertTrue(r.prune)
+    }
+
+    @Test
+    fun `bound should not prune a feasible all-different when work budget stops assignment early`() {
+        val n = 12
+        val p = intProblem(
+            Array(n) { IntDomain(0, (n - 1).toLong()) },
+            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+        )
+        val lb = LagrangianBound(p, LinearObjective(intCoefficients = LongArray(n) { 1L }))
+        val outcome = lb.evaluateBound(
+            session = PropagationSession(p),
+            incumbent = Double.POSITIVE_INFINITY,
+            startMultipliers = LongArray(lb.multiplierCount),
+            iterations = 1,
+            workBudget = 400L,
+        )
+        assertFalse(outcome.completed)
+        assertTrue(outcome.result == null || !outcome.result.prune)
+    }
+
     private fun ceil(a: Long, b: Long): Long {
         val qd = a / b
         return if (a % b > 0L) qd + 1 else qd
