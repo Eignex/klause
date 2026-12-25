@@ -15545,12 +15545,13 @@ public final class com/eignex/klause/solver/source/ExactRealSampleCheckKt {
 
 public final class com/eignex/klause/solver/source/ExecutionOption {
 	public static final field Companion Lcom/eignex/klause/solver/source/ExecutionOption$Companion;
-	public final fun getCategory ()Ljava/lang/String;
+	public final fun getCategory ()Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 	public final fun getDefaultValue ()Ljava/lang/String;
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getValueType ()Ljava/lang/String;
 	public final fun invoke (Ljava/lang/Object;)Lcom/eignex/klause/solver/source/ExecutionSetting;
+	public final fun parse (Ljava/lang/String;)Ljava/lang/Object;
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
@@ -15602,6 +15603,7 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getLpComponentReuse ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLpComponentSplit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLpDirectionalAdvice ()Lcom/eignex/klause/solver/source/ExecutionOption;
+	public final fun getLpPricing ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLpRootCuts ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLsPhaseTimes ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getLsResiduals ()Lcom/eignex/klause/solver/source/ExecutionOption;
@@ -15621,6 +15623,7 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getNraWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getObjectiveGuidance ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getObjectiveGuidedValues ()Lcom/eignex/klause/solver/source/ExecutionOption;
+	public final fun getOpenBoundProof ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getOpenBranching ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getOpenLinearIncremental ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getOpenWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
@@ -15634,6 +15637,7 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getPresolveMaxRounds ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPresolveProbePerVar ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getPresolveProbeTotal ()Lcom/eignex/klause/solver/source/ExecutionOption;
+	public final fun getPresolveWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getRephaseInterval ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getReproducible ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getReseedStaleThreshold ()Lcom/eignex/klause/solver/source/ExecutionOption;
@@ -15670,6 +15674,21 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getVariableSelector ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getVivification ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getVivifyBatch ()Lcom/eignex/klause/solver/source/ExecutionOption;
+}
+
+public final class com/eignex/klause/solver/source/ExecutionOptionCategory : java/lang/Enum {
+	public static final field ARITHMETIC Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field BACKTRACK Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field GENERAL Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field LOCAL_SEARCH Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field LP Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field PORTFOLIO Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static final field PRESOLVE Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getHeading ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
+	public static fun values ()[Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOptions {
