@@ -757,13 +757,6 @@ class ExecutionOption<T> private constructor(
             LOCAL_SEARCH,
         )
 
-        /** Explicit local-search objective policies, cycled across the selected worker slots. */
-        val objectiveGuidance: ExecutionOption<String> = string(
-            "objective-guidance", CAT_LOCAL_SEARCH,
-            "Comma-separated local-search objective guidance policies cycled across workers.", "per-arm",
-            LOCAL_SEARCH,
-        )
-
         /** The `lambda` execution setting. */
         val lambda: ExecutionOption<Double> = double(
             "lambda", CAT_LOCAL_SEARCH, "Penalty weight balancing constraint violation against objective cost.", "1.0",

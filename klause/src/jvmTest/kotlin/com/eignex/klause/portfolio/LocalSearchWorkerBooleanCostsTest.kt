@@ -6,7 +6,6 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lowering.WeightedUnitCosts
@@ -36,7 +35,6 @@ import kotlin.test.assertNull
 @RunWith(Parameterized::class)
 class LocalSearchWorkerBooleanCostsTest(
     private val minimize: Boolean,
-    private val guidance: ObjectiveGuidance,
     private val perMove: Boolean,
     private val existingSweep: Boolean,
     private val wcnf: Boolean,
@@ -76,8 +74,7 @@ class LocalSearchWorkerBooleanCostsTest(
         val supplied = if (existingSweep) {
             assertNotNull(DefinitionalSweep.infer(problem, boolFolds = boolFolds.take(1)))
         } else null
-        val recipe = LocalSearchRecipe("boolean-cost", Cbls(), perMoveInvariants = perMove,
-            objectiveGuidance = guidance)
+        val recipe = LocalSearchRecipe("boolean-cost", Cbls(), perMoveInvariants = perMove)
         val worker = LocalSearchWorkerConfig(recipe, reportPhaseTimes = true).materialize(
             WorkerSite(problem, index = 0, armId = 0, seed = 3L, lsLambda = 1.0, supplied), canonical, gradient,
         )
@@ -97,7 +94,7 @@ class LocalSearchWorkerBooleanCostsTest(
         val expected = if (minimize) cost else -cost
         assertEquals(expected, canonical.evaluateLong(point))
         assertEquals(expected.toDouble(), result.objectiveValue)
-        val functional = guidance == ObjectiveGuidance.Functional && perMove && (existingSweep || wcnf)
+        val functional = perMove && (existingSweep || wcnf)
         val observations = result.stats.ls.objectiveScoring
         assertEquals(if (functional) 1L else 0L, observations.getValue("functional"))
         assertEquals(if (functional && !existingSweep) 1L else 0L, observations.getValue("maintained"))
@@ -110,15 +107,13 @@ class LocalSearchWorkerBooleanCostsTest(
 
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "minimize={0}, guidance={1}, perMove={2}, existing={3}, wcnf={4}")
+        @Parameterized.Parameters(name = "minimize={0}, perMove={1}, existing={2}, wcnf={3}")
         fun cases(): List<Array<Any>> = listOf(false, true).flatMap { minimize ->
-            listOf(ObjectiveGuidance.Functional to true, ObjectiveGuidance.Functional to false,
-                ObjectiveGuidance.Canonical to true)
-                .flatMap { (guidance, perMove) ->
-                    listOf(false, true).flatMap { existing ->
-                        listOf(false, true).map { wcnf -> arrayOf<Any>(minimize, guidance, perMove, existing, wcnf) }
-                    }
+            listOf(false, true).flatMap { perMove ->
+                listOf(false, true).flatMap { existing ->
+                    listOf(false, true).map { wcnf -> arrayOf<Any>(minimize, perMove, existing, wcnf) }
                 }
+            }
         }
     }
 }

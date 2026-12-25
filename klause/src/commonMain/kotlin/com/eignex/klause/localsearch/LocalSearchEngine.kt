@@ -542,8 +542,7 @@ internal class LocalSearchEngine(
         // only while per-move invariants hold them there, and presolve may have eliminated a definition it reads.
         // It only guides moves; every incumbent is valued by the linear objective.
         val gradient = params.lsObjective?.takeIf {
-            scorer == null && params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants &&
-                definitionalSweep != null
+            scorer == null && perMoveInvariants && definitionalSweep != null
         }
         runMinimizeStream(
             this@LocalSearchEngine, gradient ?: objective, objective, params, eff, warm, sink,

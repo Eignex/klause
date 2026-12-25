@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
@@ -113,35 +112,6 @@ class EngineParamsTest {
     @Test
     fun `early objective core admission should reject parallel portfolios`() {
         assertFailsWith<PipelineConfigException> { scenario(2, listOf("core-early=true")) }
-    }
-
-    @Test
-    fun `objective guidance must not create an automatic recipe pool`() {
-        assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(ExecutionOptions.parse(listOf("objective-guidance=functional")).reader())
-        }
-    }
-
-    @Test
-    fun `explicit objective guidance expands one recipe into fresh composition slots`() {
-        val resolved = resolveLocalSearchRecipes(ExecutionOptions.parse(listOf(
-            "arm=cbls-plateau/ils-basin", "objective-guidance=functional,canonical",
-        )).reader())
-
-        val recipes = resolved.pool!!.map { it() }
-
-        assertEquals(listOf(ObjectiveGuidance.Functional, ObjectiveGuidance.Canonical),
-            recipes.map { it.objectiveGuidance })
-        assertEquals(listOf("cbls-plateau/ils-basin/functional", "cbls-plateau/ils-basin/canonical"),
-            recipes.map { it.label })
-        assertTrue(recipes[0].strategy !== recipes[1].strategy)
-    }
-
-    @Test
-    fun `invalid objective guidance is rejected before worker creation`() {
-        assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(ExecutionOptions.parse(listOf("objective-guidance=geometirc")).reader())
-        }
     }
 
     private fun scenario(cores: Int, params: List<String> = emptyList(), mix: EngineMix = EngineMix.MIXED) =
