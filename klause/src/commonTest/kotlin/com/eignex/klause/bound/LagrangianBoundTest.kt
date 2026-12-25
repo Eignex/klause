@@ -26,7 +26,7 @@ class LagrangianBoundTest {
         val lb = LagrangianBound(p, obj)
         assertTrue(lb.applicable)
         val r = assertNotNull(
-            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
         )
         assertTrue(ceil(r.boundNumerator, r.denominator) <= 4L, "bound ${r.boundNumerator}/${r.denominator} > 4")
     }
@@ -40,7 +40,7 @@ class LagrangianBoundTest {
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val lb = LagrangianBound(p, obj)
         val r = assertNotNull(
-            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
         )
         assertTrue(r.prune)
     }
@@ -55,12 +55,12 @@ class LagrangianBoundTest {
         val bound = LagrangianBound(problem, objective)
 
         val result = assertNotNull(
-            bound.computeBound(
+            bound.evaluateBound(
                 PropagationSession(problem),
                 Double.POSITIVE_INFINITY,
                 LongArray(bound.multiplierCount),
                 1,
-            ),
+            ).result,
         )
 
         assertFalse(result.prune)
@@ -79,7 +79,7 @@ class LagrangianBoundTest {
         val lb = LagrangianBound(p, obj)
         assertTrue(lb.applicable)
         assertEquals(1, lb.multiplierCount)
-        val r = assertNotNull(lb.computeBound(PropagationSession(p), 100.0, LongArray(lb.multiplierCount), 20))
+        val r = assertNotNull(lb.evaluateBound(PropagationSession(p), 100.0, LongArray(lb.multiplierCount), 20).result)
         // The coupling x0 + x3 >= 6 raises the true optimum to 8.
         assertFalse(r.prune)
         assertTrue(ceil(r.boundNumerator, r.denominator) <= 8L, "bound ${r.boundNumerator}/${r.denominator} > 8")
@@ -97,8 +97,8 @@ class LagrangianBoundTest {
         // Polyak steps need a target near the optimum 6.
         val incumbent = 7.0
 
-        val oneStep = assertNotNull(lb.computeBound(PropagationSession(problem), incumbent, LongArray(1), 1))
-        val converged = assertNotNull(lb.computeBound(PropagationSession(problem), incumbent, LongArray(1), 30))
+        val oneStep = assertNotNull(lb.evaluateBound(PropagationSession(problem), incumbent, LongArray(1), 1).result)
+        val converged = assertNotNull(lb.evaluateBound(PropagationSession(problem), incumbent, LongArray(1), 30).result)
 
         val base = ceil(oneStep.boundNumerator, oneStep.denominator)
         val tightened = ceil(converged.boundNumerator, converged.denominator)
@@ -118,7 +118,7 @@ class LagrangianBoundTest {
         val lb = LagrangianBound(p, obj)
         assertTrue(lb.applicable)
         val r = assertNotNull(
-            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
         )
         assertFalse(r.prune)
         assertEquals((n.toLong() * (n - 1)) / 2L, ceil(r.boundNumerator, r.denominator))
@@ -140,7 +140,7 @@ class LagrangianBoundTest {
         val lb = LagrangianBound(p, LinearObjective(intCoefficients = LongArray(total) { 1L }))
         assertTrue(lb.applicable)
         val r = assertNotNull(
-            lb.computeBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1),
+            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
         )
         assertTrue(r.prune)
     }
