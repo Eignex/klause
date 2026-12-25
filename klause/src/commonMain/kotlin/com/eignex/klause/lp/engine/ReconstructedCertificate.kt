@@ -760,7 +760,7 @@ internal fun certifyLpConflictOnly(
     observation?.observe(LpCertifier.RATIONAL, conflict != null, LpCertifierCost.Metered(metrics.work))
     timer.finish(metrics.decline?.name ?: if (accepted != null) "CONFLICT" else "REFUSED", metrics.work)
     ReconstructedCertificate(null, null, accepted, checked.conflictSupport.takeIf { accepted != null },
-        false, false, metrics)
+        false, metrics)
 }
 
 private fun admitIntegerBoundInput(model: LpModel, duals: DoubleArray, meter: ReconstructionMeter) {
@@ -824,7 +824,7 @@ internal fun certifyLpIntegerBoundOnly(
     val metrics = meter.snapshot(decline)
     observation?.observe(LpCertifier.INTEGER, bound != null, LpCertifierCost.Metered(metrics.work))
     timer.finish("INTEGER_${decline?.name ?: if (result != null) "BOUND" else "REFUSED"}", metrics.work)
-    ReconstructedCertificate(null, result, null, null, false, false, metrics)
+    ReconstructedCertificate(null, result, null, null, false, metrics)
 }
 
 // Dual evidence has its own admission and spending; exact-primal reconstruction is not a prerequisite.
@@ -861,6 +861,6 @@ internal fun certifyLpBoundOnly(
             LpCertifierCost.Metered(metrics.basisWork))
     }
     timer.finish(metrics.decline?.name ?: if (accepted != null) "BOUND" else "REFUSED", metrics.work)
-    ReconstructedCertificate(null, accepted, null, null, false, false, metrics,
+    ReconstructedCertificate(null, accepted, null, null, false, metrics,
         boundUsesBasis = accepted != null && checked.boundUsesBasis)
 }
