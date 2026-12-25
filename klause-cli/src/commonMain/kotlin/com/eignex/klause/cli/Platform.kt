@@ -64,9 +64,6 @@ internal fun fileName(path: String): String = path.substringAfterLast('/').subst
 
 private val compressionExtensions = setOf("xz", "gz", "bz2", "zst")
 
-internal fun compressionExtension(path: String): String? =
-    fileName(path).substringAfterLast('.', "").lowercase().takeIf { it in compressionExtensions }
-
 internal fun fileExtension(path: String): String {
     val name = fileName(path)
     val last = name.substringAfterLast('.', "")

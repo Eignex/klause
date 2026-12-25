@@ -25,11 +25,8 @@ import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.UnsupportedSmtException
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
-import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
@@ -469,36 +466,6 @@ private class SmtPrescanState {
 private fun parseNonNegativeSmtLong(text: String?): Long? = text?.takeIf {
     it.isNotEmpty() && (it.length == 1 || it[0] != '0') && it.all { ch -> ch in '0'..'9' }
 }?.toLongOrNull()
-
-// Real values are the sample's certified exact reals.
-internal fun renderModel(ints: Map<String, Int>, bools: Map<String, Int>, reals: Map<String, Int>, s: Sample): String =
-    buildString {
-        append("(\n")
-        for ((name, id) in ints) append("  (define-fun $name () Int ${smtInteger(s.intValue(id).toString())})\n")
-        for ((name, id) in bools) append("  (define-fun $name () Bool ${s.boolValue(id)})\n")
-        for ((name, id) in reals) {
-            append("  (define-fun $name () Real ${s.smtRealValue(id)})\n")
-        }
-        append(")")
-    }
-
-internal fun renderOpenTheoryModel(
-    ints: Map<String, Int>,
-    bools: Map<String, Int>,
-    reals: Map<String, Int>,
-    assignment: OpenTheoryAssignment,
-): String = buildString {
-    append("(\n")
-    for ((name, id) in ints) append("  (define-fun $name () Int ${smtInteger(assignment.intValue(id))})\n")
-    for ((name, id) in bools) append("  (define-fun $name () Bool ${assignment.boolValue(id)})\n")
-    for ((name, id) in reals) {
-        val value = assignment.smtRealValue(id)
-        append("  (define-fun $name () Real $value)\n")
-    }
-    append(")")
-}
-
-internal fun smtInteger(value: String): String = if (value.startsWith('-')) "(- ${value.drop(1)})" else value
 
 internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { null }) : BufferedArithmeticOutput() {
     override fun formatObjective(objective: Long): String =

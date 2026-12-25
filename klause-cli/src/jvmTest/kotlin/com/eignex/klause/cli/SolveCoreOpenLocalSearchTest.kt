@@ -4,10 +4,10 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.mode.renderOpenTheoryModel
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -39,7 +39,7 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
             ),
         )
         val solvable = sourceSolvable(model, if (maximize) original.negated() else original, maximize, context,
-            { "" }, { renderOpenTheoryModel(emptyMap(), emptyMap(), mapOf("x" to 0), it) })
+            { "" }, { it.smtRealValue(0) })
         val values = mutableListOf<BigFraction>()
         val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
