@@ -22,6 +22,10 @@ import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -323,9 +327,7 @@ internal object ModelCutSeparator {
             val l = if (!numericalMode && exactVals != null) {
                 exactIntLong(exactVals[i], maxIntCoeff) ?: return null
             } else {
-                val d = vals[i]
-                if (!d.isFinite() || d != floor(d) || abs(d) > maxIntCoeff.toDouble()) return null
-                d.toLong()
+                exactDoubleLong(vals[i], maxIntCoeff) ?: return null
             }
             out[i] = if (negate) -l else l
         }
@@ -342,14 +344,26 @@ internal object ModelCutSeparator {
         maxIntRhs: Long,
     ): Long? {
         if (!numericalMode) return exactIntLong(aExact - bExact, maxIntRhs)
-        if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
-        if (abs(a) > maxIntRhs.toDouble() || abs(b) > maxIntRhs.toDouble()) return null
-        return (a.toLong() - b.toLong()).takeIf { abs(it) <= maxIntRhs }
+        val al = exactDoubleLong(a, maxIntRhs) ?: return null
+        val bl = exactDoubleLong(b, maxIntRhs) ?: return null
+        val diff = try {
+            subExact(al, bl)
+        } catch (_: CheckedLongOverflowException) {
+            return null
+        }
+        return diff.takeIf { it != Long.MIN_VALUE && abs(it) <= maxIntRhs }
     }
 
     private fun exactIntLong(value: BigFraction, limit: Long): Long? {
         val n = value.toLongExactOrNull() ?: return null
-        return if (n in -limit..limit) n else null
+        return if (n != Long.MIN_VALUE && abs(n) <= limit) n else null
+    }
+
+    // Strict `< 2^63` excludes both `Double` saturation to `Long.MAX_VALUE` and `Long.MIN_VALUE`.
+    private fun exactDoubleLong(value: Double, limit: Long): Long? {
+        if (!value.isFinite() || value != floor(value) || abs(value) >= TWO_POW_63) return null
+        val l = value.toLong()
+        return if (abs(l) <= limit) l else null
     }
 
     // Standard c-MIR separation (Marchand & Wolsey, Oper. Res. 2001):
@@ -771,16 +785,28 @@ internal object ModelCutSeparator {
                 val b2 = r2.exactIntRhs ?: continue
                 val lo2 = extractIntLowers(model, r2.cols, numericalMode, maxIntCoeff) ?: continue
                 agg.clear()
-                var rhsY = b1 + b2
+                var rhsY = try {
+                    addExact(b1, b2)
+                } catch (_: CheckedLongOverflowException) {
+                    continue@pairs
+                }
                 for (second in 0..1) {
                     val cols = if (second == 0) r1.cols else r2.cols
                     val row = if (second == 0) c1 else c2
                     val lowers = if (second == 0) lo1 else lo2
                     for (t in cols.indices) {
                         val a = row[t]
-                        rhsY -= a * lowers[t]
-                        val next = agg.getOrDefault(cols[t], 0L) + a
-                        if (abs(next) > maxIntCoeff || abs(rhsY) > maxIntRhs) continue@pairs
+                        val next = try {
+                            rhsY = subExact(rhsY, mulExact(a, lowers[t]))
+                            addExact(agg.getOrDefault(cols[t], 0L), a)
+                        } catch (_: CheckedLongOverflowException) {
+                            continue@pairs
+                        }
+                        if (next == Long.MIN_VALUE || abs(next) > maxIntCoeff ||
+                            rhsY == Long.MIN_VALUE || abs(rhsY) > maxIntRhs
+                        ) {
+                            continue@pairs
+                        }
                         agg.put(cols[t], next)
                     }
                 }
@@ -793,6 +819,7 @@ internal object ModelCutSeparator {
                 var normSq = 0.0
                 var overflow = false
                 agg.forEach { col, sum ->
+                    if (overflow) return@forEach
                     val cHalf = floorDiv2(sum)
                     if (cHalf != 0L) {
                         val lo = exactColumnLowerLong(model, col, numericalMode, maxIntCoeff)
@@ -800,12 +827,17 @@ internal object ModelCutSeparator {
                             overflow = true
                             return@forEach
                         }
-                        val delta = cHalf * lo
-                        if (abs(rhsX) > maxIntRhs - abs(delta)) {
+                        val nextRhs = try {
+                            addExact(rhsX, mulExact(cHalf, lo))
+                        } catch (_: CheckedLongOverflowException) {
                             overflow = true
                             return@forEach
                         }
-                        rhsX += delta
+                        if (nextRhs == Long.MIN_VALUE || abs(nextRhs) > maxIntRhs) {
+                            overflow = true
+                            return@forEach
+                        }
+                        rhsX = nextRhs
                         cols.add(col)
                         coeffs.add(cHalf)
                         val cd = cHalf.toDouble()
@@ -873,15 +905,15 @@ internal object ModelCutSeparator {
         if (lower.strict) return null
         return if (!numericalMode) {
             val ceiled = lower.number.value.ceilLongOrNull() ?: return null
-            if (abs(ceiled) <= maxIntCoeff) ceiled else null
+            if (ceiled != Long.MIN_VALUE && abs(ceiled) <= maxIntCoeff) ceiled else null
         } else {
             val d = lower.number.approximation
             if (!d.isFinite()) return null
-            val ceiled = ceil(d)
-            if (!ceiled.isFinite() || abs(ceiled) > maxIntCoeff.toDouble()) return null
-            ceiled.toLong()
+            exactDoubleLong(ceil(d), maxIntCoeff)
         }
     }
+
+    private const val TWO_POW_63: Double = 9_223_372_036_854_775_808.0
 
     private fun floorDiv2(value: Long): Long = value shr 1
 

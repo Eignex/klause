@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.add
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -45,6 +46,7 @@ internal class NumericalSourceRays(
     private val source: Problem,
     private val objective: LinearObjective,
     private val policy: SourceTolerance,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val pinned: (Int) -> Boolean,
 ) {
     private val reals = source.numRealVars
@@ -89,7 +91,7 @@ internal class NumericalSourceRays(
         val columns = List(size) {
             ExactLpColumn(ExactLpBounds(side(cone.falls[it], -1L), side(cone.rises[it], 1L)), integral = false)
         }
-        val budget = SourceLpBudget(onWork = { stop.charge(it.floatWork) })
+        val budget = SourceLpBudget(onWork = { stop.charge(it.floatWork) }, lpTuning = lpTuning)
         val solved = NumericalLinearLp(columns, costs, budget).use { it.solve(cone.rows, emptyList(), stop) }
         if (solved !is NumericalLinearLpResult.Optimal || solved.bound >= 0.0) return false
         val ray = solved.point.integralRay(reals, stop) ?: return false

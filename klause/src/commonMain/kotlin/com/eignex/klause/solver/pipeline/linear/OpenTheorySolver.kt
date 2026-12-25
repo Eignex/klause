@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
@@ -233,8 +232,8 @@ internal class OpenTheoryEngine(
         try {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
             (planned.theory as? ExactLiraSearchComponent)?.let {
-                if (lpTuning.engine != LpEngineTuning.DEFAULT) {
-                    it.solveWith(LpSolveContext.Production.copy(tuning = lpTuning.engine))
+                if (lpTuning != LpTuning.DEFAULT) {
+                    it.solveWith(LpSolveContext.Production.copy(tuning = lpTuning.engine), lpTuning)
                 }
                 it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
                 it.observeCompleteTraversal()

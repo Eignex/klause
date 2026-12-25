@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
 import com.eignex.klause.lp.ExactRowForm
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLp
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.asFraction
@@ -111,6 +112,7 @@ internal class ExactLiraReductionCache(
     private val disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
     private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> = emptyMap(),
     solveContext: () -> LpSolveContext,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
     private val completionBudget = SourceLpBudget(
@@ -118,6 +120,7 @@ internal class ExactLiraReductionCache(
         solveContext = solveContext,
         onWork = onWork,
         boundedInput = false,
+        lpTuning = lpTuning,
     )
     private val funding = LatticeReductionFunding(solveContext, onWork = onWork)
 

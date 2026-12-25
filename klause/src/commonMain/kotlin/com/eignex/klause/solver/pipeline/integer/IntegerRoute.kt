@@ -42,13 +42,14 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         val params = controls.copy(polynomial = controls.polynomial.boundTo(invocation),
             nodeBudget = controls.nodeBudget ?: request.nodeBudget)
         val bnbTuning = request.tuning.bnb
-        val lpEngineTuning = request.tuning.lpEngine
+        val lpTuning = request.tuning.lp
+        val lpEngineTuning = lpTuning.engine
         if (workingAffine != null && invocation.arithmetic == SourceArithmetic.NUMERICAL) {
             val onAccepted = forwardQuadraticIncumbent(callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent)
             val result = route.request.optimizeNumerically(
                 requireNotNull(route.request.numericalProjection), workingAffine,
                 invocation.maximizeSourceObjective, params, engine, onAccepted, invocation.factorQuadratic, bnbTuning,
-                lpEngineTuning,
+                lpTuning,
             )
             return if (invocation.request.requiresQuadraticCompletion && result is OpenTheoryExecution.Optimize) {
                 val answer = result.sourceAnswer(invocation)
@@ -64,7 +65,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
                 route.request, params, engine, request.cores, invocation.arithmetic, bnbTuning,
-                request.tuning.localSearch, request.tuning.backtrack, lpEngineTuning,
+                request.tuning.localSearch, request.tuning.backtrack, lpTuning,
             )
             SourceExecutionResult(
                 invocation, result.result.sourceAnswer(),

@@ -16,6 +16,7 @@ import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPremisedBound
@@ -241,11 +242,14 @@ class ExactLiraSearchComponent internal constructor(
     private var assertedRootFixings: List<BigFraction?>? = null
     private var sourceRowVisits = 0L
     private var impliedDisjunct = false
-    private val reduction = ExactLiraReductionCache(
-        model, exactForms, disjunctionAtoms, indexGuardedByFactor, { solveContext },
-    ) {
-        smtStats?.observeSourceLp(it)
+    private val reductionDelegate = lazy {
+        ExactLiraReductionCache(
+            model, exactForms, disjunctionAtoms, indexGuardedByFactor, { solveContext }, lpTuning = lpTuning,
+        ) {
+            smtStats?.observeSourceLp(it)
+        }
     }
+    private val reduction by reductionDelegate
     private val nodesByLevel = MutableIntObjectMap<SearchNode>()
     private var node = root
     private var assignment: ExactLiraAssignment? = null
@@ -305,6 +309,7 @@ class ExactLiraSearchComponent internal constructor(
     private var partialLinearUnchanged = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
+    private var lpTuning = LpTuning.DEFAULT
     private var solveStop: ExecutionControl? = null
     private var operationStop = ExecutionControl.Never
     private var operationAccounting: WorkMeter? = null
@@ -382,9 +387,10 @@ class ExactLiraSearchComponent internal constructor(
     }
     private val system by systemDelegate
 
-    internal fun solveWith(context: LpSolveContext) {
+    internal fun solveWith(context: LpSolveContext, lpTuning: LpTuning = LpTuning.DEFAULT) {
         check(this.context == null)
         solveContext = context
+        this.lpTuning = lpTuning
     }
 
     internal fun useSolveStop(stop: ExecutionControl?) {
@@ -1411,7 +1417,12 @@ class ExactLiraSearchComponent internal constructor(
         recheckRows.clear()
         if (systemDelegate.isInitialized()) system.releasePoint()
         releasePartialPointHints()
-        closeSourceLpOwners(listOfNotNull(if (lpDelegate.isInitialized()) lp else null, reduction))
+        closeSourceLpOwners(
+            listOfNotNull(
+                if (lpDelegate.isInitialized()) lp else null,
+                if (reductionDelegate.isInitialized()) reduction else null,
+            ),
+        )
     }
 
     private fun registerDisjunction(index: Int, context: SearchContext): List<DisjunctAtom>? {

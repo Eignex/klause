@@ -30,8 +30,9 @@ internal fun Problem.objectiveUnboundedBelow(
     witness: ExactWitness,
     cancellation: ExecutionControl = ExecutionControl.Never,
     onWork: (SourceLpWorkStats) -> Unit,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): Boolean? {
-    val budget = SourceLpBudget(onWork = onWork)
+    val budget = SourceLpBudget(onWork = onWork, lpTuning = lpTuning)
     return budget.run(emptyList(), numRealVars + numIntVars, cancellation) { token ->
         if (terms.size > 128 || !admitsDirectionPreparation(token)) return@run null
         if (terms.isEmpty() || descentSidesClosed(terms, coefficients)) return@run false

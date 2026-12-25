@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -92,14 +93,14 @@ internal fun OpenTheoryPipeline.execute(
     arithmetic: SourceArithmetic,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
     if (arithmetic == SourceArithmetic.NUMERICAL) {
         val numerical = request.numericalProjection
         val result = if (numerical != null && !engine.pureLocalSearch) {
-            executeNumericalNonlinearInteger(numerical, params, bnbTuning, lpEngineTuning)
+            executeNumericalNonlinearInteger(numerical, params, bnbTuning, lpTuning)
         } else {
             PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
                 PolynomialTheoryStats())
@@ -108,16 +109,16 @@ internal fun OpenTheoryPipeline.execute(
     }
     if (projection?.finiteOwnership != null) {
         return executeFiniteNonlinearInteger(
-            request, projection, params, engine, bnbTuning, backtrackTuning, lpEngineTuning,
+            request, projection, params, engine, bnbTuning, backtrackTuning, lpTuning.engine,
         )
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     return (
         if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
-            NonlinearIntegerPortfolio(request, params, cores, engine, bnbTuning, lpEngineTuning).execute()
+            NonlinearIntegerPortfolio(request, params, cores, engine, bnbTuning, lpTuning.engine).execute()
         } else {
             NonlinearIntegerInvocation(
-                request, params, engine, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+                request, params, engine, bnbTuning = bnbTuning, lpEngineTuning = lpTuning.engine,
             ).execute()
         }
         )
@@ -133,13 +134,13 @@ internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     factorQuadratic: PreparedFactorQuadratic? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenTheoryExecution = if (engine.pureLocalSearch) {
     incompleteOpenExecution(objective, TerminationReason.Unsupported)
         .withSourceSemantics(preparedPlan.sourceSemantics)
 } else {
     optimizeNumericalNonlinearInteger(
-        projection, params, objective, maximize, onAccepted, factorQuadratic, bnbTuning, lpEngineTuning,
+        projection, params, objective, maximize, onAccepted, factorQuadratic, bnbTuning, lpTuning,
     )
 }
 

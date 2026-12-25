@@ -19,6 +19,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
