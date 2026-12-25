@@ -787,18 +787,6 @@ ordering opportunities and charged queue cost from later search changes.
 
 ## LP capture and replay
 
-Ordinary open-linear controls use `param.open-linear-incremental=true|false` with
-the same original sources, seeds, LP ceilings and containing solve allowance.
-An arm override uses `param.param.open-linear-incremental`: the outer prefix
-selects the adapter parameter.
-This combines touched source rows, exact-input decline reuse and explained
-interval delivery, including existing affine slack bounds, before the numerical
-query. Traversal stage counters expose
-source visits and invalidations, interval visits, retained declines and deductions;
-LP work and certification counters and whole-process measurements retain the cost
-of numerical repair and final completion. The incremental route is the ordinary
-default; explicit false selects the comparison control.
-
 `lp-component-split` supplies separable MPS and MiniZinc sources plus
 `mzn-linked-8x24` as a connected control. `param.lp-component-split=true|false`
 controls component splitting for continuous leaf completion.

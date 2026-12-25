@@ -228,7 +228,7 @@ internal class OpenTheoryEngine(
                 it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
-                if (params.openLinearIncremental) it.useIncrementalLinearPropagation()
+                it.useIncrementalLinearPropagation()
                 if (params.sourceCuts) it.useTableauGmi()
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()

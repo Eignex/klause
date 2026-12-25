@@ -349,13 +349,6 @@ class ExecutionOption<T> private constructor(
             OPEN_LINEAR,
         )
 
-        /** Incremental source assertions and explained interval propagation in open linear traversal. */
-        val openLinearIncremental: ExecutionOption<Boolean> = bool(
-            "open-linear-incremental", CAT_ARITHMETIC,
-            "Use incremental assertions and explained interval propagation in open linear search.", "true",
-            SOURCE_BOUNDARY, OPEN_LINEAR,
-        )
-
         /** The `max-decisions` execution setting. */
         val maxDecisions: ExecutionOption<Long> = long(
             "max-decisions", CAT_BACKTRACK, "Maximum branching decisions per backtrack worker.", "unlimited",

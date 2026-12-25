@@ -388,7 +388,7 @@ internal class OpenPortfolio(
         private val search = ResumableOpenTheory(
             OpenTheoryPipeline.engineFor(request), params,
             automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
-                params.openLinearIncremental && params.openBranching == OpenBranching.Automatic &&
+                params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
         )
         override val isDone: Boolean get() = search.isDone

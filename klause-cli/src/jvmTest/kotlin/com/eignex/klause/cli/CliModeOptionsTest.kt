@@ -38,29 +38,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `incremental linear controls should leave finite SMT CLI solving available`() {
-        val source = sourceFile(".smt2", "(declare-const b Bool) (assert b) (check-sat)")
-        for (engine in listOf("fixed", "backtrack", "mixed")) {
-            for (enabled in listOf(false, true)) {
-                val output = acceptedCli(
-                    "-e", engine, "--param", "open-linear-incremental=$enabled", source.absolutePath,
-                )
-
-                assertTrue("sat" in output.lines(), output)
-            }
-        }
-    }
-
-    @Test
-    fun `finite SMT CLI should reject malformed incremental linear controls`() {
-        val source = sourceFile(".smt2", "(declare-const b Bool) (assert b) (check-sat)")
-
-        val error = refusedCli("--param", "open-linear-incremental=invalid", source.absolutePath)
-
-        assertTrue("open-linear-incremental" in error, error)
-    }
-
-    @Test
     fun `explicit default LP pricing should retain its param provenance`() {
         val defaults = parseSolveOptions(emptyArray()).resolveParams()
         assertEquals(null, defaults.lpPricing)
