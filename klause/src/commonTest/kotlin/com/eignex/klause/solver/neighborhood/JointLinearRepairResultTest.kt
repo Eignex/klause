@@ -168,7 +168,7 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a paused root should finish within its admitted LP operation`() {
-        val params = TheoryParams(sourceCuts = false, sourceLpOperations = 1, maxFlips = 1)
+        val params = TheoryParams(sourceLpOperations = 1, maxFlips = 1)
 
         JointLinearRepair(joined, joinedSource, integerCost, params, SparseSourceLpPolicy(quantum = 1L)).use { repair ->
             repair.search(adaptive = false).use { search ->

@@ -239,7 +239,7 @@ internal class OpenTheoryEngine(
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()
                 it.useIncrementalLinearPropagation()
-                if (params.sourceCuts) it.useTableauGmi()
+                it.useTableauGmi()
                 if (automaticRealLinear) {
                     it.deferAlternatePartialNumericalChecks()
                     it.useSourcePolarityForOpeningPoint()

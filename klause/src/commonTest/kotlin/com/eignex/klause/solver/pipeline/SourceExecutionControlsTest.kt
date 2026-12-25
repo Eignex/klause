@@ -96,8 +96,7 @@ class SourceExecutionControlsTest {
     fun `finite execution should reject limits without an applicable companion`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
         val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
-        for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4",
-            "source-cuts=false")) {
+        for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4")) {
             val options = ExecutionOptions.parse(listOf(pair))
             val finite = SourceExecutionRequest(invocation, options).finite()
 
@@ -106,25 +105,19 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `ordinary source cut controls should configure companions without changing the finite recipe`() {
+    fun `default companions should leave the finite recipe unchanged`() {
         val source = LinearSourceProblem(listOf(
             sourceVariable("i", true, 0L, 1L),
             sourceVariable("r", false, 0L, 1L),
         ), emptyList(), LinearSourceObjective(sourceTerms(1 to 1L)))
-        for ((options, expected) in listOf(
-            emptyList<String>() to true,
-            listOf("source-cuts=false") to false,
-        )) {
-            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
+        val request = SourceExecutionRequest(invocation, ExecutionOptions())
 
-            val scenario = request.finite().scenario(Kind.COP)
+        val scenario = request.finite().scenario(Kind.COP)
 
-            assertTrue(invocation.requestsFiniteNumericalCompanions)
-            assertEquals(expected, request.theory.sourceCuts)
-            assertFalse(scenario.explicitArms)
-            assertEquals(4_000L, scenario.companionActiveMillis)
-        }
+        assertTrue(invocation.requestsFiniteNumericalCompanions)
+        assertFalse(scenario.explicitArms)
+        assertEquals(4_000L, scenario.companionActiveMillis)
     }
 
     @Test

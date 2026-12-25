@@ -22,7 +22,6 @@ import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO
 import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO_PROOF
 import com.eignex.klause.solver.source.ExecutionOptionScope.PRESOLVE
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_BOUNDARY
-import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_CUTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_LP
 
 /** A typed execution setting. Values describe policy; workers own live heuristic state. */
@@ -276,13 +275,6 @@ class ExecutionOption<T> private constructor(
         val sourceLpOperations: ExecutionOption<Int> = int(
             "source-lp-operations", CAT_LP, "Maximum source LP operations per solve.", "unlimited",
             SOURCE_LP,
-        )
-
-        /** Checked source cuts in numerical and open integer feasibility traversal. */
-        val sourceCuts: ExecutionOption<Boolean> = bool(
-            "source-cuts", CAT_LP,
-            "Enable checked source cuts in numerical companions and open integer feasibility.", "true",
-            SOURCE_CUTS,
         )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */

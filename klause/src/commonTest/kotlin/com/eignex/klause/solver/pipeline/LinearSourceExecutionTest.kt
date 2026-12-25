@@ -1167,21 +1167,20 @@ class LinearSourceExecutionTest {
             """.trimIndent(),
         ).toLinearSourceProblem())
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
-        fun solve(cuts: Boolean) = SourceSetup.execute(
+
+        val result = SourceSetup.execute(
             SourceExecutionRequest(
                 invocation,
-                ExecutionOptions(ExecutionOption.sourceCuts(cuts), ExecutionOption.nodeLimit(1L)),
+                ExecutionOptions(ExecutionOption.nodeLimit(1L)),
                 presolveConfig = PresolveConfig.NONE,
                 nodeBudget = NodeBudget(1L),
             ),
         )
 
-        val withCuts = assertNotNull(solve(cuts = true).also(::assertLinear).linearSource)
-        val withoutCuts = assertNotNull(solve(cuts = false).also(::assertLinear).linearSource)
-
-        assertEquals(LinearSourceConclusion.OPTIMAL, withCuts.conclusion)
-        assertEquals(BigFraction.ofLong(-2L), withCuts.incumbent?.objective)
-        assertFalse(withoutCuts.conclusion == LinearSourceConclusion.OPTIMAL)
+        assertLinear(result)
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertEquals(BigFraction.ofLong(-2L), outcome.incumbent?.objective)
     }
 
     private fun openMpsResult(text: String): SourceExecutionResult {

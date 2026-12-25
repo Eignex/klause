@@ -90,7 +90,7 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
         val point = Sample(booleanArrayOf(), longArrayOf(1))
         val objective = assertNotNull(request.minimizedObjective)
 
-        val authority = RationalTheoryDescent(request.model, objective, TheoryParams(sourceCuts = false), context,
+        val authority = RationalTheoryDescent(request.model, objective, TheoryParams(), context,
             gapTolerance = request.withLinearAuthority(context).gapTolerance,
             external = { point to objective.evaluateExact(point) }).use { descent ->
             assertIs<MinimizeResult.Optimal>(descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})

@@ -136,11 +136,11 @@ class LinearAuthorityCaptureTest {
     @Test
     fun `observer should preserve exhaustive frontier traversal and sibling proof accounting`() {
         val capture = LinearAuthorityCapture(16, 100_000L, 4_000_000L, ExecutionControl.Never)
-        val params = TheoryParams(sourceCuts = false)
-        val baseline = LinearAuthorityInvocation(source, params, boundOrdered = true).use {
+        val params = TheoryParams()
+        val baseline = LinearAuthorityInvocation(source, params, boundOrdered = true, cuts = false).use {
             it.run { _, _ -> }
         }
-        val treatment = LinearAuthorityInvocation(source, params, boundOrdered = true).use {
+        val treatment = LinearAuthorityInvocation(source, params, boundOrdered = true, cuts = false).use {
             it.captureTo(capture)
             it.run { _, _ -> }
         }

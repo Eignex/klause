@@ -125,9 +125,7 @@ internal fun bindSourceExecutionControls(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
-        ).let {
-            if (selection.acceptsCuts) it.withSourceCompanionControls(reader) else it.withSourceLpLimits(reader)
-        } else defaults
+        ).withSourceLpLimits(reader) else defaults
         return SourceExecutionControls(
             theory,
             PolynomialTheoryParams(),
@@ -175,7 +173,7 @@ internal fun bindSourceExecutionControls(
             openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
-        ).withSourceCompanionControls(reader)
+        ).withSourceLpLimits(reader)
     } else {
         TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
     }
@@ -250,14 +248,8 @@ private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader): Theo
     sourceLpOperations = reader[ExecutionOption.sourceLpOperations] ?: sourceLpOperations,
 )
 
-private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams =
-    withSourceLpLimits(reader).copy(
-        sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
-    )
-
 private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
-    val acceptsCuts = invocation.requestsFiniteNumericalCompanions
-    val hasCompanionLimits = acceptsCuts || invocation.requestsNumericalJointRepair
+    val hasCompanionLimits = invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair
 
     private val consumed = buildSet {
         add(ExecutionOptionScope.PRESOLVE)
@@ -266,7 +258,6 @@ private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
             add(ExecutionOptionScope.SOURCE_LP)
             add(ExecutionOptionScope.COMPANION_STRATEGY)
         }
-        if (acceptsCuts) add(ExecutionOptionScope.SOURCE_CUTS)
     }
 
     fun select(options: ExecutionOptions): ExecutionOptions = options.without(consumed)

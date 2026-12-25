@@ -55,7 +55,7 @@ class OpenTheoryRequestGapTest(private val policy: OptimalityTolerance?) {
         val point = Sample(booleanArrayOf(), longArrayOf(1))
 
         val authority = RationalTheoryDescent(model, assertNotNull(request.minimizedObjective),
-            TheoryParams(sourceCuts = false), context, gapTolerance = request.gapTolerance,
+            TheoryParams(), context, gapTolerance = request.gapTolerance,
             external = { point to BigFraction.ONE }).use { descent ->
             assertIs<MinimizeResult.Optimal>(descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
             assertNotNull(descent.linearResult)

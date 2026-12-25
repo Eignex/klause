@@ -13071,8 +13071,8 @@ public final class com/eignex/klause/solver/open/SourceIncumbentPublication {
 
 public final class com/eignex/klause/solver/open/TheoryParams {
 	public fun <init> ()V
-	public fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZ)V
-	public synthetic fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJI)V
+	public synthetic fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
 	public final fun component10 ()Lcom/eignex/klause/backtrack/NodeBudget;
 	public final fun component11 ()I
@@ -13082,7 +13082,6 @@ public final class com/eignex/klause/solver/open/TheoryParams {
 	public final fun component15 ()J
 	public final fun component16 ()J
 	public final fun component17 ()I
-	public final fun component18 ()Z
 	public final fun component2 ()J
 	public final fun component3 ()J
 	public final fun component4 ()Ljava/lang/Long;
@@ -13091,8 +13090,8 @@ public final class com/eignex/klause/solver/open/TheoryParams {
 	public final fun component7 ()Lcom/eignex/klause/solver/open/OpenBranching;
 	public final fun component8 ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun component9 ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun copy (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZ)Lcom/eignex/klause/solver/open/TheoryParams;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/TheoryParams;JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZILjava/lang/Object;)Lcom/eignex/klause/solver/open/TheoryParams;
+	public final fun copy (JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJI)Lcom/eignex/klause/solver/open/TheoryParams;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/TheoryParams;JJJLjava/lang/Long;Ljava/lang/Integer;ILcom/eignex/klause/solver/open/OpenBranching;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIILjava/lang/Object;)Lcom/eignex/klause/solver/open/TheoryParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlnsIterations ()I
 	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
@@ -13107,7 +13106,6 @@ public final class com/eignex/klause/solver/open/TheoryParams {
 	public final fun getOpenWorkLimit ()J
 	public final fun getRandomSeed ()J
 	public final fun getSharedRestart ()Ljava/lang/Long;
-	public final fun getSourceCuts ()Z
 	public final fun getSourceLpAllocationLimit ()J
 	public final fun getSourceLpOperations ()I
 	public final fun getSourceLpWorkLimit ()J
@@ -15319,7 +15317,6 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getSmoothFactor ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSmoothProb ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSolutionPhasing ()Lcom/eignex/klause/solver/source/ExecutionOption;
-	public final fun getSourceCuts ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpAllocationLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpOperations ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;

@@ -26,7 +26,7 @@ class JointLinearRepairTest {
         val model = disjointPairs(2, LinearOp.EQ, realLower = 0.5)
         val objective = LinearObjective(realCoefficients = DoubleArray(2) { 1.0 })
         val source = model.minimizedSource(objective)
-        JointLinearRepair(model, source, objective, TheoryParams(sourceCuts = false)).use { repair ->
+        JointLinearRepair(model, source, objective, TheoryParams()).use { repair ->
             val result = repair.checkRepeatedly(unrestricted)
 
             val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample

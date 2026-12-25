@@ -103,7 +103,7 @@ internal class LinearAuthorityInvocation(
         funding = funding,
     )
     val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
-    private val useCuts = cuts ?: ((boundOrdered || numericalSearch != null) && params.sourceCuts)
+    private val useCuts = cuts ?: (boundOrdered || numericalSearch != null)
     val isDone: Boolean get() = result != null
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
