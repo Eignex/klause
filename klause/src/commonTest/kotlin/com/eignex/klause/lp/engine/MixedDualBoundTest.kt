@@ -367,27 +367,28 @@ class MixedDualBoundTest {
     @Test
     fun `finite endpoint cancellation should inspect past eight candidates`() {
         val model = mixedModel {
-            val x = addVar(0L, 10L, cost = 1L)
-            val openReals = IntArray(9) { addRealVar(0.0, 5.0, cost = 1.0) }
-            val extra = addRealVar(0.0, 5.0, cost = 0.0)
-            for (i in 0 until 8) {
-                // Non-cancelling singleton rows whose slack lacks upper bound so cancellation skips or fails.
-                addRealRow(intArrayOf(openReals[i], x), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
+            val openUpper = addFreeVar(0L, null, cost = 0L)
+            val bounded = addVar(0L, 10L, cost = 0L)
+            val r = addRealVar(0.0, 5.0, cost = 1.0)
+            addRealVar(0.0, 5.0, cost = 1.0)
+            repeat(8) {
+                addRealRow(intArrayOf(r, openUpper), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
             }
-            addRealRow(intArrayOf(openReals[8], x), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
-            addRealRow(intArrayOf(extra, x), doubleArrayOf(1.0, 1.0), Relation.GE, 1.0)
+            addRealRow(intArrayOf(r, bounded), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
         }
         val extras = ArrayList<LpDeductionCertificate>()
         val certificate = assertNotNull(
             nodeDualCertificate(
                 model,
-                DoubleArray(10),
+                DoubleArray(9),
                 onAdditionalCertificate = { extras.add(it) },
             ),
         )
 
-        assertTrue(certificate.exactObjectiveBound() >= BigFraction.ZERO)
-        assertTrue(extras.isNotEmpty())
+        assertEquals(BigFraction.ZERO, certificate.exactObjectiveBound())
+        val repaired = extras.single()
+        assertEquals(BigFraction.ONE, repaired.exactMultiplier(8))
+        assertEquals(BigFraction.ZERO, repaired.exactReducedCost(2))
     }
 
     @Test

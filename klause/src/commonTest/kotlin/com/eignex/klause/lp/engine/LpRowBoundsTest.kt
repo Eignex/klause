@@ -435,8 +435,8 @@ class LpRowBoundsTest {
     }
 
     @Test
-    fun `defined row bounds should project past eight multi continuous rows and large support`() {
-        val manyRowsModel = LpBuilder().apply {
+    fun `defined row bounds should project past eight multi continuous rows`() {
+        val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
             val a = addRealVar(null, null)
             val b = addRealVar(null, null)
@@ -448,7 +448,14 @@ class LpRowBoundsTest {
             addRealRow(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
         }.build(Sense.MINIMIZE).authorityWorkingModel()
 
-        val manySupportModel = LpBuilder().apply {
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
+    }
+
+    @Test
+    fun `defined row bounds should project definitions with support wider than 128`() {
+        val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
             val reals = IntArray(130) { addRealVar(null, null) }
             addRealRow(intArrayOf(x, reals[0]), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
@@ -458,8 +465,9 @@ class LpRowBoundsTest {
             addRealRow(reals, DoubleArray(reals.size) { 1.0 }, Relation.GE, 0.75)
         }.build(Sense.MINIMIZE).authorityWorkingModel()
 
-        assertTrue(mixedRowBounds(manyRowsModel).any { it.column == 0 && !it.upper && it.integerBound() == 1L })
-        assertTrue(mixedRowBounds(manySupportModel).any { it.column == 0 && !it.upper && it.integerBound() == 1L })
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
     }
 
     // 3x + 4y + r = 5 over binary x, y up to 2 and a continuous r of at least 0.
