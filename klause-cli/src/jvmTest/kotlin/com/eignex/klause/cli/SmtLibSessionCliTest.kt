@@ -300,6 +300,190 @@ class SmtLibSessionCliTest {
         assertTrue(result.eofRequested)
     }
 
+    @Test
+    fun `parallel single-query arithmetic scripts solve under default portfolio`() {
+        val lia = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (= (+ x y) 10))
+            (assert (= x 4))
+            (check-sat)
+            (get-value (x y))
+        """.trimIndent()
+        val lra = """
+            (set-option :produce-models true)
+            (set-logic QF_LRA)
+            (declare-const r Real)
+            (assert (= (* 2 r) 3))
+            (check-sat)
+            (get-value (r))
+        """.trimIndent()
+        val assuming = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (assert (>= x 0))
+            (check-sat-assuming ((= x 7)))
+            (get-value (x))
+        """.trimIndent()
+
+        assertEquals(listOf("sat", "((x 4) (y 6))"), solveSource(".smt2", lia, "-p", "2").trim().lines())
+        assertEquals(listOf("sat", "((r (/ 3.0 2.0)))"), solveSource(".smt2", lra, "-p", "2").trim().lines())
+        assertEquals(listOf("sat", "((x 7))"), solveSource(".smt2", assuming, "-p", "2").trim().lines())
+    }
+
+    @Test
+    fun `parallel single-query uf datatype and array scripts solve under default portfolio`() {
+        val uflia = """
+            (set-logic QF_UFLIA)
+            (declare-fun f (Int) Int)
+            (declare-const a Int)
+            (declare-const b Int)
+            (assert (= a b))
+            (assert (not (= (f a) (f b))))
+            (check-sat)
+        """.trimIndent()
+        val dt = """
+            (set-logic QF_DT)
+            (declare-datatype Pair ((mk (fst Int) (snd Int))))
+            (declare-const p Pair)
+            (assert (= (fst p) 3))
+            (assert (not (= p (mk 3 (snd p)))))
+            (check-sat)
+        """.trimIndent()
+        val auflia = """
+            (set-logic QF_AUFLIA)
+            (declare-const a (Array Int Int))
+            (declare-const i Int)
+            (assert (not (= (select (store a i 5) i) 5)))
+            (check-sat)
+        """.trimIndent()
+
+        assertEquals(listOf("unsat"), solveSource(".smt2", uflia, "-p", "2").trim().lines())
+        assertEquals(listOf("unsat"), solveSource(".smt2", dt, "-p", "2").trim().lines())
+        assertEquals(listOf("unsat"), solveSource(".smt2", auflia, "-p", "2").trim().lines())
+    }
+
+    @Test
+    fun `parallel single-query script solves under explicit mixed and cp engines`() {
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (assert (= x 4))
+            (check-sat)
+            (get-value (x))
+        """.trimIndent()
+
+        assertEquals(listOf("sat", "((x 4))"), solveSource(".smt2", script, "-e", "mixed", "-p", "2").trim().lines())
+        assertEquals(listOf("sat", "((x 4))"), solveSource(".smt2", script, "-e", "cp", "-p", "2").trim().lines())
+    }
+
+    @Test
+    fun `parallel multi-query script preserves incremental session state`() {
+        val multiQuery = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (assert (> x 0))
+            (push 1)
+            (assert (= x 3))
+            (check-sat)
+            (get-value (x))
+            (pop 1)
+            (check-sat-assuming ((< x 0)))
+            (check-sat-assuming ((= x 5)))
+            (get-value (x))
+        """.trimIndent()
+
+        assertEquals(
+            listOf("sat", "((x 3))", "unsat", "sat", "((x 5))"),
+            solveSource(".smt2", multiQuery, "-p", "2").trim().lines(),
+        )
+    }
+
+    @Test
+    fun `parallel unsat-core and unsat-assumption scripts stay incremental`() {
+        val unsatCore = """
+            (set-option :produce-unsat-cores true)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (! (>= x 10) :named lo))
+            (assert (! (>= y 0) :named unrelated))
+            (assert (! (<= x 5) :named hi))
+            (check-sat)
+            (get-unsat-core)
+        """.trimIndent()
+        val unsatAssumptions = """
+            (set-option :produce-unsat-assumptions true)
+            (declare-const z Int)
+            (assert (> z 0))
+            (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
+            (get-unsat-assumptions)
+        """.trimIndent()
+
+        assertEquals(listOf("unsat", "(lo hi)"), solveSource(".smt2", unsatCore, "-p", "2").trim().lines())
+        assertEquals(listOf("unsat", "((< z 0))"), solveSource(".smt2", unsatAssumptions, "-p", "2").trim().lines())
+    }
+
+    @Test
+    fun `parallel reproducible-resource-limit stays valid while cli reproducible rejects parallel lanes`() {
+        val script = fourPigeonsInThreeHoles() + """
+            (set-option :reproducible-resource-limit 1)
+            (check-sat)
+        """.trimIndent() + "\n"
+
+        val output = solveSource(".smt2", script, "-p", "2")
+        assertEquals(listOf("unknown"), output.trim().lines().filterNot { it.startsWith(";") })
+
+        val singleQuery = sourceFile(".smt2", "(declare-const x Int)(assert (> x 0))(check-sat)")
+        val err = refusedCli("--reproducible", "-p", "2", singleQuery.absolutePath)
+        assertTrue("one core" in err, err)
+    }
+
+    @Test
+    fun `parallel stdin remains interactive without blocking for eof`() {
+        val result = runInteractiveSmtTranscript(
+            listOf(
+                InteractiveStep("(declare-const x Int)\n(assert (> x 10))\n(check-sat)\n") {
+                    assertEquals(listOf("sat"), it)
+                },
+                InteractiveStep("(push 1)\n(assert (< x 5))\n(check-sat)\n") {
+                    assertEquals(listOf("unsat"), it)
+                },
+                InteractiveStep("(pop 1)\n(check-sat)\n") {
+                    assertEquals(listOf("sat"), it)
+                },
+                InteractiveStep("(exit)\n") {
+                    assertEquals(emptyList(), it)
+                },
+            ),
+            allowEof = false,
+            extraArgs = listOf("-p", "2"),
+        )
+
+        assertEquals(0, result.exitCode)
+        assertFalse(result.eofRequested)
+    }
+
+    @Test
+    fun `parallel prescan preserves syntax errors and stops at exit`() {
+        val malformed = sourceFile(".smt2", "(echo \"before\")\n)\n")
+        val malformedLines = acceptedCli("-p", "2", malformed.absolutePath).trim().lines()
+
+        assertEquals(2, malformedLines.size)
+        assertEquals("\"before\"", malformedLines[0])
+        assertTrue(malformedLines[1].startsWith("(error "), malformedLines[1])
+
+        val trailingAfterExit = sourceFile(
+            ".smt2",
+            "(declare-const x Int)(assert (= x 1))(check-sat)(exit)\n)\n",
+        )
+        assertEquals(listOf("sat"), acceptedCli("-p", "2", trailingAfterExit.absolutePath).trim().lines())
+    }
+
     // An unsatisfiable script without its query, ending in a line break.
     private fun fourPigeonsInThreeHoles(): String = buildString {
         for (pigeon in 0 until 4) {
@@ -326,6 +510,7 @@ class SmtLibSessionCliTest {
     private fun runInteractiveSmtTranscript(
         steps: List<InteractiveStep>,
         allowEof: Boolean,
+        extraArgs: List<String> = listOf("-e", "cp"),
     ): InteractiveResult {
         val previousIn = System.`in`
         val previousOut = System.out
@@ -374,7 +559,7 @@ class SmtLibSessionCliTest {
         System.setIn(scriptedStdin)
         System.setOut(capturedOut)
         val exitCode = try {
-            runCli(arrayOf("-e", "cp", "--format", "smtlib", "-"))
+            runCli((extraArgs + listOf("--format", "smtlib", "-")).toTypedArray())
         } finally {
             System.setIn(previousIn)
             System.setOut(previousOut)
