@@ -31,9 +31,6 @@ import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.strongerThan
-import com.eignex.klause.lp.exactColumnLower
-import com.eignex.klause.lp.exactColumnUpper
-import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -46,93 +43,20 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 
-internal class QfLraSystem(private val model: Problem) {
-    fun build(booleanValue: (Int) -> Boolean?): QfLraRelaxation {
-        val rows = ArrayList<ExactRationalInequality>()
-        val exactRows = ArrayList<ExactLpSourceRow>()
-        for (integer in 0 until model.numIntVars) {
-            val column = model.numRealVars + integer
-            model.intBounds.lowerAsBigInteger(integer)?.let { rows += exactColumnLower(column, it.asFraction()) }
-            model.intBounds.upperAsBigInteger(integer)?.let { rows += exactColumnUpper(column, it.asFraction()) }
-        }
-        for (real in 0 until model.numRealVars) {
-            model.realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
-            model.realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
-        }
-        for (factor in model.factors) {
-            // A private choice is not a premise expressible by a source Boolean clause.
-            if (factor.linearForm is LinearForm.Disjunction) continue
-            for (row in factor.linearRows) {
-                val variables = row.booleanVariables()
-                if (variables.any { booleanValue(it) == null }) continue
-                val truth = row.activator == LinearRow.ALWAYS || booleanValue(row.activator) == true
-                val comparison = row.exactComparison(model.numRealVars, truth) { booleanValue(it) == true }
-                if (comparison.op == LinearOp.NE) continue
-                val start = rows.size
-                comparison.rowsInto(rows)
-                val validity = variables.map { Lit.make(it, positive = booleanValue(it) == true) }
-                for (rowIndex in start until rows.size) {
-                    exactRows.add(ExactLpSourceRow(rows[rowIndex], validity))
-                }
-            }
-        }
-        return QfLraRelaxation(
-            model.exactLpSourceColumns(),
-            exactRows,
-        )
+private fun Problem.exactSourceColumns(): List<ExactLpColumn> = List(numRealVars + numIntVars) { column ->
+    val integer = column - numRealVars
+    fun side(real: DoubleArray, bound: (Int) -> BigInt?): ExactLpSide? {
+        val value = if (integer >= 0) bound(integer)?.asFraction()
+        else real[column].takeIf(Double::isFinite)?.asFraction()
+        return value?.let { ExactLpSide(ExactLpNumber.of(it)) }
     }
-}
-
-internal class QfLraRelaxation(sourceColumns: List<ExactLpSourceColumn>, sourceRows: List<ExactLpSourceRow>) {
-    internal val sourceColumns = sourceColumns.toList()
-    internal val sourceRows = sourceRows.toList()
-}
-
-internal data class ExactLpSourceRow(
-    val inequality: ExactRationalInequality,
-    val premiseLiterals: List<Int> = emptyList(),
-)
-
-internal data class ExactLpSourceNumber(val value: BigFraction, val ieeeBits: Long? = null)
-
-internal data class ExactLpSourceColumn(
-    val lower: ExactLpSourceNumber?,
-    val upper: ExactLpSourceNumber?,
-    val origin: ExactLpSourceNumber,
-    val integral: Boolean,
-    val tag: Int,
-)
-
-internal fun Problem.exactLpSourceColumns(): List<ExactLpSourceColumn> {
-    val zero = ExactLpSourceNumber(BigFraction.ZERO)
-    return List(numRealVars + numIntVars) { column ->
-        val lower: ExactLpSourceNumber?
-        val upper: ExactLpSourceNumber?
-        val integral: Boolean
-        if (column < numRealVars) {
-            lower = realLower[column].takeIf(Double::isFinite)?.let {
-                ExactLpSourceNumber(it.asFraction(), it.toRawBits())
-            }
-            upper = realUpper[column].takeIf(Double::isFinite)?.let {
-                ExactLpSourceNumber(it.asFraction(), it.toRawBits())
-            }
-            integral = false
-        } else {
-            val integer = column - numRealVars
-            lower = intBounds.lowerAsBigInteger(integer)?.let { ExactLpSourceNumber(it.asFraction()) }
-            upper = intBounds.upperAsBigInteger(integer)?.let { ExactLpSourceNumber(it.asFraction()) }
-            integral = true
-        }
-        val origin = lower?.takeIf { it.ieeeBits == null } ?: zero
-        ExactLpSourceColumn(
-            lower?.let { if (origin.value.isZero) it else ExactLpSourceNumber(it.value - origin.value) },
-            upper?.let { if (origin.value.isZero) it else ExactLpSourceNumber(it.value - origin.value) },
-            origin,
-            integral,
-            column,
-        )
-    }
+    ExactLpColumn(
+        ExactLpBounds(side(realLower, intBounds::lowerAsBigInteger), side(realUpper, intBounds::upperAsBigInteger)),
+        integral = integer >= 0,
+        tag = column,
+    )
 }
 
 internal fun LinearRow.booleanVariables(): Set<Int> = buildSet {
@@ -159,13 +83,11 @@ internal class LiveQfLraSystem(
     val marginColumnIndex: Int get() = marginColumn ?: -1
     val pointColumns = columns + if (strictMargin) 1 else 0
     val usesStrictMargin get() = marginColumn != null
-    private val sourceColumns = source.exactLpSourceColumns()
-    private val declaredFixed = sourceColumns.mapIndexedNotNull { index, column ->
-        val lower = column.lower ?: return@mapIndexedNotNull null
-        val upper = column.upper ?: return@mapIndexedNotNull null
-        if (lower.value != upper.value) return@mapIndexedNotNull null
-        index to FixedSmtColumn(lower.value + column.origin.value, SearchAtomPremise.All(emptyList()))
-    }.toMap()
+    private val sourceColumns = source.exactSourceColumns()
+    private val declaredFixed = sourceColumns.filter { it.bounds.fixed }.associate { column ->
+        val value = checkNotNull(column.bounds.lower).number.value
+        column.tag to FixedSmtColumn(value, SearchAtomPremise.All(emptyList()))
+    }
     val hasDeclaredFixed: Boolean = declaredFixed.isNotEmpty()
     fun isDeclaredFixed(column: Int): Boolean = column in declaredFixed
 
@@ -350,16 +272,7 @@ internal class LiveQfLraSystem(
 
     fun install(): Boolean {
         if (preparationStop()) return false
-        val structural = sourceColumns.map { column ->
-            ExactLpColumn(
-                ExactLpBounds(
-                    column.lower?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                    column.upper?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                ),
-                integral = column.integral,
-                tag = column.tag,
-            )
-        } + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
+        val structural = sourceColumns + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
             ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
             integral = false,
         ))

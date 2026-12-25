@@ -7,23 +7,36 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.FloatSemantics
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.linearRows
+import com.eignex.klause.lp.asFraction
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpEntry
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.maximizeInt
 import com.eignex.klause.solver.objective.minimizeInt
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.theory.qflra.QfLraSystem
-import com.eignex.klause.theory.qflra.toExactLpModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
@@ -201,7 +214,7 @@ internal object BasisTraceCapture {
         require(source.numBoolVars == 0) {
             "SMT source-derived capture requires one authoritative asserted branch; Boolean choices are unsupported"
         }
-        val exact = QfLraSystem(source).build { null }.toExactLpModel()
+        val exact = exactSourceModel(source)
         val model = requireNotNull(LpExactState(exact).toWorkingModel()) { "SMT exact source has no float projection" }
         val origins = List(model.numVars) { column ->
             if (column < model.n) {
@@ -225,6 +238,52 @@ internal object BasisTraceCapture {
             "exact-rational-source;strictBounds=true;not-production-float-theory",
             origins,
         )
+    }
+
+    // Integer columns are measured from their finite lower bound; real bounds keep their binary64 input.
+    private fun exactSourceModel(source: Problem): ExactLpModel {
+        val zero = ExactLpNumber.of(0L)
+        val structural = List(source.numRealVars + source.numIntVars) { column ->
+            val integer = column - source.numRealVars
+            if (integer < 0) {
+                fun side(bound: Double) = bound.takeIf(Double::isFinite)?.let { ExactLpSide(ExactLpNumber.ofIeee(it)) }
+                val bounds = ExactLpBounds(side(source.realLower[column]), side(source.realUpper[column]))
+                ExactLpColumn(bounds, integral = false, tag = column)
+            } else {
+                val lower = source.intBounds.lowerAsBigInteger(integer)?.asFraction()
+                val origin = lower ?: BigFraction.ZERO
+                val upper = source.intBounds.upperAsBigInteger(integer)
+                    ?.let { ExactLpSide(ExactLpNumber.of(it.asFraction() - origin)) }
+                ExactLpColumn(ExactLpBounds(lower?.let { ExactLpSide(zero) }, upper), ExactLpNumber.of(origin),
+                    tag = column)
+            }
+        }
+        val rows = ArrayList<ExactRationalInequality>()
+        for (factor in source.factors) {
+            if (factor.linearForm is LinearForm.Disjunction) continue
+            for (row in factor.linearRows) {
+                val comparison = row.exactComparison(source.numRealVars, truth = true) { false }
+                if (comparison.op != LinearOp.NE) comparison.rowsInto(rows)
+            }
+        }
+        val matrix = List(structural.size) { ArrayList<ExactLpEntry>() }
+        for ((index, row) in rows.withIndex()) {
+            for ((entry, column) in row.columns.withIndex()) {
+                val coefficient = row.coefficients[entry]
+                if (!coefficient.isZero) matrix[column] += ExactLpEntry(index, ExactLpNumber.of(coefficient))
+            }
+        }
+        val rhs = rows.map { row ->
+            ExactLpNumber.of(row.columns.foldIndexed(row.rhs) { entry, bound, column ->
+                bound - row.coefficients[entry] * structural[column].origin.value
+            })
+        }
+        val slacks = rows.map { row ->
+            ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = row.rhs.isInteger &&
+                row.coefficients.all { it.isInteger } && row.columns.all { structural[it].integral })
+        }
+        return ExactLpModel(matrix, rhs, structural + slacks, rows.map { ExactLpRow(strict = it.strict) },
+            ExactLpObjective(List(structural.size + rows.size) { zero }))
     }
 
     private fun productionRelaxation(
