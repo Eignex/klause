@@ -1,12 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
@@ -29,13 +27,9 @@ internal class SmtArithmeticCheck(private val operation: SmtArithmeticOperation,
     private val coordinates: List<String>) : SmtSourceCheck {
     override fun check(values: SmtModelValues): Boolean = try {
         checkOperation(values)
-    } catch (_: TranscendentalResourceLimit) {
+    } catch (_: ArithmeticResourceLimit) {
         throw SmtSourceCheckingUnavailable()
-    } catch (_: TranscendentalInterrupted) {
-        throw CancellationException("SMT arithmetic source checking interrupted")
-    } catch (_: PolynomialResourceLimit) {
-        throw SmtSourceCheckingUnavailable()
-    } catch (_: PolynomialInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         throw CancellationException("SMT arithmetic source checking interrupted")
     } catch (_: RealCertificationUnavailable) {
         throw SmtSourceCheckingUnavailable()

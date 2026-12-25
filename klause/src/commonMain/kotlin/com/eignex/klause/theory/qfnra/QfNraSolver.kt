@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -8,7 +9,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -1115,9 +1115,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
                 throw stop
             }
             null
-        } catch (_: PolynomialResourceLimit) {
-            null
-        } catch (_: TranscendentalResourceLimit) {
+        } catch (_: ArithmeticResourceLimit) {
             null
         } catch (caught: Throwable) {
             failure = caught

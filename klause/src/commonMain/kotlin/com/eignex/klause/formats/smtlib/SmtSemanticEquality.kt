@@ -1,14 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -132,13 +130,9 @@ internal fun smtRationalValue(term: String, cancellation: ExecutionControl): Exa
 
 private inline fun <T> smtEqualityAttempt(action: () -> T?): T? = try {
     action()
-} catch (_: TranscendentalResourceLimit) {
+} catch (_: ArithmeticResourceLimit) {
     null
-} catch (_: TranscendentalInterrupted) {
-    throw CancellationException("SMT semantic comparison interrupted")
-} catch (_: PolynomialResourceLimit) {
-    null
-} catch (_: PolynomialInterrupted) {
+} catch (_: ArithmeticInterrupted) {
     throw CancellationException("SMT semantic comparison interrupted")
 } catch (_: RealCertificationUnavailable) {
     null

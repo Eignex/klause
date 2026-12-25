@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.powerBySquaring
@@ -10,8 +12,8 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 
-internal class TranscendentalInterrupted : RuntimeException()
-internal class TranscendentalResourceLimit : RuntimeException()
+internal class TranscendentalInterrupted : ArithmeticInterrupted()
+internal class TranscendentalResourceLimit : ArithmeticResourceLimit()
 
 internal class TranscendentalArithmetic(
     cancellation: ExecutionControl = ExecutionControl.Never,

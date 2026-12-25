@@ -1,8 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
@@ -147,9 +146,7 @@ internal class SmtFixedModel(
         if (type == SmtSort.Real && value is SmtValue.Integer) value = real(exact(value))
         queryValues += value
         value.toSmtLib()
-    } catch (error: TranscendentalInterrupted) {
-        throw CancellationException("SMT model evaluation interrupted", error)
-    } catch (error: PolynomialInterrupted) {
+    } catch (error: ArithmeticInterrupted) {
         throw CancellationException("SMT model evaluation interrupted", error)
     } catch (error: PolynomialSourceInterrupted) {
         throw CancellationException("SMT model evaluation interrupted", error)

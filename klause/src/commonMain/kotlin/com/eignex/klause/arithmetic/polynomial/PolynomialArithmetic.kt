@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
@@ -10,11 +12,11 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
-internal class PolynomialInterrupted : RuntimeException()
+internal class PolynomialInterrupted : ArithmeticInterrupted()
 
 internal enum class PolynomialResource { DENSE_COEFFICIENTS, MATRIX_CELLS, DEGREE_OVERFLOW }
 
-internal class PolynomialResourceLimit(val resource: PolynomialResource) : RuntimeException()
+internal class PolynomialResourceLimit(val resource: PolynomialResource) : ArithmeticResourceLimit()
 
 internal data class PolynomialLimits(
     // Uncapped by default; caller work budget bounds dense buffers while explicit callers may still cap them.

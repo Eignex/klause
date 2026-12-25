@@ -1,12 +1,11 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
@@ -56,10 +55,7 @@ internal class FixedAlgebraicArguments(
                 }
             } catch (_: PolynomialResourceLimit) {
                 null
-            } catch (interrupted: PolynomialInterrupted) {
-                if (stop() || !work.limitReached) throw interrupted
-                null
-            } catch (interrupted: TranscendentalInterrupted) {
+            } catch (interrupted: ArithmeticInterrupted) {
                 if (stop() || !work.limitReached) throw interrupted
                 null
             }
