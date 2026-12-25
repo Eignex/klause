@@ -150,48 +150,85 @@ internal class QfNraQuery(
     private var acceptingWitness = false
     private val ownsSubresultantCache = sharedSubresultantCache == null
     private val subresultantCache = sharedSubresultantCache ?: ProjectionSubresultantCache()
+    private class QueryBase(
+        val normalized: PolynomialFormula,
+        val rootReduction: PolynomialFormulaReduction?,
+        val searchBase: PolynomialFormula,
+        val searchFixed: Map<Int, BigFraction>,
+        val recordRootStages: Boolean,
+    )
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun prepareQueryBase(
+        formula: PolynomialRealFormula,
+        condition: PolynomialCondition,
+        fixed: Map<Int, BigFraction>,
+        preparedRoot: PreparedPolynomialRoot?,
+    ): QueryBase {
+        if (preparedRoot == null) {
+            val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
+            conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
+            val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
+            return QueryBase(normalized, null, normalized, fixed, recordRootStages = false)
+        }
+        val delta = condition.deltaFrom(preparedRoot.rootCondition, arithmetic::step)
+        val normalized = if (delta.isEmpty) {
+            preparedRoot.normalized
+        } else {
+            preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic)
+        }
+        val savedReduction = preparedRoot.reduction
+        if (savedReduction == null) {
+            val searchBase = if (delta.isEmpty) {
+                preparedRoot.normalized
+            } else {
+                preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
+            }
+            return QueryBase(normalized, null, searchBase, fixed, recordRootStages = delta.isEmpty)
+        }
+        val eliminated = savedReduction.eliminatedVariables
+        val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
+        val reduced = if (delta.isEmpty) {
+            savedReduction.formula
+        } else {
+            try {
+                savedReduction.formula.conjoinCondition(
+                    delta, boolCount, realCount, arithmetic, filteredFixed,
+                ) { savedReduction.substituteForward(it, arithmetic) }
+            } catch (_: PolynomialResourceLimit) {
+                null
+            }
+        }
+        return if (reduced != null) {
+            QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
+        } else {
+            val fallback = preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
+            QueryBase(normalized, null, fallback, fixed, recordRootStages = false)
+        }
+    }
+
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
         val algebraic = AlgebraicArithmetic(arithmetic)
         try {
             arithmetic.step()
-            val fixed = condition.lower.filter { (id, value) ->
+            val fixed = LinkedHashMap<Int, BigFraction>()
+            for ((id, value) in condition.lower) {
                 arithmetic.step()
-                condition.upper[id] == value
-            }
-            val normalized: PolynomialFormula
-            val rootReduction: PolynomialFormulaReduction?
-            val searchBase: PolynomialFormula
-            val searchFixed: Map<Int, BigFraction>
-            if (preparedRoot == null) {
-                val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
-                conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-                normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
-                rootReduction = null
-                searchBase = normalized
-                searchFixed = fixed
-            } else {
-                normalized = preparedRoot.normalized.conjoinCondition(condition, boolCount, realCount, arithmetic)
-                val eliminated = preparedRoot.reduction.eliminatedVariables
-                val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
-                val reduced = try {
-                    preparedRoot.reduction.formula.conjoinCondition(
-                        condition, boolCount, realCount, arithmetic, filteredFixed,
-                    ) { preparedRoot.reduction.substituteForward(it, arithmetic) }
-                } catch (_: PolynomialResourceLimit) {
-                    null
-                }
-                if (reduced != null) {
-                    rootReduction = preparedRoot.reduction
-                    searchBase = reduced
-                    searchFixed = filteredFixed
-                } else {
-                    rootReduction = null
-                    searchBase = preparedRoot.normalized.conjoinCondition(
-                        condition, boolCount, realCount, arithmetic, fixed,
-                    )
-                    searchFixed = fixed
+                val upper = condition.upper[id]
+                if (upper != null) {
+                    if (value > upper) {
+                        yield(QfNraResult.Unsatisfiable(work.snapshot()))
+                        return@sequence
+                    }
+                    if (upper == value) fixed[id] = value
                 }
             }
+            val queryBase = prepareQueryBase(formula, condition, fixed, preparedRoot)
+            val normalized = queryBase.normalized
+            val rootReduction = queryBase.rootReduction
+            val searchBase = queryBase.searchBase
+            val searchFixed = queryBase.searchFixed
+            val recordRootStages = queryBase.recordRootStages
             val mandatory = searchBase.forcedAtoms(arithmetic)
             envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning) }
             yield(null)
@@ -231,6 +268,11 @@ internal class QfNraQuery(
                     if (stage != null) {
                         progress.committed(stage, work.spentWork)
                         reduction = stage
+                        if (recordRootStages && preparedRoot != null &&
+                            (stage.eliminatedCount > 0 || stage.requiresOriginalCheck)
+                        ) {
+                            preparedRoot.recordReduction(stage)
+                        }
                         if (stage.inconsistent) {
                             arithmetic.step()
                             yield(QfNraResult.Unsatisfiable(work.snapshot()))

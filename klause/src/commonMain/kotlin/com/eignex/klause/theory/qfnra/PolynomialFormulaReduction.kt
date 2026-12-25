@@ -12,8 +12,16 @@ import com.eignex.util.collections.IntArrayList
 
 internal class PreparedPolynomialRoot(
     val normalized: PolynomialFormula,
-    val reduction: PolynomialFormulaReduction,
-)
+    reduction: PolynomialFormulaReduction? = null,
+    val rootCondition: PolynomialCondition = PolynomialCondition(),
+) {
+    var reduction: PolynomialFormulaReduction? = reduction
+        private set
+
+    fun recordReduction(stage: PolynomialFormulaReduction) {
+        if (!stage.inconsistent) reduction = stage
+    }
+}
 
 internal class PolynomialFormulaReduction private constructor(
     val formula: PolynomialFormula,

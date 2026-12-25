@@ -22,6 +22,30 @@ internal class PolynomialCondition(
     val lower = lower.toMap()
     val upper = upper.toMap()
 
+    val isEmpty: Boolean get() = bools.isEmpty() && lower.isEmpty() && upper.isEmpty()
+
+    fun deltaFrom(base: PolynomialCondition, step: () -> Unit = {}): PolynomialCondition {
+        if (this === base) return PolynomialCondition()
+        val nextBools = LinkedHashMap<Int, Boolean>()
+        for ((id, value) in bools) {
+            step()
+            if (base.bools[id] != value) nextBools[id] = value
+        }
+        val nextLower = LinkedHashMap<Int, BigFraction>()
+        for ((id, bound) in lower) {
+            step()
+            val prev = base.lower[id]
+            if (prev == null || bound > prev) nextLower[id] = bound
+        }
+        val nextUpper = LinkedHashMap<Int, BigFraction>()
+        for ((id, bound) in upper) {
+            step()
+            val prev = base.upper[id]
+            if (prev == null || bound < prev) nextUpper[id] = bound
+        }
+        return PolynomialCondition(nextBools, nextLower, nextUpper)
+    }
+
     override fun equals(other: Any?): Boolean = other is PolynomialCondition &&
         bools == other.bools && lower == other.lower && upper == other.upper
 

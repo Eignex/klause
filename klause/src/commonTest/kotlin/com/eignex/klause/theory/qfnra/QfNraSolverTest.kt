@@ -487,4 +487,46 @@ class QfNraSolverTest {
         assertEquals(BigFraction.ZERO, sat.realValue(1).rational)
         assertEquals(BigFraction.ONE, sat.realValue(2).rational)
     }
+
+    @Test
+    fun `prepared root records interleaved root reduction and applies delta bounds to children`() {
+        val source = polynomialSource(
+            "(and (= t (+ x y)) (= (+ (* y y) (- (* x x x)) x) 0))",
+            reals = "x y t",
+        )
+        val rootCond = PolynomialCondition(lower = mapOf(0 to BigFraction.ofLong(-1)))
+        val arithmetic = PolynomialArithmetic()
+        val conditioned = rootCond.apply(source.formula, source.boolCount, source.realCount, arithmetic::step)
+        val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
+        val preparedRoot = PreparedPolynomialRoot(normalized, reduction = null, rootCondition = rootCond)
+        val cache = ProjectionSubresultantCache()
+
+        fun runWithCondition(cond: PolynomialCondition): QfNraResult = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            cond,
+            sharedSubresultantCache = cache,
+            preparedRoot = preparedRoot,
+        ).use { query ->
+            var answer: QfNraResult? = null
+            while (answer == null) answer = query.next()
+            answer
+        }
+
+        val rootSat = assertIs<QfNraResult.Satisfiable>(runWithCondition(rootCond))
+        assertTrue(preparedRoot.reduction != null)
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        assertTrue(algebraic.signAt(RationalPolynomial.of(1, 1), rootSat.assignment.realValue(0)) >= 0)
+
+        val childCond = PolynomialCondition(
+            lower = mapOf(0 to BigFraction.ONE),
+            upper = mapOf(0 to BigFraction.ONE),
+        )
+        val childSat = assertIs<QfNraResult.Satisfiable>(runWithCondition(childCond)).assignment
+        assertEquals(BigFraction.ONE, childSat.realValue(0).rational)
+        assertEquals(BigFraction.ZERO, childSat.realValue(1).rational)
+        assertEquals(BigFraction.ONE, childSat.realValue(2).rational)
+    }
 }
