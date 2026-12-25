@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.DEFAULT_LP_BRANCH_MIN_SCORE
+
 // Fixed non-heuristic backtracking constants: cross-engine work-unit calibrations, per-operation work charges,
 // and initial growing-table capacity.
 
@@ -66,8 +68,8 @@ internal data class BacktrackTuning(
     // Most variables with a cost the clause primal takes on. An objective with more is left to the traversal alone.
     val clausePrimalMaxCostVariables: Int = 64,
     // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides
-    // (fixed-node MIP A/B over 1e-11..1e-6, 3 seeds, tied verdicts, objectives and nodes).
-    val lpBranchMinScore: Double = 1e-9,
+    // (default defined in `lp/LpGuidanceMargins.kt`).
+    val lpBranchMinScore: Double = DEFAULT_LP_BRANCH_MIN_SCORE,
     // The per-decision scan is O(vars); above this variable count LP branching is skipped and the CP selector runs.
     val lpBranchScanCap: Int = 8192,
     // Best-bound tree search: exceeding lbTreeBudget ends root primal tree search and returns the best seed found;

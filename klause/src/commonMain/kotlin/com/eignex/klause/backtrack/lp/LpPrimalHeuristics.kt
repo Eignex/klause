@@ -405,8 +405,8 @@ internal fun LpEngine.lpFeasibilityPump(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
-    accept: (Sample) -> Sample? = { it },
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    accept: (Sample) -> Sample? = { it },
 ): Sample? {
     val components = if (automaticRootPumpComponents) PumpComponentOwner(this, tuning) else null
     return components.use { feasibilityPump(objective, cancellation, initial, accept, it, tuning) }

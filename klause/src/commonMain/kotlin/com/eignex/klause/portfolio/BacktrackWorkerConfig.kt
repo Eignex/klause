@@ -8,6 +8,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
+import com.eignex.klause.backtrack.TunableVariableSelector
+import com.eignex.klause.backtrack.freshWithTuning
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
@@ -87,13 +89,16 @@ internal data class BacktrackWorkerConfig(
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
-        fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
-            override fun fresh(): VariableSelector = observing(delegate.fresh())
-            override fun onSessionCreated(session: PropagationSession) {
-                observer("bt/${recipe.label}", session)
-                delegate.onSessionCreated(session)
+        fun observing(delegate: VariableSelector): VariableSelector =
+            object : TunableVariableSelector, VariableSelector by delegate {
+                override fun fresh(): VariableSelector = observing(delegate.fresh())
+                override fun withTuning(tuning: BacktrackTuning): VariableSelector =
+                    observing(delegate.freshWithTuning(tuning))
+                override fun onSessionCreated(session: PropagationSession) {
+                    observer("bt/${recipe.label}", session)
+                    delegate.onSessionCreated(session)
+                }
             }
-        }
         val observed = BacktrackRecipe(recipe.origin, recipe.label) { seed, events ->
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
         }
