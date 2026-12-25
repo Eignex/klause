@@ -43,9 +43,6 @@ internal object AnytimeCounter {
         for (interval in intervals) yield(interval.snapshot(problem))
     }
 
-    internal fun monolithic(problem: BakedProblem, config: ExactCountConfig): Sequence<Count> =
-        traverse(problem, config, CountCheckBudget(config.maxChecks)).map { it.snapshot(problem) }
-
     internal fun traverse(
         problem: BakedProblem,
         config: ExactCountConfig,

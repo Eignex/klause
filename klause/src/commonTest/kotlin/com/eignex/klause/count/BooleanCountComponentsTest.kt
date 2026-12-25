@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -34,6 +35,9 @@ class BooleanCountComponentsTest {
         *extra,
     )
 
+    private fun monolithic(problem: BakedProblem, config: ExactCountConfig): Sequence<Count> =
+        AnytimeCounter.traverse(problem, config, CountCheckBudget(config.maxChecks)).map { it.snapshot(problem) }
+
     @Test
     fun `component products should match monolithic counts for every Boolean projection`() {
         val problem = disjointClauses(4, Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false)))).bake()
@@ -41,7 +45,7 @@ class BooleanCountComponentsTest {
         for (mask in 0 until 16) {
             val projection = (0 until 4).filter { mask and (1 shl it) != 0 }.toIntArray()
             val config = ExactCountConfig(samplingSet = projection)
-            val ordinary = AnytimeCounter.monolithic(problem, config).last()
+            val ordinary = monolithic(problem, config).last()
             val product = AnytimeCounter.run(problem, config).last()
 
             assertTrue(ordinary.exact)
@@ -71,7 +75,7 @@ class BooleanCountComponentsTest {
 
         val result = AnytimeCounter.run(problem, config).last()
 
-        assertEquals(AnytimeCounter.monolithic(problem, config).last(), result)
+        assertEquals(monolithic(problem, config).last(), result)
         assertTrue(result.exact)
         assertEquals(0L, result.lower)
     }
@@ -98,7 +102,7 @@ class BooleanCountComponentsTest {
             val result = AnytimeCounter.run(problem, config).last()
 
             assertNotNull(BooleanCountComponents.partition(problem, config))
-            assertEquals(AnytimeCounter.monolithic(problem, config).last(), result)
+            assertEquals(monolithic(problem, config).last(), result)
             assertTrue(result.exact)
             assertEquals(9L, result.lower)
         }
@@ -110,7 +114,7 @@ class BooleanCountComponentsTest {
         val config = ExactCountConfig(maxChecks = 3L)
 
         assertNull(BooleanCountComponents.partition(problem, config))
-        assertEquals(AnytimeCounter.monolithic(problem, config).toList(), AnytimeCounter.run(problem, config).toList())
+        assertEquals(monolithic(problem, config).toList(), AnytimeCounter.run(problem, config).toList())
     }
 
     @Test
@@ -172,13 +176,13 @@ class BooleanCountComponentsTest {
         val config = ExactCountConfig(maxChecks = 21L)
 
         val product = BacktrackSolver(problem).exactCount(config).last()
-        val ordinary = AnytimeCounter.monolithic(problem, config).last()
+        val ordinary = monolithic(problem, config).last()
 
         assertTrue(product.exact)
         assertEquals(8L, product.lower)
         assertFalse(ordinary.exact)
         assertTrue(ordinary.lower < 8L)
-        assertEquals(product, AnytimeCounter.monolithic(problem, config.copy(maxChecks = 100L)).last())
+        assertEquals(product, monolithic(problem, config.copy(maxChecks = 100L)).last())
     }
 
     @Test
@@ -264,7 +268,7 @@ class BooleanCountComponentsTest {
         val clausesOnly = problem.withFactors(problem.factors.copyOfRange(0, 2))
         for (baked in listOf(problem.bake(), clausesOnly.bake(FactorProjectionProviders()))) {
             assertNull(BooleanCountComponents.partition(baked, config))
-            assertEquals(AnytimeCounter.monolithic(baked, config).toList(), AnytimeCounter.run(baked, config).toList())
+            assertEquals(monolithic(baked, config).toList(), AnytimeCounter.run(baked, config).toList())
         }
     }
 
@@ -302,7 +306,7 @@ class BooleanCountComponentsTest {
         val result = AnytimeCounter.run(problem, config).last()
 
         assertNull(BooleanCountComponents.partition(problem, config))
-        assertEquals(AnytimeCounter.monolithic(problem, config).last(), result)
+        assertEquals(monolithic(problem, config).last(), result)
         assertTrue(result.exact)
         assertEquals(3L, result.lower)
     }

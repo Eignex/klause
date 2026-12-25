@@ -27,14 +27,6 @@ internal class CellContext private constructor(
     private val baseNumBoolVars: Int,
     private val baseNumIntVars: Int,
 ) {
-    // Chosen Boolean values (0/1), then integer values.
-    fun projectionKey(model: Sample): List<Long> {
-        val key = ArrayList<Long>(boolSet.size + intSet.size)
-        for (v in boolSet) key.add(if (model.boolValue(v)) 1L else 0L)
-        for (v in intSet) key.add(model.intValue(v))
-        return key
-    }
-
     fun decode(model: Sample): Sample {
         if (model.numBoolVars == baseNumBoolVars && model.numIntVars == baseNumIntVars) {
             return model.withSourceSemantics(problem.semantics)
