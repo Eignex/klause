@@ -438,8 +438,9 @@ internal class MonotoneClausePrimal private constructor(
             ) return null
             val costVariables = ArrayList<Int>()
             var literalWork = 0L
+            val pollStride = PROPAGATION_WORK_PER_NODE.toInt()
             for ((variable, weight) in objective.boolWeightValues.withIndex()) {
-                if (variable and 4095 == 4095 && lifetime()) return null
+                if (variable > 0 && variable % pollStride == 0 && lifetime()) return null
                 if (weight < 0L) return null
                 if (weight > 0L) costVariables.add(variable)
             }
