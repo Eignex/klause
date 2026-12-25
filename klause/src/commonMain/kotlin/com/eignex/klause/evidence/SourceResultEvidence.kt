@@ -1,6 +1,7 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 
 /** Engine-reported completion, separate from independently checked original-source derivations. */
 data class SourceEngineAttestation(
@@ -55,30 +56,19 @@ class SourceResultEvidence private constructor(
         claim: SourceClaim,
         context: SourceProofContext,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceEvidenceCheck = verify(
-        claim, context, cancellation, SourceProofAllowance(DEFAULT_PROOF_MAX_STEPS, DEFAULT_PROOF_MAX_DEPTH),
-    )
-
-    internal fun verify(
-        claim: SourceClaim, context: SourceProofContext, cancellation: ExecutionControl,
-        allowance: SourceProofAllowance,
     ): SourceEvidenceCheck {
         if (scope != context.scope || capturedDerivations.any { it.scope != scope }) {
             return SourceEvidenceCheck.Rejected("completed result evidence has mismatched original-source scopes")
         }
-        var stopped = false
-        val limited = ExecutionControl {
-            stopped = stopped || cancellation() || !allowance.consume(0)
-            stopped
-        }
+        val limited = cancellation.latched()
         val verifier = SourceEvidenceVerifier(context)
         var mismatch: SourceEvidenceCheck? = null
         var unavailable: SourceEvidenceCheck.Unavailable? = null
         for (evidence in capturedDerivations) {
-            if (limited()) return SourceEvidenceCheck.Unavailable("completed evidence checking allowance exhausted")
+            if (limited.stoppedAfter()) return SourceEvidenceCheck.Unavailable("completed evidence checking cancelled")
             if (!sameSourceClaimKind(evidence.claim, claim)) continue
             when (val matching = matchSourceClaims(evidence.claim, claim, limited)) {
-                SourceEvidenceCheck.Checked -> when (val checked = verifier.verify(evidence, limited, allowance)) {
+                SourceEvidenceCheck.Checked -> when (val checked = verifier.verify(evidence, limited)) {
                     SourceEvidenceCheck.Checked -> return checked
                     is SourceEvidenceCheck.Rejected -> return checked
                     is SourceEvidenceCheck.Unavailable -> unavailable = checked

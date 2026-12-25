@@ -46,7 +46,6 @@ internal class LinearAuthorityQuery private constructor(
     companion object {
         fun prepare(
             source: SourceProofContext, template: LinearAuthorityTemplate?, cancellation: ExecutionControl,
-            maximumCutProofSteps: Int = 100_000,
             onCutWork: (Long) -> Unit = {},
             onCut: (CutFamily, String, Long) -> Unit = { _, _, _ -> },
         ): LinearAuthorityQuery? {
@@ -77,14 +76,17 @@ internal class LinearAuthorityQuery private constructor(
             val cuts = template?.cuts?.rows.orEmpty()
             val active = cuts.indices.filter { id -> cuts[id].owner !in inactive }
             val checks = if (active.isEmpty()) emptyList() else {
-                SourceEvidenceVerifier(numeric.atScope(source.scope), maximumSteps = maximumCutProofSteps)
+                val verificationControl = object : ExecutionControl(cancellation) {
+                    override fun isCancelled(): Boolean {
+                        cutVerificationWork++
+                        return cancellation()
+                    }
+                }
+                SourceEvidenceVerifier(numeric.atScope(source.scope))
                     .verifyAll(active.map { id ->
                         val cut = cuts[id]
                         SourceEvidence(source.scope, SourceClaim.Consequence(cut.inequality), cut.derivation)
-                    }, ExecutionControl {
-                        cutVerificationWork++
-                        cancellation()
-                    })
+                    }, verificationControl)
             }
             onCutWork(cutVerificationWork)
             val accepted = active.indices.filter { checks[it] == SourceEvidenceCheck.Checked }

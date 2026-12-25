@@ -4,7 +4,6 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceRoundingLimit
 import com.eignex.klause.evidence.mixedIntegerRounding
 import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.CutFamily
@@ -125,12 +124,7 @@ internal class SourceModelCuts private constructor(
                             continue
                         }
                         val selected = sides.filterNotNull()
-                        val conclusion = try {
-                            mixedIntegerRounding(normalized, selected.map { it.first }, cancellation)
-                        } catch (_: SourceRoundingLimit) {
-                            observe("MixedWidthLimited")
-                            continue
-                        }
+                        val conclusion = mixedIntegerRounding(normalized, selected.map { it.first }, cancellation)
                         if (cancellation()) return null
                         if (conclusion == null) {
                             observe("MixedIntegralShiftedRhs")

@@ -53,7 +53,7 @@ class CompactFrontierRefutationsTest {
 
         assertEquals(required, (imported.derivation as SourceRefutationImport).evidence.scope.condition)
         assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority().atScope(evidence.scope), maximumDepth = 1)
+            SourceEvidenceVerifier(source.withLinearAuthority().atScope(evidence.scope))
                 .verify(imported))
     }
 

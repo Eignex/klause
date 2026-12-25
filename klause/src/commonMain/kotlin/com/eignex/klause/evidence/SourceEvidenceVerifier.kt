@@ -8,6 +8,7 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */
@@ -156,29 +157,19 @@ class SourceProofContext private constructor(
     }
 }
 
-/** Checks retained derivations against a consumer's original source, with bounded traversal and cancellation. */
+/** Checks retained derivations against a consumer's original source under caller cancellation and work budgets. */
 class SourceEvidenceVerifier(
     private val context: SourceProofContext,
-    private val maximumSteps: Int = DEFAULT_PROOF_MAX_STEPS,
-    private val maximumDepth: Int = DEFAULT_PROOF_MAX_DEPTH,
 ) {
-    init {
-        require(maximumSteps > 0 && maximumDepth > 0)
-    }
-
     /** Verify scope, premises, imports, branch coverage and the mathematical claim. */
     fun verify(evidence: SourceEvidence, cancellation: ExecutionControl = ExecutionControl.Never): SourceEvidenceCheck =
-        verify(evidence, cancellation, SourceProofAllowance(maximumSteps, maximumDepth))
-
-    internal fun verify(
-        evidence: SourceEvidence, cancellation: ExecutionControl, allowance: SourceProofAllowance,
-    ): SourceEvidenceCheck = checked { Run(cancellation, allowance).verify(evidence, context.scope, 0) }
+        checked { Run(cancellation).verify(evidence, context.scope) }
 
     internal fun verifyAll(
         evidence: List<SourceEvidence>, cancellation: ExecutionControl,
     ): List<SourceEvidenceCheck> {
-        val run = Run(cancellation, SourceProofAllowance(maximumSteps, maximumDepth))
-        return evidence.map { checked { run.verify(it, context.scope, 0) } }
+        val run = Run(cancellation.latched())
+        return evidence.map { checked { run.verify(it, context.scope) } }
     }
 
     private inline fun checked(block: () -> SourceEvidenceCheck): SourceEvidenceCheck = try {
@@ -189,332 +180,529 @@ class SourceEvidenceVerifier(
         SourceEvidenceCheck.Unavailable("original-source arithmetic check cancelled")
     } catch (_: PolynomialResourceLimit) {
         SourceEvidenceCheck.Unavailable("original-source arithmetic allowance exhausted")
-    } catch (_: SourceRoundingLimit) {
-        SourceEvidenceCheck.Unavailable("mixed integer rounding scalar width exhausted")
     }
 
+    private enum class Mode { Claim, Inequality, ClaimDone, InequalityDone }
+
+    private sealed interface ProofFrame {
+        class CheckClaim(
+            val claim: SourceClaim,
+            val derivation: SourceDerivation,
+            val scope: SourceScope,
+        ) : ProofFrame
+
+        class MarkCheckedBound(val imported: SourceEvidence) : ProofFrame
+
+        class CheckObjectiveEquals(
+            val sample: Sample,
+            val value: SourceValue,
+            val scope: SourceScope,
+        ) : ProofFrame
+
+        class CheckBoundInequality(val claim: SourceClaim.Bound, val scope: SourceScope) : ProofFrame
+        data object CheckRefutationInequality : ProofFrame
+        class CheckConsequenceInequality(val inequality: SourceInequality) : ProofFrame
+        class ReturnImportedInequality(val inequality: SourceInequality) : ProofFrame
+
+        class CombineTerms(
+            val terms: List<SourceDerivation.Combination.Term>,
+            val scope: SourceScope,
+            var index: Int = 0,
+            val coefficients: MutableMap<SourceCoordinate, BigFraction> = mutableMapOf(),
+            var rhs: BigFraction = BigFraction.ZERO,
+            var strict: Boolean = false,
+        ) : ProofFrame
+
+        data object RoundInteger : ProofFrame
+
+        class RoundMixed(
+            val bounds: List<SourceDerivation>,
+            val scope: SourceScope,
+            var row: SourceInequality? = null,
+            val evaluatedBounds: ArrayList<SourceInequality> = ArrayList(bounds.size),
+        ) : ProofFrame
+    }
+
+    // Explicit heap stack avoids JVM/Native call-stack overflow on deep proof trees.
     private inner class Run(
         private val cancellation: ExecutionControl,
-        private val allowance: SourceProofAllowance,
     ) {
         private val integerScopes = mutableMapOf<SourceCondition, SourceIntegerBounds>()
+        private val frames = ArrayList<ProofFrame>()
         private var lastCheckedBound: SourceEvidence? = null
-        private var lastCheckedBoundDepth = 0
+        private var mode = Mode.Claim
+        private lateinit var currentClaim: SourceClaim
+        private lateinit var currentDerivation: SourceDerivation
+        private lateinit var currentScope: SourceScope
+        private var producedRow: SourceInequality? = null
 
-        private fun step(depth: Int) {
-            if (cancellation() || !allowance.consume(depth)) {
-                throw ProofStop(SourceEvidenceCheck.Unavailable("source proof verification allowance exhausted"))
+        private fun step(units: Long = 1L) {
+            if (cancellation.stoppedAfter(units)) {
+                throw ProofStop(SourceEvidenceCheck.Unavailable("source proof verification cancelled"))
             }
         }
 
-        fun verify(evidence: SourceEvidence, expected: SourceScope, depth: Int): SourceEvidenceCheck {
-            step(depth)
+        private fun startClaim(claim: SourceClaim, derivation: SourceDerivation, scope: SourceScope) {
+            currentClaim = claim
+            currentDerivation = derivation
+            currentScope = scope
+            mode = Mode.Claim
+        }
+
+        private fun startInequality(derivation: SourceDerivation, scope: SourceScope) {
+            currentDerivation = derivation
+            currentScope = scope
+            mode = Mode.Inequality
+        }
+
+        private fun completeClaim() {
+            mode = Mode.ClaimDone
+        }
+
+        private fun completeInequality(row: SourceInequality) {
+            producedRow = row
+            mode = Mode.InequalityDone
+        }
+
+        private fun enterEvidence(evidence: SourceEvidence, expected: SourceScope) {
+            step()
             if (evidence.scope != expected) {
-                return reject("evidence belongs to a different source invocation or objective")
+                rejectProof("evidence belongs to a different source invocation or objective")
             }
             if (!validCondition(expected.condition)) {
-                return reject("invocation references undeclared source coordinates")
+                rejectProof("invocation references undeclared source coordinates")
             }
-            return claim(evidence.claim, evidence.derivation, expected, depth + 1).also { step(depth) }
+            startClaim(evidence.claim, evidence.derivation, expected)
         }
 
-        private fun boundImport(
-            claim: SourceClaim, imported: SourceEvidence, scope: SourceScope, depth: Int,
-        ): SourceEvidenceCheck {
-            val requested = claim as? SourceClaim.Bound ?: return reject("bound import requires an objective claim")
-            val retained = imported.claim as? SourceClaim.Bound ?: return reject("import has no objective bound")
-            val target = (requested.value as? SourceValue.Rational)?.value
-                ?: return reject("bound import requires a rational objective value")
-            val proven = (retained.value as? SourceValue.Rational)?.value
-                ?: return reject("bound import requires a rational source bound")
-            val objective = scope.objective ?: return reject("bound import has no source objective")
-            if (imported.scope.revision != scope.revision || imported.scope.objective != objective ||
-                !scope.condition.implies(imported.scope.condition)
-            ) return reject("bound import has a foreign source, objective or stronger assumptions")
-            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) proven.compareTo(target)
-            else target.compareTo(proven)
-            if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
-                return reject("retained bound does not imply the requested value")
-            }
-            // A previous check covers this proof's traversal limit only at an equal or shallower depth.
-            if (lastCheckedBound === imported && depth <= lastCheckedBoundDepth) return SourceEvidenceCheck.Checked
-            // The import replaces an original leaf at the same coverage depth. Nested wrappers must add depth.
-            if (imported.derivation is SourceBoundImport || !validCondition(imported.scope.condition)) {
-                return reject("bound import requires an original derivation and declared source coordinates")
-            }
-            return claim(retained, imported.derivation, imported.scope, depth).also {
-                if (it == SourceEvidenceCheck.Checked) {
-                    lastCheckedBound = imported
-                    lastCheckedBoundDepth = depth
+        fun verify(evidence: SourceEvidence, expected: SourceScope): SourceEvidenceCheck {
+            frames.clear()
+            producedRow = null
+            enterEvidence(evidence, expected)
+            while (true) {
+                when (mode) {
+                    Mode.Claim -> processClaim()
+                    Mode.Inequality -> processInequality()
+                    Mode.ClaimDone -> if (!finishClaim()) {
+                        step()
+                        return SourceEvidenceCheck.Checked
+                    }
+                    Mode.InequalityDone -> finishInequality()
                 }
             }
         }
 
-        private fun refutationImport(
-            claim: SourceClaim, imported: SourceEvidence, scope: SourceScope, depth: Int,
-        ): SourceEvidenceCheck {
+        private fun processBoundImport(claim: SourceClaim, imported: SourceEvidence, scope: SourceScope) {
+            val requested = claim as? SourceClaim.Bound ?: rejectProof("bound import requires an objective claim")
+            val retained = imported.claim as? SourceClaim.Bound ?: rejectProof("import has no objective bound")
+            val target = (requested.value as? SourceValue.Rational)?.value
+                ?: rejectProof("bound import requires a rational objective value")
+            val proven = (retained.value as? SourceValue.Rational)?.value
+                ?: rejectProof("bound import requires a rational source bound")
+            val objective = scope.objective ?: rejectProof("bound import has no source objective")
+            if (imported.scope.revision != scope.revision || imported.scope.objective != objective ||
+                !scope.condition.implies(imported.scope.condition)
+            ) rejectProof("bound import has a foreign source, objective or stronger assumptions")
+            val comparison = if (objective.sense == ObjectiveSense.MINIMIZE) proven.compareTo(target)
+            else target.compareTo(proven)
+            if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
+                rejectProof("retained bound does not imply the requested value")
+            }
+            if (lastCheckedBound === imported) {
+                completeClaim()
+                return
+            }
+            if (imported.derivation is SourceBoundImport || !validCondition(imported.scope.condition)) {
+                rejectProof("bound import requires an original derivation and declared source coordinates")
+            }
+            frames.add(ProofFrame.MarkCheckedBound(imported))
+            startClaim(retained, imported.derivation, imported.scope)
+        }
+
+        private fun processRefutationImport(claim: SourceClaim, imported: SourceEvidence, scope: SourceScope) {
             if (claim != SourceClaim.Refutation && (claim !is SourceClaim.Bound || scope.objective == null)) {
-                return reject("refutation import requires a contradiction or an objective bound")
+                rejectProof("refutation import requires a contradiction or an objective bound")
             }
             if (imported.claim != SourceClaim.Refutation || imported.scope.revision != scope.revision ||
                 imported.scope.objective != scope.objective || !scope.condition.implies(imported.scope.condition)
-            ) return reject("refutation import has a foreign source, objective or stronger assumptions")
+            ) rejectProof("refutation import has a foreign source, objective or stronger assumptions")
             if (imported.derivation is SourceRefutationImport || !validCondition(imported.scope.condition)) {
-                return reject("refutation import requires an original derivation and declared source coordinates")
+                rejectProof("refutation import requires an original derivation and declared source coordinates")
             }
-            // A scoped refutation replaces the original contradiction at its coverage leaf.
-            return claim(SourceClaim.Refutation, imported.derivation, imported.scope, depth)
+            startClaim(SourceClaim.Refutation, imported.derivation, imported.scope)
         }
 
         private fun validCondition(condition: SourceCondition): Boolean =
             condition.usesDeclaredCoordinates(context::containsCoordinate)
 
-        private fun claim(
-            claim: SourceClaim, derivation: SourceDerivation, scope: SourceScope, depth: Int,
-        ): SourceEvidenceCheck {
-            step(depth)
+        private fun processClaim() {
+            step()
+            val claim = currentClaim
+            val derivation = currentDerivation
+            val scope = currentScope
             when (derivation) {
-                is SourceDerivation.Unavailable -> return SourceEvidenceCheck.Unavailable(derivation.reason)
-                is SourceBoundImport -> return boundImport(claim, derivation.evidence, scope, depth)
-                is SourceRefutationImport -> return refutationImport(claim, derivation.evidence, scope, depth)
-                is SourceDerivation.Extension ->
-                    return context.semanticsChecker?.derivation(claim, derivation, scope, cancellation)
+                is SourceDerivation.Unavailable -> stopProof(SourceEvidenceCheck.Unavailable(derivation.reason))
+                is SourceBoundImport -> processBoundImport(claim, derivation.evidence, scope)
+                is SourceRefutationImport -> processRefutationImport(claim, derivation.evidence, scope)
+                is SourceDerivation.Extension -> {
+                    val checked = context.semanticsChecker?.derivation(claim, derivation, scope, cancellation)
                         ?: SourceEvidenceCheck.Unavailable("source-specific derivation checker unavailable")
-                is SourceDerivation.Import -> {
-                    val imported = derivation.evidence
-                    if (imported.scope.revision != scope.revision || imported.scope.objective != scope.objective ||
-                        !scope.condition.implies(imported.scope.condition)
-                    ) return reject("import has a foreign source, objective or stronger assumptions")
-                    if (claim is SourceClaim.Witness || claim is SourceClaim.Ray ||
-                        claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded ||
-                        claim is SourceClaim.Extension) {
-                        return reject("import does not establish the requested claim")
-                    }
-                    val matching = if (claim is SourceClaim.Bound && imported.claim == SourceClaim.Refutation) {
-                        if (scope.objective == null) return reject("objective bound has no objective scope")
-                        SourceEvidenceCheck.Checked
-                    } else matchSourceClaims(claim, imported.claim, cancellation)
-                    if (matching != SourceEvidenceCheck.Checked) return matching
-                    return verify(imported, imported.scope, depth + 1)
+                    if (checked != SourceEvidenceCheck.Checked) stopProof(checked)
+                    completeClaim()
                 }
-                is SourceDerivation.BooleanSplit -> {
-                    if (derivation.id < 0) return reject("Boolean coverage references an invalid coordinate")
-                    val coordinate = SourceCoordinate(SourceCoordinate.Kind.Boolean, derivation.id)
-                    if (!context.containsCoordinate(coordinate) ||
-                        scope.condition.booleanValue(derivation.id) != null
-                    ) {
-                        return reject("Boolean coverage must split an unpinned declared coordinate")
-                    }
-                    return both(
-                        claim(claim, derivation.whenFalse,
-                            scope.copy(condition = scope.condition.pin(derivation.id, false)), depth + 1),
-                    ) {
-                        claim(claim, derivation.whenTrue,
-                            scope.copy(condition = scope.condition.pin(derivation.id, true)), depth + 1)
-                    }
-                }
-                is SourceDerivation.IntegerSplit -> {
-                    val id = derivation.coordinate
-                    if (id.kind != SourceCoordinate.Kind.Integer || !context.containsCoordinate(id) ||
-                        !derivation.threshold.isInteger
-                    ) return reject("integer coverage requires a declared integer and integral threshold")
-                    return both(
-                        claim(claim, derivation.below, scope.copy(condition =
-                            scope.condition.bound(id, derivation.threshold, upper = true)), depth + 1),
-                    ) {
-                        claim(claim, derivation.above, scope.copy(condition =
-                            scope.condition.bound(id, derivation.threshold + BigFraction.ONE,
-                                upper = false)), depth + 1)
-                    }
-                }
-                else -> Unit
+                is SourceDerivation.Import -> processImport(claim, derivation.evidence, scope)
+                is SourceDerivation.BooleanSplit -> processBooleanSplit(claim, derivation, scope)
+                is SourceDerivation.IntegerSplit -> processIntegerSplit(claim, derivation, scope)
+                else -> processClaimBody(claim, derivation, scope)
             }
-            return when (claim) {
-                is SourceClaim.Witness -> if (derivation != SourceDerivation.SourceWitness) {
-                    reject("a witness requires an original-source assignment check")
-                } else context.semanticsChecker?.witness(claim.sample, scope, cancellation)
-                    ?: SourceEvidenceCheck.Unavailable("original-source witness checker unavailable")
-                is SourceClaim.Ray -> if (derivation != SourceDerivation.SourceRay) {
-                    reject("unboundedness requires a source point and recession check")
-                } else context.semanticsChecker?.ray(claim, scope, cancellation)
-                    ?: SourceEvidenceCheck.Unavailable("original-source recession checker unavailable")
+        }
+
+        private fun processImport(claim: SourceClaim, imported: SourceEvidence, scope: SourceScope) {
+            if (imported.scope.revision != scope.revision || imported.scope.objective != scope.objective ||
+                !scope.condition.implies(imported.scope.condition)
+            ) rejectProof("import has a foreign source, objective or stronger assumptions")
+            if (claim is SourceClaim.Witness || claim is SourceClaim.Ray ||
+                claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded ||
+                claim is SourceClaim.Extension
+            ) rejectProof("import does not establish the requested claim")
+            val matching = if (claim is SourceClaim.Bound && imported.claim == SourceClaim.Refutation) {
+                if (scope.objective == null) rejectProof("objective bound has no objective scope")
+                SourceEvidenceCheck.Checked
+            } else matchSourceClaims(claim, imported.claim, cancellation)
+            if (matching != SourceEvidenceCheck.Checked) stopProof(matching)
+            enterEvidence(imported, imported.scope)
+        }
+
+        private fun processBooleanSplit(
+            claim: SourceClaim, derivation: SourceDerivation.BooleanSplit, scope: SourceScope,
+        ) {
+            if (derivation.id < 0) rejectProof("Boolean coverage references an invalid coordinate")
+            val coordinate = SourceCoordinate(SourceCoordinate.Kind.Boolean, derivation.id)
+            if (!context.containsCoordinate(coordinate) || scope.condition.booleanValue(derivation.id) != null) {
+                rejectProof("Boolean coverage must split an unpinned declared coordinate")
+            }
+            frames.add(ProofFrame.CheckClaim(claim, derivation.whenTrue,
+                scope.copy(condition = scope.condition.pin(derivation.id, true))))
+            startClaim(claim, derivation.whenFalse,
+                scope.copy(condition = scope.condition.pin(derivation.id, false)))
+        }
+
+        private fun processIntegerSplit(
+            claim: SourceClaim, derivation: SourceDerivation.IntegerSplit, scope: SourceScope,
+        ) {
+            val id = derivation.coordinate
+            if (id.kind != SourceCoordinate.Kind.Integer || !context.containsCoordinate(id) ||
+                !derivation.threshold.isInteger
+            ) rejectProof("integer coverage requires a declared integer and integral threshold")
+            frames.add(ProofFrame.CheckClaim(claim, derivation.above,
+                scope.copy(condition = scope.condition.bound(id, derivation.threshold + BigFraction.ONE,
+                    upper = false))))
+            startClaim(claim, derivation.below,
+                scope.copy(condition = scope.condition.bound(id, derivation.threshold, upper = true)))
+        }
+
+        private fun processClaimBody(claim: SourceClaim, derivation: SourceDerivation, scope: SourceScope) {
+            when (claim) {
+                is SourceClaim.Witness -> {
+                    if (derivation != SourceDerivation.SourceWitness) {
+                        rejectProof("a witness requires an original-source assignment check")
+                    }
+                    val checked = context.semanticsChecker?.witness(claim.sample, scope, cancellation)
+                        ?: SourceEvidenceCheck.Unavailable("original-source witness checker unavailable")
+                    if (checked != SourceEvidenceCheck.Checked) stopProof(checked)
+                    completeClaim()
+                }
+                is SourceClaim.Ray -> {
+                    if (derivation != SourceDerivation.SourceRay) {
+                        rejectProof("unboundedness requires a source point and recession check")
+                    }
+                    val checked = context.semanticsChecker?.ray(claim, scope, cancellation)
+                        ?: SourceEvidenceCheck.Unavailable("original-source recession checker unavailable")
+                    if (checked != SourceEvidenceCheck.Checked) stopProof(checked)
+                    completeClaim()
+                }
                 is SourceClaim.Bound -> {
-                    val objective = scope.objective ?: return reject("objective bound has no objective scope")
-                    val sign = if (objective.sense == ObjectiveSense.MINIMIZE) BigFraction.MINUS_ONE
-                    else BigFraction.ONE
-                    val derived = inequality(derivation, scope, depth + 1)
-                    if (derived.contradicts()) return SourceEvidenceCheck.Checked
-                    if (!context.affineObjectiveAvailable) {
-                        return SourceEvidenceCheck.Unavailable("original affine objective derivation unavailable")
-                    }
-                    if (!context.matchesAffineObjective(derived, sign)) {
-                        return reject("derivation does not establish the source objective coefficients")
-                    }
-                    val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-                    val exact = when (val value = claim.value) {
-                        is SourceValue.Rational -> algebraic.rational(value.value)
-                        is SourceValue.Algebraic -> value.value
-                        is SourceValue.Extension -> {
-                            return SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable")
-                        }
-                    }
-                    val rhs = algebraic.multiply(algebraic.rational(sign),
-                        algebraic.subtract(exact, algebraic.rational(context.objectiveConstant)))
-                    val comparison = algebraic.compare(algebraic.rational(derived.rhs), rhs)
-                    if (comparison < 0 || (comparison == 0 && (derived.strict || !claim.strict))) {
-                        SourceEvidenceCheck.Checked
-                    } else reject("derivation does not establish the objective bound")
+                    if (scope.objective == null) rejectProof("objective bound has no objective scope")
+                    frames.add(ProofFrame.CheckBoundInequality(claim, scope))
+                    startInequality(derivation, scope)
                 }
                 is SourceClaim.Optimal -> {
                     val pair = derivation as? SourceDerivation.Optimum
-                        ?: return reject("optimality requires a witness and matching global bound")
-                    both(claim(SourceClaim.Witness(claim.sample), pair.witness, scope, depth + 1)) {
-                        both(claim(SourceClaim.Bound(claim.value), pair.bound, scope, depth + 1)) {
-                            context.semanticsChecker?.objectiveEquals(claim.sample, claim.value, scope, cancellation)
-                                ?: SourceEvidenceCheck.Unavailable("original-source objective checker unavailable")
-                        }
-                    }
+                        ?: rejectProof("optimality requires a witness and matching global bound")
+                    frames.add(ProofFrame.CheckObjectiveEquals(claim.sample, claim.value, scope))
+                    frames.add(ProofFrame.CheckClaim(SourceClaim.Bound(claim.value), pair.bound, scope))
+                    startClaim(SourceClaim.Witness(claim.sample), pair.witness, scope)
                 }
-                is SourceClaim.Clause -> {
-                    val discharged = derivation as? SourceDerivation.Discharge
-                        ?: return reject("clause requires a checked conditional refutation")
-                    if (claim.literals.keys.any {
-                            !context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) ||
-                                scope.condition.booleanValue(it) != null
-                        }
-                    ) return reject("clause discharge requires unpinned declared source Booleans")
-                    var condition = scope.condition
-                    for ((id, value) in claim.literals) {
-                        step(depth)
-                        condition = condition.pin(id, !value)
-                    }
-                    if (discharged.refutation.claim != SourceClaim.Refutation) {
-                        return reject("clause discharge has no refutation claim")
-                    }
-                    verify(discharged.refutation, scope.copy(condition = condition), depth + 1)
-                }
+                is SourceClaim.Clause -> processClause(claim, derivation, scope)
                 is SourceClaim.Limit, is SourceClaim.Unbounded, is SourceClaim.Extension ->
-                    SourceEvidenceCheck.Unavailable("source-specific claim requires a supported derivation")
-                SourceClaim.Refutation -> if (inequality(derivation, scope, depth + 1).contradicts()) {
-                    SourceEvidenceCheck.Checked
-                } else reject("derivation is not a contradiction")
-                is SourceClaim.Consequence -> if (claim.inequality.coefficients.keys.any {
-                        !context.containsCoordinate(it)
+                    stopProof(SourceEvidenceCheck.Unavailable("source-specific claim requires a supported derivation"))
+                SourceClaim.Refutation -> {
+                    frames.add(ProofFrame.CheckRefutationInequality)
+                    startInequality(derivation, scope)
+                }
+                is SourceClaim.Consequence -> {
+                    if (claim.inequality.coefficients.keys.any { !context.containsCoordinate(it) }) {
+                        rejectProof("consequence references undeclared source coordinates")
                     }
-                ) {
-                    reject("consequence references undeclared source coordinates")
-                } else {
-                    val row = inequality(derivation, scope, depth + 1)
-                    if (row.entails(claim.inequality) || row.contradicts()) SourceEvidenceCheck.Checked
-                    else reject("derivation does not establish the consequence")
+                    frames.add(ProofFrame.CheckConsequenceInequality(claim.inequality))
+                    startInequality(derivation, scope)
                 }
             }
         }
 
-        private fun inequality(derivation: SourceDerivation, scope: SourceScope, depth: Int): SourceInequality {
-            step(depth)
-            return when (derivation) {
-                is SourceDerivation.Premise -> {
-                    val premise = context.premise(derivation.id)
-                        ?: rejectProof("unknown original-source premise ${derivation.id}")
-                    if (!premise.guardsHold(scope.condition)) {
-                        rejectProof("original-source premise guard is not established")
-                    }
-                    if (premise.integerPinCount != 0) {
-                        val bounds = integerScopes[scope.condition] ?: context.integerPinBounds(scope.condition,
-                            ExecutionControl {
-                                step(depth)
-                                cancellation()
-                            })?.also {
-                            integerScopes[scope
-                                .condition] = it
-                        }
-                            ?: throw ProofStop(SourceEvidenceCheck.Unavailable("integer premise scope check stopped"))
-                        if (bounds.status(premise.integerPins) != IntegerPinStatus.Established) {
-                            rejectProof("original-source integer premise guard is not established")
-                        }
-                    }
-                    premise.inequality
+        private fun processClause(claim: SourceClaim.Clause, derivation: SourceDerivation, scope: SourceScope) {
+            val discharged = derivation as? SourceDerivation.Discharge
+                ?: rejectProof("clause requires a checked conditional refutation")
+            if (claim.literals.keys.any {
+                    !context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) ||
+                        scope.condition.booleanValue(it) != null
                 }
-                is SourceDerivation.Assumption -> {
-                    if (!context.containsCoordinate(derivation.coordinate)) {
-                        rejectProof("assumption references an undeclared coordinate")
+            ) rejectProof("clause discharge requires unpinned declared source Booleans")
+            var condition = scope.condition
+            for ((id, value) in claim.literals) {
+                step()
+                condition = condition.pin(id, !value)
+            }
+            if (discharged.refutation.claim != SourceClaim.Refutation) {
+                rejectProof("clause discharge has no refutation claim")
+            }
+            enterEvidence(discharged.refutation, scope.copy(condition = condition))
+        }
+
+        private fun finishClaim(): Boolean {
+            while (frames.isNotEmpty()) {
+                when (val frame = frames.removeAt(frames.lastIndex)) {
+                    is ProofFrame.MarkCheckedBound -> lastCheckedBound = frame.imported
+                    is ProofFrame.CheckClaim -> {
+                        startClaim(frame.claim, frame.derivation, frame.scope)
+                        return true
                     }
-                    val value = scope.condition.boundValue(derivation.coordinate, derivation.upper)
-                        ?: rejectProof("assumption is absent from the invocation")
-                    val sign = if (derivation.upper) BigFraction.ONE else BigFraction.ofLong(-1)
-                    SourceInequality(mapOf(derivation.coordinate to sign), value * sign)
+                    is ProofFrame.CheckObjectiveEquals -> {
+                        val checked = context.semanticsChecker?.objectiveEquals(
+                            frame.sample, frame.value, frame.scope, cancellation,
+                        ) ?: SourceEvidenceCheck.Unavailable("original-source objective checker unavailable")
+                        if (checked != SourceEvidenceCheck.Checked) stopProof(checked)
+                    }
+                    is ProofFrame.ReturnImportedInequality -> {
+                        completeInequality(frame.inequality)
+                        return true
+                    }
+                    else -> error("unexpected proof frame on claim completion")
                 }
-                is SourceDerivation.Combination -> {
-                    val coefficients = mutableMapOf<SourceCoordinate, BigFraction>()
-                    var rhs = BigFraction.ZERO
-                    var strict = false
-                    for (term in derivation.terms) {
-                        step(depth)
-                        if (term.weight < BigFraction.ZERO) rejectProof("negative inequality multiplier")
-                        val row = inequality(term.derivation, scope, depth + 1)
-                        for ((id, value) in row.coefficients) {
-                            step(depth)
-                            coefficients[id] = (coefficients[id] ?: BigFraction.ZERO) + term.weight * value
-                        }
-                        rhs += term.weight * row.rhs
-                        strict = strict || (!term.weight.isZero && row.strict)
-                    }
-                    SourceInequality(coefficients, rhs, strict)
+            }
+            return false
+        }
+
+        private fun processInequality() {
+            step()
+            val derivation = currentDerivation
+            val scope = currentScope
+            when (derivation) {
+                is SourceDerivation.Premise -> completeInequality(resolvePremise(derivation, scope))
+                is SourceDerivation.Assumption -> completeInequality(resolveAssumption(derivation, scope))
+                is SourceDerivation.Combination -> if (derivation.terms.isEmpty()) {
+                    completeInequality(SourceInequality(emptyMap(), BigFraction.ZERO, false))
+                } else {
+                    step()
+                    val first = derivation.terms[0]
+                    if (first.weight < BigFraction.ZERO) rejectProof("negative inequality multiplier")
+                    frames.add(ProofFrame.CombineTerms(derivation.terms, scope))
+                    startInequality(first.derivation, scope)
                 }
                 is SourceDerivation.IntegerRounding -> {
-                    val row = inequality(derivation.inequality, scope, depth + 1)
-                    val coefficients = row.coefficients
-                    for ((coordinate, coefficient) in coefficients) {
-                        step(depth)
-                        if (!context.containsCoordinate(coordinate) ||
-                            coordinate.kind != SourceCoordinate.Kind.Integer || !coefficient.isInteger
-                        ) rejectProof("integer rounding requires integral activity over declared integers")
-                    }
-                    val rhs = if (row.strict) row.rhs.ceil() - BigFraction.ONE else row.rhs.floor()
-                    SourceInequality(coefficients, rhs)
+                    frames.add(ProofFrame.RoundInteger)
+                    startInequality(derivation.inequality, scope)
                 }
                 is SourceDerivation.MixedIntegerRounding -> {
-                    val row = inequality(derivation.inequality, scope, depth + 1)
-                    val bounds = derivation.bounds.map { inequality(it, scope, depth + 1) }
-                    if (row.coefficients.keys.any { !context.containsCoordinate(it) }) {
-                        rejectProof("mixed integer rounding references an undeclared coordinate")
-                    }
-                    mixedIntegerRounding(row, bounds, ExecutionControl {
-                        step(depth)
-                        cancellation()
-                    })
-                        ?: rejectProof("mixed integer rounding requires integral activity and continuous bounds")
+                    frames.add(ProofFrame.RoundMixed(derivation.bounds, scope))
+                    startInequality(derivation.inequality, scope)
                 }
                 is SourceDerivation.Import -> {
                     val consequence = derivation.evidence.claim as? SourceClaim.Consequence
                         ?: rejectProof("inequality import requires a proved consequence")
-                    val check = claim(consequence, derivation, scope, depth + 1)
-                    if (check != SourceEvidenceCheck.Checked) stopProof(check)
-                    consequence.inequality
+                    frames.add(ProofFrame.ReturnImportedInequality(consequence.inequality))
+                    startClaim(consequence, derivation, scope)
                 }
                 is SourceDerivation.Unavailable -> stopProof(SourceEvidenceCheck.Unavailable(derivation.reason))
                 else -> rejectProof("derivation does not produce a source inequality")
             }
         }
+
+        private fun resolvePremise(derivation: SourceDerivation.Premise, scope: SourceScope): SourceInequality {
+            val premise = context.premise(derivation.id)
+                ?: rejectProof("unknown original-source premise ${derivation.id}")
+            if (!premise.guardsHold(scope.condition)) {
+                rejectProof("original-source premise guard is not established")
+            }
+            if (premise.integerPinCount != 0) {
+                val bounds = integerScopes[scope.condition]
+                    ?: context.integerPinBounds(scope.condition, cancellation)?.also {
+                        integerScopes[scope.condition] = it
+                    }
+                    ?: throw ProofStop(SourceEvidenceCheck.Unavailable("integer premise scope check stopped"))
+                if (bounds.status(premise.integerPins) != IntegerPinStatus.Established) {
+                    rejectProof("original-source integer premise guard is not established")
+                }
+            }
+            return premise.inequality
+        }
+
+        private fun resolveAssumption(derivation: SourceDerivation.Assumption, scope: SourceScope): SourceInequality {
+            if (!context.containsCoordinate(derivation.coordinate)) {
+                rejectProof("assumption references an undeclared coordinate")
+            }
+            val value = scope.condition.boundValue(derivation.coordinate, derivation.upper)
+                ?: rejectProof("assumption is absent from the invocation")
+            val sign = if (derivation.upper) BigFraction.ONE else BigFraction.ofLong(-1)
+            return SourceInequality(mapOf(derivation.coordinate to sign), value * sign)
+        }
+
+        private fun finishInequality() {
+            val row = checkNotNull(producedRow)
+            producedRow = null
+            when (val frame = frames.last()) {
+                is ProofFrame.CheckBoundInequality -> {
+                    frames.removeAt(frames.lastIndex)
+                    checkBoundInequality(frame.claim, frame.scope, row)
+                    completeClaim()
+                }
+                ProofFrame.CheckRefutationInequality -> {
+                    frames.removeAt(frames.lastIndex)
+                    if (!row.contradicts()) rejectProof("derivation is not a contradiction")
+                    completeClaim()
+                }
+                is ProofFrame.CheckConsequenceInequality -> {
+                    frames.removeAt(frames.lastIndex)
+                    if (!(row.entails(frame.inequality) || row.contradicts())) {
+                        rejectProof("derivation does not establish the consequence")
+                    }
+                    completeClaim()
+                }
+                is ProofFrame.CombineTerms -> advanceCombination(frame, row)
+                ProofFrame.RoundInteger -> {
+                    frames.removeAt(frames.lastIndex)
+                    completeInequality(roundInteger(row))
+                }
+                is ProofFrame.RoundMixed -> advanceMixedRounding(frame, row)
+                else -> error("unexpected proof frame on inequality completion")
+            }
+        }
+
+        private fun checkBoundInequality(claim: SourceClaim.Bound, scope: SourceScope, derived: SourceInequality) {
+            val objective = checkNotNull(scope.objective)
+            val sign = if (objective.sense == ObjectiveSense.MINIMIZE) BigFraction.MINUS_ONE else BigFraction.ONE
+            if (derived.contradicts()) return
+            if (!context.affineObjectiveAvailable) {
+                stopProof(SourceEvidenceCheck.Unavailable("original affine objective derivation unavailable"))
+            }
+            if (!context.matchesAffineObjective(derived, sign)) {
+                rejectProof("derivation does not establish the source objective coefficients")
+            }
+            val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
+            val exact = when (val value = claim.value) {
+                is SourceValue.Rational -> algebraic.rational(value.value)
+                is SourceValue.Algebraic -> value.value
+                is SourceValue.Extension ->
+                    stopProof(SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable"))
+            }
+            val rhs = algebraic.multiply(
+                algebraic.rational(sign),
+                algebraic.subtract(exact, algebraic.rational(context.objectiveConstant)),
+            )
+            val comparison = algebraic.compare(algebraic.rational(derived.rhs), rhs)
+            if (comparison > 0 || (comparison == 0 && !derived.strict && claim.strict)) {
+                rejectProof("derivation does not establish the objective bound")
+            }
+        }
+
+        private fun advanceCombination(frame: ProofFrame.CombineTerms, row: SourceInequality) {
+            val term = frame.terms[frame.index]
+            for ((id, value) in row.coefficients) {
+                step(scalarWork(term.weight, value))
+                frame.coefficients[id] = (frame.coefficients[id] ?: BigFraction.ZERO) + term.weight * value
+            }
+            step(scalarWork(term.weight, row.rhs))
+            frame.rhs += term.weight * row.rhs
+            frame.strict = frame.strict || (!term.weight.isZero && row.strict)
+            frame.index++
+            if (frame.index < frame.terms.size) {
+                step()
+                val next = frame.terms[frame.index]
+                if (next.weight < BigFraction.ZERO) rejectProof("negative inequality multiplier")
+                startInequality(next.derivation, frame.scope)
+            } else {
+                frames.removeAt(frames.lastIndex)
+                completeInequality(SourceInequality(frame.coefficients, frame.rhs, frame.strict))
+            }
+        }
+
+        private fun roundInteger(row: SourceInequality): SourceInequality {
+            val coefficients = row.coefficients
+            for ((coordinate, coefficient) in coefficients) {
+                step(scalarWork(coefficient, BigFraction.ONE))
+                if (!context.containsCoordinate(coordinate) ||
+                    coordinate.kind != SourceCoordinate.Kind.Integer || !coefficient.isInteger
+                ) rejectProof("integer rounding requires integral activity over declared integers")
+            }
+            step(scalarWork(row.rhs, BigFraction.ONE))
+            val rhs = if (row.strict) row.rhs.ceil() - BigFraction.ONE else row.rhs.floor()
+            return SourceInequality(coefficients, rhs)
+        }
+
+        private fun advanceMixedRounding(frame: ProofFrame.RoundMixed, row: SourceInequality) {
+            if (frame.row == null) {
+                frame.row = row
+                if (frame.bounds.isNotEmpty()) {
+                    startInequality(frame.bounds[0], frame.scope)
+                    return
+                }
+            } else {
+                frame.evaluatedBounds.add(row)
+                val next = frame.evaluatedBounds.size
+                if (next < frame.bounds.size) {
+                    startInequality(frame.bounds[next], frame.scope)
+                    return
+                }
+            }
+            frames.removeAt(frames.lastIndex)
+            val base = checkNotNull(frame.row)
+            if (base.coefficients.keys.any { !context.containsCoordinate(it) }) {
+                rejectProof("mixed integer rounding references an undeclared coordinate")
+            }
+            var cancelled = false
+            val control = if (cancellation === ExecutionControl.Never) cancellation
+            else object : ExecutionControl(cancellation) {
+                override fun isCancelled(): Boolean {
+                    if (cancellation()) {
+                        cancelled = true
+                        return true
+                    }
+                    return false
+                }
+            }
+            val rounded = mixedIntegerRounding(base, frame.evaluatedBounds, control)
+            if (cancelled) stopProof(SourceEvidenceCheck.Unavailable("source proof verification cancelled"))
+            completeInequality(
+                rounded ?: rejectProof("mixed integer rounding requires integral activity and continuous bounds"),
+            )
+        }
     }
 }
 
-internal class SourceRoundingLimit : RuntimeException()
+internal fun ExecutionControl.latched(): ExecutionControl {
+    if (this === ExecutionControl.Never) return this
+    val owner = this
+    return object : ExecutionControl(owner) {
+        private var stopped = false
+        override fun isCancelled(): Boolean {
+            if (!stopped && owner()) stopped = true
+            return stopped
+        }
+    }
+}
 
 private class ProofStop(val verdict: SourceEvidenceCheck) : RuntimeException()
 
-private fun reject(reason: String): SourceEvidenceCheck.Rejected = SourceEvidenceCheck.Rejected(reason)
-
-private inline fun both(first: SourceEvidenceCheck, second: () -> SourceEvidenceCheck): SourceEvidenceCheck =
-    if (first == SourceEvidenceCheck.Checked) second() else first
-
-private fun rejectProof(reason: String): Nothing = stopProof(reject(reason))
+private fun rejectProof(reason: String): Nothing = stopProof(SourceEvidenceCheck.Rejected(reason))
 
 private fun stopProof(verdict: SourceEvidenceCheck): Nothing = throw ProofStop(verdict)
-
-internal class SourceProofAllowance(private val maximumSteps: Int, private val maximumDepth: Int) {
-    private var steps = 0L
-
-    fun consume(depth: Int): Boolean = ++steps <= maximumSteps && depth <= maximumDepth
-}

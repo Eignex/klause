@@ -2056,8 +2056,7 @@ public final class com/eignex/klause/evidence/SourceEvidenceCheck$Unavailable : 
 }
 
 public final class com/eignex/klause/evidence/SourceEvidenceVerifier {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;II)V
-	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;)V
 	public final fun verify (Lcom/eignex/klause/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceEvidenceVerifier;Lcom/eignex/klause/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }

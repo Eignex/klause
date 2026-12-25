@@ -2,7 +2,9 @@ package com.eignex.klause.evidence
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -143,18 +145,33 @@ class SourceMappingEvidenceTest {
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
+    private fun workBudget(limit: Long): ExecutionControl {
+        var used = 0L
+        return ExecutionControl(Cancellation { used >= limit }, WorkMeter { units -> used += units })
+    }
+
     @Test
-    fun `mapped alternatives should not renew an exhausted allowance`() {
+    fun `mapped alternatives should not renew an exhausted work budget`() {
         val mapping = mappedRefutations(unavailable, proof)
 
         val projected = mapping.project(
             SourceClaim.Refutation,
             context,
-            ExecutionControl.Never,
-            SourceProofAllowance(3, 128),
+            workBudget(3L),
         )
 
         assertIs<SourceDerivation.Unavailable>(projected.derivation)
+    }
+
+    @Test
+    fun `deep mapped proof exceeding former depth cap should translate and verify under caller budget`() {
+        val depth = 500
+        var deep: SourceDerivation = proof
+        repeat(depth) { deep = SourceDerivation.IntegerRounding(deep) }
+        val mapping = mappedRefutations(deep)
+
+        assertEquals(SourceEvidenceCheck.Checked, mapping.verify(SourceClaim.Refutation, context, workBudget(100_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(mapping.verify(SourceClaim.Refutation, context, workBudget(50L)))
     }
 
     @Test

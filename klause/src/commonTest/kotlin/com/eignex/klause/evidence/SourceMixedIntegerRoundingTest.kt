@@ -1,6 +1,8 @@
 package com.eignex.klause.evidence
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
@@ -78,8 +80,13 @@ class SourceMixedIntegerRoundingTest {
         }
     }
 
+    private fun workBudget(limit: Long): ExecutionControl {
+        var used = 0L
+        return ExecutionControl(Cancellation { used >= limit }, WorkMeter { units -> used += units })
+    }
+
     @Test
-    fun `zero endpoints should retain the bound scalar limit`() {
+    fun `wide bound scalar at zero endpoint should verify under caller work budget`() {
         val source = SourceProofContext(scope, setOf(x, y), mapOf(
             "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)),
             "bound" to SourcePremise(SourceInequality(mapOf(y to BigFraction.of(BIG_ONE shl 4096, BIG_ONE).negated()),
@@ -88,11 +95,11 @@ class SourceMixedIntegerRoundingTest {
         val proof = SourceDerivation.MixedIntegerRounding(SourceDerivation.Premise("mixed"),
             listOf(SourceDerivation.Premise("bound")))
         val conclusion = inequality(0L, x to 1L, y to -2L)
+        val evidence = SourceEvidence(scope, SourceClaim.Consequence(conclusion), proof)
+        val verifier = SourceEvidenceVerifier(source)
 
-        val check = SourceEvidenceVerifier(source).verify(
-            SourceEvidence(scope, SourceClaim.Consequence(conclusion), proof))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(check)
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(10_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(50L)))
     }
 
     @Test
@@ -167,7 +174,7 @@ class SourceMixedIntegerRoundingTest {
     }
 
     @Test
-    fun `mixed rounding should withhold a proof when an intermediate exceeds the scalar allowance`() {
+    fun `mixed rounding with wide intermediate scalar should verify under caller work budget`() {
         val endpoint = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
         val source = SourceProofContext(scope, setOf(x, y), mapOf(
             "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)),
@@ -176,10 +183,15 @@ class SourceMixedIntegerRoundingTest {
         val proof = SourceDerivation.MixedIntegerRounding(SourceDerivation.Premise("mixed"),
             listOf(SourceDerivation.Premise("bound")))
         val conclusion = SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(-2)), endpoint)
+        val evidence = SourceEvidence(scope, SourceClaim.Consequence(conclusion), proof)
+        val verifier = SourceEvidenceVerifier(source)
 
-        val check = SourceEvidenceVerifier(source).verify(
-            SourceEvidence(scope, SourceClaim.Consequence(conclusion), proof))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(check)
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(10_000L)))
+        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(100L)))
+        val forged = SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(-2)),
+            endpoint - BigFraction.ONE)
+        assertIs<SourceEvidenceCheck.Rejected>(
+            verifier.verify(SourceEvidence(scope, SourceClaim.Consequence(forged), proof), workBudget(10_000L)),
+        )
     }
 }
