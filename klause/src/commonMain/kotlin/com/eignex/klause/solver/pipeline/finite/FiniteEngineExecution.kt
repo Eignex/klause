@@ -653,14 +653,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         pipelineConfigError("boolean-proof-tasks requires single-core finite satisfaction")
     }
     val booleanProofTasks = if (booleanTaskScope) requestedBooleanTasks else false
-    val proofShare = request.executionOptions.bound[ExecutionOption.portfolioProofShare]
-    if (proofShare != null && (!proofShare.isFinite() || proofShare !in 0.5..1.0)) {
-        pipelineConfigError("portfolio-proof-share must be finite and in [0.5, 1]")
-    }
-    if (proofShare != null && (!request.optimize || request.cores != 1 ||
-            request.engine !in setOf(FiniteEngine.MIXED, FiniteEngine.BACKTRACK))) {
-        pipelineConfigError("portfolio proof coverage requires curated single-core finite optimization")
-    }
     val plan = FinitePipeline.planPortfolio(
         PortfolioPlanRequest(
             engine = request.engine,
@@ -678,10 +670,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
             toleranceCheck = request.toleranceCheck,
         ),
     )
-    if (proofShare != null && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
-            plan.scenario.btPool != null || plan.scenario.lsPool != null || plan.scenario.btEdit != null)) {
-        pipelineConfigError("portfolio proof coverage requires a curated recipe pool")
-    }
     when (plan) {
         is PortfolioPlan.LocalSearchDryRun ->
             return PreparedPortfolioExecution.Immediate(localSearchDryRun(plan.pool))
@@ -745,7 +733,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
                 )
             }
         },
-        improvementProofShare = proofShare ?: 0.5,
         booleanProofTasks = booleanProofTasks,
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,

@@ -36,7 +36,6 @@ internal data class PortfolioInvocationControls(
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
-    val improvementProofShare: Double = 0.5,
     val booleanProofTasks: Boolean? = false,
     val reproducible: Boolean = false,
 )
@@ -127,7 +126,6 @@ internal class PortfolioInvocation(
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
-            it.improvementProofShare = controls.improvementProofShare
             val automatic = controls.booleanProofTasks == null && controls.parallelism == 1 && objective == null &&
                 selected.profile?.let { profile ->
                     profile.problemClass == ProblemClass.Sat && !profile.optimizing

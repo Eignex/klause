@@ -53,7 +53,6 @@ internal class SchedulerSettings(
     val minShares: DoubleArray = doubleArrayOf(),
     val reserveBeforeIncumbentOnly: Boolean = false,
     val reserveByNodeBudget: Boolean = false,
-    val improvementProofShare: Double = 0.5,
     val initialProbeWeights: IntArray = intArrayOf(),
     val incumbentProbeArms: Set<Int> = emptySet(),
     nodeBudget: NodeBudget? = null,

@@ -7,6 +7,10 @@ package com.eignex.klause.portfolio
 // boundary and resume on later turns (see `Portfolio.segmentToken`).
 internal const val SEGMENT_REMAINING_SHARE: Double = 0.5
 
+// Share of the search since the last improvement owed to the complete searches that never restart, so that a proof
+// making no visible progress still advances. The other half stays with the arms that find solutions.
+internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
+
 // Least work of a segment under a node budget.
 internal const val MIN_TURN_WORK: Long = 512L
 

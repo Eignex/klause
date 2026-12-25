@@ -12,7 +12,6 @@ internal class CoveragePolicy(
     private val workScheduled = settings.workScheduled
     private val baseSliceWork = settings.slices.baseWork
     private val minShares = settings.minShares
-    private val improvementProofShare = settings.improvementProofShare
     private val armNanos = LongArray(workers.size)
     private val activeSince = arrayOfNulls<TimeMark>(workers.size)
     private val armWork = DoubleArray(workers.size)
@@ -154,7 +153,7 @@ internal class CoveragePolicy(
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
         // Retained exhaustive traversal can close a proof without earning a progress signal.
         // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
-        val owed = elapsed.values.sum() * improvementProofShare / complete.size
+        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / complete.size
         return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
     }
 }

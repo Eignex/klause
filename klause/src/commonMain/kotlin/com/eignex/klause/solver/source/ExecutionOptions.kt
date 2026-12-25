@@ -839,13 +839,6 @@ class ExecutionOption<T> private constructor(
             PORTFOLIO,
         )
 
-        /** Opt-in retained proof coverage share in [0.5, 1] for curated single-core finite optimization. */
-        val portfolioProofShare: ExecutionOption<Double> = double(
-            "portfolio-proof-share", CAT_PORTFOLIO,
-            "Proof-coverage share in [0.5, 1] for single-core optimization portfolios.", "auto",
-            PORTFOLIO_PROOF,
-        )
-
         /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
         val booleanProofTasks: ExecutionOption<Boolean> = bool(
             "boolean-proof-tasks", CAT_PORTFOLIO,

@@ -162,11 +162,6 @@ class Portfolio(
             require(value.all { it > 0 })
             field = value.copyOf()
         }
-    internal var improvementProofShare: Double = 0.5
-        set(value) {
-            require(value.isFinite() && value in 0.5..1.0)
-            field = value
-        }
 
     // The caller's score every arm minimizes, or null for a linear objective.
     private val scorer = workers.firstNotNullOfOrNull { it.scorer }
@@ -1169,7 +1164,6 @@ class Portfolio(
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
                 reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
                 reserveByNodeBudget = reserveByNodeBudget,
-                improvementProofShare = improvementProofShare,
                 initialProbeWeights = initialProbeWeights,
                 incumbentProbeArms = incumbentProbeArms,
                 nodeBudget = nodeBudget,

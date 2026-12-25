@@ -75,7 +75,6 @@ internal fun FinitePipeline.portfolioExecutor(
     cancellation: ExecutionControl,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
-    improvementProofShare: Double = 0.5,
     booleanProofTasks: Boolean? = false,
     onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -152,7 +151,6 @@ internal fun FinitePipeline.portfolioExecutor(
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
             reseedStaleThreshold = scenario.reseedStaleThreshold,
-            improvementProofShare = improvementProofShare,
             booleanProofTasks = booleanProofTasks,
             reproducible = scenario.reproducible,
             onProgress = if (scenario.reportPortfolioProgress) { event ->

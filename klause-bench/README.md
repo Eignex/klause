@@ -942,10 +942,6 @@ it does not fund extra active time. Sampled JFR allocations cannot replace it wh
 choosing a construction or useful-lifetime policy. Whole-job costs still retain
 exceptions that prevent a final invocation result.
 
-`param.portfolio-proof-share=0.5..1` sets complete-worker coverage within the same
-incumbent epoch (default `0.5`). Hold reseeding, worker identities and resources
-fixed when comparing shares. Witness-only workers gain no proof authority.
-
 Compare independently checked feasibility and original objectives, routing and
 construction time, worker initialization/segments/active-time retirement, source LP
 work and allocation, publication checks, total wall/core time and measured RSS.
