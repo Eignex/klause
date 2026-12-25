@@ -5,9 +5,12 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.driver.cliInvocationStats
 import com.eignex.klause.cli.driver.sourceSolvable
+import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -49,6 +52,35 @@ class CliInvocationStatsTest {
         assertEquals("0", first.pairs(SolveStats.EMPTY).toMap()["frontendRoutingMs"])
         assertEquals("refuted", first.pairs(SolveStats.EMPTY).toMap()["frontendRoutingOutcome"])
         assertEquals(mapOf("solvePipeline" to "finite-cp"), second.pairs(SolveStats.EMPTY).toMap())
+    }
+
+    @Test
+    fun `the routing report should name the selected route`() {
+        val constraints = mapOf(
+            "finite" to "(declare-const b Bool) (assert b)",
+            "open" to "(declare-const x Real) (assert (<= x 1))",
+            "polynomial" to "(declare-const x Real) (assert (= (* x x) 2))",
+            "native-formula" to "(declare-const x Int) (declare-const y Int) " +
+                "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
+        )
+        for ((name, script) in constraints) {
+            val context = RunContext(CliOptions(engine = "cp"))
+
+            SmtLibMode.newSession().load(sourceFile(".smt2", "$script (check-sat)").absolutePath, context)
+
+            assertEquals(name, context.frontendRouting?.outcome, script)
+        }
+    }
+
+    @Test
+    fun `the routing report should name an open source without a complete route`() {
+        val model = Problem.of(0, 2, Array(2) { IntDomain(0, 5) }, listOf(NValue(0, intArrayOf(1))),
+            openIntHi = booleanArrayOf(false, true))
+        val context = RunContext(CliOptions(engine = "cp"))
+
+        sourceSolvable(model, null, false, context, { "" }, { "" })
+
+        assertEquals("unsupported", context.frontendRouting?.outcome)
     }
 
     @Test
@@ -138,6 +170,7 @@ class CliInvocationStatsTest {
         )
         val invocation = requireNotNull(solvable.sourceInvocation)
         assertIs<SourceProblemRoute.Declined>(invocation.route)
+        assertEquals("timeout", context.frontendRouting?.outcome)
 
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -172,6 +205,7 @@ class CliInvocationStatsTest {
         val invocation = requireNotNull(solvable.sourceInvocation)
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
+        assertEquals("cancelled", context.frontendRouting?.outcome)
 
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
         assertNull(execution.work)
