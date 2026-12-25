@@ -10,12 +10,16 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 
+// Scalar bit width above which transcendental operations flush a cancellation checkpoint and charge word work.
+internal const val TRANSCENDENTAL_CHECKPOINT_BITS: Int = 4096
+
 internal class TranscendentalInterrupted : RuntimeException()
 internal class TranscendentalResourceLimit : RuntimeException()
 
 internal class TranscendentalArithmetic(
     cancellation: ExecutionControl = ExecutionControl.Never,
-    private val maximumBits: Int = 65536,
+    // Uncapped by default; caller work budget bounds wide values while explicit callers may still set a bit cap.
+    private val maximumBits: Int? = null,
     private val maximumWork: Long? = null,
     private val compactArctangentEnclosure: Boolean = false,
 ) {
@@ -24,7 +28,7 @@ internal class TranscendentalArithmetic(
         private set
 
     init {
-        require(maximumBits > 0 && (maximumWork == null || maximumWork >= 0))
+        require((maximumBits == null || maximumBits > 0) && (maximumWork == null || maximumWork >= 0))
     }
 
     fun step() {
@@ -38,12 +42,33 @@ internal class TranscendentalArithmetic(
 
     private fun bits(value: BigFraction): Long = value.maxBitLength().toLong()
 
+    private fun admitBits(bits: Long) {
+        if (bits <= TRANSCENDENTAL_CHECKPOINT_BITS) return
+        execution.boundary()
+        var remaining = bits / Long.SIZE_BITS
+        while (remaining > 0L) {
+            val chunk = minOf(remaining, Int.MAX_VALUE.toLong()).toInt()
+            val admitted = minOf(
+                chunk.toLong(),
+                maximumWork?.let { (it - work).coerceAtLeast(0L) } ?: Long.MAX_VALUE,
+                Long.MAX_VALUE - work,
+            ).toInt()
+            execution.advance(admitted) { count -> work += count.toLong() }
+            if (admitted < chunk) throw TranscendentalResourceLimit()
+            remaining -= chunk.toLong()
+        }
+    }
+
     private fun prepare(left: BigFraction, right: BigFraction) {
         step()
         // Cross products are bounded before allocation, even when later cancellation would reduce them.
         val productBits = bits(left) + bits(right) + 1
-        if (productBits > maximumBits) throw TranscendentalResourceLimit()
-        if (productBits > 4096) execution.boundary() else {
+        if (productBits > Int.MAX_VALUE || (maximumBits != null && productBits > maximumBits)) {
+            throw TranscendentalResourceLimit()
+        }
+        if (productBits > TRANSCENDENTAL_CHECKPOINT_BITS) {
+            admitBits(productBits)
+        } else {
             execution.pollingCost((productBits / Long.SIZE_BITS).toInt())
         }
     }
@@ -64,10 +89,12 @@ internal class TranscendentalArithmetic(
         return@operation left * right.reciprocal()
     }
 
-    fun dyadicGrid(shift: Long): BigFraction {
+    fun dyadicGrid(shift: Long): BigFraction = execution.operation {
         step()
-        if (shift >= maximumBits || shift <= -maximumBits) throw TranscendentalResourceLimit()
-        return if (shift >= 0L) BigFraction.of(BIG_ONE shl shift.toInt(), BIG_ONE)
+        val bitLimit = maximumBits?.toLong() ?: Int.MAX_VALUE.toLong()
+        if (shift >= bitLimit || shift <= -bitLimit) throw TranscendentalResourceLimit()
+        admitBits(if (shift < 0L) -shift else shift)
+        return@operation if (shift >= 0L) BigFraction.of(BIG_ONE shl shift.toInt(), BIG_ONE)
         else BigFraction.of(BIG_ONE, BIG_ONE shl -shift.toInt())
     }
 
@@ -315,12 +342,12 @@ internal class TranscendentalArithmetic(
         val radius = divide(add(value.upper, value.lower.negated()), q(2))
         if (radius >= BigFraction.ONE) return RationalEnclosure.UNIT
         val magBits = (center.numeratorBitLength() - center.denominatorBitLength()).coerceAtLeast(0)
-        val gridBits = minOf(maxOf(48, 2 * terms + 16), (maximumBits / (4 * terms + 8)).coerceAtLeast(32))
-        val piBounds = if (magBits > 12) {
-            dyadicPi(magBits + gridBits)
-        } else {
-            pi(terms)
+        val gridBitsLong = maxOf(48L, 2L * terms + 16L).let { target ->
+            maximumBits?.let { minOf(target, (it.toLong() / (4L * terms + 8L)).coerceAtLeast(32L)) } ?: target
         }
+        if (gridBitsLong >= Int.MAX_VALUE) throw TranscendentalResourceLimit()
+        val gridBits = gridBitsLong.toInt()
+        val piBounds = if (magBits > 12) dyadicPi(magBits.toLong() + gridBitsLong) else pi(terms)
         val period = multiply(piBounds, RationalEnclosure.point(q(2)))
         val periodCenter = divide(add(period.lower, period.upper), q(2))
         val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceil()
@@ -331,6 +358,7 @@ internal class TranscendentalArithmetic(
         var error = add(radius, divide(add(reduced.upper, reduced.lower.negated()), q(2)))
         if (error >= BigFraction.ONE) return RationalEnclosure.UNIT
         val argument = if (magBits > 12) {
+            admitBits(gridBitsLong)
             val gridDen = BIG_ONE shl gridBits
             val scaled = multiply(rawArg, BigFraction.of(gridDen, BIG_ONE))
             val roundedInt = add(scaled, divide(BigFraction.ONE, q(2))).floorInteger()
@@ -348,14 +376,22 @@ internal class TranscendentalArithmetic(
         return RationalEnclosure(lower, upper)
     }
 
-    private fun dyadicPi(precisionBits: Int): RationalEnclosure {
-        val guardBits = precisionBits + 64
-        if (guardBits > maximumBits / 2) throw TranscendentalResourceLimit()
-        val (piLo, piHi) = machinPi(guardBits, ::step)
-        val drop = guardBits - precisionBits
+    private fun dyadicPi(precisionBits: Long): RationalEnclosure {
+        val guardBitsLong = precisionBits + 64L
+        if (guardBitsLong >= Int.MAX_VALUE || (maximumBits != null && guardBitsLong > maximumBits / 2)) {
+            throw TranscendentalResourceLimit()
+        }
+        val guardBits = guardBitsLong.toInt()
+        val precision = precisionBits.toInt()
+        admitBits(guardBitsLong)
+        val (piLo, piHi) = machinPi(guardBits) {
+            step()
+            admitBits(guardBitsLong)
+        }
+        val drop = guardBits - precision
         val loInt = piLo shr drop
         val hiInt = (piHi + (BIG_ONE shl drop) - BIG_ONE) shr drop
-        val denom = BIG_ONE shl precisionBits
+        val denom = BIG_ONE shl precision
         return RationalEnclosure(BigFraction.of(loInt, denom), BigFraction.of(hiInt, denom))
     }
 

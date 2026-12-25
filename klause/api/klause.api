@@ -7,8 +7,10 @@ public final class com/eignex/klause/arithmetic/json/ExactRealJson {
 }
 
 public final class com/eignex/klause/arithmetic/real/ExactRealValuesKt {
-	public static final fun approximate (Lcom/eignex/klause/util/ExactRealValue;)D
-	public static final fun compareExactly (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExactRealValue;)Ljava/lang/Integer;
+	public static final fun approximate (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;)D
+	public static synthetic fun approximate$default (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)D
+	public static final fun compareExactly (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/Integer;
+	public static synthetic fun compareExactly$default (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/Integer;
 	public static final fun toExactRealValue (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/util/ExactRealValue;
 	public static final fun toExactRealValue (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/util/ExactRealValue;
 }

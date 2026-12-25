@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -160,6 +161,46 @@ class TranscendentalArithmeticTest {
         val arithmetic = TranscendentalArithmetic(maximumBits = 3)
 
         assertFailsWith<TranscendentalResourceLimit> { arithmetic.divide(q(3), q(1)) }
+    }
+
+    @Test
+    fun `default limits should admit dyadic shifts and products above 65536 bits`() {
+        val arithmetic = TranscendentalArithmetic()
+
+        val shifted = arithmetic.dyadicGrid(65_536L)
+        val half = arithmetic.dyadicGrid(35_000L)
+        val product = arithmetic.multiply(half, half)
+
+        assertEquals(65_537, shifted.numeratorBitLength())
+        assertEquals(arithmetic.dyadicGrid(70_000L), product)
+    }
+
+    @Test
+    fun `wide transcendental operands should stop on caller work before growing beyond budget`() {
+        val gridBudget = ArithmeticBudget(ExecutionControl.Never, 200L)
+        val gridArithmetic = TranscendentalArithmetic(gridBudget)
+
+        assertFailsWith<TranscendentalInterrupted> { gridArithmetic.dyadicGrid(1_000_000L) }
+        assertEquals(200L, gridBudget.spent)
+
+        val wide = TranscendentalArithmetic().dyadicGrid(40_000L)
+        val productBudget = ArithmeticBudget(ExecutionControl.Never, 200L)
+        val productArithmetic = TranscendentalArithmetic(productBudget)
+
+        assertFailsWith<TranscendentalInterrupted> { productArithmetic.multiply(wide, wide) }
+        assertEquals(200L, productBudget.spent)
+    }
+
+    @Test
+    fun `wide transcendental operations should complete when caller budget funds their width`() {
+        val budget = ArithmeticBudget(ExecutionControl.Never, 10_000L)
+        val funded = TranscendentalArithmetic(budget)
+
+        val half = funded.dyadicGrid(35_000L)
+        val product = funded.multiply(half, half)
+
+        assertEquals(TranscendentalArithmetic().dyadicGrid(70_000L), product)
+        assertTrue(budget.spent > 0L)
     }
 
     @Test

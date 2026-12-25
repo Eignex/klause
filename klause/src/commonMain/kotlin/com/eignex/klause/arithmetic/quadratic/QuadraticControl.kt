@@ -10,7 +10,8 @@ internal class QuadraticInterrupted(val reason: QuadraticStop) : RuntimeExceptio
 internal class QuadraticControl(
     cancellation: ExecutionControl = ExecutionControl.Never,
     private val maximumWork: Long? = null,
-    private val maximumMatrixCells: Long? = 262144,
+    // Uncapped by default; caller work budget bounds quadratic matrices while explicit callers may still set a cap.
+    private val maximumMatrixCells: Long? = null,
     val execution: ArithmeticExecution = ArithmeticExecution(cancellation) {
         throw QuadraticInterrupted(QuadraticStop.CANCELLED)
     },

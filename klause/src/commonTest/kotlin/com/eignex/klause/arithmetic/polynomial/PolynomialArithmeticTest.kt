@@ -442,6 +442,16 @@ class PolynomialArithmeticTest {
     }
 
     @Test
+    fun `default limits should admit dense coefficient buffers above 65536 while explicit caps still decline`() {
+        assertEquals(65_537, arithmetic.denseSize(65_536))
+
+        val bounded = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 65_536))
+        val failure = assertFailsWith<PolynomialResourceLimit> { bounded.denseSize(65_536) }
+
+        assertEquals(PolynomialResource.DENSE_COEFFICIENTS, failure.resource)
+    }
+
+    @Test
     fun `dense expansion should decline before degree overflow or allocation`() {
         val huge = Polynomial.of(listOf(PolynomialTerm(Monomial.of(mapOf(0 to Int.MAX_VALUE)), BigFraction.ONE)))
 
