@@ -14,10 +14,10 @@ import com.eignex.klause.lp.engine.LpSolveSession
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance

@@ -7,12 +7,12 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 
 /** Bounded private refinement of a completed objective-query core. */

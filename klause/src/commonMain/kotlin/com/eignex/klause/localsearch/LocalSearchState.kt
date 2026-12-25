@@ -11,12 +11,12 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective

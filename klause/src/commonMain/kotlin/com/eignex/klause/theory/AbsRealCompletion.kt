@@ -14,8 +14,9 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -27,7 +28,6 @@ import com.eignex.klause.solver.search.SearchExecutionControls
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource

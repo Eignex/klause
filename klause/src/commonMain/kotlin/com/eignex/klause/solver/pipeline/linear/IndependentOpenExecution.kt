@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution

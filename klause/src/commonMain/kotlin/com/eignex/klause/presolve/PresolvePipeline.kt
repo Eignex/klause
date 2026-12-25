@@ -8,6 +8,7 @@ import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
 import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
@@ -16,7 +17,6 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute

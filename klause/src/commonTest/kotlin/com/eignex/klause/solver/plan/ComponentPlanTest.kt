@@ -19,9 +19,9 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.openBounds
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult

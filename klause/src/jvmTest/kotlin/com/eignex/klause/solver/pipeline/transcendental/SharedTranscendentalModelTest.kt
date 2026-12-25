@@ -25,12 +25,12 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertTranscendental
 import com.eignex.klause.solver.open.OpenTheoryResult

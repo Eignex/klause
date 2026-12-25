@@ -6,7 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertSatisfaction

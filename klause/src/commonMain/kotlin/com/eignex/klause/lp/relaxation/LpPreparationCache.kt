@@ -3,8 +3,8 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicReference

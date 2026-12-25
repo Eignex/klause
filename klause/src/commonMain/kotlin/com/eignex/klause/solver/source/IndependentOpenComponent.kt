@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentPlan

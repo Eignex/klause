@@ -11,7 +11,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder

@@ -7,7 +7,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.stats.PresolveLane

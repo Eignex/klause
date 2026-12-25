@@ -9,7 +9,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 
 internal sealed interface PreparedExecution {

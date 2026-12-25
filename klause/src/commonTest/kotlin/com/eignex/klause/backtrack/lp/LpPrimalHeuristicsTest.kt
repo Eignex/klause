@@ -17,6 +17,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -24,7 +25,6 @@ import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective

@@ -14,8 +14,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams

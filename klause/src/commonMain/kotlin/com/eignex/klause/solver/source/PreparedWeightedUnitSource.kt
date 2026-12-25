@@ -10,7 +10,7 @@ import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
-import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.ProblemPipeline

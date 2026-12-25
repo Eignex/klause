@@ -19,12 +19,12 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates

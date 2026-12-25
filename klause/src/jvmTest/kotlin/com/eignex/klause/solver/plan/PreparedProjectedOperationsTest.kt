@@ -14,11 +14,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.lp.RelaxationProjectionProvider
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider

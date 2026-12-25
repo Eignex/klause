@@ -12,10 +12,10 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin

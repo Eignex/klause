@@ -10,7 +10,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan

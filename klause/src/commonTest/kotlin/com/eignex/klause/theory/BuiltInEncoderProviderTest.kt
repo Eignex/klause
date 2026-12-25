@@ -21,8 +21,8 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula

@@ -7,8 +7,8 @@ import com.eignex.klause.arithmetic.real.certifiedOr
 import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.exactRealValue
 import com.eignex.klause.theory.transcendental.SourceTruth
 import com.eignex.klause.theory.transcendental.TranscendentalSourceCheck
