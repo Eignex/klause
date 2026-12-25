@@ -1,8 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceIndicator
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
+import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
@@ -82,20 +83,27 @@ internal fun PreparedSourceInvocation.conclude(
         SourceExecutionResult(this, native.sourceAnswer(this), NativeEvidence.Open(native))
     }
 
-// Maximizes a tenth of an open integer column that a row holds to 3. Nine selectors in one row keep the source from
+// Maximizes a tenth of an open integer column that a row holds to 3. A distinct extension keeps the source from
 // binding a linear authority, so its proved optimum carries no linear result.
 internal fun exactOpenMaximumWithoutLinearResult(): PreparedSourceInvocation {
-    val selectors = 1..9
-    val limit = SemanticRational.ofLong(9)
+    val distinct = LinearSourceExtension.Logical(
+        listOf(
+            LinearSourcePredicate.Distinct(
+                listOf(
+                    LinearSourcePredicate.Affine(sourceTerms(0 to 1L), BigFraction.ZERO),
+                    LinearSourcePredicate.Affine(emptyList(), BigFraction.ofLong(4L)),
+                ),
+            ),
+        ),
+        root = 0,
+    )
     val source = LinearSourceProblem(
-        listOf(sourceVariable("n", true, 0L)) + selectors.map { sourceVariable("b$it", true, 0L, 1L) },
-        listOf(sourceRow(0 to 2L, upper = 7L), LinearSourceRow(
-            selectors.map { LinearSourceTerm(it, SemanticRational.ONE) }, upper = SemanticRational.ofLong(5),
-        )) + selectors.map {
-            LinearSourceRow(sourceTerms(0 to 1L), upper = limit, indicator = LinearSourceIndicator(it, true))
-        },
+        listOf(sourceVariable("n", true, 0L)),
+        listOf(sourceRow(0 to 2L, upper = 7L)),
         LinearSourceObjective(listOf(LinearSourceTerm(0, oneOver(10))), sense = ObjectiveSense.MAXIMIZE),
         mpsSemantics(),
+        binaryColumns = emptySet(),
+        extensions = listOf(distinct),
     )
     return prepareSource(
         SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,

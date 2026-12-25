@@ -44,7 +44,7 @@ internal fun SourcePolynomialFunction.valueBounds(
 internal fun exactWitnessPower(base: BigFraction, degree: BigInt, stop: ExecutionControl): BigFraction? {
     if (degree.isZero()) return BigFraction.ONE
     if (base.isZero || base == BigFraction.ONE) return base
-    // Both sides of a reduced fraction stay coprime under powers; reject degrees whose exact result cannot fit Int bits.
+    // Both sides of a reduced fraction stay coprime under powers; skip degrees whose exact result cannot fit Int bits.
     val minimumBits = base.maxBitLength() - 1
     if (minimumBits > 0 && degree > bigIntOf((Int.MAX_VALUE.toLong() - 1L) / minimumBits)) return null
     return power(base, degree, BigFraction.ONE, stop) { left, right ->
