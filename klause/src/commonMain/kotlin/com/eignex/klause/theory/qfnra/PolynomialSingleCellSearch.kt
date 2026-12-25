@@ -14,7 +14,7 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
-internal class SingleCellSearchResult(
+internal class PolynomialSingleCellSearch(
     val point: Map<Int, AlgebraicReal>?,
     val conflictCoreAtoms: IntArray? = null,
 )
@@ -37,7 +37,7 @@ internal fun prepareSingleCellCadSearch(
     work: QfNraWork,
     fixed: Map<Int, BigFraction>,
     subresultantCache: ProjectionSubresultantCache? = null,
-): Iterator<SingleCellSearchResult?> = sequence {
+): Iterator<PolynomialSingleCellSearch?> = sequence {
     val solver = SingleCellCadSolver.create(
         formula = formula,
         region = region,
@@ -57,7 +57,7 @@ internal fun prepareSingleCellCadSearch(
 }.iterator()
 
 private sealed interface SingleCellInit {
-    class Decided(val result: SingleCellSearchResult) : SingleCellInit
+    class Decided(val result: PolynomialSingleCellSearch) : SingleCellInit
     class Ready(val solver: SingleCellCadSolver) : SingleCellInit
 }
 
@@ -180,7 +180,7 @@ private class SingleCellCadSolver(
     private var lastYieldWork = work.spentWork
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    suspend fun SequenceScope<SingleCellSearchResult?>.runSearch(): SingleCellSearchResult {
+    suspend fun SequenceScope<PolynomialSingleCellSearch?>.runSearch(): PolynomialSingleCellSearch {
         var level = 0
         while (level < depth) {
             if (work.spentWork - lastYieldWork >= QFNRA_CELL_SEARCH_YIELD_WORK) {
@@ -200,7 +200,7 @@ private class SingleCellCadSolver(
                     continue
                 }
                 val nextLevel = explainFixedConflict(level, variable, fixedValue, rejector)
-                if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+                if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
                 level = nextLevel
                 continue
             }
@@ -208,7 +208,7 @@ private class SingleCellCadSolver(
             val constantFail = findConstantFailure(level, atoms)
             if (constantFail != null) {
                 val nextLevel = explainSingleAtomConflict(level, constantFail)
-                if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+                if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
                 level = nextLevel
                 continue
             }
@@ -222,7 +222,7 @@ private class SingleCellCadSolver(
                 val eqRoots = ensureRoots(level, eqSpec)
                 if (eqRoots.isEmpty()) {
                     val nextLevel = explainSingleAtomConflict(level, eq)
-                    if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+                    if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
                     level = nextLevel
                     continue
                 }
@@ -245,7 +245,7 @@ private class SingleCellCadSolver(
                     continue
                 }
                 val nextLevel = explainEquationalConflict(level, eq, eqSpec, eqRoots, rejectors)
-                if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+                if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
                 level = nextLevel
                 continue
             }
@@ -259,7 +259,7 @@ private class SingleCellCadSolver(
             val fullLine = selectSimplestFullLine(intervals)
             if (fullLine != null) {
                 val nextLevel = explainFullLineInterval(level, fullLine)
-                if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+                if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
                 level = nextLevel
                 continue
             }
@@ -271,10 +271,10 @@ private class SingleCellCadSolver(
             }
             val cover = computeMinimalCover(intervals)
             val nextLevel = explainCoverConflict(level, cover)
-            if (nextLevel < 0) return SingleCellSearchResult(null, lastRootCore)
+            if (nextLevel < 0) return PolynomialSingleCellSearch(null, lastRootCore)
             level = nextLevel
         }
-        return SingleCellSearchResult(buildWitness())
+        return PolynomialSingleCellSearch(buildWitness())
     }
 
     private var lastRootCore: IntArray = EMPTY_INT_ARRAY
@@ -546,7 +546,7 @@ private class SingleCellCadSolver(
         return spec
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.ensureRoots(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.ensureRoots(
         level: Int,
         spec: SpecializedPoly,
     ): List<AlgebraicReal> {
@@ -571,7 +571,7 @@ private class SingleCellCadSolver(
         return roots
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.computeRoots(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.computeRoots(
         level: Int,
         spec: SpecializedPoly,
     ): List<AlgebraicReal> {
@@ -648,7 +648,7 @@ private class SingleCellCadSolver(
     }
 
     @Suppress("LongMethod", "NestedBlockDepth")
-    private suspend fun SequenceScope<SingleCellSearchResult?>.collectInfeasibleIntervals(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.collectInfeasibleIntervals(
         level: Int,
         atoms: List<ActiveAtom>,
         activeLearned: List<LearnedCell>,
@@ -987,7 +987,7 @@ private class SingleCellCadSolver(
         return isSimplerInterval(candidate, current)
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.explainFixedConflict(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainFixedConflict(
         level: Int,
         variable: Int,
         fixedValue: BigFraction,
@@ -1023,7 +1023,7 @@ private class SingleCellCadSolver(
         return generalizeAndBackjump(level, projPolys, deduplicateSorted(coreSet))
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.explainSingleAtomConflict(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainSingleAtomConflict(
         level: Int,
         atom: ActiveAtom,
     ): Int {
@@ -1041,7 +1041,7 @@ private class SingleCellCadSolver(
         return generalizeAndBackjump(level, projPolys, intArrayOf(atom.atomId))
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.explainFullLineInterval(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainFullLineInterval(
         level: Int,
         interval: InfeasibleInterval,
     ): Int {
@@ -1058,7 +1058,7 @@ private class SingleCellCadSolver(
         return generalizeAndBackjump(level, projPolys, deduplicateSorted(coreSet))
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.explainEquationalConflict(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainEquationalConflict(
         level: Int,
         eq: ActiveAtom,
         eqSpec: SpecializedPoly,
@@ -1108,7 +1108,7 @@ private class SingleCellCadSolver(
         return generalizeAndBackjump(level, projPolys, deduplicateSorted(coreSet))
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.projectEqAgainstLearnedTop(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.projectEqAgainstLearnedTop(
         level: Int,
         eqPoly: Polynomial,
         topCell: LevelCell,
@@ -1135,7 +1135,7 @@ private class SingleCellCadSolver(
         }
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.explainCoverConflict(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.explainCoverConflict(
         level: Int,
         cover: List<InfeasibleInterval>,
     ): Int {
@@ -1186,7 +1186,7 @@ private class SingleCellCadSolver(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private suspend fun SequenceScope<SingleCellSearchResult?>.generalizeAndBackjump(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.generalizeAndBackjump(
         conflictLevel: Int,
         projPolys: Array<LinkedHashSet<Polynomial>>,
         coreAtoms: IntArray,
@@ -1252,7 +1252,7 @@ private class SingleCellCadSolver(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private suspend fun SequenceScope<SingleCellSearchResult?>.constructSingleCellAtLevel(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.constructSingleCellAtLevel(
         level: Int,
         polys: LinkedHashSet<Polynomial>,
         sample: AlgebraicReal,
@@ -1388,7 +1388,7 @@ private class SingleCellCadSolver(
         spec.effectiveLeadingCoeff?.let { addProjectionPoly(it, projPolys, maxLevel) }
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.addIndividualDelineability(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.addIndividualDelineability(
         level: Int,
         spec: SpecializedPoly,
         projPolys: Array<LinkedHashSet<Polynomial>>,
@@ -1402,7 +1402,7 @@ private class SingleCellCadSolver(
         addSelfSubresultantsUpToNonzero(level, poly, variable, projPolys)
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.addSectionPairProjection(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.addSectionPairProjection(
         level: Int,
         sectionPoly: Polynomial,
         other: SpecializedPoly,
@@ -1424,7 +1424,7 @@ private class SingleCellCadSolver(
         }
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.addSelfSubresultantsUpToNonzero(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.addSelfSubresultantsUpToNonzero(
         level: Int,
         poly: Polynomial,
         variable: Int,
@@ -1449,7 +1449,7 @@ private class SingleCellCadSolver(
         addSubresultantPrefix(pscs, projPolys, level)
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.addPairSubresultantsUpToNonzero(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.addPairSubresultantsUpToNonzero(
         level: Int,
         first: Polynomial,
         second: Polynomial,
@@ -1487,7 +1487,7 @@ private class SingleCellCadSolver(
         }
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.computeSelfResultant(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.computeSelfResultant(
         poly: Polynomial,
         variable: Int,
     ): Polynomial {
@@ -1502,7 +1502,7 @@ private class SingleCellCadSolver(
         return res
     }
 
-    private suspend fun SequenceScope<SingleCellSearchResult?>.computePairResultant(
+    private suspend fun SequenceScope<PolynomialSingleCellSearch?>.computePairResultant(
         first: Polynomial,
         second: Polynomial,
         variable: Int,
@@ -1659,7 +1659,7 @@ private class SingleCellCadSolver(
                 if (signed.polynomial.variables.isEmpty()) {
                     val sign = signed.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
                     if (!signed.holds(sign)) {
-                        return SingleCellInit.Decided(SingleCellSearchResult(null, intArrayOf(atomId)))
+                        return SingleCellInit.Decided(PolynomialSingleCellSearch(null, intArrayOf(atomId)))
                     }
                     continue
                 }
@@ -1679,7 +1679,7 @@ private class SingleCellCadSolver(
                     arithmetic.step()
                     witness[v] = algebraic.rational(fixed[v] ?: BigFraction.ZERO)
                 }
-                return SingleCellInit.Decided(SingleCellSearchResult(witness))
+                return SingleCellInit.Decided(PolynomialSingleCellSearch(witness))
             }
             val activePolys = ArrayList<Polynomial>(rawAtoms.size)
             for (i in rawAtoms.indices) activePolys.add(rawAtoms[i].second.polynomial)
