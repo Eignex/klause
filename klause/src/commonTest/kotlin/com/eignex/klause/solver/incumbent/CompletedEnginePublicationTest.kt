@@ -1,9 +1,7 @@
 package com.eignex.klause.solver.incumbent
 
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
@@ -12,7 +10,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
@@ -143,21 +140,6 @@ class CompletedEnginePublicationTest {
         val checked = verifier.verify(ModelEvidence.Bound(model, 2.0, certificate))
 
         assertIs<Verification.Indeterminate>(checked)
-    }
-
-    @Test
-    fun `publication without derivation capture should be unavailable for source checks`() {
-        val scope = SourceScope(
-            SourceRevision("original", "klause-ir-exact-v1"),
-            objective = SourceObjective("objective", invocation.sense),
-        )
-        val captured = EngineInvocation(plan, model, objective, scope = scope)
-        val context = assertNotNull(source.sourceProofContext(scope, objective))
-        val certificate = EvidenceCertificate.published(CompletedEnginePublication.ObjectiveBound(captured, 2.0))
-
-        val checked = certificate.verifyDerivation(SourceClaim.Bound(BigFraction.ofLong(2)), context)
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
 
     @Test

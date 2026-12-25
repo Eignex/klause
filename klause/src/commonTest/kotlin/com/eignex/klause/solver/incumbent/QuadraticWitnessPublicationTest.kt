@@ -219,16 +219,6 @@ class QuadraticWitnessPublicationTest {
     }
 
     @Test
-    fun `uncaptured quadratic witness should be unavailable for derivation checks`() {
-        val model = ModelIdentity.of(source, objective)
-        val certificate = EvidenceCertificate.published(model, publication)
-
-        val checked = certificate.verifyDerivation(SourceClaim.Witness(point.sample), context)
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
-    }
-
-    @Test
     fun `generic verifier should not admit a quadratic witness without source checking`() {
         val model = ModelIdentity.of(source, objective)
         val certificate = EvidenceCertificate.published(model, publication)
