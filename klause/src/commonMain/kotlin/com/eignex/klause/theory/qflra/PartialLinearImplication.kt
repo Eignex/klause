@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -15,24 +14,6 @@ internal data class ExplainedLinearBound(
 )
 
 internal data class PartialLinearImplication(val truth: Boolean, val premise: SearchAtomPremise)
-
-internal data class PartialLinearDeduction(
-    val factor: Int,
-    val row: Int,
-    val variable: Int,
-    val truth: Boolean,
-    val clause: IntArray,
-)
-
-internal data class PartialLinearProbe(
-    val visited: Int,
-    val eligible: Int,
-    val unexplained: Int,
-    val stopped: Boolean,
-    val deductions: List<PartialLinearDeduction>,
-    val indexDeductions: Int = 0,
-    val terminal: ComponentResult? = null,
-)
 
 internal data class PartialLinearSide(val value: BigFraction, val strict: Boolean)
 

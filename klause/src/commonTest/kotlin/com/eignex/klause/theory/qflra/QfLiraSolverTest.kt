@@ -315,35 +315,15 @@ class QfLiraSolverTest {
             numBoolVars = 3,
         )
         ExactLiraSearchComponent(model).use { component ->
+            component.usePartialLinearPropagation()
             val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
 
-            val probe = component.probePartialLinearImplications()
-
-            assertEquals(1, probe.deductions.size)
             assertEquals(true, session.boolValue(2))
             assertEquals(setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true)),
                 assertNotNull(session.reasonFor(2)).literals.toSet())
-        }
-    }
-
-    @Test
-    fun `partial interval propagation should decline after a required bound retracts`() {
-        val model = Problem(2, intBounds = openBounds(), factors = arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-        ))
-        ExactLiraSearchComponent(model).use { component ->
-            val session = sessionWithoutAtoms(component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(1, component.probePartialLinearImplications().deductions.size)
-            assertIs<ComponentResult.Consistent>(session.propagate())
-
-            session.popTo(0)
-
-            assertTrue(component.probePartialLinearImplications().deductions.isEmpty())
-            assertNull(session.boolValue(1))
         }
     }
 

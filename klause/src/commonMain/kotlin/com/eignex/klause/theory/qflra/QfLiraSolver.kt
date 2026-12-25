@@ -518,16 +518,6 @@ class ExactLiraSearchComponent internal constructor(
         pointHintStop = ExecutionControl.Never
     }
 
-    internal fun probePartialLinearImplications(): PartialLinearProbe {
-        val current = checkNotNull(context)
-        beginOperation()
-        return try {
-            derivePartialLinearImplications(current, applyLocally = false)
-        } finally {
-            endOperation(current)
-        }
-    }
-
     internal fun usePartialLinearPropagation() {
         val current = context
         check(current == null || current.decisionLevel == 0)
@@ -799,24 +789,19 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun derivePartialLinearImplications(
-        current: SearchContext, applyLocally: Boolean,
-    ): PartialLinearProbe {
+    // Null when nothing was implied.
+    private fun derivePartialLinearImplications(current: SearchContext): ComponentResult? {
         var visited = 0
-        var eligible = 0
-        var unexplained = 0
+        var deductions = 0
         var affineProbes = 0
         var affineDeductions = 0
         var indexDeductions = 0
         var terminal: ComponentResult? = null
         val previousUnchanged = partialLinearUnchanged
-        val deductions = ArrayList<PartialLinearDeduction>()
         try {
-            val state = lp.state ?: return PartialLinearProbe(0, 0, 0, false, emptyList())
-            val candidates = partialLinearCandidateRows()
-                ?: return PartialLinearProbe(0, 0, 0, true, emptyList())
-            val useIncremental = incrementalSourceRows && applyLocally
-            val candidateIndex = if (useIncremental) ensurePartialLinearIndex(candidates) else null
+            val state = lp.state ?: return null
+            val candidates = partialLinearCandidateRows() ?: return null
+            val candidateIndex = if (incrementalSourceRows) ensurePartialLinearIndex(candidates) else null
             val fullCandidates = candidateIndex == null || candidateIndex.pending.all
             val candidateCount = if (fullCandidates) candidates.size else candidateIndex.pending.size
             var completedCandidates = true
@@ -834,7 +819,6 @@ class ExactLiraSearchComponent internal constructor(
                 val row = prepared.row
                 operationAccounting?.charge(row.size.toLong() + prepared.booleans.size)
                 if (prepared.booleans.any { it != variable && bools[it] == UNASSIGNED }) continue
-                eligible++
                 val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
                 val inputs = if (partialLinearCache) {
                     partialLinearInputs(comparison, partialLinearDeclines[prepared])
@@ -864,10 +848,7 @@ class ExactLiraSearchComponent internal constructor(
                 }
                 val decision = SearchDecision.Bool(Lit.make(variable, implication.truth))
                 val reason = current.explainAtoms(SearchAtomPremise.All(rhs + implication.premise), decision)
-                if (reason == null) {
-                    unexplained++
-                    continue
-                }
+                    ?: continue
                 operationAccounting?.charge(reason.literals.size.toLong() + rhs.size + 1L)
                 if (lpStop.poll()) {
                     completedCandidates = false
@@ -879,16 +860,13 @@ class ExactLiraSearchComponent internal constructor(
                     completedCandidates = false
                     break
                 }
-                if (applyLocally) {
-                    val accepted = accept(decision, current)
-                    if (accepted !is ComponentResult.Consistent) {
-                        terminal = accepted
-                        completedCandidates = false
-                        break
-                    }
+                val accepted = accept(decision, current)
+                if (accepted !is ComponentResult.Consistent) {
+                    terminal = accepted
+                    completedCandidates = false
+                    break
                 }
-                deductions += PartialLinearDeduction(prepared.address.factor, prepared.address.row,
-                    variable, implication.truth, reason.literals.copyOf())
+                deductions++
                 if (affine != null) affineDeductions++
             }
             if (completedCandidates) candidateIndex?.pending?.clear()
@@ -944,15 +922,13 @@ class ExactLiraSearchComponent internal constructor(
                 }
                 if (completedGuarded) candidateIndex?.guardedPending?.clear()
             }
-            return PartialLinearProbe(
-                visited, eligible, unexplained, operationStop(), deductions, indexDeductions, terminal,
-            )
+            return terminal ?: ComponentResult.Consistent.takeIf { deductions + indexDeductions > 0 }
         } finally {
             if (completeTraversalObserved && partialLinearPropagation) {
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_VISITED", visited.toLong())
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_DECLINE_REUSE",
                     partialLinearUnchanged - previousUnchanged)
-                smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_DEDUCTION", deductions.size.toLong())
+                smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_DEDUCTION", deductions.toLong())
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_AFFINE_PROBE", affineProbes.toLong())
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_AFFINE_DEDUCTION", affineDeductions.toLong())
             }
@@ -2277,12 +2253,9 @@ class ExactLiraSearchComponent internal constructor(
             }
         }
         if (partialLinearPropagation && unassignedBooleans > 0) {
-            val propagated = derivePartialLinearImplications(context, applyLocally = true)
+            val propagated = derivePartialLinearImplications(context)
             if (operationStop()) return ComponentResult.Indeterminate
-            propagated.terminal?.let { return it }
-            if (propagated.deductions.isNotEmpty() || propagated.indexDeductions > 0) {
-                return ComponentResult.Consistent
-            }
+            propagated?.let { return it }
         }
         // Grounded Boolean rows already expose bound conflicts through the propagator.
         if (model.numRealVars == 0 && model.numIntVars == 0 && unassignedBooleans > 0) {
