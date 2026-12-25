@@ -173,8 +173,7 @@ class RealDifferenceFragmentsTest {
         val diff = realDiff(0, 1, LinearOp.LE, BigFraction.ONE)
         val clause = Clause(intArrayOf(Lit.make(0, true)))
 
-        assertTrue(hasCompleteRealDifferenceCoverage(arrayOf(diff, clause)))
-        assertFalse(hasCompleteRealDifferenceCoverage(arrayOf(nonDiff)))
+        assertNotNull(frag(listOf(diff, clause), 2, complete = true))
         assertNull(frag(listOf(nonDiff, diff), 2, complete = true))
     }
 

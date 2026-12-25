@@ -73,28 +73,12 @@ internal fun realDifferenceFragmentOf(
     }
 }
 
-internal fun hasCompleteRealDifferenceCoverage(factors: Array<Factor>): Boolean {
-    val edgeScratch = ArrayList<RealDifferenceEdge>(2)
-    val diseqScratch = ArrayList<RealDifferenceDisequality>(1)
-    for (factor in factors) {
-        if (factor.variables.reals.isEmpty()) continue
-        edgeScratch.clear()
-        diseqScratch.clear()
-        if (!appendFactorRealDifferenceEdges(factor, edgeScratch, diseqScratch) ||
-            (edgeScratch.isEmpty() && diseqScratch.isEmpty())
-        ) {
-            return false
-        }
-    }
-    return true
-}
-
 @Suppress("ReturnCount")
 private fun appendFactorRealDifferenceEdges(
     factor: Factor,
     edges: MutableList<RealDifferenceEdge>,
     disequalities: MutableList<RealDifferenceDisequality>,
-    stop: ExecutionControl = ExecutionControl.Never,
+    stop: ExecutionControl,
 ): Boolean {
     var complete = factor.linearForm is LinearForm.Conjunction
     for (row in factor.impliedLinearRows) {

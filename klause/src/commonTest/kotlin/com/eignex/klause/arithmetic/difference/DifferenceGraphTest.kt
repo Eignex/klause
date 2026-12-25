@@ -92,59 +92,10 @@ class DifferenceGraphTest {
         }
     }
 
-    @Test
-    fun `completed cycle sweep should retain potentials for its active edges`() {
-        val graph = graph(3, Triple(0, 1, -2L), Triple(1, 2, -3L), Triple(2, 0, -1L))
-        var values: LongArray? = null
-
-        val cycle = graph.negativeCycleWithPotential(booleanArrayOf(true, true, false), { false }) { values = it }
-
-        assertNull(cycle)
-        val point = assertNotNull(values)
-        assertTrue(point[1] <= point[0] - 2L)
-        assertTrue(point[2] <= point[1] - 3L)
-    }
-
-    @Test
-    fun `negative cycle should supply no feasible potential`() {
-        var values: LongArray? = null
-
-        val cycle = graph(2, Triple(0, 1, -1L), Triple(1, 0, -1L))
-            .negativeCycleWithPotential(null, { false }) { values = it }
-
-        assertNotNull(cycle)
-        assertNull(values)
-    }
-
-    @Test
-    fun `stopped and overflowing sweeps should withhold potential guidance`() {
-        for (cancelled in listOf(false, true)) {
-            var values: LongArray? = null
-
-            val cycle = graph(3, Triple(0, 1, Long.MIN_VALUE), Triple(1, 2, -1L))
-                .negativeCycleWithPotential(null, { cancelled }) { values = it }
-
-            assertNull(cycle)
-            assertNull(values)
-        }
-    }
-
     private fun graph(numVars: Int, vararg edges: Triple<Int, Int, Long>): DifferenceGraph {
         val g = DifferenceGraph(numVars)
         for ((y, x, c) in edges) g.addEdge(y, x, c)
         return g
-    }
-
-    @Test
-    fun `zero weight cycle should be satisfiable`() {
-        assertNull(graph(2, Triple(1, 0, 2L), Triple(0, 1, -2L)).negativeCycle())
-    }
-
-    @Test
-    fun `strictly negative two-cycle should be detected`() {
-        val cycle = graph(2, Triple(1, 0, -1L), Triple(0, 1, -1L)).negativeCycle()
-        assertNotNull(cycle)
-        assertEquals(2, cycle.size)
     }
 
     @Test
@@ -237,31 +188,9 @@ class DifferenceGraphTest {
     }
 
     @Test
-    fun `reported edges should form a closed negative walk`() {
-        val g = DifferenceGraph(3)
-        val e0 = g.addEdge(0, 1, 1L)
-        val e1 = g.addEdge(1, 2, 1L)
-        val e2 = g.addEdge(2, 0, -5L)
-        val cycle = g.negativeCycle()
-        assertNotNull(cycle)
-        assertEquals(setOf(e0, e1, e2), cycle.toSet())
-    }
-
-    @Test
-    fun `masking an edge out should remove the conflict`() {
-        val g = DifferenceGraph(2)
-        g.addEdge(1, 0, -1L)
-        val e1 = g.addEdge(0, 1, -1L)
-        assertNotNull(g.negativeCycle())
-        val active = booleanArrayOf(true, true)
-        active[e1] = false
-        assertNull(g.negativeCycle(active))
-    }
-
-    @Test
     fun `extreme bound should not wrap into a false conflict`() {
         val g = graph(2, Triple(0, 1, Long.MAX_VALUE), Triple(1, 0, Long.MAX_VALUE))
-        assertNull(g.negativeCycle())
+        assertIs<Potentials.Found>(g.potentials())
     }
 
     @Test
@@ -269,9 +198,8 @@ class DifferenceGraphTest {
         // Either answer is a claim, so a sweep that stopped early may give neither.
         val cyclic = graph(2, Triple(1, 0, -1L), Triple(0, 1, -1L))
 
-        assertNull(cyclic.negativeCycle(cancelled = { true }))
         assertEquals(Potentials.Abandoned, cyclic.potentials(cancelled = { true }))
-        assertNotNull(cyclic.negativeCycle())
+        assertEquals(Potentials.Infeasible, cyclic.potentials())
     }
 
     @Test
@@ -323,9 +251,9 @@ class DifferenceGraphTest {
         repeat(50_000) { wide.addEdge(0, 1, 1L) }
         var polls = 0
 
-        val cycle = wide.negativeCycle(cancelled = { polls++ >= 2 })
+        val result = wide.potentials(cancelled = { polls++ >= 2 })
 
-        assertNull(cycle)
+        assertEquals(Potentials.Abandoned, result)
         assertTrue(polls < 50_000)
         assertTrue(polls > 2)
     }

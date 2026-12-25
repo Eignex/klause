@@ -91,13 +91,13 @@ class DifferenceFragmentsTest {
     @Test
     fun `contradictory difference pair should form a negative cycle`() {
         val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, -1), diff(1, 0, LinearOp.LE, -1)), 2))
-        assertNotNull(f.graph().negativeCycle())
+        assertEquals(Potentials.Infeasible, f.graph().potentials())
     }
 
     @Test
     fun `equality should contribute edges in both directions`() {
         val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.EQ, 2), diff(0, 1, LinearOp.LE, 1)), 2))
-        assertNotNull(f.graph().negativeCycle())
+        assertEquals(Potentials.Infeasible, f.graph().potentials())
     }
 
     @Test
