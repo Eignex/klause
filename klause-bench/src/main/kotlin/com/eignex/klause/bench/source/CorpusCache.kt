@@ -4,7 +4,10 @@ import com.eignex.klause.bench.lab.LabInputs
 import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Properties
@@ -25,53 +28,27 @@ internal class CorpusCache(
 
     data class Eviction(val evicted: List<Entry>, val totalBytes: Long)
 
-    // Batches per-file cache accounting across a plan so each modified collection writes metadata and enforces once.
+    // Reuses one CorpusCache across a plan and defers cap enforcement until planning finishes.
     internal class Batch(private val cacheProvider: () -> CorpusCache) : AutoCloseable {
         private var resolvedCache: CorpusCache? = null
         private val marked = HashSet<String>()
-        private val recount = LinkedHashSet<String>()
-        private val deltas = LinkedHashMap<String, Long>()
         private var enforce = false
 
-        private fun cache(): CorpusCache = resolvedCache ?: cacheProvider().also { resolvedCache = it }
+        fun cache(): CorpusCache = resolvedCache ?: cacheProvider().also { resolvedCache = it }
 
         fun markUsedUnder(file: File) {
             val id = cache().managedId(file) ?: return
             if (marked.add(id)) cache().markUsed(id)
         }
 
-        fun addBytesUnder(file: File, deltaBytes: Long, enforceCap: Boolean = false) {
-            if (enforceCap) enforce = true
-            if (deltaBytes == 0L) return
-            val active = cache()
-            val id = active.managedId(file) ?: return
-            if (id in recount) return
-            val existing = deltas[id]
-            if (existing != null) {
-                deltas[id] = existing + deltaBytes
-            } else if (active.hasRecordedSize(id)) {
-                deltas[id] = deltaBytes
-            } else {
-                recount.add(id)
-            }
+        fun requestEnforce() {
+            enforce = true
         }
 
         fun flush() {
-            if (recount.isEmpty() && deltas.isEmpty() && !enforce) return
-            val active = cache()
-            val pendingRecount = recount.toList()
-            val pendingDeltas = deltas.toMap()
-            val shouldEnforce = enforce
-            recount.clear()
-            deltas.clear()
+            if (!enforce) return
             enforce = false
-            for (id in pendingRecount) {
-                active.recordSize(id)
-            }
-            for ((id, delta) in pendingDeltas) {
-                active.addBytes(id, delta)
-            }
-            if (shouldEnforce) active.enforce()
+            cache().enforce()
         }
 
         override fun close() {
@@ -111,29 +88,41 @@ internal class CorpusCache(
         managedTop(dir)?.let { recordSize(it.name) }
     }
 
-    fun addBytes(id: String, deltaBytes: Long) {
-        if (deltaBytes == 0L) return
-        withMetaLock(id) {
-            val meta = readMeta(id)
-            val recorded = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L }
-            val updated = if (recorded != null) {
-                (recorded + deltaBytes).coerceAtLeast(0L)
-            } else {
-                measureSize(File(root, id))
-            }
-            writeMeta(id, meta.apply { setProperty(BYTES, updated.toString()) })
+    // Commits a staged file outside the collection directory under the collection metadata lock so target checks,
+    // baseline sizing before installation, replacement, and byte-delta updates are serialized across processes.
+    fun commitFile(target: Path, pending: Path, newBytes: Long, alreadyMatches: () -> Boolean): Boolean {
+        val id = managedId(target.toFile())
+        if (id == null) {
+            if (alreadyMatches()) return false
+            moveReplacing(pending, target)
+            return true
         }
-    }
-
-    fun addBytesUnder(file: File, deltaBytes: Long) {
-        if (deltaBytes == 0L) return
-        managedTop(file)?.let { addBytes(it.name, deltaBytes) }
+        return withMetaLock(id) {
+            if (alreadyMatches()) return@withMetaLock false
+            val meta = readMeta(id)
+            val recorded = meta.getProperty(BYTES)?.toLongOrNull()?.takeIf { it >= 0L } ?: measureSize(File(root, id))
+            val previousBytes = if (Files.isRegularFile(target, NOFOLLOW_LINKS)) {
+                runCatching { Files.size(target) }.getOrDefault(0L)
+            } else {
+                0L
+            }
+            moveReplacing(pending, target)
+            val updated = (recorded + newBytes - previousBytes).coerceAtLeast(0L)
+            writeMeta(id, meta.apply { setProperty(BYTES, updated.toString()) })
+            true
+        }
     }
 
     internal fun managedId(file: File): String? = managedTop(file)?.name
 
-    internal fun hasRecordedSize(id: String): Boolean =
-        readMeta(id).getProperty(BYTES)?.toLongOrNull()?.let { it >= 0L } == true
+    private fun moveReplacing(pending: Path, target: Path) {
+        target.parent?.let(Files::createDirectories)
+        try {
+            Files.move(pending, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
 
     fun collections(): List<Entry> {
         val pinned = synchronized(inUse) { inUse.toSet() }

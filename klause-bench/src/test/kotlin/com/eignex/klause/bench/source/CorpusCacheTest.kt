@@ -2,6 +2,7 @@ package com.eignex.klause.bench.source
 
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
@@ -92,98 +93,140 @@ class CorpusCacheTest {
     }
 
     @Test
-    fun `addBytesUnder updates recorded size incrementally without rewalking the collection`(@TempDir root: File) {
-        collection(root, "col")
-        var walks = 0
-        val cache = CorpusCache(root, capBytes = null, measureSize = { dir ->
-            walks++
-            CorpusCache.sizeOf(dir)
-        })
-        cache.recordSize("col")
-        walks = 0
-        val first = File(root, "col/fam/extra1.cnf").apply { writeBytes(ByteArray(40)) }
-        val second = File(root, "col/fam/extra2.cnf").apply { writeBytes(ByteArray(60)) }
-
-        cache.addBytesUnder(first, 40L)
-        cache.addBytesUnder(second, 60L)
-        cache.addBytesUnder(second, -25L)
-        cache.addBytesUnder(second, 0L)
-
-        assertEquals(0, walks)
-        assertEquals(SIZE + 75L, cache.collections().single().bytes)
-        assertEquals(0, walks)
-    }
-
-    @Test
-    fun `addBytesUnder falls back to a single walk when metadata has no recorded bytes`(@TempDir root: File) {
-        collection(root, "col")
-        var walks = 0
-        val cache = CorpusCache(root, capBytes = null, measureSize = { dir ->
-            walks++
-            CorpusCache.sizeOf(dir)
-        })
-        val first = File(root, "col/fam/extra1.cnf").apply { writeBytes(ByteArray(50)) }
-
-        cache.addBytesUnder(first, 50L)
-        val second = File(root, "col/fam/extra2.cnf").apply { writeBytes(ByteArray(30)) }
-        cache.addBytesUnder(second, 30L)
-
-        assertEquals(1, walks)
-        assertEquals(SIZE + 80L, cache.collections().single().bytes)
-    }
-
-    @Test
-    fun `batch defers size updates and cap enforcement to a single flush per collection`(@TempDir root: File) {
+    fun `commitFile updates cache accounting incrementally without rewalking the collection`(@TempDir root: File) {
         collection(root, "idle")
-        collection(root, "tracked")
-        collection(root, "untracked")
+        collection(root, "col")
         CorpusCache(root, capBytes = null, clock = { 1L }).apply {
             markUsed("idle")
             recordSize("idle")
-            recordSize("tracked")
+            recordSize("col")
+        }
+        var walks = 0
+        val cache = CorpusCache(
+            root,
+            capBytes = 250L,
+            inUse = mutableSetOf("col"),
+            clock = { 2L },
+            measureSize = { dir ->
+                walks++
+                CorpusCache.sizeOf(dir)
+            },
+        )
+        val staging = File(root, ".plain").apply { mkdirs() }
+        val pending = File(staging, "extra.tmp").apply { writeBytes(ByteArray(60)) }
+        val target = File(root, "col/fam/extra.cnf").toPath()
+
+        assertTrue(cache.commitFile(target, pending.toPath(), 60L) { false })
+        val result = cache.enforce()
+
+        assertEquals(0, walks)
+        assertTrue(target.toFile().isFile)
+        assertEquals(listOf("idle"), result.evicted.map { it.id })
+    }
+
+    @Test
+    fun `commitFile falls back to a single baseline walk when metadata has no recorded bytes`(@TempDir root: File) {
+        collection(root, "idle")
+        collection(root, "col")
+        CorpusCache(root, capBytes = null, clock = { 1L }).apply {
+            markUsed("idle")
+            recordSize("idle")
+        }
+        var walks = 0
+        val cache = CorpusCache(
+            root,
+            capBytes = 250L,
+            inUse = mutableSetOf("col"),
+            clock = { 2L },
+            measureSize = { dir ->
+                walks++
+                CorpusCache.sizeOf(dir)
+            },
+        )
+        val staging = File(root, ".plain").apply { mkdirs() }
+        val pendingFirst = File(staging, "first.tmp").apply { writeBytes(ByteArray(30)) }
+        val pendingSecond = File(staging, "second.tmp").apply { writeBytes(ByteArray(30)) }
+
+        assertTrue(cache.commitFile(File(root, "col/fam/first.cnf").toPath(), pendingFirst.toPath(), 30L) { false })
+        val underCap = cache.enforce()
+        assertTrue(cache.commitFile(File(root, "col/fam/second.cnf").toPath(), pendingSecond.toPath(), 30L) { false })
+        val overCap = cache.enforce()
+
+        assertEquals(1, walks)
+        assertTrue(underCap.evicted.isEmpty())
+        assertEquals(listOf("idle"), overCap.evicted.map { it.id })
+    }
+
+    @Test
+    fun `batch defers cap enforcement until flush`(@TempDir root: File) {
+        collection(root, "idle")
+        collection(root, "col")
+        CorpusCache(root, capBytes = null, clock = { 1L }).apply {
+            markUsed("idle")
+            recordSize("idle")
+            recordSize("col")
         }
         var walks = 0
         val cache = CorpusCache(root, capBytes = 250L, clock = { 2L }, measureSize = { dir ->
             walks++
             CorpusCache.sizeOf(dir)
         })
+        val staging = File(root, ".plain").apply { mkdirs() }
 
         CorpusCache.Batch { cache }.use { batch ->
-            val trackedFirst = File(root, "tracked/fam/a.cnf").apply { writeBytes(ByteArray(40)) }
-            val trackedSecond = File(root, "tracked/fam/b.cnf").apply { writeBytes(ByteArray(60)) }
-            val untrackedFirst = File(root, "untracked/fam/a.cnf").apply { writeBytes(ByteArray(30)) }
-            val untrackedSecond = File(root, "untracked/fam/b.cnf").apply { writeBytes(ByteArray(20)) }
-            batch.markUsedUnder(trackedFirst)
-            batch.markUsedUnder(untrackedFirst)
-            batch.addBytesUnder(trackedFirst, 40L, enforceCap = true)
-            batch.addBytesUnder(trackedSecond, 60L, enforceCap = true)
-            batch.addBytesUnder(untrackedFirst, 30L, enforceCap = true)
-            batch.addBytesUnder(untrackedSecond, 20L, enforceCap = true)
+            batch.markUsedUnder(File(root, "col"))
+            for (name in listOf("a.cnf", "b.cnf")) {
+                val pending = File(staging, "$name.tmp").apply { writeBytes(ByteArray(40)) }
+                val target = File(root, "col/fam/$name").toPath()
+                assertTrue(batch.cache().commitFile(target, pending.toPath(), 40L) { false })
+                batch.requestEnforce()
+            }
 
             assertEquals(0, walks)
             assertTrue(File(root, "idle").isDirectory)
         }
 
-        assertEquals(1, walks)
+        assertEquals(0, walks)
         assertFalse(File(root, "idle").exists())
-        val sizes = cache.collections().associate { it.id to it.bytes }
-        assertEquals(mapOf("tracked" to SIZE + 100L, "untracked" to SIZE + 50L), sizes)
+        assertTrue(File(root, "col").isDirectory)
     }
 
     @Test
-    fun `concurrent addBytes calls across cache instances preserve every increment`(@TempDir root: File) {
+    fun `concurrent commitFile calls preserve increments and avoid double counting shared targets`(
+        @TempDir root: File,
+    ) {
+        collection(root, "idle")
         collection(root, "col")
-        CorpusCache(root, capBytes = null).recordSize("col")
+        CorpusCache(root, capBytes = null, clock = { 1L }).apply {
+            markUsed("idle")
+            recordSize("idle")
+        }
+        val staging = File(root, ".plain").apply { mkdirs() }
         val threads = 4
-        val updatesPerThread = 25
+        val distinctPerThread = 10
+        val distinctSize = 10
+        val sharedSize = 50
+        val sharedTarget = File(root, "col/fam/shared.cnf").toPath()
         val start = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
 
-        val workers = List(threads) {
+        val workers = List(threads) { threadId ->
             Thread {
                 start.await()
                 val cache = CorpusCache(root, capBytes = null)
-                repeat(updatesPerThread) { cache.addBytes("col", 10L) }
+                val sharedPending = File(staging, "shared-$threadId.tmp").apply { writeBytes(ByteArray(sharedSize)) }
+                try {
+                    cache.commitFile(sharedTarget, sharedPending.toPath(), sharedSize.toLong()) {
+                        Files.isRegularFile(sharedTarget)
+                    }
+                } finally {
+                    sharedPending.delete()
+                }
+                repeat(distinctPerThread) { index ->
+                    val pending = File(staging, "d-$threadId-$index.tmp").apply { writeBytes(ByteArray(distinctSize)) }
+                    val target = File(root, "col/fam/d-$threadId-$index.cnf").toPath()
+                    cache.commitFile(target, pending.toPath(), distinctSize.toLong()) { false }
+                }
             }.apply {
                 setUncaughtExceptionHandler { _, error -> failure.compareAndSet(null, error) }
                 start()
@@ -193,8 +236,11 @@ class CorpusCacheTest {
         workers.forEach { it.join() }
 
         failure.get()?.let { throw it }
-        val expected = SIZE + threads * updatesPerThread * 10L
-        assertEquals(expected, CorpusCache(root, capBytes = null).collections().single().bytes)
+        val expectedTotal = SIZE + SIZE + threads * distinctPerThread * distinctSize + sharedSize
+        val atCap = CorpusCache(root, capBytes = expectedTotal, inUse = mutableSetOf("col")).enforce()
+        val belowCap = CorpusCache(root, capBytes = expectedTotal - 1L, inUse = mutableSetOf("col")).enforce()
+        assertTrue(atCap.evicted.isEmpty())
+        assertEquals(listOf("idle"), belowCap.evicted.map { it.id })
     }
 
     @Test

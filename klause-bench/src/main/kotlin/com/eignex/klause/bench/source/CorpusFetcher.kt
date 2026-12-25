@@ -254,14 +254,17 @@ internal object CorpusFetcher {
         val cache = cache()
         cache.markUsed(collection.id)
         var fetched = false
-        val file = CorpusStore(storageRoot, cacheRoot).member(collection.id, relative) { directory ->
+        val file = CorpusStore(storageRoot, cacheRoot).member(
+            collection.id,
+            relative,
+            install = { source, target ->
+                cache.commitFile(target, source, Files.size(source)) { false }
+            },
+        ) { directory ->
             cache.enforce()
             fetch(directory).also { fetched = true }
         }
-        if (fetched) {
-            cache.addBytes(collection.id, file.length())
-            cache.enforce()
-        }
+        if (fetched) cache.enforce()
         return file
     }
 

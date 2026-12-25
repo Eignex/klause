@@ -15,7 +15,12 @@ import java.util.concurrent.ConcurrentHashMap
 internal class CorpusStore(private val root: File, private val workspace: File = root) {
     fun ensure(id: String, fetch: (File) -> Unit): File = locked(id) { cached(id, fetch) }
 
-    fun member(id: String, relative: String, fetch: (File) -> File): File = locked(id) {
+    fun member(
+        id: String,
+        relative: String,
+        install: (Path, Path) -> Unit = { source, destination -> Files.move(source, destination, ATOMIC_MOVE) },
+        fetch: (File) -> File,
+    ): File = locked(id) {
         require(relative.split('/').none { it.isEmpty() || it == "." || it == ".." })
         require('\\' !in relative)
         val collection = File(root, id)
@@ -51,7 +56,7 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                 )
                 Files.createDirectories(target.parent)
                 require(target.parent.toRealPath().startsWith(collection.toPath().toRealPath()))
-                Files.move(source, target, ATOMIC_MOVE)
+                install(source, target)
             } finally {
                 remove(staging)
             }
