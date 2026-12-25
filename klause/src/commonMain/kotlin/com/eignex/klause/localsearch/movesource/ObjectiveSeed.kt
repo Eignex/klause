@@ -69,14 +69,16 @@ class ObjectiveSeed : MoveSource {
         if (!sink.allowsInt(v)) return
         val cur = state.assignment.intValue(v)
         val d = state.rootDomains[v]
-        val maxStep = state.tuning.objectiveSeedMaxStep
-        var step = 1
+        val maxStep = state.tuning.objectiveSeedMaxStep.toLong()
+        var step = 1L
         while (step <= maxStep) {
             val up = cur + step
+            val upOverflow = up < cur
             val down = cur - step
-            if (up in d) sink.addChannelingIntSet(state, v, up)
-            if (down in d) sink.addChannelingIntSet(state, v, down)
-            if (up > d.max && down < d.min) break
+            val downUnderflow = down > cur
+            if (!upOverflow && up in d) sink.addChannelingIntSet(state, v, up)
+            if (!downUnderflow && down in d) sink.addChannelingIntSet(state, v, down)
+            if ((upOverflow || up > d.max) && (downUnderflow || down < d.min)) break
             step = step shl 1
         }
         if (cur != d.min) sink.addChannelingIntSet(state, v, d.min)

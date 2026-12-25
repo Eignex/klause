@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -67,19 +68,28 @@ class LocalSearchTuningTest {
 
         assertEquals(IntDomain(0L, 99L), tuned.engine.model.domains[0])
         assertEquals(IntDomain(0L, 99L), tuned.engine.model.domains[1])
+        val saturated = scheduleWindow(IntDomain(10L, 1L shl 32), Long.MAX_VALUE)
+        assertEquals(IntDomain(10L, 1L shl 32), saturated)
     }
 
     @Test
     fun `catalog violated repairs should honor tuning default while explicit source keeps its sample count`() {
-        val factors = Array(10) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) }
-        val problem = Problem(numBoolVars = 20, factors = factors).bake()
+        val factors = Array<Factor>(10) { i ->
+            Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true)))
+        }
+        val problem = Problem(
+            numBoolVars = 20,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = factors,
+        ).bake()
         val state = LocalSearchState(
             problem,
             Random(0),
             LocalSearchTuning.DEFAULT.copy(defaultViolatedSample = 1),
         )
         for (i in 0 until 20) state.assignment.setBool(i, false)
-        state.init()
+        state.initializeFactors()
 
         val catalogSink = MoveSink()
         MoveSourceCatalog.configured("violated").source.generate(state, catalogSink)
@@ -111,7 +121,7 @@ class LocalSearchTuningTest {
         )
         for (state in listOf(smallStep, largeStep)) {
             state.assignment.setInt(0, 500L)
-            state.init()
+            state.initializeFactors()
             state.shaping.objective = objective
         }
 
@@ -121,6 +131,19 @@ class LocalSearchTuningTest {
         ObjectiveSeed().generate(largeStep, largeSink)
 
         assertTrue(smallSink.size < largeSink.size)
+
+        val wideProblem = intProblem(arrayOf(IntDomain(0L, 1L shl 32))).bake()
+        val wideState = LocalSearchState(
+            wideProblem,
+            Random(0),
+            LocalSearchTuning.DEFAULT.copy(objectiveSeedMaxStep = 1 shl 30),
+        )
+        wideState.assignment.setInt(0, 1L shl 31)
+        wideState.initializeFactors()
+        wideState.shaping.objective = objective
+        val wideSink = MoveSink()
+        ObjectiveSeed().generate(wideState, wideSink)
+        assertTrue(wideSink.size > 0)
     }
 
     @Test
@@ -145,6 +168,6 @@ class LocalSearchTuningTest {
             ),
         )
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, options))
-        assertIs<SourceAnswer.Satisfiable>(result.answer)
+        assertIs<SourceAnswer.Satisfied>(result.answer)
     }
 }
