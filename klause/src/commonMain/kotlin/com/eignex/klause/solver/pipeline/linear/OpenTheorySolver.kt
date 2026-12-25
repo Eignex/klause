@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -62,6 +64,7 @@ internal class OpenTheoryEngine(
     private val preparationCancellation: ExecutionControl,
     private val reuseOpeningBoundAttempt: Boolean,
     private val sourceSemantics: EffectiveSourceSemantics,
+    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private var preparation: OpenSourcePreparation? = null
 
@@ -89,6 +92,7 @@ internal class OpenTheoryEngine(
         presolveBudget: PresolveBudget?,
         projections: PreparedFactorProjections? = null,
         capturedPlan: ComponentPlan? = null,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ) : this(
         route,
         { cancellation ->
@@ -105,6 +109,7 @@ internal class OpenTheoryEngine(
         presolveCancellation,
         false,
         model.semantics,
+        lpEngineTuning,
     )
 
     internal constructor(
@@ -112,8 +117,9 @@ internal class OpenTheoryEngine(
         preparationCancellation: ExecutionControl,
         reuseOpeningBoundAttempt: Boolean,
         declaredRoute: ProblemPipeline = planned.route,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ) : this(declaredRoute, { planned }, preparationCancellation, reuseOpeningBoundAttempt,
-        planned.prepared.source.semantics)
+        planned.prepared.source.semantics, lpEngineTuning)
 
     init {
         require(declaredRoute != ProblemPipeline.FINITE_CP && declaredRoute != ProblemPipeline.UNSUPPORTED_OPEN) {
@@ -195,6 +201,7 @@ internal class OpenTheoryEngine(
                 routed.model.closeOpenBounds(
                     boundCancellation(prepared, cancellation),
                     stats.lp,
+                    lpEngineTuning = lpEngineTuning,
                 )
             } finally {
                 prepared.elapsed += mark.elapsedNow()
@@ -225,6 +232,9 @@ internal class OpenTheoryEngine(
         try {
             val automaticRealLinear = automaticRealLinearScheduling && plan.theoryPipeline == ProblemPipeline.EXACT_LRA
             (planned.theory as? ExactLiraSearchComponent)?.let {
+                if (lpEngineTuning != LpEngineTuning.DEFAULT) {
+                    it.solveWith(LpSolveContext.Production.copy(tuning = lpEngineTuning))
+                }
                 it.observePrimaryLpWith(stats.lp.certificationObserver(LpRoute.STANDALONE))
                 it.observeCompleteTraversal()
                 it.useMixedPointCompletion()

@@ -128,7 +128,9 @@ internal object OpenTheoryPipeline {
             localSearchTuning = localSearchTuning, lpEngineTuning = lpEngineTuning)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-        return OpenTheoryExecution.Optimize(portfolio.minimize(objective, integralMinimizer(request, objective), stop))
+        return OpenTheoryExecution.Optimize(
+            portfolio.minimize(objective, integralMinimizer(request, objective, lpEngineTuning), stop),
+        )
     }
 
     // Search model, an open model no theory decides as a whole. Independent complete fragments can refute it;
@@ -169,7 +171,10 @@ internal object OpenTheoryPipeline {
         return OpenTheoryExecution.Optimize(portfolio.minimize(objective, minimizer = null, stop))
     }
 
-    fun engineFor(request: OpenTheoryRequest): OpenTheoryEngine = OpenTheoryEngine(
+    fun engineFor(
+        request: OpenTheoryRequest,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    ): OpenTheoryEngine = OpenTheoryEngine(
         request.model,
         request.route,
         request.presolveConfig,
@@ -178,6 +183,7 @@ internal object OpenTheoryPipeline {
         request.presolveBudget,
         request.preparedPlan.factorProjections,
         request.componentPlan,
+        lpEngineTuning,
     )
 
     // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
@@ -366,7 +372,7 @@ internal object OpenTheoryPipeline {
                     if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
             if (independent.isNotEmpty()) {
                 return checkIndependentComponents(requireNotNull(prepared.factorProjections),
-                    independent, params, objective) { remaining, residual ->
+                    independent, params, objective, lpEngineTuning) { remaining, residual ->
                     if (residual == null) {
                         heuristicSelected(
                             model, remaining, objective, engine, cores, values, publication, prepared,
@@ -445,12 +451,12 @@ internal object OpenTheoryPipeline {
         lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     ): OpenTheoryExecution {
         val objective = request.minimizedObjective
-        if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request).solve(params))
+        if (objective == null) return OpenTheoryExecution.Satisfy(engineFor(request, lpEngineTuning).solve(params))
         val context = values?.context
         val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(request.model, objective), objective,
             scope = context?.scope, condition = context?.scope?.condition)
         if (context == null) {
-            val integral = integralMinimizer(request, objective)
+            val integral = integralMinimizer(request, objective, lpEngineTuning)
             if (integral != null) {
                 return integral.descent(params).use { descent ->
                     OpenTheoryExecution.Optimize(requireNotNull(descent.runSlice(
@@ -503,14 +509,22 @@ internal object OpenTheoryPipeline {
         return published.withSourceSemantics(semantics)
     }
 
-    private fun integralMinimizer(request: OpenTheoryRequest, objective: LinearObjective): OpenTheoryMinimizer? {
+    private fun integralMinimizer(
+        request: OpenTheoryRequest,
+        objective: LinearObjective,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    ): OpenTheoryMinimizer? {
         if (objective.realCoefficientValues.any { it != 0.0 } ||
             objective.boolWeightValues.any { it != 0L }
         ) return null
-        return minimizerFor(request, objective).takeIf { it.decidesEveryRound }
+        return minimizerFor(request, objective, lpEngineTuning).takeIf { it.decidesEveryRound }
     }
 
-    private fun minimizerFor(request: OpenTheoryRequest, objective: LinearObjective): OpenTheoryMinimizer =
+    private fun minimizerFor(
+        request: OpenTheoryRequest,
+        objective: LinearObjective,
+        lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    ): OpenTheoryMinimizer =
         OpenTheoryMinimizer(
             request.model,
             objective,
@@ -520,5 +534,6 @@ internal object OpenTheoryPipeline {
             request.presolveBudget,
             request.preparedPlan.factorProjections,
             request.gapTolerance,
+            lpEngineTuning,
         )
 }
