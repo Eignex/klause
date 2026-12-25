@@ -28,38 +28,26 @@ internal sealed interface SpatialPremise {
         val column: Int,
         val upper: Boolean,
         val bound: ExactLpNumber,
-        val kind: BnbColumnKind,
     ) : SpatialPremise
     class LinearRow(val rowIndex: Int, val parentIds: IntArray) : SpatialPremise
     class Operator(val opIndex: Int, val parentIds: IntArray) : SpatialPremise
 }
 
-/**
- * Conflict explanation produced when spatial propagation empties a column box.
- *
- * Integer-row cutting-planes learning is valid ONLY when [allowsIntegerRowLearning] is `true`
- * (every premise in the conflict chain involves only integer or Boolean bounds, never a real-column
- * bound or nonlinear operator deduction).
- */
+/** Conflict explanation produced when spatial propagation empties a column box. */
 internal data class SpatialConflictExplanation(
     val conflictColumn: Int,
     val decisions: List<SpatialPremise.Decision>,
-    val involvesRealBound: Boolean,
     val numericalSessionOnly: Boolean,
-) {
-    /** Cutting-planes integer-row rounding is permitted iff no real bound or nonlinear deduction participated. */
-    val allowsIntegerRowLearning: Boolean get() = !involvesRealBound
-}
+)
 
-internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpressionGraph) {
+internal class SpatialPremiseLog(numColumns: Int) {
     private val nodes = ArrayList<SpatialPremise>(64).apply { add(SpatialPremise.Root) }
     private val lowerPremiseId = IntArray(numColumns)
     private val upperPremiseId = IntArray(numColumns)
 
     fun recordDecision(column: Int, upper: Boolean, bound: ExactLpNumber) {
-        val kind = graph.columns[column].kind
         val id = nodes.size
-        nodes.add(SpatialPremise.Decision(column, upper, bound, kind))
+        nodes.add(SpatialPremise.Decision(column, upper, bound))
         if (upper) upperPremiseId[column] = id else lowerPremiseId[column] = id
     }
 
@@ -99,13 +87,11 @@ internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpr
         conflictColumn: Int,
         extraPremiseId: Int = 0,
         numericalSessionOnly: Boolean,
-        forceInvolvesReal: Boolean = false,
-        stop: ExecutionControl = ExecutionControl.Never,
+        stop: ExecutionControl,
     ): SpatialConflictExplanation {
         val visited = BooleanArray(nodes.size)
         val stack = IntArrayDeque(initialCapacity = 16)
         val decisions = LinkedHashSet<SpatialPremise.Decision>()
-        var involvesReal = forceInvolvesReal || graph.columns[conflictColumn].kind == BnbColumnKind.REAL
         fun push(id: Int) {
             if (id > 0 && !visited[id]) {
                 visited[id] = true
@@ -116,33 +102,17 @@ internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpr
         push(upperPremiseId[conflictColumn])
         push(extraPremiseId)
         while (stack.isNotEmpty()) {
-            if (stop()) {
-                involvesReal = true
-                break
-            }
+            if (stop()) break
             when (val cur = nodes[stack.removeLast()]) {
                 SpatialPremise.Root -> Unit
-                is SpatialPremise.Decision -> {
-                    if (cur.kind == BnbColumnKind.REAL) involvesReal = true
-                    decisions.add(cur)
-                }
-                is SpatialPremise.LinearRow -> {
-                    val row = graph.linearRows[cur.rowIndex]
-                    for (c in row.columns) {
-                        if (graph.columns[c].kind == BnbColumnKind.REAL) involvesReal = true
-                    }
-                    for (p in cur.parentIds) push(p)
-                }
-                is SpatialPremise.Operator -> {
-                    involvesReal = true
-                    for (p in cur.parentIds) push(p)
-                }
+                is SpatialPremise.Decision -> decisions.add(cur)
+                is SpatialPremise.LinearRow -> for (p in cur.parentIds) push(p)
+                is SpatialPremise.Operator -> for (p in cur.parentIds) push(p)
             }
         }
         return SpatialConflictExplanation(
             conflictColumn = conflictColumn,
             decisions = decisions.toList(),
-            involvesRealBound = involvesReal,
             numericalSessionOnly = numericalSessionOnly,
         )
     }
@@ -237,8 +207,7 @@ internal object SpatialPropagator {
             val nextStrictLo = if (tightened.lower > boxes[col].lower) false else strictLower[col]
             val nextStrictHi = if (tightened.upper < boxes[col].upper) false else strictUpper[col]
             if (tightened.isEmpty || (tightened.isPoint && (nextStrictLo || nextStrictHi))) {
-                val isReal = graph.columns[col].kind == BnbColumnKind.REAL
-                return premiseLog.conflict(col, true, stop, involvesReal = isReal)
+                return premiseLog.conflict(col, true, stop)
             }
             if (tightened != boxes[col]) {
                 strictLower[col] = nextStrictLo
@@ -281,8 +250,7 @@ internal object SpatialPropagator {
                         premiseLog, integralityTol, ::enqueue, touched, minImprovement,
                     )
                     if (conflictCol >= 0) {
-                        val rowHasReal = gRow.columns.any { graph.columns[it].kind == BnbColumnKind.REAL }
-                        return premiseLog.conflict(conflictCol, true, stop, forceInvolvesReal = rowHasReal)
+                        return premiseLog.conflict(conflictCol, true, stop)
                     }
                 }
             }
@@ -581,8 +549,7 @@ internal object SpatialPropagator {
         for (col in 0 until n) {
             val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
             if (tightened.isEmpty) {
-                val isReal = graph.columns[col].kind == BnbColumnKind.REAL
-                return premiseLog.conflict(col, false, stop, involvesReal = isReal)
+                return premiseLog.conflict(col, false, stop)
             }
             if (tightened != boxes[col]) {
                 boxes[col] = tightened
@@ -928,10 +895,8 @@ private inline fun SpatialPremiseLog?.conflict(
     column: Int,
     numericalSessionOnly: Boolean,
     stop: ExecutionControl,
-    involvesReal: Boolean = true,
-    forceInvolvesReal: Boolean = false,
     premise: SpatialPremiseLog.() -> Int = { 0 },
 ) = SpatialPropagationResult.Conflict(
-    if (this == null) SpatialConflictExplanation(column, emptyList(), involvesReal, numericalSessionOnly)
-    else explainConflict(column, premise(this), numericalSessionOnly, forceInvolvesReal, stop),
+    if (this == null) SpatialConflictExplanation(column, emptyList(), numericalSessionOnly)
+    else explainConflict(column, premise(this), numericalSessionOnly, stop),
 )

@@ -417,50 +417,6 @@ class SpatialBnbTest {
     }
 
     @Test
-    fun `conflict resting on a real bound declines integer row learning`() {
-        val graph = SpatialExpressionGraph(
-            columns = listOf(
-                real("x", 0.0, 1.0),
-                real("y", 3.0, 10.0),
-                SpatialColumnSpec("k", BnbColumnKind.INTEGER, 0.0, 5.0),
-            ),
-            linearRows = listOf(
-                SpatialLinearRow(intArrayOf(2), doubleArrayOf(1.0), lower = 0.0, upper = 5.0),
-            ),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1)),
-            objective = null,
-        )
-        val boxes = Array(3) { graph.columns[it].numericalBox() }
-        val log = SpatialPremiseLog(3, graph)
-        log.recordDecision(0, upper = true, ExactLpNumber.of(1L))
-        val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
-        val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
-        assertTrue(conflict.explanation.involvesRealBound)
-        assertFalse(conflict.explanation.allowsIntegerRowLearning)
-
-        // Contrast with a purely integer conflict: k >= 4 and k <= 2 -> allowsIntegerRowLearning == true.
-        val intGraph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("a", BnbColumnKind.INTEGER, 0.0, 10.0),
-                SpatialColumnSpec("b", BnbColumnKind.INTEGER, 0.0, 10.0),
-            ),
-            linearRows = listOf(
-                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 3.0),
-            ),
-            ops = emptyList(),
-            objective = null,
-        )
-        val intBoxes = arrayOf(RealBox(2.0, 10.0), RealBox(2.0, 10.0))
-        val intLog = SpatialPremiseLog(2, intGraph)
-        intLog.recordDecision(0, upper = false, ExactLpNumber.of(2L))
-        intLog.recordDecision(1, upper = false, ExactLpNumber.of(2L))
-        val intRes = SpatialPropagator.propagateNumerical(intGraph, intBoxes, intLog)
-        val intConflict = assertIs<SpatialPropagationResult.Conflict>(intRes)
-        assertFalse(intConflict.explanation.involvesRealBound)
-        assertTrue(intConflict.explanation.allowsIntegerRowLearning)
-    }
-
-    @Test
     fun `premise log explains deep mutual linear row cycle in linear time`() {
         val graph = SpatialExpressionGraph(
             columns = listOf(real("x", 0.0, 100.0), real("y", 0.0, 100.0)),
@@ -472,11 +428,10 @@ class SpatialBnbTest {
             objective = null,
         )
         val boxes = Array(2) { graph.columns[it].numericalBox() }
-        val log = SpatialPremiseLog(2, graph)
+        val log = SpatialPremiseLog(2)
         log.recordDecision(0, upper = false, ExactLpNumber.of(0L))
         val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
         val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
-        assertTrue(conflict.explanation.involvesRealBound)
         assertEquals(1, conflict.explanation.decisions.size)
     }
 
