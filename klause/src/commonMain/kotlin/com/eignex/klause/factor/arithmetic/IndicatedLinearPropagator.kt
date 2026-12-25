@@ -1,8 +1,11 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.arithmetic.internals.PAIR_DISJOINT_PAYLOAD_SIZE
+import com.eignex.klause.factor.arithmetic.internals.PAIR_HOLE_PAYLOAD_SIZE
 import com.eignex.klause.factor.arithmetic.internals.PairEquality
 import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.arithmetic.internals.explainPairHole
 import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.factor.arithmetic.internals.linearSumRange
@@ -17,8 +20,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.propagation.IntEvent
-import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -35,10 +38,14 @@ internal abstract class IndicatedLinearPropagator(
     boolVars: IntArray,
     intVars: IntArray,
     body: LinearRowBody,
-) : LinearRowPropagator(boolVars, intVars, body),
-    InterruptiblePropagator {
+) : LinearRowPropagator(boolVars, intVars, body) {
 
-    override fun interrupted(state: PropagationState, factorId: Int) = Unit
+    override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
+        when (payload.size) {
+            PAIR_HOLE_PAYLOAD_SIZE -> explainPairHole(state, payload)
+            PAIR_DISJOINT_PAYLOAD_SIZE -> checkNotNull(pairEquality).disjointReasonAt(state, atTrail)
+            else -> super.explain(state, factorId, payload, atTrail, atLevel)
+        }
 
     private val indicatorVar: Int = Lit.variable(indicatorLit)
 
@@ -152,6 +159,20 @@ internal abstract class IndicatedLinearPropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val value = state.boolValues[indicatorVar]
         if (!equivalent && value != null && demand(state) == null) return true
+        pairEquality?.let { pair ->
+            val demand = demand(state)
+            if (demand == null) {
+                val dx = state.intDomains[pair.x]
+                val dy = state.intDomains[pair.y]
+                if ((dx.min != dx.max || dy.min != dy.max) && pair.hasWitnessFast(state, factorId, dx, dy)) return true
+            } else if (demand != (op == LinearOp.EQ)) {
+                val dx = state.intDomains[pair.x]
+                val dy = state.intDomains[pair.y]
+                if (dx.min != dx.max && dy.min != dy.max) return true
+            } else if (pair.isSynced(state, factorId)) {
+                return true
+            }
+        }
         val compact = compactCoeffs
         return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state, factorId)
     }
@@ -175,7 +196,11 @@ internal abstract class IndicatedLinearPropagator(
     private fun settlePair(state: PropagationState, factorId: Int): Boolean? =
         if (pairEquality != null && demand(state) == null && !pairEquality.hasWitness(state, factorId)) {
             settle(state, holds = op == LinearOp.NE) {
-                if (state.currentLevel == 0) null else pairEquality.disjointReason(state, null)
+                when {
+                    state.currentLevel == 0 -> null
+                    state.undoLogging && factorId >= 0 -> state.lazyReasonSlots(PAIR_DISJOINT_PAYLOAD_SIZE, factorId)
+                    else -> pairEquality.disjointReason(state, null)
+                }
             }
         } else {
             null

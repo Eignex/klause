@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
+import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -225,7 +226,7 @@ class ImpliedLinearPropagatorTest {
                 assertFalse(holeY in state.intDomains[1])
                 assertEquals(
                     listOf(cause, Lit.make(state.atomVarEq(0, holeX), true)),
-                    state.holeReasonFor(1, holeY)?.toList(),
+                    state.reasonOf(state.holeReasonFor(1, holeY))?.toList(),
                 )
             }
         }
@@ -384,5 +385,32 @@ class ImpliedLinearPropagatorTest {
         assertTrue(slices > 1)
         assertFalse(paused.rootFixpointPending)
         assertEquals(false, paused.boolValues[0])
+    }
+
+    @Test
+    fun `lazy hole disjoint guard reason should cite only holes present when pinned`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)),
+            Linear.implied(Lit.make(0, true), longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            numBoolVars = 2,
+        )
+        val state = recordingState(problem)
+        assertNull(state.runToFixpoint(allFactors = true))
+        assertTrue(state.pinBoolAsDecision(1, true))
+        state.currentLevel = 1
+        assertTrue(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 4L))
+        assertTrue(state.excludeIntValue(0, 2L))
+        assertTrue(state.setInt(1, 2L))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(false, state.boolValues[0])
+        val reasonMarker = state.boolAntecedents[0]
+
+        // Carve another hole in x at a deeper level; expanding the lazy reason must not cite it.
+        state.currentLevel = 2
+        assertTrue(state.excludeIntValue(0, 3L))
+        val explained = assertNotNull(state.reasonOf(reasonMarker))
+
+        assertTrue(Lit.make(state.atomVarEq(0, 2L), true) in explained)
+        assertFalse(Lit.make(state.atomVarEq(0, 3L), true) in explained)
     }
 }
