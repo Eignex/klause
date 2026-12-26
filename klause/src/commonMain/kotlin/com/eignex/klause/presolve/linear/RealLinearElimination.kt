@@ -311,7 +311,11 @@ internal object RealLinearElimination {
                 val relaxesDown = row.hasUpper == (a > 0.0)
                 val loR = columns.realLower(r)
                 val hiR = columns.realUpper(r)
-                val relaxingSideOpen = if (relaxesDown) loR == Double.NEGATIVE_INFINITY else hiR == Double.POSITIVE_INFINITY
+                val relaxingSideOpen = if (relaxesDown) {
+                    loR == Double.NEGATIVE_INFINITY
+                } else {
+                    hiR == Double.POSITIVE_INFINITY
+                }
                 if (!relaxingSideOpen) continue
                 var allFinite = true
                 for (k in dbl.coeffs.indices) {
@@ -791,8 +795,16 @@ internal object RealLinearElimination {
 
             val rhsShift = mult * defRhs
             if (!rhsShift.isFinite()) return null
-            val newLo = if (qRow.hasLower) MatrixColumns.normalizeZero(qDbl.lower - rhsShift) else Double.NEGATIVE_INFINITY
-            val newHi = if (qRow.hasUpper) MatrixColumns.normalizeZero(qDbl.upper - rhsShift) else Double.POSITIVE_INFINITY
+            val newLo = if (qRow.hasLower) {
+                MatrixColumns.normalizeZero(qDbl.lower - rhsShift)
+            } else {
+                Double.NEGATIVE_INFINITY
+            }
+            val newHi = if (qRow.hasUpper) {
+                MatrixColumns.normalizeZero(qDbl.upper - rhsShift)
+            } else {
+                Double.POSITIVE_INFINITY
+            }
             if ((qRow.hasLower && !newLo.isFinite()) || (qRow.hasUpper && !newHi.isFinite())) return null
             val maxBoundMag = maxOf(
                 if (qRow.hasLower) abs(qDbl.lower) else 0.0,

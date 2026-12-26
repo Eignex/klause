@@ -20,6 +20,7 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 
 private class WideIntegerReconstruction : ArithmeticException("reconstructed integer exceeds Long")
