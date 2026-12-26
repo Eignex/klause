@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.util.PermutationGroup
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 // At every search node enforces the lex-leader predicate `V ≤lex σ(V)` for each generator. The lex-minimum of
@@ -38,6 +39,7 @@ internal class SymmetryPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        state.propagatorFailures.remove(this)
         for (g in generators) if (!propagateLexLeader(state, g)) return false
         return orbitalFix(state, factorId)
     }
@@ -70,9 +72,10 @@ internal class SymmetryPropagator(
                         kVar,
                         kBool,
                         hi(state, jVar, jBool),
-                        boundReason(state, jVar, jBool),
+                        boundReason(state, jVar, jBool, upper = true),
                     )
                 ) {
+                    state.propagatorFailures[this] = orbitalConflictReason(state, kVar, kBool, jVar, jBool)
                     return false
                 }
                 if (!tightenLo(
@@ -80,9 +83,10 @@ internal class SymmetryPropagator(
                         jVar,
                         jBool,
                         lo(state, kVar, kBool),
-                        boundReason(state, kVar, kBool),
+                        boundReason(state, kVar, kBool, upper = false),
                     )
                 ) {
+                    state.propagatorFailures[this] = orbitalConflictReason(state, kVar, kBool, jVar, jBool)
                     return false
                 }
             }
@@ -104,19 +108,51 @@ internal class SymmetryPropagator(
         return orbit
     }
 
-    // A superset of the cited variable's current bound is a sound premise.
-    private fun boundReason(state: PropagationState, v: Int, isBool: Boolean): IntArray? = if (isBool) {
-        val value = state.boolValues[v] ?: return null
-        intArrayOf(Lit.make(v, !value))
+    private fun boundLit(state: PropagationState, v: Int, isBool: Boolean, upper: Boolean): Int = if (isBool) {
+        val value = state.boolValues[v]
+        when {
+            upper && value == false -> Lit.make(v, true)
+            !upper && value == true -> Lit.make(v, false)
+            else -> Lit.NONE
+        }
     } else {
-        state.composeIntVarAtomAntecedents(v)
+        val d = state.intDomains[v]
+        val root = state.rootDomains[v]
+        when {
+            upper && d.max < root.max -> Lit.make(state.atomVarLe(v, d.max), false)
+            !upper && d.min > root.min -> Lit.make(state.atomVarGe(v, d.min), false)
+            else -> Lit.NONE
+        }
     }
 
-    // Finds the generator whose fixed-equal prefix forces `V >lex σ(V)` with no equal-tail rescue and cites the
-    // prefix and scanned suffix; every surviving solution has `V ≤lex σ(V)`, so the clause is entailed. Null when
-    // no generator is in that state: a conflict from a failed tightening already carries that pin's antecedents.
+    private fun boundReason(state: PropagationState, v: Int, isBool: Boolean, upper: Boolean): IntArray? {
+        val lit = boundLit(state, v, isBool, upper)
+        return if (lit == Lit.NONE) null else intArrayOf(lit)
+    }
+
+    private fun orbitalConflictReason(
+        state: PropagationState,
+        kVar: Int,
+        kBool: Boolean,
+        jVar: Int,
+        jBool: Boolean,
+    ): IntArray {
+        val loLit = boundLit(state, kVar, kBool, upper = false)
+        val hiLit = boundLit(state, jVar, jBool, upper = true)
+        return when {
+            loLit != Lit.NONE && hiLit != Lit.NONE -> intArrayOf(loLit, hiLit)
+            loLit != Lit.NONE -> intArrayOf(loLit)
+            hiLit != Lit.NONE -> intArrayOf(hiLit)
+            else -> emptyIntArray()
+        }
+    }
+
+    // Returns a recorded orbital-fixing contradiction when present, otherwise finds the generator whose
+    // fixed-equal prefix forces `V >lex σ(V)` with no equal-tail rescue and cites the prefix and scanned suffix;
+    // every surviving solution has `V ≤lex σ(V)`, so the clause is entailed.
     @Suppress("ReturnCount", "NestedBlockDepth")
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        state.propagatorFailures[this]?.let { return it }
         for (g in generators) {
             val len = g.leftVar.size
             val a = skipFixedEqual(state, g, 0)
