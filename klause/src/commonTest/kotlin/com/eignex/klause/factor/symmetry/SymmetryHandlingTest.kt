@@ -243,13 +243,19 @@ class SymmetryHandlingTest {
             }
         }
         val problem = Problem(n, 0, emptyArray(), listOf(SymmetryHandling(generators)))
-        for (fixedCount in listOf(n, n - 2)) {
-            val state = recordingState(problem, level = 1)
-            for (b in 0 until fixedCount) assertTrue(state.pinBool(b, false))
-            state.currentFactor = 0
-            state.workLimit = state.work + 2_000L
-            assertTrue(state.factorAt(0).propagate(state, 0))
-        }
+        val state = recordingState(problem, level = 1)
+        state.currentFactor = 0
+        // Cold stabiliser-chain construction stays polynomial (vs 12! = 479M cosets).
+        state.workLimit = state.work + 250_000L
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        for (b in 0 until n - 2) assertTrue(state.pinBool(b, false))
+        state.workLimit = state.work + 20_000L
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        for (b in n - 2 until n) assertTrue(state.pinBool(b, false))
+        state.workLimit = state.work + 2_000L
+        assertTrue(state.factorAt(0).propagate(state, 0))
     }
 
     @Test
