@@ -412,9 +412,9 @@ internal class FiniteBnbAdapter(
             LpFloatTermination.INFEASIBLE_CANDIDATE -> {
                 if (numericalMode) {
                     if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                        driver.solver.floatFarkasRay(stop)?.let { ray ->
+                        driver.solver.floatFarkasCertificate(stop)?.let { cert ->
                             val curRel = relaxation.withModel(workingModel)
-                            LpExplanation.infeasibilityClause(curRel, ray, session)?.let { raw ->
+                            LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
                                 recordLpConflictClause(raw, node)
                             }
                         }

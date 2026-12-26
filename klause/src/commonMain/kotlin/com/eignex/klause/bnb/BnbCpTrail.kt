@@ -16,6 +16,7 @@ internal class BnbCpTrail(
 ) {
     private val nodes = ArrayList<BnbNode>()
     private val levels = IntArrayList()
+
     // Earliest 1-based path length carrying cutoff-relative reduced-cost pins, or Int.MAX_VALUE if none.
     private var cutoffPinDepth = Int.MAX_VALUE
 
