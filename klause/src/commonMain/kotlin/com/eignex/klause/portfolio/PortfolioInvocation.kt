@@ -129,7 +129,6 @@ internal class PortfolioInvocation(
             sliceGrowth = controls.sliceGrowth,
             baseSliceMillis = controls.baseSliceMillis, maxSliceMillis = controls.maxSliceMillis,
             probeSliceMillis = controls.probeSliceMillis,
-            probeSliceWork = controls.probeSliceWork,
             reseedStaleThreshold = controls.reseedStaleThreshold, phaseRetention = controls.phaseRetention,
             profile = selected.profile, minShares = selected.shares, onFault = onFault,
             diagnostics = controls.diagnostics,
@@ -140,6 +139,7 @@ internal class PortfolioInvocation(
                 }
             } ?: controls.onProgress,
         ).also {
+            it.probeSliceWork = controls.probeSliceWork
             it.reproducible = controls.reproducible || controls.cancellation.workScheduled()
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started

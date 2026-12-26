@@ -31,7 +31,7 @@ class PortfolioInvocationTest {
         0,
         ArmFamily.Backtrack,
         binding = { SourceWorkerBinding(EngineInvocation(plan, ModelIdentity.of(source))) },
-        create,
+        create = create,
     )
 
     private fun undecidedWorker(onSolve: () -> Unit = {}) = PortfolioWorker.ofSolve("source", 0) { _, _ ->

@@ -161,7 +161,7 @@ object PortfolioBuilder {
         val viewsProvider = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             if (strategies.isEmpty() || weightedSource != null) null else sourceHints?.invoke(strategies)
         }
-        if (!deferredHints) viewsProvider.value
+        if (!deferredHints) viewsProvider.value.let {}
         fun selectedSweep(): DefinitionalSweep? = viewsProvider.value?.sweep ?: definitionalSweep
         fun selectedObjective(): IncrementalObjective? = viewsProvider.value?.objective ?: lsObjective
         val count = maxOf(configs.size, scenario.cores)

@@ -121,8 +121,6 @@ class Portfolio(
     private val maxSliceWork: Long = 150_000,
     // Wall-clock cap on a counted arm's probe segment, which every arm runs before the policy has seen any.
     private val probeSliceMillis: Long = 1_000,
-    // Work cap on an arm's initial probe segment; defaults to `baseSliceWork` for direct callers.
-    private val probeSliceWork: Long = baseSliceWork,
     // Local-search instructions that cost as much as one search node.
     private val lsInstructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     // Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
@@ -146,6 +144,11 @@ class Portfolio(
     // Physical progress stream; it grants no deterministic scheduling or proof authority.
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
+    internal var probeSliceWork: Long = baseSliceWork
+        set(value) {
+            require(value > 0) { "probeSliceWork must be > 0" }
+            field = value
+        }
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var reproducible: Boolean = false
     internal var workerExitReporting: Boolean = onProgress != null
@@ -195,7 +198,6 @@ class Portfolio(
         require(phaseRetention in 0.0..1.0) { "phaseRetention must be in [0, 1]" }
         require(baseSliceWork > 0 && maxSliceWork >= baseSliceWork) { "invalid work slice bounds" }
         require(probeSliceMillis > 0) { "probeSliceMillis must be > 0" }
-        require(probeSliceWork > 0) { "probeSliceWork must be > 0" }
         require(lsInstructionsPerWork > 0.0) { "lsInstructionsPerWork must be > 0" }
         require(minShares.isEmpty() || minShares.size == workers.size) { "minShares must give every arm a share" }
         require(minShares.all { it >= 0.0 } && minShares.sum() <= 1.0) { "minShares must be shares of one run" }
@@ -1601,7 +1603,6 @@ class Portfolio(
             reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
             baseSliceWork: Long = 5_000,
             probeSliceMillis: Long = 1_000,
-            probeSliceWork: Long = baseSliceWork,
             phaseRetention: Double = DEFAULT_PHASE_RETENTION,
             profile: ProblemProfile? = null,
             witnessCheck: WitnessCheck? = null,
@@ -1621,7 +1622,6 @@ class Portfolio(
             baseSliceWork = baseSliceWork,
             maxSliceWork = maxSliceWork,
             probeSliceMillis = probeSliceMillis,
-            probeSliceWork = probeSliceWork,
             phaseRetention = phaseRetention,
             profile = profile,
             witnessCheck = witnessCheck,

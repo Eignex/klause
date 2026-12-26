@@ -103,7 +103,7 @@ class PortfolioWorker private constructor(
     private var ensureMaterializedFn: (() -> PortfolioWorker)? = null
     private var materializedWorker: PortfolioWorker? = null
     internal fun ensureMaterialized() {
-        ensureMaterializedFn?.invoke()
+        ensureMaterializedFn?.invoke().let {}
     }
 
     internal var booleanProofRecipe: BooleanProofRecipe? = null

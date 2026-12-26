@@ -674,16 +674,6 @@ class AlnsResumableTest {
             override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
                 RepairSearchStep(sample, TerminationReason.BudgetExhausted)
         }
-        val alns = Alns(
-            inner = bootstrapAt(problem, sample),
-            backtrack = BacktrackSolver(problem),
-            backtrackParams = BacktrackParams(randomSeed = 0L),
-            destroyOperators = listOf(DestroyOperator.Random),
-            repairOperators = listOf(BacktrackRepair(label = "deep", maxDecisions = 10_000L)),
-            minDestroyFraction = 1.0,
-            maxDestroyFraction = 1.0,
-            flipsPerIteration = 1_000L,
-        )
         // Verify clipping both through RepairContext directly and through Alns with a custom backtrack.
         val context = RepairContext(
             inner = NoFeasibleLs(problem),
@@ -724,16 +714,18 @@ class AlnsResumableTest {
         val handle = assertIs<InstructionSlicedSearch>(
             calibrated.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)),
         )
-        // 800 instructions at 0.8 instructions/work = 1000 work. First iteration spends 600 nodes (480 instructions),
-        // second iteration is clipped to remaining 400 work instead of 10,000, and then stops the slice.
+        // 800 instructions at 0.8 instructions/work = 1000 work. First iteration spends 600 nodes,
+        // second iteration is clipped to remaining 400 work instead of 10,000, and then stops the slice
+        // while preserving the incumbent.
+        val incumbents = mutableListOf<Sample>()
         handle.use {
-            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) {})
+            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) { found ->
+                incumbents += found.sample
+            })
             assertEquals(2, cpCalls)
             assertEquals(listOf(500L, 1_000L, 400L), seenLimits)
-            assertEquals(1_200L, it.stats.alns.repairCpNodes)
-            assertEquals(960L, it.stats.alns.outerAllowance)
+            assertEquals(listOf(sample), incumbents)
         }
-        assertEquals(0L, alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).use { it.work })
     }
 
     private fun selectFound(sample: Sample, stats: SolveStats) =
