@@ -69,10 +69,10 @@ internal object InstanceClassifier {
     // Numerical mathematical programming (MPS/LP/AMPL NL): lp, mip, qp, miqp, nlp, minlp.
     // Finite and float CP (MiniZinc/XCSP3): scheduling, routing, packing, globals, finite-cp, float-cp.
     // Exact Boolean/PB: sat, maxsat, pb.
-    // Exact arithmetic and SMT theories: open-int, linear-real, nonlinear-int, nonlinear-real, arrays, bitvectors,
+    // Exact arithmetic and SMT theories: linear-int, linear-real, nonlinear-int, nonlinear-real, arrays, bitvectors,
     // datatypes, floating-point, strings, free-functions, quantifiers.
     val THEMES = listOf(
-        "open-int", "linear-real", "nonlinear-real", "lp", "mip", "qp", "miqp", "nlp", "minlp",
+        "linear-int", "linear-real", "nonlinear-real", "lp", "mip", "qp", "miqp", "nlp", "minlp",
         "scheduling", "routing", "packing", "globals", "finite-cp", "float-cp", "sat", "maxsat", "pb",
         "nonlinear-int", "arrays", "bitvectors", "datatypes", "floating-point", "strings", "free-functions",
         "quantifiers",
@@ -88,13 +88,12 @@ internal object InstanceClassifier {
     private val MZN_LINEAR_REGEX = Regex("""\b(?:int|bool)_lin_(?:eq|le|ne)\b|\bsum\s*\(""")
     private val MZN_BOOL_DECL_REGEX = Regex("""\bvar\s+bool\b""")
     private val MZN_INT_DECL_REGEX = Regex("""\bvar\s+(?:int|\d|-|\{|[a-zA-Z_]+\s*\.\.)""")
-    private val MZN_OPEN_INT_REGEX = Regex("""\bvar\s+int\b""")
     private val MZN_REAL_REGEX = Regex("""\bvar\s+(?:float\b|-?\d+\.\d+\s*\.\.)""")
 
     private val XCSP_BOOL_DOMAIN_REGEX = Regex("""\b0\.\.1\b""")
 
     private val SMT_ARITHMETIC_SUFFIXES = listOf("LIRA", "NIRA", "LIA", "LRA", "NIA", "NRA", "IDL", "RDL", "EIA")
-    private val SMT_INT_SUFFIXES = setOf("LIA", "IDL", "LIRA", "NIA", "NIRA", "EIA")
+    private val SMT_LINEAR_INT_SUFFIXES = setOf("LIA", "IDL", "LIRA")
     private val SMT_LINEAR_REAL_SUFFIXES = setOf("LRA", "RDL", "LIRA")
     private val SMT_NONLINEAR_INT_SUFFIXES = setOf("NIA", "NIRA", "EIA")
     private val SMT_NONLINEAR_REAL_SUFFIXES = setOf("NRA", "NIRA")
@@ -192,7 +191,6 @@ internal object InstanceClassifier {
     private fun themes(format: Format, text: String, features: InstanceFeatures): Set<String> = buildSet {
         when (format) {
             Format.MINIZINC -> {
-                if (MZN_OPEN_INT_REGEX.containsMatchIn(text)) add("open-int")
                 if (MZN_REAL_REGEX.containsMatchIn(text)) add("float-cp")
                 if (MZN_SCHEDULING_REGEX.containsMatchIn(text)) add("scheduling")
                 if (MZN_ROUTING_REGEX.containsMatchIn(text)) add("routing")
@@ -231,7 +229,7 @@ internal object InstanceClassifier {
         if (rest.isEmpty() || !rest.all { it in 'A'..'Z' }) return@buildSet
         val arith = SMT_ARITHMETIC_SUFFIXES.firstOrNull(rest::endsWith)
         if (arith != null) rest = rest.removeSuffix(arith)
-        if (arith in SMT_INT_SUFFIXES) add("open-int")
+        if (arith in SMT_LINEAR_INT_SUFFIXES) add("linear-int")
         if (arith in SMT_LINEAR_REAL_SUFFIXES) add("linear-real")
         if (arith in SMT_NONLINEAR_INT_SUFFIXES) add("nonlinear-int")
         if (arith in SMT_NONLINEAR_REAL_SUFFIXES) add("nonlinear-real")
@@ -280,8 +278,7 @@ internal object InstanceClassifier {
         val hasNonlinear =
             SMT_TRANSCENDENTAL_REGEX.containsMatchIn(code) || SMT_NONLINEAR_MUL_REGEX.containsMatchIn(code)
         if (hasInt) {
-            add("open-int")
-            if (hasNonlinear) add("nonlinear-int")
+            add(if (hasNonlinear) "nonlinear-int" else "linear-int")
         }
         if (hasReal) {
             add(if (hasNonlinear) "nonlinear-real" else "linear-real")

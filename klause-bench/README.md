@@ -75,8 +75,8 @@ MPS, LP, AMPL NL and generated corpora, while deriving DIMACS (`sat`), WCNF (`ma
 declared `smtlib-*` logic labels directly from format and collection metadata and classifying vendored
 sources locally. Numerical mathematical-programming formats emit `lp`, `mip`, `qp`, `miqp`, `nlp` or
 `minlp`, and MiniZinc float models emit `float-cp`, keeping them separate from exact SMT-LIB arithmetic
-(`linear-real`, `nonlinear-real`, `open-int`, `nonlinear-int`). Finite-domain MiniZinc and XCSP3 models
-without globals carry the `finite-cp` theme.
+(`linear-int`, `linear-real`, `nonlinear-int`, `nonlinear-real`). MiniZinc and XCSP3 models without
+floats or globals carry the `finite-cp` theme.
 Regenerate committed feature tables with
 `CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]`, `scripts/capture-corpus-features.sh`,
 or `lab/corpus-features.json` (`collection=<id>` and optional `paths=<rel,...>`).

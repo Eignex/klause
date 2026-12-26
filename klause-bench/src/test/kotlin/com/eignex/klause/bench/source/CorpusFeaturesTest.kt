@@ -176,6 +176,6 @@ class CorpusFeaturesTest {
         val published = publishedFeatures(root, sources, path)
 
         assertEquals(listOf(path), published.entries.map { it.path })
-        assertEquals(setOf("globals", "open-int"), published.entry(path)?.themes)
+        assertEquals(setOf("globals"), published.entry(path)?.themes)
     }
 }

@@ -81,7 +81,11 @@ class MakeSetsTest {
         assertEquals(12, pb.size)
         assertTrue(drawn.intersect(pb.toSet()).isEmpty())
         assertTrue((drawn + pb).none { it.substringAfter("suite/").substringAfter("/p").toInt() >= 35 })
-        val linear = "# linear: open-int, linear-real\n@open-int\n@linear-real\n"
+        val linear = """
+            # linear: linear-int, linear-real
+            @linear-int
+            @linear-real
+        """.trimIndent() + "\n"
         assertEquals(linear, sets.resolve("linear.txt").readText())
         assertTrue(Files.notExists(sets.resolve("sweep-v2.txt")))
         assertTrue(Files.notExists(sets.resolve("sweep-v3.txt")))

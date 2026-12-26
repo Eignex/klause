@@ -26,7 +26,6 @@
     <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\n***/\n"</ID>
     <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\nobjective: 42\n***/\n"</ID>
     <ID>StringShouldBeRawString:LocalSearchTrajectorySourceTest.kt:LocalSearchTrajectorySourceTest$"&lt;instance format=\"XCSP3\" type=\"CSP\"/>"</ID>
-    <ID>StringShouldBeRawString:MakeSetsTest.kt:MakeSetsTest$"# linear: open-int, linear-real\n@open-int\n@linear-real\n"</ID>
     <ID>StringShouldBeRawString:MakeSetsTest.kt:MakeSetsTest$"collection,problem,feasible,proven,elapsed_ms\r\n" + "c,\"a,\"\"b\"\"\",1,1,5\r\n\r\nc,p,,0,7\n"</ID>
     <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"* N comment\nROWS\n L row\nCOLUMNS\n x row 1"</ID>
     <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$body\nENDATA\n"</ID>
