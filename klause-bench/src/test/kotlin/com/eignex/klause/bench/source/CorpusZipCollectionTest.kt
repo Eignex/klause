@@ -1,6 +1,8 @@
 package com.eignex.klause.bench.source
 
 import org.junit.jupiter.api.io.TempDir
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
@@ -116,5 +118,32 @@ class CorpusZipCollectionTest {
 
         assertEquals("qplib/html/lp/QPLIB_0001.lp.zst", fetched.relativeTo(root).invariantSeparatorsPath)
         assertContentEquals(original, CorpusFiles.open(fetched).use { it.readBytes() })
+    }
+
+    @Test
+    fun `selective zip fetches xz-compressed members without fetching unrelated entries`(@TempDir root: File) {
+        val original = "h 1 2 0\n1 -2 0\n".encodeToByteArray()
+        val xz = ByteArrayOutputStream().also { out ->
+            XZOutputStream(out, LZMA2Options(1)).use { it.write(original) }
+        }.toByteArray()
+        val archive = zipOf(
+            "unrelated.wcnf.xz" to ByteArray(524288),
+            "instance.wcnf.xz" to xz,
+            stored = setOf("unrelated.wcnf.xz"),
+        )
+        var transferred = 0
+        val collection = CorpusZipCollection(
+            URI("https://corpus.invalid/mse24.zip"),
+            "wcnf",
+            maxFileBytes = null,
+            downloads = rangeDownload(archive) { transferred += it },
+        )
+        assertEquals(listOf("unrelated.wcnf.zst", "instance.wcnf.zst"), collection.paths)
+
+        val fetched = collection.fetch("instance.wcnf", root)
+
+        assertEquals("instance.wcnf.zst", fetched.relativeTo(root).invariantSeparatorsPath)
+        assertContentEquals(original, CorpusFiles.open(fetched).use { it.readBytes() })
+        assertTrue(transferred < archive.size / 2, "unrelated archive bodies must remain unfetched")
     }
 }

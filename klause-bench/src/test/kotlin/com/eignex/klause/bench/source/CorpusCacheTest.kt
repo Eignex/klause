@@ -249,6 +249,23 @@ class CorpusCacheTest {
         assertNull(CorpusCache.parseCapBytes("off"))
     }
 
+    @Test
+    fun `configuredCapBytes falls back from property to klause env to lab env`() {
+        assertEquals(4_000_000_000L, CorpusCache.configuredCapBytes(property = "4") { "12" })
+        assertEquals(
+            8_000_000_000L,
+            CorpusCache.configuredCapBytes(property = null) { key ->
+                mapOf("KLAUSE_BENCH_CORPUS_MAX_GB" to "8", "LAB_CORPUS_MAX_GB" to "16")[key]
+            },
+        )
+        assertEquals(
+            16_000_000_000L,
+            CorpusCache.configuredCapBytes(property = null) { key ->
+                mapOf("LAB_CORPUS_MAX_GB" to "16")[key]
+            },
+        )
+    }
+
     private fun collection(root: File, id: String) {
         File(root, "$id/fam").mkdirs()
         File(root, "$id/fam/inst.cnf").writeBytes(ByteArray(SIZE.toInt()))

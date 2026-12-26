@@ -253,9 +253,13 @@ internal class CorpusCache(
 
         internal fun sizeOf(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-        fun configuredCapBytes(): Long? {
-            val raw = System.getProperty("klause.bench.corpus.maxGb")
-                ?: System.getenv("KLAUSE_BENCH_CORPUS_MAX_GB")?.takeIf { it.isNotBlank() }
+        fun configuredCapBytes(
+            property: String? = System.getProperty("klause.bench.corpus.maxGb"),
+            env: (String) -> String? = System::getenv,
+        ): Long? {
+            val raw = property?.takeIf { it.isNotBlank() }
+                ?: env("KLAUSE_BENCH_CORPUS_MAX_GB")?.takeIf { it.isNotBlank() }
+                ?: env("LAB_CORPUS_MAX_GB")?.takeIf { it.isNotBlank() }
             return parseCapBytes(raw)
         }
 

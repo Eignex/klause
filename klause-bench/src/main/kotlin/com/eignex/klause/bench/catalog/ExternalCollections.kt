@@ -215,14 +215,14 @@ internal object ExternalCollections {
         url = "https://www.cs.helsinki.fi/group/coreo/MSE2024-instances/mse24-exact-unweighted.zip",
         license = "MaxSAT Evaluation (academic benchmarks)",
         reason = "1.9GB MSE'24 exact unweighted track (flat `*.wcnf.xz`); fetched rather than vendored",
-        fetch = FetchMethod.Zip,
+        fetch = FetchMethod.SelectiveZip("wcnf"),
     )
     val maxsatExactWeighted = ExternalCollection(
         id = "mse24-exact-weighted",
         url = "https://www.cs.helsinki.fi/group/coreo/MSE2024-instances/mse24-exact-weighted.zip",
         license = "MaxSAT Evaluation (academic benchmarks)",
         reason = "4.4GB MSE'24 exact weighted track (flat `*.wcnf.xz`); fetched rather than vendored",
-        fetch = FetchMethod.Zip,
+        fetch = FetchMethod.SelectiveZip("wcnf"),
     )
 
     val maxsatLibMaxcut = ExternalCollection(
