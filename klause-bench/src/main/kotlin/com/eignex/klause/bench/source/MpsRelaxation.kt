@@ -153,7 +153,7 @@ internal object MpsRelaxation {
     ) {
         val setPart = bound.setName?.let { " $it" }.orEmpty()
         val isSemi = bound.col in semiColumns
-        val positive = bound.value?.toDoubleOrNull()?.let { it > 0.0 } == true
+        val sign = parseBoundSign(bound.value)
         when (bound.type) {
             "BV" -> {
                 output.add(" LO$setPart ${bound.col} 0")
@@ -162,13 +162,13 @@ internal object MpsRelaxation {
             }
 
             "LO", "LI" -> {
-                val lowerValue = if (isSemi && positive) "0" else bound.value
+                val lowerValue = if (isSemi && sign > 0) "0" else bound.value
                 output.add(" LO$setPart ${bound.col} $lowerValue")
                 priorLower.add(bound.col)
             }
 
             "FX" -> {
-                if (isSemi && positive) {
+                if (isSemi && sign > 0) {
                     output.add(" LO$setPart ${bound.col} 0")
                     output.add(" UP$setPart ${bound.col} ${bound.value}")
                 } else {
@@ -179,8 +179,7 @@ internal object MpsRelaxation {
 
             "UI" -> {
                 // MPS `UP` with a negative value clears the default lower bound 0, whereas `UI` keeps it.
-                val negative = bound.value?.toDoubleOrNull()?.let { it < 0.0 } == true
-                if (negative && bound.col !in priorLower) {
+                if (sign < 0 && bound.col !in priorLower) {
                     output.add(" LO$setPart ${bound.col} 0")
                     priorLower.add(bound.col)
                 }
@@ -201,6 +200,17 @@ internal object MpsRelaxation {
                 output.add(" ${bound.type}$setPart ${bound.col}$valPart")
             }
         }
+    }
+
+    private fun parseBoundSign(token: String?): Int {
+        if (token == null) return 0
+        val normalized = token.replace('D', 'E').replace('d', 'E')
+        val parsed = normalized.toDoubleOrNull()?.takeIf { !it.isNaN() } ?: return 0
+        if (parsed > 0.0) return 1
+        if (parsed < 0.0) return -1
+        val mantissa = normalized.removePrefix("-").removePrefix("+").substringBefore('E').substringBefore('e')
+        if (mantissa.none { it in '1'..'9' }) return 0
+        return if (normalized.startsWith('-')) -1 else 1
     }
 
     private fun isIntegerMarker(fields: List<String>): Boolean = integerMarkerToggle(fields) != null

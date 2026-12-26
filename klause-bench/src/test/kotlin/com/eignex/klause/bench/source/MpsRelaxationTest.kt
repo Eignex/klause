@@ -161,4 +161,35 @@ ENDATA
         assertEquals(0.0 to 8.0, byName.getValue("x_fx_then_sc").let { it.lower to it.upper })
         assertEquals(relaxed, MpsRelaxation.transform(relaxed))
     }
+
+    @Test
+    fun `relaxing normalizes MPS D exponent notation before checking bound signs`() {
+        val source = """
+            ROWS
+             N obj
+             L row
+            COLUMNS
+             x_neg_ui obj 1 row 1
+             x_semi_d obj 1 row 1
+             x_fx_d obj 1 row 1
+            RHS
+             rhs row 20
+            BOUNDS
+             UI bnd x_neg_ui -2D0
+             LO bnd x_semi_d 3d0
+             SI bnd x_semi_d 5D0
+             FX bnd x_fx_d 4D0
+             SC bnd x_fx_d 8d0
+            ENDATA
+        """.trimIndent()
+
+        val relaxed = MpsRelaxation.transform(source)
+        val model = Mps.parse(relaxed)
+        val byName = model.variables.associateBy { it.name }
+
+        assertEquals(0.0 to -2.0, byName.getValue("x_neg_ui").let { it.lower to it.upper })
+        assertEquals(0.0 to 5.0, byName.getValue("x_semi_d").let { it.lower to it.upper })
+        assertEquals(0.0 to 8.0, byName.getValue("x_fx_d").let { it.lower to it.upper })
+        assertEquals(relaxed, MpsRelaxation.transform(relaxed))
+    }
 }
