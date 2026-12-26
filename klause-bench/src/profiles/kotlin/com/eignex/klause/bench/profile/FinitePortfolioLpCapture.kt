@@ -545,7 +545,7 @@ internal object FinitePortfolioLpCapture {
             put("unevaluatedMeaning", "UNKNOWN")
         }
 
-        private fun validate(eventDisposition: String, eventAutomatic: Boolean) {
+        private fun validate(eventDisposition: String) {
             require(schema == 1 && disposition in dispositions && disposition == eventDisposition)
             require(emphasis == null || emphasis in setOf("OFF", "CONSERVATIVE", "DEFAULT", "AGGRESSIVE"))
             require(listOf(estimatedRows, estimatedColumns, estimatedCells).all { it == null || it >= 0L })
@@ -559,12 +559,10 @@ internal object FinitePortfolioLpCapture {
             )
             if (disposition == "NOT_CONFIGURED") {
                 require(configuration.all { it == null })
-                require(!eventAutomatic)
                 return
             }
             require(configuration.all { it != null })
             require((disposition == "ADMITTED") == (resolvedBounding == true))
-            require(!eventAutomatic)
         }
 
         companion object {
@@ -590,8 +588,7 @@ internal object FinitePortfolioLpCapture {
                 "getResolvedLpWorkBudgetFraction",
             )
 
-            fun read(value: Any, eventDisposition: String, eventAutomatic: Boolean,
-                read: (Any, String) -> Any?): RootAdmissionRecord {
+            fun read(value: Any, eventDisposition: String, read: (Any, String) -> Any?): RootAdmissionRecord {
                 val getters = value.javaClass.methods.filter {
                     it.name.startsWith("get") && it.name != "getClass" && it.parameterCount == 0
                 }.map { it.name }.toSet()
@@ -616,7 +613,7 @@ internal object FinitePortfolioLpCapture {
                     resolvedRootWorkFraction = read(value, "getResolvedRootWorkFraction") as Double?,
                     resolvedLpWorkBudgetFraction = read(value, "getResolvedLpWorkBudgetFraction") as Double?,
                 )
-                result.validate(eventDisposition, eventAutomatic)
+                result.validate(eventDisposition)
                 return result
             }
         }
@@ -635,11 +632,9 @@ internal object FinitePortfolioLpCapture {
         val queryCall: Long,
         val stage: String,
         val disposition: String,
-        val automatic: Boolean,
         val auxiliary: Boolean,
         val partial: Boolean,
         val sourceRoot: Boolean?,
-        val paused: Boolean?,
         val termination: String?,
         val elapsedNs: Long,
         val admission: RootAdmissionRecord? = null,
@@ -657,11 +652,9 @@ internal object FinitePortfolioLpCapture {
             put("queryCall", queryCall)
             put("stage", stage)
             put("disposition", disposition)
-            put("automatic", automatic)
             put("auxiliary", auxiliary)
             put("partial", partial)
             put("sourceRoot", sourceRoot)
-            put("paused", paused)
             put("termination", termination)
             put("elapsedNs", elapsedNs)
             admission?.let { put("admission", it.json()) }
@@ -899,20 +892,18 @@ internal object FinitePortfolioLpCapture {
                         }
                         owner.closeEnd = true
                     }
-                    val automatic = get(event, "Automatic") as Boolean
                     val auxiliary = get(event, "Auxiliary") as Boolean
                     val partial = get(event, "Partial") as Boolean
                     val sourceRoot = call(event, "getSourceRoot") as Boolean?
-                    val paused = call(event, "getPaused") as Boolean?
                     val termination = call(event, "getTermination")?.toString()?.take(64)
                     val admission = if (stage == "ADMISSION") {
                         require(model == null && point == null && previous == null && pointObjective == null &&
-                            !auxiliary && !partial && sourceRoot == null && paused == null && termination == null)
-                        RootAdmissionRecord.read(get(event, "Admission"), disposition, automatic, ::call)
+                            !auxiliary && !partial && sourceRoot == null && termination == null)
+                        RootAdmissionRecord.read(get(event, "Admission"), disposition, ::call)
                     } else null
                     records.add(RootPointRecord(worker, index, source, objective, pointObjective, model,
                         point, previous, sequence, query, stage, disposition,
-                        automatic, auxiliary, partial, sourceRoot, paused, termination,
+                        auxiliary, partial, sourceRoot, termination,
                         elapsedNs, admission))
                 } catch (failure: CancellationException) {
                     throw failure

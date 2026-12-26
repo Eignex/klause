@@ -68,12 +68,10 @@ internal class LpRootPointObservation(
     val model: Any?,
     val point: Any?,
     val previousPoint: Any?,
-    val automatic: Boolean,
     val auxiliary: Boolean,
     val partial: Boolean,
     // Only the ordinary consumer's evaluated eligibility predicate supplies this fact.
     val sourceRoot: Boolean?,
-    val paused: Boolean?,
     val termination: LpFloatTermination?,
     val pointObjective: Any?,
     val admission: LpRootAdmissionObservation? = null,

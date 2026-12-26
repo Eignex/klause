@@ -553,7 +553,7 @@ internal class LpEngine(
         }
         val event = LpRootPointObservation(checkNotNull(rootPointOwner), problem, objective,
             ++rootPointSequence, rootPointQuery, stage, disposition, model, point, previousPoint,
-            false, auxiliary, partial, sourceRoot, null, termination, pointObjective, admission)
+            auxiliary, partial, sourceRoot, termination, pointObjective, admission)
         try {
             observer.onRootPoint(event)
         } catch (failure: CancellationException) {
