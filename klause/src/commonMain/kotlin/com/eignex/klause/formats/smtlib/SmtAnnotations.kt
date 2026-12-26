@@ -22,11 +22,7 @@ internal fun normalizeSmtSourceCommands(
             continue
         }
         val commandList = command as? SExpr.SList
-        val commandExprSorts = if (commandList != null && scope.datatypes.operatorNames.isNotEmpty()) {
-            annotationCommandExprSorts(commandList, scope)
-        } else {
-            emptyMap()
-        }
+        var commandExprSorts: Map<SmtExpressionIdentity, SmtSort>? = null
         val work = ArrayDeque<Any>()
         val values = ArrayDeque<SExpr>()
         val bound = AnnotationBindings(cancellation)
@@ -112,7 +108,14 @@ internal fun normalizeSmtSourceCommands(
                         annotationBindingNames(bindingExpression)
                     }
                     val childMatchConstructors = if (head == "match") {
-                        node.items.getOrNull(1)?.let { commandExprSorts[SmtExpressionIdentity(it)] }
+                        val exprSorts = commandExprSorts ?: if (commandList != null &&
+                            scope.datatypes.operatorNames.isNotEmpty()
+                        ) {
+                            annotationCommandExprSorts(commandList, scope).also { commandExprSorts = it }
+                        } else {
+                            emptyMap<SmtExpressionIdentity, SmtSort>().also { commandExprSorts = it }
+                        }
+                        node.items.getOrNull(1)?.let { exprSorts[SmtExpressionIdentity(it)] }
                             ?.let { scope.datatypes.instance(it) }
                             ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
                             ?: scope.datatypes.operatorNames
@@ -270,8 +273,7 @@ private fun freeAnnotationSymbols(
 ): Set<String> {
     val symbols = HashSet<String>()
     val constructors = scope.datatypes.operatorNames
-    val exprSorts = HashMap<SmtExpressionIdentity, SmtSort>()
-    if (constructors.isNotEmpty()) safeAnnotationTermSort(scope, root, emptyMap(), exprSorts)
+    var exprSorts: Map<SmtExpressionIdentity, SmtSort>? = null
     val bound = AnnotationBindings(cancellation)
     val work = ArrayDeque<Any>()
     work += AnnotationFrame(root, false)
@@ -306,7 +308,11 @@ private fun freeAnnotationSymbols(
                         binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
                     }
                 } else if (head == "match" && node.items.size == 3) {
-                    val matchConstructors = exprSorts[SmtExpressionIdentity(node.items[1])]
+                    val resolvedSorts = exprSorts ?: HashMap<SmtExpressionIdentity, SmtSort>().also { map ->
+                        if (constructors.isNotEmpty()) safeAnnotationTermSort(scope, root, emptyMap(), map)
+                        exprSorts = map
+                    }
+                    val matchConstructors = resolvedSorts[SmtExpressionIdentity(node.items[1])]
                         ?.let { scope.datatypes.instance(it) }
                         ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
                         ?: constructors

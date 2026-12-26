@@ -172,6 +172,59 @@ class SmtBitVectorReductionTest {
         assertTrue(reduced.checksHold(parsed, assignment))
     }
 
+    @Test
+    fun `deep nullary definitions and shared scalar lets should stay linear in bitvector lowering`() {
+        val depth = 26
+        val source = buildString {
+            appendLine("(declare-const x (_ BitVec 4))")
+            appendLine("(declare-const p Bool)")
+            appendLine("(define-fun d0 () Bool (or p (= x #b0001)))")
+            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
+            append("(assert ")
+            for (i in 0 until depth) {
+                val rhs = if (i == 0) "(or p (= x #b0001))" else "(and v$i v$i)".replace("v$i", "v${i - 1}")
+                append("(let ((v$i $rhs)) ")
+            }
+            append("(and v${depth - 1} d$depth (= x #b0001))")
+            repeat(depth) { append(')') }
+            appendLine(")")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
+
+        val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), control)
+        val parsed = admitSmt(source, cancellation = control)
+        val assignment = parsed.satisfyingAssignment()
+
+        assertTrue(work < 60_000L)
+        assertTrue(reduced.checksHold(parsed, assignment))
+    }
+
+    @Test
+    fun `repeated scalar observations in bitvector conditionals should reuse one auxiliary variable`() {
+        val cond = "(and p q)"
+        val source = buildString {
+            appendLine("(declare-const p Bool)")
+            appendLine("(declare-const q Bool)")
+            appendLine("(declare-const x (_ BitVec 4))")
+            appendLine("(declare-const y (_ BitVec 4))")
+            repeat(30) { i ->
+                val v = (i % 16).toString(2).padStart(4, '0')
+                appendLine("(assert (= (ite $cond x y) (ite $cond x #b$v)))")
+            }
+            appendLine("(assert p) (assert q) (assert (= x #b0101))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+
+        val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), control)
+        val parsed = admitSmt(source, cancellation = control)
+        val assignment = parsed.satisfyingAssignment()
+
+        assertTrue(work < 40_000L)
+        assertTrue(reduced.checksHold(parsed, assignment))
+    }
+
     private fun SmtBitVectorReduction.checksHold(parsed: SmtLibProblem, assignment: OpenTheoryAssignment): Boolean =
         checks.all { check ->
             check.check(

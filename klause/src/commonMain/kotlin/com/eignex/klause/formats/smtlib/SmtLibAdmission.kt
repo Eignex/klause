@@ -85,7 +85,7 @@ internal fun lowerSmtReduction(
 ): SmtLibProblem {
     val capture = SmtScalarCapture(reduction, cancellation)
     val result = try {
-        if (reduction.original?.terms?.any { it.operator in setOf("exp", "log", "sin", "cos", "pi") } == true) {
+        if (reduction.original?.hasRealFunction == true) {
             smtUnsupported("real functions require their original source domains")
         }
         captureFactors(capture.commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation,

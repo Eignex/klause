@@ -10,6 +10,7 @@ import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.WideLinComb
 import com.eignex.klause.lowering.isConstant
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -49,6 +50,7 @@ internal fun Compiler.Builder.isRealExpr(t: SExpr): Boolean {
     val visited = HashSet<LetExprBinding>()
     work.addLast(t to null)
     while (work.isNotEmpty()) {
+        sourceCancellation.polynomialSourceCheckpoint(1)
         val (node, local) = work.removeLast()
         when (node) {
             is SExpr.Atom -> {

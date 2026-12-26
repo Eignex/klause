@@ -309,6 +309,23 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `sexpression rendering should preserve shared term dags with let bindings`() {
+        var expr: SExpr = SExpr.SList(listOf(SExpr.Atom("and"), SExpr.Atom("p"), SExpr.Atom("q")))
+        repeat(32) {
+            expr = SExpr.SList(listOf(SExpr.Atom("and"), expr, expr))
+        }
+        val command = SExpr.SList(listOf(SExpr.Atom("assert"), expr))
+
+        val rendered = command.smtText()
+
+        assertTrue(rendered.length < 4_000)
+        val reparsed = SExprReader("(declare-const p Bool) (declare-const q Bool) $rendered").readAll()
+        assertEquals(3, reparsed.size)
+        val scope = SmtLibScope(ExecutionControl.Never)
+        for (cmd in reparsed) assertTrue(scope.command(cmd))
+    }
+
+    @Test
     fun `print success defaults to false and applies to its own command`() {
         val replies = sessionReplies("(declare-const p Bool) (set-option :print-success true) " +
             "(push 0) (set-option :print-success false)") { SmtSessionResult("sat") }

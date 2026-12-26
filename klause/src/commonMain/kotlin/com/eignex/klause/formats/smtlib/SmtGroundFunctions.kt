@@ -21,16 +21,12 @@ internal fun exposeSmtGroundFunctions(input: SmtReduction, cancellation: Executi
 
 internal fun needsSmtGroundExposure(input: SmtReduction, cancellation: ExecutionControl): Boolean {
     if (input.datatypes != null) return true
+    if (input.original?.hasPartialLog == true || input.original?.hasArraySortTerm == true) return true
     val sorts = ArrayDeque<SmtSort>()
     for (declaration in input.declarations) {
         cancellation.polynomialSourceCheckpoint(1)
         sorts.addLast(declaration.result)
         for (parameter in declaration.parameters) sorts.addLast(parameter)
-    }
-    for (term in input.original?.terms.orEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        if (term.datatype == null && term.operator == "log") return true
-        sorts.addLast(term.sort)
     }
     while (sorts.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
@@ -61,28 +57,19 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val symbolicByPos = Array(declaration.parameters.size) { ArrayList<Application>() }
     }
     private class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
-        val body: SExpr, val environment: Environment, val usage: SmtBindingUsage)
-    private class Environment(val version: Int, val locals: Map<String, Term> = emptyMap(),
-        val parent: Environment? = null) {
-        fun local(name: String): Term? {
-            var scope: Environment? = this
-            while (scope != null) {
-                scope.locals[name]?.let { return it }
-                scope = scope.parent
-            }
-            return null
-        }
-    }
+        val body: SExpr, val visibleVersion: Int, val usage: SmtBindingUsage)
     private sealed interface Frame {
-        data class Evaluate(val expression: SExpr, val environment: Environment, val usage: SmtBindingUsage) : Frame
-        data class Combine(val head: SExpr, val count: Int, val function: Function?,
+        class Evaluate(val expression: SExpr, val usage: SmtBindingUsage) : Frame
+        class Combine(val head: SExpr, val count: Int, val function: Function?,
             val passthrough: SmtSourceDeclaration? = null) : Frame
-        data class Let(val names: List<String>, val body: SExpr, val environment: Environment,
-            val usage: SmtBindingUsage, val shared: BooleanArray?) : Frame
-        data class Call(val macro: Macro) : Frame
-        data class Coerce(val sort: SmtSort) : Frame
-        data class CacheNullary(val macro: Macro) : Frame
-        data class DefinedArguments(val arguments: List<Term>) : Frame
+        class Let(val names: List<String>, val body: SExpr, val usage: SmtBindingUsage,
+            val shared: BooleanArray?) : Frame
+        class PopLocals(val names: List<String>) : Frame
+        class RestoreScope(val version: Int, val locals: HashMap<String, ArrayDeque<Term>>) : Frame
+        class Call(val macro: Macro) : Frame
+        class Coerce(val sort: SmtSort) : Frame
+        class CacheNullary(val macro: Macro) : Frame
+        class DefinedArguments(val arguments: List<Term>) : Frame
     }
 
     private val sortScope = SmtLibScope(cancellation, allowSolverSymbols = true)
@@ -127,7 +114,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 "declare-const", "declare-fun" -> declare(command)
                 "define-fun" -> define(command)
                 "assert", "minimize", "maximize" -> {
-                    val value = evaluate(command.items[1], Environment(bindings.size))
+                    val value = evaluate(command.items[1], bindings.size)
                     if (command.polynomialHead() == "assert" && !hasScopes && functions.isNotEmpty()) {
                         recordTopLevelFacts(value.expression)
                     }
@@ -135,15 +122,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 }
                 "check-sat-assuming" -> {
                     val assumptions = command.items[1] as SExpr.SList
-                    val environment = Environment(bindings.size)
-                    val values = assumptions.items.map { evaluate(it, environment).expression }
+                    val version = bindings.size
+                    val values = assumptions.items.map { evaluate(it, version).expression }
                     output += SExpr.SList(listOf(command.items[0], SExpr.SList(values)))
                 }
                 "get-value" -> {
                     val terms = command.items[1] as SExpr.SList
-                    val environment = Environment(bindings.size)
+                    val version = bindings.size
                     output += SExpr.SList(listOf(command.items[0],
-                        SExpr.SList(terms.items.map { evaluate(it, environment).expression })))
+                        SExpr.SList(terms.items.map { evaluate(it, version).expression })))
                 }
                 else -> output += expression
             }
@@ -245,15 +232,30 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             analyzeSmtBindingUsage(command.items[4], names, ::step)
         } else SmtBindingUsage.EMPTY
         val macro = Macro(names, sorts, sortScope.sourceSort(command.items[3]), command.items[4],
-            Environment(bindings.size), usage)
+            bindings.size, usage)
         bindings[command.polynomialName(1)] = Binding(bindings.size, macro = macro)
     }
 
-    private fun evaluate(root: SExpr, environment: Environment): Term {
+    private fun evaluate(root: SExpr, visibleVersion: Int): Term {
         val work = ArrayDeque<Frame>()
         val values = ArrayDeque<Term>()
+        var currentVersion = visibleVersion
+        var currentLocals = HashMap<String, ArrayDeque<Term>>()
+        fun pushLocals(names: List<String>, terms: List<Term>) {
+            for (index in names.indices) {
+                currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(terms[index])
+            }
+        }
+        fun popLocals(names: List<String>) {
+            for (index in names.lastIndex downTo 0) {
+                val name = names[index]
+                val stack = currentLocals[name] ?: continue
+                stack.removeLast()
+                if (stack.isEmpty()) currentLocals.remove(name)
+            }
+        }
         val rootUsage = if (hasLet) analyzeSmtBindingUsage(root, step = ::step) else SmtBindingUsage.EMPTY
-        work.addLast(Frame.Evaluate(root, environment, rootUsage))
+        work.addLast(Frame.Evaluate(root, rootUsage))
         fun pop(count: Int): List<Term> = List(count) { values.removeLast() }.reversed()
         while (work.isNotEmpty()) {
             step()
@@ -261,8 +263,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 is Frame.Evaluate -> when (val node = frame.expression) {
                     is SExpr.Atom -> {
                         val name = polynomialSymbol(node.text)
-                        val local = frame.environment.local(name)
-                        val binding = binding(name, frame.environment)
+                        val local = currentLocals[name]?.lastOrNull()
+                        val binding = binding(name, currentVersion)
                         when {
                             lexicalLiteral(node.text) -> values.addLast(atom(node.text))
                             local != null -> values.addLast(local)
@@ -276,8 +278,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                                         work.addLast(Frame.CacheNullary(binding.macro))
                                     }
                                     work.addLast(Frame.Coerce(binding.macro.result))
-                                    work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.environment,
-                                        binding.macro.usage))
+                                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                                    currentVersion = binding.macro.visibleVersion
+                                    currentLocals = HashMap()
+                                    work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.usage))
                                 }
                             }
                             else -> values.addLast(atom(node.text))
@@ -290,15 +294,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                         if (syntax == "let") {
                             val pairs = (node.items[1] as SExpr.SList).items.map { it as SExpr.SList }
                             work.addLast(Frame.Let(pairs.map { it.polynomialName(0) }, node.items[2],
-                                frame.environment, frame.usage, frame.usage.sharedLetBindings(node)))
+                                frame.usage, frame.usage.sharedLetBindings(node)))
                             for (pair in pairs.asReversed()) {
-                                work.addLast(Frame.Evaluate(pair.items[1], frame.environment, frame.usage))
+                                work.addLast(Frame.Evaluate(pair.items[1], frame.usage))
                             }
                         } else if (syntax == "!") {
-                            work.addLast(Frame.Evaluate(node.items[1], frame.environment, frame.usage))
+                            work.addLast(Frame.Evaluate(node.items[1], frame.usage))
                         } else if (syntax == "as") {
                             val selected = node.items[1]
-                            val binding = identifierName(selected)?.let { binding(it, frame.environment) }
+                            val binding = identifierName(selected)?.let { binding(it, currentVersion) }
                             when {
                                 binding?.term != null -> values.addLast(binding.term)
                                 binding?.macro != null -> {
@@ -310,8 +314,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                                             work.addLast(Frame.CacheNullary(binding.macro))
                                         }
                                         work.addLast(Frame.Coerce(binding.macro.result))
-                                        work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.environment,
-                                            binding.macro.usage))
+                                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                                        currentVersion = binding.macro.visibleVersion
+                                        currentLocals = HashMap()
+                                        work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.usage))
                                     }
                                 }
                                 selected is SExpr.Atom -> values.addLast(atom(polynomialSymbol(selected.text)))
@@ -321,7 +327,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                             val indexedSort = smtBuiltinResultSort(node, emptyList())
                             values.addLast(intern(head, node.items.drop(1).map { literalTerm(it) }, indexedSort))
                         } else {
-                            val binding = name?.let { binding(it, frame.environment) }
+                            val binding = name?.let { binding(it, currentVersion) }
                             val qualified = head is SExpr.SList && head.polynomialHead() == "as"
                             val selected = if (!encodeUninterpreted && binding == null && qualified)
                                 sortScope.sourceSort(head.items[2]) else null
@@ -335,7 +341,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                             else work.addLast(Frame.Combine(identifier, node.items.size - 1,
                                 binding?.function, binding?.passthrough))
                             for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument, frame.environment, frame.usage))
+                                work.addLast(Frame.Evaluate(argument, frame.usage))
                             }
                         }
                     }
@@ -344,10 +350,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     val args = pop(frame.names.size).mapIndexed { index, term ->
                         if (frame.shared?.getOrNull(index) == true) shareBinding(term) else term
                     }
-                    val locals = frame.names.zip(args).toMap()
                     work.addLast(Frame.DefinedArguments(args.filter { it.partial }))
-                    work.addLast(Frame.Evaluate(frame.body, Environment(frame.environment.version, locals,
-                        frame.environment), frame.usage))
+                    work.addLast(Frame.PopLocals(frame.names))
+                    pushLocals(frame.names, args)
+                    work.addLast(Frame.Evaluate(frame.body, frame.usage))
+                }
+                is Frame.PopLocals -> popLocals(frame.names)
+                is Frame.RestoreScope -> {
+                    currentVersion = frame.version
+                    currentLocals = frame.locals
                 }
                 is Frame.Call -> {
                     val args = pop(frame.macro.parameters.size)
@@ -355,11 +366,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                         val coerced = coerce(args[index], frame.macro.sorts[index])
                         if (frame.macro.usage.sharedParams[index]) shareBinding(coerced) else coerced
                     }
-                    val locals = frame.macro.parameters.zip(selected).toMap()
                     work.addLast(Frame.DefinedArguments(args.filter { it.partial }))
                     work.addLast(Frame.Coerce(frame.macro.result))
-                    work.addLast(Frame.Evaluate(frame.macro.body, Environment(frame.macro.environment.version,
-                        locals, frame.macro.environment), frame.macro.usage))
+                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                    currentVersion = frame.macro.visibleVersion
+                    currentLocals = HashMap(frame.macro.parameters.size * 2)
+                    pushLocals(frame.macro.parameters, selected)
+                    work.addLast(Frame.Evaluate(frame.macro.body, frame.macro.usage))
                 }
                 is Frame.Combine -> {
                     val args = pop(frame.count)
@@ -391,8 +404,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             }
         }
 
-    private fun binding(name: String, environment: Environment): Binding? =
-        bindings[name]?.takeIf { it.version < environment.version }
+    private fun binding(name: String, visibleVersion: Int): Binding? =
+        bindings[name]?.takeIf { it.version < visibleVersion }
 
     private fun shareBinding(term: Term): Term {
         if (term.partial || isTrivialSmtValue(term.expression)) return term

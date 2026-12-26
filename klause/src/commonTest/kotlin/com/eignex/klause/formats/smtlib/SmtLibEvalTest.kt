@@ -1,9 +1,13 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class SmtLibEvalTest {
     @Test
@@ -73,5 +77,23 @@ class SmtLibEvalTest {
 
             assertIs<OpenTheoryResult.Sat>(source.solveSource())
         }
+    }
+
+    @Test
+    fun `nullary definitions forming a deep diamond should stay linear in scalar lowering`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(declare-const x Int)")
+            appendLine("(define-fun d0 () Bool (= x 7))")
+            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
+            appendLine("(assert d$depth)")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val source = admitSmt(script, cancellation = control)
+
+        assertTrue(work < 50_000L)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 }

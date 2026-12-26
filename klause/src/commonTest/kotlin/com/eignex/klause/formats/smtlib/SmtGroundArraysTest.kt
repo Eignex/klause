@@ -463,6 +463,37 @@ class SmtGroundArraysTest {
     }
 
     @Test
+    fun `many distinct constant reads on a base array should reduce linearly`() {
+        val script = buildString {
+            appendLine("(declare-const a (Array (_ BitVec 16) (_ BitVec 8)))")
+            repeat(250) { i ->
+                appendLine("(assert (= (select a (_ bv$i 16)) (_ bv${i % 256} 8)))")
+            }
+        }
+
+        val reduced = reduceWithin(25_000, capture(script))
+
+        assertTrue(reduced.commands.size < 1_000)
+    }
+
+    @Test
+    fun `small bitvector indexed base array with many symbolic reads should preserve congruence`() {
+        val script = buildString {
+            appendLine("(declare-const a (Array (_ BitVec 3) (_ BitVec 4)))")
+            repeat(24) { i ->
+                appendLine("(declare-const k$i (_ BitVec 3))")
+                appendLine("(assert (= (select a k$i) (_ bv${i % 16} 4)))")
+            }
+            appendLine("(assert (= k0 k23))")
+        }
+
+        val reduced = reduceWithin(30_000, capture(script))
+
+        assertTrue(reduced.commands.size < 1_000)
+        assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
+    }
+
+    @Test
     fun `cancellation should interrupt array closure before publication`() {
         val input = capture("(declare-const a (Array Bool Bool))")
 

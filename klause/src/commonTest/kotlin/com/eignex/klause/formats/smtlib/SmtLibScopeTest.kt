@@ -4,12 +4,15 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class SmtLibScopeTest {
     @Test
@@ -173,5 +176,26 @@ class SmtLibScopeTest {
         val source = SmtLibPolynomial.parse("(set-logic QF_UF) (declare-const b Bool) (assert b)")
 
         assertEquals(mapOf("b" to 0), source.boolVarNames)
+    }
+
+    @Test
+    fun `deep let chains should typecheck linearly without quadratic scope walks`() {
+        val depth = 400
+        val expr = buildString {
+            append("(let ((x0 true)) ")
+            for (i in 1..depth) {
+                append("(let ((x$i (and x0 x${i - 1}))) ")
+            }
+            append("x$depth")
+            repeat(depth + 1) { append(')') }
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 20_000L }, WorkMeter { work += it })
+        val scope = SmtLibScope(control)
+
+        val sort = scope.termSort(SExprReader(expr).readAll().single())
+
+        assertEquals(SmtSort.Bool, sort)
+        assertTrue(work < 20_000L)
     }
 }

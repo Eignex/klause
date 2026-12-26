@@ -18,6 +18,7 @@ import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 internal fun reduceSmtGroundArrays(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
@@ -54,9 +55,7 @@ internal fun hasSmtArraySort(input: SmtReduction, cancellation: ExecutionControl
             declaration.parameters.any { smtSortContainsArray(it) { cancellation.polynomialSourceCheckpoint(1) } }
         ) return true
     }
-    for (term in input.original?.terms.orEmpty()) {
-        if (smtSortContainsArray(term.sort) { cancellation.polynomialSourceCheckpoint(1) }) return true
-    }
+    if (input.original?.hasArraySortTerm == true) return true
     return false
 }
 
@@ -80,6 +79,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         var baseParentIndex: Term? = null
         var extensionalChildren = false
         var nestedReads: ArrayList<NestedRead>? = null
+        val constantReads = HashMap<OffsetKey, Read>()
+        val symbolicReads = ArrayList<Read>()
+        var tableSlots: Array<Term>? = null
+        var tableKeys: Array<Term>? = null
     }
     private class NestedRead(val child: ArrayTerm, val outerIndex: Term, val innerIndex: Term, val value: Term)
     private data class PairKey(val first: Int, val second: Int)
@@ -714,9 +717,9 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         for (i in processed.indices) {
             val first = processed[i]
             for (j in i + 1 until processed.size) {
+                step()
                 val second = processed[j]
                 if (definitelyDistinct(first.index, second.index)) continue
-                step()
                 if (definitelyEqual(first.index, second.index)) {
                     requireEqual(ATOM_TRUE, first.value, second.value)
                 } else {
@@ -798,10 +801,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     child.baseParentIndex = index
                 } else {
                     promoteExtensionalChildren(array)
-                    emitBaseCongruence(array, index, value)
+                    emitBaseCongruence(array, read)
                 }
             } else {
-                emitBaseCongruence(array, index, value)
+                emitBaseCongruence(array, read)
                 val parent = array.baseParent
                 val outerIndex = array.baseParentIndex
                 if (parent != null && outerIndex != null && !parent.extensionalChildren) {
@@ -812,17 +815,130 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         read.processed = true
     }
 
-    private fun emitBaseCongruence(array: ArrayTerm, index: Term, value: Term) {
-        for (previous in array.reads.values) {
-            if (!previous.processed) break
-            if (definitelyDistinct(previous.index, index)) continue
+    private fun finiteIndexDomainSize(sort: SmtSort): Int? = when (sort) {
+        SmtSort.Bool -> 2
+        is SmtSort.BitVector -> if (sort.width in 1..ARRAY_MAX_TABLE_INDEX_BITS) 1 shl sort.width else null
+        else -> null
+    }
+
+    private fun finiteIndexKeyTerm(sort: SmtSort, value: Int): Term = when (sort) {
+        SmtSort.Bool -> literal(if (value == 0) ATOM_FALSE else ATOM_TRUE)
+        is SmtSort.BitVector -> literal(SExpr.Atom("#b" + value.toString(2).padStart(sort.width, '0')))
+        else -> error("unexpected finite table index sort $sort")
+    }
+
+    private fun finiteConstantIndex(offset: OffsetKey, indexSort: SmtSort): Int? {
+        if (offset.baseId != CONSTANT_BASE) return null
+        return when (indexSort) {
+            SmtSort.Bool -> if (offset.offset == BIG_ZERO) 0 else 1
+            is SmtSort.BitVector -> offset.offset.toLongExact().toInt()
+            else -> null
+        }
+    }
+
+    private fun promoteBaseArrayToTable(array: ArrayTerm, domainSize: Int) {
+        val arraySort = array.term.sort as SmtSort.Array
+        val keys = Array(domainSize) { k ->
+            step()
+            finiteIndexKeyTerm(arraySort.index, k)
+        }
+        val slots = Array(domainSize) { k ->
+            step()
+            val keyOffset = offsets[keys[k].id]
+            keyOffset?.let { array.constantReads[it]?.value } ?: fresh(arraySort.element)
+        }
+        array.tableKeys = keys
+        array.tableSlots = slots
+        for (existing in array.symbolicReads) {
+            constrainReadAgainstTable(array, existing.index, existing.value)
+        }
+        array.symbolicReads.clear()
+        array.constantReads.clear()
+    }
+
+    private fun constrainReadAgainstTable(array: ArrayTerm, index: Term, value: Term) {
+        val keys = array.tableKeys!!
+        val slots = array.tableSlots!!
+        val indexSort = (array.term.sort as SmtSort.Array).index
+        val offset = offsets[index.id]
+        val constantSlot = offset?.let { finiteConstantIndex(it, indexSort) }
+        if (constantSlot != null) {
+            step()
+            requireEqual(ATOM_TRUE, slots[constantSlot], value)
+            return
+        }
+        for (k in keys.indices) {
+            step()
+            val key = keys[k]
+            if (definitelyDistinct(key, index)) continue
+            if (definitelyEqual(key, index)) {
+                requireEqual(ATOM_TRUE, slots[k], value)
+                return
+            }
+            requireEqual(equal(key, index), slots[k], value)
+        }
+    }
+
+    private fun emitBaseCongruence(array: ArrayTerm, read: Read) {
+        val index = read.index
+        val value = read.value
+        if (array.tableSlots != null) {
+            constrainReadAgainstTable(array, index, value)
+            return
+        }
+        val offset = offsets[index.id]
+        if (offset != null && offset.baseId == CONSTANT_BASE) {
+            val canonical = array.constantReads[offset]
+            if (canonical != null) {
+                step()
+                requireEqual(ATOM_TRUE, canonical.value, value)
+                return
+            }
+            for (previous in array.symbolicReads) {
+                step()
+                if (definitelyDistinct(previous.index, index)) continue
+                if (definitelyEqual(previous.index, index)) {
+                    requireEqual(ATOM_TRUE, previous.value, value)
+                } else {
+                    requireEqual(equal(previous.index, index), previous.value, value)
+                }
+            }
+            array.constantReads[offset] = read
+            return
+        }
+        val arraySort = array.term.sort as SmtSort.Array
+        val domainSize = if (array.baseParent == null && arraySort.element !is SmtSort.Array) {
+            finiteIndexDomainSize(arraySort.index)
+        } else {
+            null
+        }
+        if (domainSize != null && array.symbolicReads.size >= domainSize) {
+            promoteBaseArrayToTable(array, domainSize)
+            constrainReadAgainstTable(array, index, value)
+            return
+        }
+        for (previous in array.symbolicReads) {
             step()
             if (definitelyEqual(previous.index, index)) {
                 requireEqual(ATOM_TRUE, previous.value, value)
-            } else {
-                requireEqual(equal(previous.index, index), previous.value, value)
+                return
             }
         }
+        for (previous in array.constantReads.values) {
+            step()
+            if (definitelyDistinct(previous.index, index)) continue
+            if (definitelyEqual(previous.index, index)) {
+                requireEqual(ATOM_TRUE, previous.value, value)
+                return
+            }
+            requireEqual(equal(previous.index, index), previous.value, value)
+        }
+        for (previous in array.symbolicReads) {
+            step()
+            if (definitelyDistinct(previous.index, index)) continue
+            requireEqual(equal(previous.index, index), previous.value, value)
+        }
+        array.symbolicReads.add(read)
     }
 
     // Direct 2D congruence avoids connecting sibling inner base arrays across unrelated inner indexes.
@@ -835,11 +951,11 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     ) {
         val reads = parent.nestedReads ?: ArrayList<NestedRead>().also { parent.nestedReads = it }
         for (previous in reads) {
+            step()
             if (previous.child === child) continue
             if (definitelyDistinct(previous.outerIndex, outerIndex) ||
                 definitelyDistinct(previous.innerIndex, innerIndex)
             ) continue
-            step()
             val outerEq = definitelyEqual(previous.outerIndex, outerIndex)
             val innerEq = definitelyEqual(previous.innerIndex, innerIndex)
             when {
@@ -1415,6 +1531,7 @@ private val ATOM_NOT = SExpr.Atom("not")
 private val ATOM_OR = SExpr.Atom("or")
 private val ATOM_AND = SExpr.Atom("and")
 private val ATOM_TRUE = SExpr.Atom("true")
+private val ATOM_FALSE = SExpr.Atom("false")
 private val ATOM_DECLARE_CONST = SExpr.Atom("declare-const")
 
 private fun form1(head: SExpr, first: SExpr): SExpr.SList = SExpr.SList(listOf(head, first))
