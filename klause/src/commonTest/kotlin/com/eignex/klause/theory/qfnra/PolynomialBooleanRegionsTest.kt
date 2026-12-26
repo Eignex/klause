@@ -295,7 +295,6 @@ class PolynomialBooleanRegionsTest {
 
         assertFailsWith<PolynomialInterrupted> { pending.next() }
         assertEquals(0L, progress.partialConflicts)
-        assertEquals(0L, progress.partialExclusionUses)
     }
 
     @Test

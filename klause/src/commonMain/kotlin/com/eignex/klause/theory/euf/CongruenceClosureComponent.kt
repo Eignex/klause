@@ -56,7 +56,6 @@ class CongruenceClosureComponent : SearchComponent {
     private val unconditionalEqualities = ArrayList<UnconditionalEdge>()
 
     // Distinct interpreted constants per group: if two distinct terms in the same group merge, conflict.
-    private val distinctGroupOfTerm = MutableIntIntMap()
     private val distinctRepByGroup = MutableIntObjectMap<MutableIntIntMap>()
     private val lateDistinctConstants = ArrayList<LateDistinct>()
     private val watchUndoStack = ArrayList<WatchUndo>()
@@ -116,7 +115,6 @@ class CongruenceClosureComponent : SearchComponent {
     fun markDistinctConstant(term: Int, group: Int = 0) {
         require(term in 0 until cc.nodeCount) { "term $term out of range" }
         require(group >= 0) { "distinct group must be non-negative" }
-        distinctGroupOfTerm.put(term, group)
         val level = context?.decisionLevel ?: 0
         indexDistinctAtLevel(term, group, level)
         if (level > 0) lateDistinctConstants.add(LateDistinct(term, group, level))

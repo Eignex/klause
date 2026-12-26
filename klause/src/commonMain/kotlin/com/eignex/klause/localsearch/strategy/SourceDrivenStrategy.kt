@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.strategy
 
-import com.eignex.klause.localsearch.CompoundTally
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
@@ -188,11 +187,9 @@ class SourceDrivenStrategy(
         cancellation: ExecutionControl,
         stalled: Boolean,
     ) {
-        // With a Boolean closure, compounds are tallied once at the raw sink before closing into the pools.
-        val pooledTally = if (state.booleanRepairs == null) state.compoundTally else null
-        noiseSink.reset(state, pooledTally)
-        scoreSink.reset(state, pooledTally)
-        alternativeSink.reset(state, pooledTally)
+        noiseSink.reset(state)
+        scoreSink.reset(state)
+        alternativeSink.reset(state)
         if (prioritizePrimaryRepairs) {
             noiseSink.alternativeRepairs = alternativeSink
             scoreSink.alternativeRepairs = alternativeSink
@@ -208,10 +205,9 @@ class SourceDrivenStrategy(
         }
     }
 
-    private fun MoveSink.reset(state: LocalSearchState, tally: CompoundTally?) {
+    private fun MoveSink.reset(state: LocalSearchState) {
         clear()
         setRestrictions(state)
-        compoundTally = tally
     }
 
     private fun collectSources(
@@ -235,10 +231,10 @@ class SourceDrivenStrategy(
                 cs.source.generate(state, sink)
             } else {
                 val raw = repairSink ?: MoveSink().also { repairSink = it }
-                raw.reset(state, state.compoundTally)
+                raw.reset(state)
                 val alternatives = if (prioritizePrimaryRepairs) {
                     (repairAlternativeSink ?: MoveSink().also { repairAlternativeSink = it }).also {
-                        it.reset(state, state.compoundTally)
+                        it.reset(state)
                         raw.alternativeRepairs = it
                     }
                 } else null

@@ -39,7 +39,6 @@ internal class TranscendentalLpSearch(
     private val polynomial: PolynomialArithmetic,
     real: ExactRealArithmetic,
     private val control: ExecutionControl,
-    @Suppress("UnusedPrivateProperty") private val remainingWork: () -> Long,
     strict: List<PolynomialRealFormula>,
     sourceFormula: TranscendentalFormula,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,

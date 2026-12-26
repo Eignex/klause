@@ -185,8 +185,6 @@ internal class SpatialBnbAdapter(
         private set
     var spatialSplits: Long = 0L
         private set
-    var obbtProbes: Long = 0L
-        private set
     var tangentCutsAdded: Long = 0L
         private set
     var initialEstimatorCutsAdded: Long = 0L
@@ -1625,7 +1623,6 @@ internal class SpatialBnbAdapter(
         val allowance = LpFloatAllowance(work = 0L, iterations = config.obbtIterationLimit)
 
         fun probeDirection(maximize: Boolean): Pair<Boolean, Double?> {
-            obbtProbes++
             val sign = if (maximize) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
             val costs = List(numVars) { if (it == col) sign else zero }
             val probeObj = ExactLpObjective(costs = costs, sense = Sense.MINIMIZE)
@@ -1685,7 +1682,6 @@ internal class SpatialBnbAdapter(
 
         // Whether the side stays consistent, whether or not its probe closes it.
         fun closeSide(upper: Boolean): Boolean {
-            obbtProbes++
             val (inf, bound) = probeExactBound(col, upper, stop)
             if (inf) return false
             if (bound != null && bound.fitsSpatialLp()) {

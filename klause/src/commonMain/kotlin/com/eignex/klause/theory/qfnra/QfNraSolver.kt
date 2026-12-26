@@ -288,7 +288,6 @@ internal class QfNraQuery(
                             searching = search(normalized, stage, rootReduction, searchFixed, algebraic)
                             searched = stage
                             declined = null
-                            progress.started(stage)
                             if (startedSearch) progress.searchRestarts++
                             startedSearch = true
                         }
@@ -309,7 +308,6 @@ internal class QfNraQuery(
                             searching = search(normalized, reduction, rootReduction, searchFixed, algebraic)
                             searched = reduction
                             declined = null
-                            progress.started(reduction)
                             progress.searchRestarts++
                         }
                     } else if (completed != null) {
@@ -591,7 +589,6 @@ internal class QfNraQuery(
                 yield(null)
                 continue
             }
-            progress.enteredRegion(work.spentWork)
             val count = checkNotNull(work.booleanTheoryRegions)
             work.booleanTheoryRegions = count + minOf(1L, Long.MAX_VALUE - count)
             val atomTotal = checkNotNull(work.booleanTheoryAtoms)
@@ -627,7 +624,6 @@ internal class QfNraQuery(
                             regionalAtoms = regionalAtoms,
                             fixed = fixed,
                             algebraic = algebraic,
-                            useReducedFormulaDirectly = true,
                         ),
                     )
                     when (outcome) {
@@ -669,7 +665,6 @@ internal class QfNraQuery(
                                 regionalAtoms = compAtoms,
                                 fixed = fixed,
                                 algebraic = algebraic,
-                                useReducedFormulaDirectly = true,
                             ),
                         )
                         when (outcome) {
@@ -723,7 +718,6 @@ internal class QfNraQuery(
         regionalAtoms: List<PolynomialAtom>,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
-        @Suppress("UNUSED_PARAMETER") useReducedFormulaDirectly: Boolean,
     ): Iterator<RegionComponentOutcome?> = sequence {
         val beforeLp = work.spentWork
         val lpCore = try {

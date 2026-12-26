@@ -114,11 +114,6 @@ internal class TranscendentalTheoryService(
     private val polynomial = PolynomialArithmetic(stop, polynomialLimits)
     private val arithmetic = ExactRealArithmetic(transcendental, AlgebraicArithmetic(polynomial))
 
-    private fun remainingWork(): Long = minOf(
-        (maximumWork ?: Long.MAX_VALUE) - work,
-        cancellation.admission?.quotaRemaining ?: Long.MAX_VALUE,
-    ).coerceAtLeast(0L)
-
     init {
         require(maximumWork == null || maximumWork >= 0)
     }
@@ -194,7 +189,7 @@ internal class TranscendentalTheoryService(
         val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
             TranscendentalLpSearch(
-                source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula,
+                source, condition, polynomial, arithmetic, stop, strict, formula,
                 bnbTuning, lpEngineTuning,
             )
         } catch (_: ArithmeticResourceLimit) {
