@@ -41,6 +41,7 @@ import com.eignex.klause.util.SparseLongRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -938,6 +939,267 @@ class FiniteBnbAdapterTest {
 
             val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
             assertEquals(-2.0, opt.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `reduced cost fixing stays sound after slice resume when fixed column changes reduced cost sign`() {
+        // 6-binary MIP reproducing the p0282 failure shape:
+        //   min 100*x0 + 1*x1 + 3*x2 + 1*x3 + 1*x4 + 10*x5
+        //   400*x0 + 10*x1 + 7*x2 >= 7
+        //   10*x1 - 3*x5 <= 8
+        //   2*x3 + 2*x4 >= 1
+        // At root LP: x=(0, 0.7, 0, 0.5, 0, 0), obj=1.2, y0=0.1, y1=0, rc(x0)=+60 -> cutoff 15.0 RC-fixes x0=0.
+        // After slice 1 pauses, slice 2 resumes via syncSharedStateAtRoot (which pops cpTrail to root).
+        // In child x1=0: workingModel keeps x0=0 fixed, forcing x2=1, so y0=3/7 and rc(x0)=100-1200/7=-71.43.
+        // True optimum is x=(0, 0, 1, 1, 0, 0) with objective 4.0 (x1=1 branch has optimum 12.0).
+        val problem = intProblem(
+            Array(6) { IntDomain(0, 1) },
+            Linear(intArrayOf(400, 10, 7), intArrayOf(0, 1, 2), LinearOp.GE, 7),
+            Linear(intArrayOf(10, -3), intArrayOf(1, 5), LinearOp.LE, 8),
+            Linear(intArrayOf(2, 2), intArrayOf(3, 4), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(100L, 1L, 3L, 1L, 1L, 10L))
+        val pool = SharedClausePool()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            clauseExchange = PoolClauseExchange(pool, origin = 0),
+        )
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { 15.0 },
+            bnbConfig = BnbConfig(
+                branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
+                rootCutRounds = false,
+            ),
+        ).use { search ->
+            val slice1 = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L) {}
+            assertNull(slice1, "expected root slice to pause after branching")
+            val done = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(4.0, done.objective, 1e-6)
+            assertEquals(0L, done.assignment.ints[0])
+            assertEquals(0L, done.assignment.ints[1])
+            assertEquals(1L, done.assignment.ints[2])
+        }
+    }
+
+    @Test
+    fun `reduced cost fixing forwards cp propagated consequences to node lp`() {
+        // 2*x0 + x1 >= 2 with x0, x1 in [0, 2] and cost 100*x0 + 0*x1.
+        // At root LP: x0=0, x1=2 (neither fixed in workingModel). With cutoff 5.0, RC fixing pins x0 <= 0,
+        // CP propagation immediately implies x1 >= 2, and both bounds must be forwarded to the node LP.
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+            Linear(intArrayOf(2, 2), intArrayOf(2, 3), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(100L, 0L, 1L, 1L))
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { 5.0 },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            val root = BnbNode(
+                id = 0L,
+                parent = null,
+                depth = 0,
+                boundChanges = emptyList(),
+                localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY,
+                exactDualBound = null,
+                warmBasis = null,
+                branchColumn = -1,
+                branchUpper = false,
+                branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY,
+                estimate = Double.NEGATIVE_INFINITY,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val rcOutcome = assertIs<BnbPropagationOutcome.Consistent>(
+                it.applyReducedCostFixing(root, lp, cutoff = 5.0, ExecutionControl.Never),
+            )
+            assertEquals(2L, it.session.intDomain(1).min, "expected CP propagation to fix x1 = 2")
+            assertEquals(2L, it.session.intDomain(1).max, "expected CP propagation to fix x1 = 2")
+            assertEquals(2, rcOutcome.boundChanges.size, "expected both RC-fixed x0 and CP-propagated x1")
+            // Verify the LP working model received both the RC fixing and the CP-propagated bound.
+            val working = assertNotNull(it.driver.solver.state.ownerWorkingModel())
+            for (change in rcOutcome.boundChanges) {
+                assertTrue(working.fixed(change.column), "expected column ${change.column} fixed in node LP")
+            }
+        }
+    }
+
+    @Test
+    fun `large non exact objective constant never rounds dual bound up or falsely prunes`() {
+        // Constant 2^53 + 3 rounds UP to 2^53 + 4 in binary64.
+        // Model: 2*x0 + 2*x1 >= 1 (x0, x1 in {0, 1}), min 1*x0 + 1*x1 + (2^53 + 3).
+        // True optimum is (2^53 + 4). Without downward rounding / rounding margin, dual bound or RC gap
+        // could overshoot by 1 ULP and falsely prune the feasible optimum.
+        val bigConstant = (1L shl 53) + 3L
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L), constant = bigConstant)
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { (bigConstant + 1L).toDouble() },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals((bigConstant + 1L).toDouble(), opt.objective, 0.0)
+        }
+    }
+
+    @Test
+    fun `strong branching probes reuse live lu factors without per side refactorization`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            val root = BnbNode(
+                id = 0L,
+                parent = null,
+                depth = 0,
+                boundChanges = emptyList(),
+                localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY,
+                exactDualBound = null,
+                warmBasis = null,
+                branchColumn = -1,
+                branchUpper = false,
+                branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY,
+                estimate = Double.NEGATIVE_INFINITY,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val factorsBefore = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
+            for (col in 0 until 3) {
+                val probe = it.probeColumn(root, lp, col, 0L, iterationLimit = 50, ExecutionControl.Never)
+                assertTrue(probe != null, "expected probe on column $col to succeed")
+            }
+            val factorsAfterProbes = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
+            assertEquals(
+                factorsBefore,
+                factorsAfterProbes,
+                "expected strong-branching probes to reuse live LU factors without refactorizing",
+            )
+            // Direct child plunge immediately after probing should also reuse the surviving live LU factors.
+            val child = BnbNode(
+                id = 1L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(
+                    BnbBoundChange(0, upper = true, com.eignex.klause.lp.engine.ExactLpNumber.of(0L)),
+                ),
+                localRows = emptyList(),
+                dualBound = lp.certifiedBound,
+                exactDualBound = null,
+                warmBasis = lp.basis,
+                branchColumn = 0,
+                branchUpper = true,
+                branchFraction = 0.5,
+                parentLpObjective = lp.objective,
+                estimate = lp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(child, ExecutionControl.Never))
+            assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(child, lp.basis, ExecutionControl.Never))
+            val factorsAfterChild = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
+            assertEquals(
+                factorsBefore,
+                factorsAfterChild,
+                "expected child plunge after probing to reuse live LU factors without refactorizing",
+            )
+        }
+    }
+
+    @Test
+    fun `root cuts defer to next slice instead of aborting permanently when slice expires`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.AGGRESSIVE)
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            val root = BnbNode(
+                id = 0L,
+                parent = null,
+                depth = 0,
+                boundChanges = emptyList(),
+                localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY,
+                exactDualBound = null,
+                warmBasis = null,
+                branchColumn = -1,
+                branchUpper = false,
+                branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY,
+                estimate = Double.NEGATIVE_INFINITY,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+
+            // Slice 1 arrives at separateRootCuts with an already-expired slice stop -> defers once (paused).
+            val expiredSlice = ExecutionControl { true }
+            val deferred = assertIs<BnbNodeLpResult.Indeterminate>(it.separateRootCuts(root, lp, expiredSlice))
+            assertTrue(deferred.paused, "expected root cuts to pause for next slice when slice budget expired")
+            assertEquals(0, it.rootCutsAddedCount)
+
+            // Slice 2 runs with fresh budget -> separates root cuts and tightens the root LP.
+            val tightened = it.separateRootCuts(root, lp, ExecutionControl.Never)
+            assertTrue(it.rootCutsAddedCount > 0, "expected deferred root cuts to run on next slice")
+            assertTrue(tightened !== lp)
         }
     }
 }

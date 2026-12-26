@@ -150,6 +150,7 @@ internal class BnbNodeLpDriver(
             if (!solver.append(emptyList(), stamped, scoped = true, token = stop)) {
                 return null
             }
+            lastSolvedNode = null
             val depth = solver.state.depth
             for (i in localRows.indices) {
                 val origin = localRows[i].origin ?: continue
@@ -220,9 +221,12 @@ internal class BnbNodeLpDriver(
             return null to null
         }
         pendingFloatNode = null
-        lastSolvedNode = node
+        val term = solver.lastFloatTermination
+        lastSolvedNode = node.takeIf {
+            term == LpFloatTermination.OPTIMAL_CANDIDATE || term == LpFloatTermination.INFEASIBLE_CANDIDATE
+        }
         lastFloatRecession = attempt?.first?.floatRecession
-        return solver.lastFloatTermination to attempt?.second
+        return term to attempt?.second
     }
 
     // Solve the currently synced node LP, once more from a cold start when a warm start ends in numerical trouble.
@@ -261,9 +265,10 @@ internal class BnbNodeLpDriver(
         return NodeLpSolveOutcome(solved.first, solved.second, pivots)
     }
 
-    // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
-    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification. When `refutes` is
-    // provided an infeasible side counts only when that predicate confirms the refutation.
+    // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
+    // `iterationLimit` iterations per side, reusing the live LU factorization across probe sides and the
+    // following child plunge whenever dual-feasible factors survive. Falls back to `parentBasis` only if
+    // live factors are absent or lost (e.g. an iteration/work stop). Runs no exact certification.
     fun probeColumnFloat(
         column: Int,
         floorValue: Long,
@@ -275,6 +280,7 @@ internal class BnbNodeLpDriver(
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         pendingFloatNode = null
+        var liveFactors = lastSolvedNode != null
         return try {
             solver.probeColumn(
                 column,
@@ -282,16 +288,24 @@ internal class BnbNodeLpDriver(
                 iterationLimit,
                 stop,
                 nextWitness = { witnessSeq++ },
-                warmBasis = { model -> parentBasis?.adaptedTo(model) },
+                warmBasis = { model ->
+                    val warm = if (liveFactors) null else parentBasis?.adaptedTo(model)
+                    liveFactors = false
+                    warm
+                },
                 workAllowance = { workLimit },
                 refutes = refutes,
                 onSolved = { metrics ->
                     probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+                    val term = solver.lastFloatTermination
+                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+                        term == LpFloatTermination.INFEASIBLE_CANDIDATE
                 },
             )
         } finally {
-            // Probing moved the live basis off the parent optimum; force warm-start on next node solve.
-            lastSolvedNode = null
+            // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
+            // candidate or child plunge avoids a redundant refactorization.
+            if (!liveFactors) lastSolvedNode = null
         }
     }
 

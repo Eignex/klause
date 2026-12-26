@@ -302,4 +302,26 @@ class BacktrackWorkerConfigTest {
         assertTrue(Contribution.Bound in linearWorker.sharing)
         assertTrue(Contribution.Floor in linearWorker.sharing)
     }
+
+    @Test
+    fun `lp lbtree worker uses backtrack instead of finite bnb`() {
+        val linearProblem = intProblem(
+            Linear.realInterval(
+                intVars = intArrayOf(0, 1, 2),
+                intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
+                realVars = intArrayOf(),
+                realCoeffs = doubleArrayOf(),
+                lower = 3.0,
+                upper = 6.0,
+            ),
+            *Array(3) { IntDomain(0, 3) },
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+        val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-lbtree"))
+        val worker = config.materializeAlone(linearProblem, objective, allPools())
+        val result = worker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        }
+        assertTrue(result.stats.run.backend != "bnb", "expected lp-lbtree to stay on backtrack solver")
+    }
 }
