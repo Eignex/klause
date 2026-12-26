@@ -23,17 +23,6 @@ internal enum class SimplexBasisOperation {
     WEIGHT_FTRAN,
 }
 
-internal data class SimplexDualStart(
-    val column: Int,
-    val status: VarStatus,
-    val scaledReducedCost: Double,
-    val hasLower: Boolean,
-    val hasUpper: Boolean,
-    val entries: Int,
-    val singletonCoefficient: Double?,
-    val singletonFixedLogical: Boolean?,
-)
-
 internal data class SimplexProgressSample(
     val phase: SimplexPhase,
     val pivots: Int,
@@ -64,11 +53,7 @@ internal class SimplexProgressTrace(val profile: Boolean = false) {
     val basisSolves = mutableMapOf<SimplexBasisOperation, Int>()
     val basisWork = mutableMapOf<SimplexBasisOperation, Long>()
     var pricedColumns = 0L
-    var lastEnteringGain = 0.0
-    var lastStep = 0.0
-    var passedPhaseOneBreakpoints = 0L
     var primalValueUpdates = 0
-    var dualStart: SimplexDualStart? = null
 
     fun basisSolve(operation: SimplexBasisOperation, work: Long) {
         basisSolves[operation] = basisSolves.getOrElse(operation) { 0 } + 1
@@ -82,7 +67,6 @@ internal class SimplexProgressTrace(val profile: Boolean = false) {
     }
 
     fun step(phase: SimplexPhase, length: Double, tolerance: Double, flip: Boolean = false) {
-        lastStep = length
         if (length <= tolerance) degenerateSteps[phase] = degenerateSteps.getOrElse(phase) { 0 } + 1
         if (flip) boundFlips[phase] = boundFlips.getOrElse(phase) { 0 } + 1
     }

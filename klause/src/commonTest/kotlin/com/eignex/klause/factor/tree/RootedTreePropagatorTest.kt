@@ -29,7 +29,7 @@ class RootedTreePropagatorTest {
         assertEquals(true, state.boolValues[3])
         assertEquals(
             setOf(Lit.make(0, false), Lit.make(2, false), Lit.make(5, true)),
-            state.reasonOf(state.boolAntecedents[3])?.toSet(),
+            state.reasonOf(state.booleanReasons.antecedentsAt(3))?.toSet(),
         )
         state.undoTo(mark)
         assertNull(state.boolValues[3])
@@ -44,7 +44,7 @@ class RootedTreePropagatorTest {
         check(state.pinBoolAsDecision(2, false))
         assertNull(state.runToFixpoint(allFactors = false))
 
-        val reason = state.reasonOf(state.boolAntecedents[3])
+        val reason = state.reasonOf(state.booleanReasons.antecedentsAt(3))
 
         assertEquals(setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(4, true)), reason?.toSet())
     }
@@ -69,7 +69,7 @@ class RootedTreePropagatorTest {
         assertEquals(false, state.boolValues[5])
         assertEquals(
             setOf(Lit.make(3, false), Lit.make(4, false)),
-            state.reasonOf(state.boolAntecedents[5])?.toSet(),
+            state.reasonOf(state.booleanReasons.antecedentsAt(5))?.toSet(),
         )
     }
 

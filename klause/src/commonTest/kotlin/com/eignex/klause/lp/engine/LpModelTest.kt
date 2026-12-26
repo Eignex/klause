@@ -134,21 +134,6 @@ class LpModelTest {
     }
 
     @Test
-    fun `rebind should preserve an exact ranged slack width that rounded to binary64`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 7L)
-            addRealRange(
-                intArrayOf(x), doubleArrayOf(1.0), -1.0, 10_000_000_000_000_000.0, preserveFloatSides = false,
-            )
-        }.build(Sense.MINIMIZE)
-        val expected = BigFraction.ofLong(10_000_000_000_000_001L)
-
-        val rebound = model.rebind(longArrayOf(0L), longArrayOf(2L))
-
-        assertEquals(expected, rebound.exactBounds(rebound.slackCol(0)).upper?.number?.value)
-    }
-
-    @Test
     fun `a numerical range should retain its lower endpoint when the boxed form rounds`() {
         for ((origin, lower) in listOf(-2.0 to -1.0, -3.0 to 0.0)) {
             val model = LpBuilder().apply {
@@ -290,12 +275,11 @@ class LpModelTest {
         assertFailsWith<IllegalArgumentException> { model.recentered(listOf(one)) }
         assertTrue(model.sameAuthority(model.recentered(listOf(zero))))
         assertEquals(2.0.toRawBits(), model.rhs(0).ieeeBits)
-        assertNull(model.toIntegerModel())
         assertNotNull(exactLpStateKey(model))
     }
 
     @Test
-    fun `nonintegral values in any numeric slot should decline the integer model conversion`() {
+    fun `nonintegral values in any numeric slot should keep a state key and exact authority`() {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 80, BIG_ONE))
@@ -315,8 +299,7 @@ class LpModelTest {
                     ExactLpObjective(listOf(if (slot == 4) value else zero, zero), if (slot == 5) value else zero),
                 )
 
-                assertNull(model.toIntegerModel(), "slot $slot")
-                assertNotNull(exactLpStateKey(model))
+                assertNotNull(exactLpStateKey(model), "slot $slot")
                 assertTrue(model.sameAuthority(model.copy()))
             }
         }
@@ -369,7 +352,6 @@ class LpModelTest {
             assertEquals(value, copy.rhs(0).value)
             assertEquals(value, copy.column(0).bounds.upper?.number?.value)
             assertEquals(value, copy.objective.cost(0).value)
-            assertNull(copy.toIntegerModel())
         }
     }
 
@@ -417,7 +399,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `snapshots should own their lists and bridge arrays`() {
+    fun `snapshots should own their lists`() {
         val zero = ExactLpNumber.of(0L)
         val entries = mutableListOf(ExactLpEntry(0, ExactLpNumber.of(2L)))
         val rhs = mutableListOf(ExactLpNumber.of(8L))
@@ -431,21 +413,17 @@ class LpModelTest {
             ExactLpObjective(costs),
         )
         val copy = model.copy()
-        val integer = assertNotNull(model.toIntegerModel())
 
         entries.clear()
         rhs[0] = zero
         costs[0] = zero
         premises.clear()
-        integer.csc.colVal[0] = -100L
-        integer.rowPremises[0]!!.thresholds[0] = -100L
 
         assertTrue(model.sameAuthority(copy))
-        val fresh = assertNotNull(model.toIntegerModel())
-        assertEquals(2L, fresh.csc.colVal[0])
-        assertEquals(8L, fresh.rhs[0])
-        assertEquals(3L, fresh.cost[0])
-        assertEquals(9L, fresh.rowPremises[0]!!.thresholds[0])
+        assertEquals(ExactLpNumber.of(2L), model.entries(0).single().number)
+        assertEquals(ExactLpNumber.of(8L), model.rhs(0))
+        assertEquals(ExactLpNumber.of(3L), model.objective.cost(0))
+        assertEquals(ExactLpNumber.of(9L), model.row(0).premises?.boundEntries()?.single()?.threshold)
     }
 
     @Test

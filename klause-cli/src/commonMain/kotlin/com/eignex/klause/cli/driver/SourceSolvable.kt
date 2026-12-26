@@ -3,10 +3,8 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.fileName
-import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -27,15 +25,13 @@ internal fun sourceSolvable(
     render: (Sample) -> String,
     renderOpen: (OpenTheoryAssignment) -> String,
     definedVars: IntArray = IntArray(0),
-    boolFolds: List<BoolFoldDefinition> = emptyList(),
     definitionHints: List<DefinitionHint> = emptyList(),
-    searchHints: SearchHints? = null,
 ): Solvable {
     val (invocation, lpStats) = context.routeSource { stop ->
-        val source = if (definedVars.isEmpty() && boolFolds.isEmpty()) {
-            SourceAttachment(problem, definitionHints, searchHints)
+        val source = if (definedVars.isEmpty()) {
+            SourceAttachment(problem, definitionHints)
         } else {
-            SourceAttachment(problem, definedVars, boolFolds, definitionHints, searchHints)
+            SourceAttachment(problem, definedVars, emptyList(), definitionHints)
         }
         val objective = if (maximize) minimizedObjective?.negated() else minimizedObjective
         context.sourceRequest(source, stop, objective, maximize)

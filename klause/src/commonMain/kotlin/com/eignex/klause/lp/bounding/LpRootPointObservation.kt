@@ -15,7 +15,6 @@ internal enum class LpRootPointStage {
     TARGETS,
     HANDOFF,
     CONSUMER,
-    BOUND,
     CLOSE_BEGIN,
     CLOSE_END,
 }
@@ -49,9 +48,6 @@ internal enum class LpRootPointDisposition {
     HANDED_OFF,
     VALUE_OFFERED,
     COMPONENT_OFFERED,
-    VALUE_COMMITTED,
-    BOUND_CHECKED,
-    BOUND_APPLIED,
     NOT_CONFIGURED,
     NOT_CONSIDERED,
     ADMITTED,
@@ -81,17 +77,6 @@ internal class LpRootPointObservation(
     val termination: LpFloatTermination?,
     val pointObjective: Any?,
     val admission: LpRootAdmissionObservation? = null,
-    val valueCommit: LpRootValueCommit? = null,
-    val bound: Double? = null,
-    val priorSharedBound: Double? = null,
-)
-
-internal class LpRootValueCommit(
-    val variable: Int,
-    val preferred: Long,
-    val limit: Long,
-    val atMost: Boolean,
-    val level: Int,
 )
 
 internal enum class LpRootAdmissionDisposition {

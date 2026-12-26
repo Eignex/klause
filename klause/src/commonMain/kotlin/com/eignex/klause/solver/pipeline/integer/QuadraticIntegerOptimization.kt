@@ -86,45 +86,16 @@ import com.eignex.util.numbers.toLongExact
 
 // Optimize a quadratic objective over exact open integer and real source coordinates.
 // Shared search splits at arbitrary-precision integer thresholds; heuristic neighborhoods supply incumbents only.
+// `onAccepted` observes verified exact incumbents in publication order.
 internal fun OpenTheoryPipeline.minimize(
     request: NonlinearIntegerTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: NonlinearIntegerTheoryParams = NonlinearIntegerTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, 1)
-
-internal fun OpenTheoryPipeline.minimize(
-    request: NonlinearIntegerTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: NonlinearIntegerTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, cores, null)
-
-// Observe verified exact native integer incumbents in invocation publication order.
-internal fun OpenTheoryPipeline.minimize(
-    request: NonlinearIntegerTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: NonlinearIntegerTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-): QuadraticOptimizationExecution = minimize(
-    request, objective, params, engine, sense, cores, onAccepted, BnbTuning.DEFAULT,
-)
-
-internal fun OpenTheoryPipeline.minimize(
-    request: NonlinearIntegerTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: NonlinearIntegerTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning,
+    cores: Int = 1,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): QuadraticOptimizationExecution {
     require(cores > 0)

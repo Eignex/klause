@@ -32,18 +32,8 @@ internal const val LATTICE_REDUCTION_THRESHOLD: Int = 4
 internal const val GMI_WORK: Long = 250_000L
 internal const val GMI_ALLOCATION: Long = 16L * 1024L * 1024L
 
-// Widest scalar of partial implications (exceeding skips that propagation) and of exact point arithmetic (exceeding
-// skips cached point reuse, or on float-recovery paths returns null and leaves the component Indeterminate).
+// Widest scalar of partial implications; exceeding skips that optional propagation.
 internal const val MAX_IMPLICATION_BITS: Int = 4096
-internal const val MAX_POINT_BITS: Int = 4096
-
-// Sparse elimination and mixed-point recovery caps: exceeding columns, rows, entries, or elimination work declines
-// recovery and, when exact LP certification also failed, leaves QfLiraSolver returning Indeterminate.
-internal const val MAX_REPAIR_COLUMNS: Int = 10000
-internal const val MAX_RECOVERY_INTEGER_COLUMNS: Int = 100000
-internal const val MAX_RECOVERY_ROWS: Int = 100000
-internal const val MAX_REPAIR_ENTRIES: Long = 65536L
-internal const val MAX_REPAIR_ELIMINATION_WORK: Long = 262144L
 
 // Boolean hints read from a partial point; exceeding skips phase hints and keeps baseline branching polarity.
 internal const val MAX_POINT_HINT_ENTRIES: Int = 65_536

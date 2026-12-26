@@ -20,8 +20,8 @@ internal data class BnbProbeResult(
 // float dual simplex from `warmBasis` in its own scope, capped at `iterationLimit` iterations and never certified.
 // Returns null when either side could not be tried. `warmBasis` sees the model with the side's bound asserted, and
 // `workAllowance` is read before each side's solve: 0 leaves its work uncapped, null abandons the probe. `onSolved`
-// receives the metrics of each solve for the caller to charge. With `refutes` or `checkRefutation` a side the simplex
-// calls infeasible counts as infeasible only when that check confirms it.
+// receives the metrics of each solve for the caller to charge. With `refutes` a side the simplex calls infeasible
+// counts as infeasible only when that check confirms it.
 @Suppress("LongParameterList")
 internal fun LpScopedSolver.probeColumn(
     column: Int,
@@ -31,7 +31,6 @@ internal fun LpScopedSolver.probeColumn(
     nextWitness: () -> Long,
     warmBasis: (ExactLpModel) -> Basis?,
     workAllowance: () -> Long?,
-    checkRefutation: Boolean = false,
     refutes: ((ExecutionControl) -> Boolean)? = null,
     onSolved: (LpSolveMetrics) -> Unit,
 ): BnbProbeResult? {
@@ -56,11 +55,7 @@ internal fun LpScopedSolver.probeColumn(
             when (lastFloatTermination) {
                 LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(
                     objective = null,
-                    infeasible = when {
-                        refutes != null -> refutes(stop)
-                        checkRefutation -> floatRayRefutes(stop)
-                        else -> true
-                    },
+                    infeasible = refutes == null || refutes(stop),
                     iterations = metrics.pivots,
                 )
                 // The dual simplex objective at an iteration or work stop is still a lower bound estimate.

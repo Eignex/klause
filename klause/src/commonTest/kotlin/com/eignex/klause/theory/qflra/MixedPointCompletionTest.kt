@@ -125,7 +125,33 @@ class MixedPointCompletionTest {
     }
 
     @Test
-    fun `oversized intermediate products should withhold an otherwise cancelling guess`() {
+    fun `wide intermediate products should complete when caller budget allows`() {
+        val coefficient = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
+        val wideRhs = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val rows = listOf(
+            ExactRationalInequality(
+                intArrayOf(1, 2),
+                listOf(coefficient, coefficient.negated()),
+                BigFraction.ZERO,
+            ),
+            ExactRationalInequality(intArrayOf(0), listOf(wideRhs), wideRhs),
+        )
+
+        val point = assertNotNull(
+            completeMixedPoint(
+                1,
+                2,
+                doubleArrayOf(0.0, Double.MAX_VALUE, Double.MAX_VALUE),
+                rows,
+                ExecutionControl.Never,
+            ),
+        )
+
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `tight caller work budget should stop wide intermediate products before multiplying`() {
         val coefficient = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
         val rows = listOf(
             ExactRationalInequality(
@@ -134,16 +160,13 @@ class MixedPointCompletionTest {
                 BigFraction.ZERO,
             ),
         )
+        var charged = 0L
+        val stop = ExecutionControl(Cancellation { charged >= 1000L }, WorkMeter { charged += it })
 
-        val point = completeMixedPoint(
-            1,
-            2,
-            doubleArrayOf(0.0, Double.MAX_VALUE, Double.MAX_VALUE),
-            rows,
-            ExecutionControl.Never,
-        )
+        val point = completeMixedPoint(1, 2, doubleArrayOf(0.0, Double.MAX_VALUE, Double.MAX_VALUE), rows, stop)
 
         assertNull(point)
+        assertTrue(charged >= 1000L)
     }
 
     @Test
@@ -336,6 +359,102 @@ class MixedPointCompletionTest {
             // A guess below 5/2 is refuted by n >= 5/2, one above by n <= 5/2.
             assertEquals(guess == 4L, consequence.coefficients.single() > BigFraction.ZERO)
         }
+    }
+
+    @Test
+    fun `mixed point completion should repair past ten thousand real columns`() {
+        val realColumns = 10_001
+        val third = BigFraction.ofLong(3).reciprocal()
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
+            exactColumnLower(0, third),
+            exactColumnUpper(0, third),
+            exactColumnLower(1, third),
+            exactColumnUpper(1, third),
+            ExactRationalInequality(intArrayOf(2), listOf(BigFraction.ONE), BigFraction.ONE, strict = true),
+        )
+        val primal = DoubleArray(realColumns + 1)
+        primal[0] = 1.0 / 3.0
+        primal[1] = 1.0 / 3.0
+        primal[2] = 0.7
+        primal[realColumns] = 1.0
+
+        val point = assertNotNull(completeMixedPoint(realColumns, 1, primal, rows, ExecutionControl.Never))
+
+        assertEquals(third + third, point[2])
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `integer only completion should recover past one hundred thousand integer columns`() {
+        val integerColumns = 100_001
+        val rows = listOf(exactColumnLower(integerColumns - 1, BigFraction.ONE))
+        val primal = DoubleArray(integerColumns)
+        primal[integerColumns - 1] = 1.0
+
+        val point = assertNotNull(completeMixedPoint(0, integerColumns, primal, rows, ExecutionControl.Never))
+
+        assertEquals(BigFraction.ONE, point[integerColumns - 1])
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `integer only completion should recover past one hundred thousand rows`() {
+        val row = exactColumnLower(0, BigFraction.ONE)
+        val rows = List(100_001) { row }
+
+        val point = assertNotNull(completeMixedPoint(0, 1, doubleArrayOf(1.0), rows, ExecutionControl.Never))
+
+        assertEquals(listOf(BigFraction.ONE), point)
+    }
+
+    @Test
+    fun `sparse equality repair should handle more than 65536 repair entries`() {
+        val realColumns = 33_000
+        val third = BigFraction.ofLong(3).reciprocal()
+        val columns = IntArray(realColumns) { it }
+        val ones = List(realColumns) { BigFraction.ONE }
+        val minusOnes = List(realColumns) { BigFraction.MINUS_ONE }
+        val rows = listOf(
+            ExactRationalInequality(columns, ones, third),
+            ExactRationalInequality(columns, minusOnes, third.negated()),
+        )
+        val guess = MutableList(realColumns) { BigFraction.ZERO }
+        guess[0] = BigFraction.of(7L, 10L)
+
+        val repair = assertNotNull(prepareMixedEqualityRepair(realColumns, rows, ExecutionControl.Never))
+        val point = assertNotNull(repair.point(guess))
+
+        assertEquals(third, point[0])
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `sparse equality repair should exceed prior elimination work cap and still obey caller budget`() {
+        val chainLength = 726
+        val extraEquations = 125
+        val realColumns = chainLength + 1 + extraEquations
+        val third = BigFraction.ofLong(3).reciprocal()
+        val rows = ArrayList<ExactRationalInequality>((chainLength + extraEquations) * 2 + 2)
+        rows += exactColumnLower(chainLength, third)
+        rows += exactColumnUpper(chainLength, third)
+        for (index in 0 until chainLength) {
+            rows += opposedRows(intArrayOf(index, index + 1), longArrayOf(1, -1), 0)
+        }
+        for (k in 0 until extraEquations) {
+            rows += opposedRows(intArrayOf(0, 1, chainLength + 1 + k), longArrayOf(1, 1, 1), 1)
+        }
+        val primal = DoubleArray(realColumns + 1) { if (it == realColumns) 1.0 else 0.7 }
+
+        val point = assertNotNull(completeMixedPoint(realColumns, 1, primal, rows, ExecutionControl.Never))
+
+        assertEquals(third, point[0])
+        assertEquals(third, point[realColumns - 1])
+        assertTrue(point.satisfiesSourceRows(rows))
+
+        var charged = 0L
+        val tight = ExecutionControl(Cancellation { charged >= 50_000L }, WorkMeter { charged += it })
+        assertNull(completeMixedPoint(realColumns, 1, primal, rows, tight))
+        assertTrue(charged >= 50_000L)
     }
 
     private fun completedPoint(

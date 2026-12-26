@@ -231,7 +231,7 @@ internal class PolynomialFormula private constructor(
     }
 
     fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? {
-        val state = PolynomialBooleanPropagation(nodes, root, arithmetic, skipConfirmedParents = true)
+        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
         if (!state.initialize()) return null
         if (!state.assignConstantAtoms(atoms)) return null
         if (!state.propagate()) return null

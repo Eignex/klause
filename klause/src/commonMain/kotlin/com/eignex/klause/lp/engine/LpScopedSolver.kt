@@ -395,11 +395,8 @@ internal class LpScopedSolver(
     fun solvePartialConflict(
         token: ExecutionControl = cancellation,
         strictMarginColumn: Int = -1,
-        counterResults: LpCounterResults? = null,
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
-        fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -436,7 +433,7 @@ internal class LpScopedSolver(
             LpClaim.CONTRADICTION
         }
         if (claim == LpClaim.BOUND && floatRes != null && partialBoundDimensionDeclined()) {
-            return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, counterResults, observer, token)
+            return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, observer, token)
         }
         val working = requireNotNull(state.ownerWorkingModel())
         val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
@@ -447,14 +444,13 @@ internal class LpScopedSolver(
             floatRes,
             token,
             policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
+            counterResults = checkedResults,
             continuationCache = continuationCache,
             continuationLimits = continuationLimits.fundedFor(certWork),
-            fullContinuation = fullContinuation,
             observer = observer,
             sparsePointRecovery = false,
             claim = claim,
-            refinement = refinementRequest(refinementLimits ?: context.refinementLimits(certWork)),
+            refinement = refinementRequest(context.refinementLimits(certWork)),
             reconstructionLimits = limits,
             basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = BigFraction.ZERO,
@@ -485,7 +481,6 @@ internal class LpScopedSolver(
 
     private fun refinementRequest(limits: LpRefinementLimits): LpRefinementRequest = LpRefinementRequest(
         this, refinementCache, limits, workLimit, iterationLimit, preparationWork, lastMetrics,
-        onBasisVerification = context.onRefinementBasisVerification,
     )
 
     private fun reusedPartialResult(strictMarginColumn: Int): CertifiedLpResult? {
@@ -512,7 +507,6 @@ internal class LpScopedSolver(
         solver: LpSolver,
         floatRes: FloatLpResult,
         strictMarginColumn: Int,
-        counterResults: LpCounterResults?,
         observer: LpCertificationObserver?,
         token: ExecutionControl,
     ): CertifiedLpResult? {
@@ -554,7 +548,7 @@ internal class LpScopedSolver(
         }
         val certified = CertifiedLpResult(floatRes, bound, null, null, null, working.hasIntegralObjective(), { null })
         if (bound != null) {
-            (counterResults ?: checkedResults).remember(working, certified, context.certificationPolicy)
+            checkedResults.remember(working, certified, context.certificationPolicy)
         }
         rememberPartialResult(state.model, strictMarginColumn, certified)
         lastResult = certified

@@ -43,5 +43,4 @@ internal fun decodedExactReal(expression: ExactRealExpression): ExactRealValue =
     else -> ExactRealValue(expression, certified = false)
 }
 
-internal fun invalidExactReal(message: String, cause: Throwable? = null): Nothing =
-    throw IllegalArgumentException(message, cause)
+internal fun invalidExactReal(message: String): Nothing = throw IllegalArgumentException(message)

@@ -780,7 +780,7 @@ internal fun refineLp(
                 saturatedAdd(saturatedAdd(cache.allocation, directAllocation), it.allocation)),
         )
     } ?: allowed
-    val meter = RefinementMeter(limits, cache, cancellation, request.onBasisVerification, diagnostic = diagnostic)
+    val meter = RefinementMeter(limits, cache, cancellation, diagnostic = diagnostic)
     var run: RefinementRun? = null
     var reason: LpRefinementDecline? = LpRefinementDecline.FAILURE
     var metrics: LpRefinementMetrics

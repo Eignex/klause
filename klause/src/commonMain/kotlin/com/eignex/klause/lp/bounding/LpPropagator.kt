@@ -59,10 +59,8 @@ internal data class LpEffortProfile(
     val work: Long = 0L,
     val trackDegeneracy: Boolean = false,
     val maxRows: Int = Int.MAX_VALUE,
-    val refactorUpdates: Int? = null,
     val pricing: LpPricingOptions = LpPricingOptions(),
     val continuation: ExactContinuationLimits = ExactContinuationLimits(),
-    val fullContinuation: Boolean = true,
     val componentSplit: Boolean = false,
     val componentAdmission: LpComponentAdmission? = null,
     val monolithicPreparationWork: Long? = null,
@@ -163,8 +161,6 @@ internal class LpPropagator(
         get() = floatAttempt.takeIf { floatPaused && floatContinuation > 0L && it < Long.MAX_VALUE }
     val pausedTrialContinuation: Long? get() = pausedTrialAttempt?.let { floatContinuation }
 
-    fun pausedDualProposal(token: ExecutionControl): DoubleArray? = owner?.pausedDualProposal(token)
-
     val primalGuidanceState: String get() = withOwner { it.primalGuidanceState } ?: "ABSENT_OWNER"
 
     fun boundPremise(witness: Long): SearchAtomPremise = witnesses[witness] ?: SearchAtomPremise.Unavailable
@@ -231,7 +227,7 @@ internal class LpPropagator(
             initial,
             cancellation,
             solveContext,
-            refactorUpdateLimit = profile.refactorUpdates ?: solveContext.tuning.defaultRefactorUpdateLimit,
+            refactorUpdateLimit = solveContext.tuning.defaultRefactorUpdateLimit,
             iterationLimit = profile.iterations,
             workLimit = profile.work,
             trackDegeneracy = profile.trackDegeneracy,
@@ -474,7 +470,6 @@ internal class LpPropagator(
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,
-        continuationWorkAllowance: (() -> Long?)? = null,
         queryAllowance: (() -> Long?)? = null,
         queryAdmission: ((Boolean) -> Boolean)? = null,
         preparationAllowance: () -> Long? = { null },
@@ -489,7 +484,7 @@ internal class LpPropagator(
             }
             val spent = (requested != null && requested <= 0L) || (standard != null && standard < 0L)
             val queryToken = if (spent) token or ExecutionControl { true } else token
-            val continuation = (continuationWorkAllowance ?: continuationAllowance)()
+            val continuation = continuationAllowance()
             if (continuation != null && current.state.depth == 0) {
                 val profile = effort()
                 if (floatAttempt < Long.MAX_VALUE) floatAttempt++
@@ -519,7 +514,6 @@ internal class LpPropagator(
             it.solve(
                 token = if (token === cancellation) cancellation else cancellation or token,
                 continuationLimits = profile.continuation,
-                fullContinuation = profile.fullContinuation,
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
@@ -538,7 +532,6 @@ internal class LpPropagator(
                 token = if (token === cancellation) cancellation else cancellation or token,
                 strictMarginColumn = strictMarginColumn,
                 continuationLimits = profile.continuation,
-                fullContinuation = profile.fullContinuation,
                 observer = certificationObserver,
             ).also { solved = true }
         }

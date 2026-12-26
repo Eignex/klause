@@ -34,7 +34,6 @@ internal data class LinearAuthorityResult(
     val split: Pair<SourceCoordinate, BigFraction>? = null,
     val fractional: List<Pair<SourceCoordinate, BigFraction>> = emptyList(),
     val relaxedPoint: Map<SourceCoordinate, Double> = emptyMap(),
-    val advisoryPoint: Map<SourceCoordinate, Double>? = null,
     val paused: Boolean = false,
     val coordinateConflict: Boolean = false,
     val lpConflict: Boolean = false,
@@ -43,7 +42,6 @@ internal data class LinearAuthorityResult(
     val cutConflictFamilies: Set<CutFamily> = emptySet(),
     val cutTerminalBoundFamilies: Set<CutFamily> = emptySet(),
     val callerAllocationDeclined: Boolean = false,
-    val objectiveRelaxationSplit: Boolean = false,
 )
 
 internal class LinearAuthority(
@@ -503,7 +501,7 @@ internal class LinearAuthority(
             }
             if (fractions.isNotEmpty()) return LinearAuthorityResult(bound = bound,
                 cutBoundFamilies = boundFamilies, incumbent = candidate,
-                split = fractions.first().floorSplit(), fractional = fractions, objectiveRelaxationSplit = true)
+                split = fractions.first().floorSplit(), fractional = fractions)
             if (budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
                 observePrimal("PrimalExactFallback")
                 val exact = checkExact(source, cancellation, cuts)
@@ -515,7 +513,7 @@ internal class LinearAuthority(
         val endpoint = closure.exactPrimal?.take(coordinates.size)
         fractional(coordinates, endpoint).takeIf { it.isNotEmpty() }?.let {
             return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies,
-                split = it.first().floorSplit(), fractional = it, objectiveRelaxationSplit = true)
+                split = it.first().floorSplit(), fractional = it)
         }
         val endpointSample = endpoint?.let { sample(source, coordinates, it) }
         val endpointAccepted = endpointSample?.takeIf {

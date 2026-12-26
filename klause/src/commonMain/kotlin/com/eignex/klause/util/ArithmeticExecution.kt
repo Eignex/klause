@@ -53,29 +53,6 @@ internal fun ArithmeticWorkSource.withQuota(bound: ArithmeticWorkSource): Arithm
         }
     }
 
-internal fun serialArithmeticSource(
-    parent: ExecutionControl,
-    remaining: () -> Long,
-    record: (Int) -> Unit,
-): ArithmeticWorkSource {
-    val containing = parent.admission?.takeIf { it.metered }
-    val accounting = parent.accounting
-    return object : ArithmeticWorkSource {
-        override val quotaOwner get() = containing?.quotaOwner
-        override val quotaRemaining get() = containing?.quotaRemaining
-        override val quotaAvailable get() = containing?.quotaAvailable
-        override val exhausted get() = remaining() <= 0L || containing?.exhausted == true
-        override fun reserve(maximum: Int): WorkReservation? {
-            val capacity = minOf(maximum.toLong(), remaining().coerceAtLeast(0L)).toInt()
-            if (capacity == 0) return null
-            return reserveWork(capacity, emptyList(), containing) { used ->
-                record(used)
-                if (containing == null) accounting?.charge(used.toLong())
-            }
-        }
-    }
-}
-
 // A cursor belongs to one arithmetic owner. Scope exit settles every admitted debit, including exceptional exits.
 @Suppress("TooGenericExceptionCaught") // settlement must preserve arbitrary primary and cleanup failures
 internal class ArithmeticExecution(

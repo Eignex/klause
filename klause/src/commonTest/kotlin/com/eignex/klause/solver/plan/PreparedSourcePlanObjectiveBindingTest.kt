@@ -61,7 +61,7 @@ class PreparedSourcePlanObjectiveBindingTest {
         assertSame(source, operation.originalSource)
         assertSame(objective, operation.objective)
         assertTrue(operation.maximize)
-        assertEquals(plan.polynomialIntegerCoordinate(0), operation.polynomialIntegerCoordinate(0))
+        assertEquals(plan.polynomialModel?.integerColumns?.get(0), operation.polynomialModel?.integerColumns?.get(0))
         assertNull(plan.objective)
     }
 
@@ -158,7 +158,6 @@ class PreparedSourcePlanObjectiveBindingTest {
 
         assertSame(source, operation.originalSource)
         assertNull(operation.model)
-        assertNull(operation.finiteIntegerCoordinate(0))
         assertEquals(1, operation.integerCoordinate(0))
         assertEquals(0, operation.realCoordinate(0))
         assertEquals(2, operation.realCoordinate(1))
@@ -182,7 +181,6 @@ class PreparedSourcePlanObjectiveBindingTest {
 
         assertSame(source, operation.originalSource)
         assertNull(operation.model)
-        assertNull(operation.finiteIntegerCoordinate(0))
         assertEquals(1, operation.integerCoordinate(0))
         assertEquals(0, operation.realCoordinate(0))
         assertEquals(PreparedExecutionKind.TRANSCENDENTAL, operation.kind)
@@ -221,8 +219,8 @@ class PreparedSourcePlanObjectiveBindingTest {
 
         assertEquals(PreparedPlanDecline.RESOURCE, operation.decline)
         assertEquals(PreparedExecutionKind.DECLINED, operation.kind)
-        assertEquals(assertNotNull(complete.polynomialIntegerCoordinate(0)), operation.polynomialIntegerCoordinate(0))
-        assertEquals(0, operation.finiteIntegerCoordinate(0))
+        val column = assertNotNull(complete.polynomialModel).integerColumns.getValue(0)
+        assertEquals(column, operation.polynomialModel?.integerColumns?.get(0))
         assertSame(stopped.polynomialModel, operation.polynomialModel)
         assertSame(stopped.finiteFactorProjections, operation.finiteFactorProjections)
         assertEquals(0, assertNotNull(operation.finiteFactorProjections).problem.numFactors)

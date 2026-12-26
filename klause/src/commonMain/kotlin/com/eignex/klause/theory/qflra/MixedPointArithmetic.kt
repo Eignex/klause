@@ -4,12 +4,14 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 
 internal class MixedPointArithmetic(private val stop: ExecutionControl) {
     fun admitted(value: BigFraction): Boolean {
         val bits = value.maxBitLength()
-        stop.charge(1L + bits / Long.SIZE_BITS)
-        return bits <= MAX_POINT_BITS && !stop.pollStop()
+        val units = 1L + bits / Long.SIZE_BITS
+        stop.charge(units)
+        return !stop.pollStop(units.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
     fun satisfies(point: List<BigFraction>, rows: List<ExactRationalInequality>): Boolean {
@@ -27,10 +29,10 @@ internal class MixedPointArithmetic(private val stop: ExecutionControl) {
 
     private fun preflight(left: BigFraction, right: BigFraction): Boolean {
         val bits = left.maxBitLength().toLong() + right.maxBitLength() + 2L
-        if (bits > MAX_POINT_BITS * 2L + 2L) return false
         val words = bits / Long.SIZE_BITS + 1L
-        stop.charge(bits + words * words)
-        return !stop.pollStop()
+        val units = saturatedAdd(bits, words * words)
+        stop.charge(units)
+        return bits <= Int.MAX_VALUE && !stop.pollStop(units.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
     fun quotient(value: BigFraction, divisor: BigFraction): BigFraction? {

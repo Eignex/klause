@@ -97,3 +97,15 @@ internal fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
         }
     }
 }
+
+// The clause that forced the pin of Boolean variable [v], or null for a decision or a pin without recorded antecedents.
+internal fun PropagationSession.boolReasonClause(v: Int): IntArray? {
+    val antecedents = explanationState.run { reasonOf(booleanReasons.antecedentsAt(v)) } ?: return null
+    return boolValue(v)?.let { intArrayOf(Lit.make(v, it), *antecedents) }
+}
+
+internal fun PropagationSession.exportGlueClauses(
+    maxLbd: Int,
+    maxLen: Int,
+    skipPermanent: Boolean = false,
+): List<SharedClause> = assertNotNull(exportGlueClausesBounded(maxLbd, maxLen, skipPermanent) { false })

@@ -354,26 +354,17 @@ private fun LpEngine.retainedRootLowerBound(
     result: FloatLpResult?,
     cancellation: ExecutionControl,
     component: ComponentLpSolverCapability? = null,
-    pausedProposal: Boolean = false,
 ): Double? {
-    if (result == null && component == null && !pausedProposal) return null
+    if (result == null && component == null) return null
     val projectionWork = model.extent() * LpNodeOverhead.EXACT
-    val snapshotWork = if (pausedProposal) 8L * model.m else 0L
-    if (retainedRootRemainingWork() <= projectionWork + snapshotWork || cancellation.pollStop()) return null
+    if (retainedRootRemainingWork() <= projectionWork || cancellation.pollStop()) return null
     // Source-range and objective projection scans share the existing whole-model overhead charge.
-    if (!pausedProposal && !numericalDeductions) model.alsoCharged(this)
+    if (!numericalDeductions) model.alsoCharged(this)
     val candidateBytes = if (result == null) model.m.toLong() * Double.SIZE_BYTES else 0L
     val candidateAllocation = solveContext.reconstructionLimits(model, retainedRootRemainingWork()).maxAllocation
     if (candidateBytes > candidateAllocation) return null
-    val proposal = if (pausedProposal) {
-        noteNodeOverhead(snapshotWork)
-        val copied = propagator.pausedDualProposal(cancellation) ?: return null
-        if (cancellation.pollStop()) return null
-        if (!numericalDeductions) model.alsoCharged(this)
-        copied
-    } else null
     val remaining = retainedRootRemainingWork()
-    val duals = result?.duals ?: proposal ?: component?.partialBoundDuals(cancellation) ?: return null
+    val duals = result?.duals ?: component?.partialBoundDuals(cancellation) ?: return null
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
         val cert = FloatDeductionCertificate.of(

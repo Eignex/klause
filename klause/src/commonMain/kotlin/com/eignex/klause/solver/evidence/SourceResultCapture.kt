@@ -37,11 +37,6 @@ class SourceResultCapture private constructor(
         sourceBinding?.matches(invocation) == true && invocation.condition == context.scope.condition &&
             invocation.sense == context.scope.objective?.sense
 
-    internal fun belongsTo(source: Problem): Boolean = sourceBinding?.belongsTo(source) == true
-
-    internal fun belongsTo(source: Problem, objective: LinearObjective): Boolean =
-        sourceBinding?.matches(source, objective) == true
-
     internal companion object {
         fun forOriginal(
             context: SourceProofContext, source: Problem, objective: LinearObjective?,
@@ -65,12 +60,10 @@ class SourceResultCapture private constructor(
         }
         if (cancellation() || result.capturedScopes().any { it != context.scope } ||
             result.capturedInvocations().any { !accepts(it) } ||
-            result.capturedEvidencePackages().any { it.engineScope != context.scope }
+            result.capturedEvidencePackages().any { it.scope != context.scope }
         ) return result
         val expected = result::class
-        val mappings = result.capturedEvidencePackages().flatMap { it.mappings }.distinct()
-        val captured = SourceQuadraticResultCapture(context, producer, derivation, boundDerivation, mappings)
-            .capture(result)
+        val captured = SourceQuadraticResultCapture(context, producer, derivation, boundDerivation).capture(result)
         check(captured::class == expected) {
             "quadratic capture changed $expected to ${captured::class}; input is ${result::class}"
         }
@@ -79,7 +72,7 @@ class SourceResultCapture private constructor(
 
     /** Capture exact source assignments and explicitly classify missing complete-search proof data. */
     fun solve(result: SolveResult, producer: String, derivation: SourceDerivation? = null): SolveResult {
-        if (result.evidence?.let { it.scope != context.scope || it.engineScope != context.scope } == true) return result
+        if (result.evidence?.let { it.scope != context.scope } == true) return result
         val claim = when (result) {
             is SolveResult.Sat -> SourceClaim.Witness(result.assignment)
             is SolveResult.Unsat -> SourceClaim.Refutation
@@ -88,9 +81,7 @@ class SourceResultCapture private constructor(
         val proof = derivation ?: if (claim is SourceClaim.Witness) SourceDerivation.SourceWitness
         else SourceDerivation.Unavailable("complete traversal derivation not captured")
         val payload = SourceResultEvidence(context.scope, listOf(SourceEvidence(context.scope, claim, proof)),
-            listOf(SourceEngineAttestation(producer, claim))).withMappings(
-            context.scope, result.evidence?.mappings.orEmpty(),
-        )
+            listOf(SourceEngineAttestation(producer, claim)))
         return when (result) {
             is SolveResult.Sat -> result.copy(evidence = payload)
             is SolveResult.Unsat -> result.copy(evidence = payload)
@@ -108,7 +99,7 @@ class SourceResultCapture private constructor(
     ): MinimizeResult {
         require(context.scope.objective != null) { "objective result capture requires an objective scope" }
         if (cancellation() || result is MinimizeResult.Unknown ||
-            result.evidence?.let { it.scope != context.scope || it.engineScope != context.scope } == true
+            result.evidence?.let { it.scope != context.scope } == true
         ) return result
         val sample = result.assignment
         val witness = sample?.let { SourceClaim.Witness(it) }
@@ -147,9 +138,7 @@ class SourceResultCapture private constructor(
             add(SourceEvidence(context.scope, claim, proof))
         }
         val payload = SourceResultEvidence(context.scope, evidence,
-            listOf(SourceEngineAttestation(producer, claim))).withMappings(
-            context.scope, result.evidence?.mappings.orEmpty(),
-        )
+            listOf(SourceEngineAttestation(producer, claim)))
         return when (result) {
             is MinimizeResult.Optimal -> result.copy(evidence = payload)
             is MinimizeResult.BestFound -> result.copy(evidence = payload)
@@ -188,9 +177,6 @@ private class OriginalSourceBinding(
     private val objective: QuadraticObjectiveSpec?,
     private val affine: LinearObjective? = null,
 ) {
-    fun belongsTo(model: Problem): Boolean = source === model
-    fun matches(model: Problem, original: LinearObjective): Boolean = source === model && affine === original
-
     fun matches(invocation: QuadraticEngineInvocation): Boolean =
         (invocation.source as? QuadraticEngineSource.ExactIr)?.problem === source &&
             if (affine != null) invocation.affineObjective === affine

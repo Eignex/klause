@@ -15,10 +15,6 @@ internal class BooleanAssignments private constructor(
         if (mirror) PagedByteColumn(size, promotion) else null,
     )
 
-    // Direct writes bypass the pin trail, so its prefix ceases to describe all assignments.
-    var hasDirectWrites: Boolean = false
-        private set
-
     fun assignedAt(v: Int): Boolean = assigned.get(v)
 
     fun valueAt(v: Int): Boolean = values.get(v)
@@ -26,7 +22,6 @@ internal class BooleanAssignments private constructor(
     operator fun get(v: Int): Boolean? = if (assigned.get(v)) values.get(v) else null
 
     fun writeDirect(v: Int, value: Boolean?) {
-        hasDirectWrites = true
         if (value == null) clear(v) else assign(v, value)
     }
 

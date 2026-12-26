@@ -136,8 +136,7 @@ class EncoderRoutingTest {
                 .map { it.sourceFactorIndex },
         )
         assertEquals(listOf(2), plan.polynomialModel!!.finiteFactorIndices)
-        assertNull(plan.polynomialIntegerCoordinate(1))
-        assertEquals(1, plan.finiteIntegerCoordinate(1))
+        assertNull(plan.polynomialModel?.integerColumns?.get(1))
         assertIs<OpenTheoryResult.Unsat>(result)
     }
 
@@ -265,8 +264,7 @@ class EncoderRoutingTest {
 
         assertEquals(listOf(0, 2), shared.finiteFactorIndices)
         assertEquals(listOf(0, 1), shared.encodingAttributions.map { it.sourceFactorIndex })
-        assertEquals(0, plan.finiteIntegerCoordinate(0))
-        assertNull(plan.polynomialIntegerCoordinate(1))
+        assertNull(plan.polynomialModel?.integerColumns?.get(1))
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
 

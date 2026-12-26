@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import kotlin.test.Test

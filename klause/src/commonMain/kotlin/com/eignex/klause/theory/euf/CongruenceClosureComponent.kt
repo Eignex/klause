@@ -44,8 +44,6 @@ class CongruenceModel internal constructor(
 class CongruenceClosureComponent : SearchComponent {
     private val cc = CongruenceClosure()
     private val termSorts = IntArrayList()
-    private val termHeadSymbol = IntArrayList()
-    private val termArgLists = ArrayList<IntArray?>()
     private val eqWatchesByRep = ArrayList<IntArrayList>()
     private val diseqsByRep = ArrayList<IntArrayList>()
 
@@ -56,10 +54,8 @@ class CongruenceClosureComponent : SearchComponent {
 
     private val activeDiseqs = ArrayList<ActiveDiseq>()
     private val unconditionalEqualities = ArrayList<UnconditionalEdge>()
-    private val unconditionalDisequalities = ArrayList<UnconditionalEdge>()
 
     // Distinct interpreted constants per group: if two distinct terms in the same group merge, conflict.
-    private val distinctGroupOfTerm = MutableIntIntMap()
     private val distinctRepByGroup = MutableIntObjectMap<MutableIntIntMap>()
     private val lateDistinctConstants = ArrayList<LateDistinct>()
     private val watchUndoStack = ArrayList<WatchUndo>()
@@ -80,14 +76,14 @@ class CongruenceClosureComponent : SearchComponent {
     /** Allocate a fresh uninterpreted constant of [sort] and return its term id. */
     fun addConstant(sort: Int = 0): Int {
         val id = cc.addConstant()
-        registerNodeMetadata(id, sort, headSymbol = -1, args = null)
+        registerNodeMetadata(id, sort)
         return id
     }
 
     /** Allocate a fresh uninterpreted function head symbol id for use with [addApplication]. */
     fun addFunctionSymbol(): Int {
         val id = cc.addConstant()
-        registerNodeMetadata(id, sort = FUNCTION_HEAD_SORT, headSymbol = id, args = null)
+        registerNodeMetadata(id, FUNCTION_HEAD_SORT)
         return id
     }
 
@@ -105,30 +101,11 @@ class CongruenceClosureComponent : SearchComponent {
             val isFinal = i == args.lastIndex
             val before = cc.nodeCount
             val next = cc.addApp(current, arg)
-            if (next >= before) {
-                registerNodeMetadata(
-                    next,
-                    sort = if (isFinal) sort else PARTIAL_APP_SORT,
-                    headSymbol = if (isFinal) symbol else -1,
-                    args = if (isFinal) args.copyOf() else null,
-                )
-            }
+            if (next >= before) registerNodeMetadata(next, if (isFinal) sort else PARTIAL_APP_SORT)
             current = next
         }
         if (cc.hasPendingMerges()) context?.requestPropagation()
         return current
-    }
-
-    /** Intern a higher-order binary application `func(arg)` of [sort] and return its term id. */
-    fun addApply(func: Int, arg: Int, sort: Int = 0): Int {
-        require(func in 0 until cc.nodeCount && arg in 0 until cc.nodeCount) { "apply operand out of range" }
-        val before = cc.nodeCount
-        val id = cc.addApp(func, arg)
-        if (id >= before) {
-            registerNodeMetadata(id, sort = sort, headSymbol = -1, args = null)
-        }
-        if (cc.hasPendingMerges()) context?.requestPropagation()
-        return id
     }
 
     /**
@@ -138,7 +115,6 @@ class CongruenceClosureComponent : SearchComponent {
     fun markDistinctConstant(term: Int, group: Int = 0) {
         require(term in 0 until cc.nodeCount) { "term $term out of range" }
         require(group >= 0) { "distinct group must be non-negative" }
-        distinctGroupOfTerm.put(term, group)
         val level = context?.decisionLevel ?: 0
         indexDistinctAtLevel(term, group, level)
         if (level > 0) lateDistinctConstants.add(LateDistinct(term, group, level))
@@ -211,27 +187,15 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     /** Add an unconditional root-valid equality `lhs = rhs`. */
-    fun addUnconditionalEquality(lhs: Int, rhs: Int): Boolean = addUnconditional(unconditionalEqualities, lhs, rhs)
-
-    /** Add an unconditional root-valid disequality `lhs != rhs`. */
-    fun addUnconditionalDisequality(lhs: Int, rhs: Int): Boolean =
-        addUnconditional(unconditionalDisequalities, lhs, rhs)
-
-    private fun addUnconditional(edges: ArrayList<UnconditionalEdge>, lhs: Int, rhs: Int): Boolean {
+    fun addUnconditionalEquality(lhs: Int, rhs: Int): Boolean {
         if (lhs !in 0 until cc.nodeCount || rhs !in 0 until cc.nodeCount) return false
-        edges.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
+        unconditionalEqualities.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
         context?.requestPropagation()
         return true
     }
 
     /** Sort identifier recorded for [term]. */
     fun sortOf(term: Int): Int = termSorts[term]
-
-    /** Head function symbol recorded for an n-ary application [term], or `-1` if not an n-ary application. */
-    fun headSymbolOf(term: Int): Int = termHeadSymbol[term]
-
-    /** Defensive copy of the argument ids recorded for an n-ary application [term], or `null` otherwise. */
-    fun argumentsOf(term: Int): IntArray? = termArgLists[term]?.copyOf()
 
     /** Current canonical equivalence-class representative of [term]. */
     fun representative(term: Int): Int = cc.find(term)
@@ -262,7 +226,7 @@ class CongruenceClosureComponent : SearchComponent {
         val lits = IntHashSet()
         val diseq = findActiveDisequality(a, b)
         val (sideOfA, sideOfB) = if (diseq != null) {
-            if (diseq.literal >= 0) lits.add(diseq.literal xor 1)
+            lits.add(diseq.literal xor 1)
             if (cc.find(diseq.lhs) == cc.find(a)) diseq.lhs to diseq.rhs else diseq.rhs to diseq.lhs
         } else {
             findDistinctConflictPair(a, b) ?: return null
@@ -351,9 +315,6 @@ class CongruenceClosureComponent : SearchComponent {
         for (edge in unconditionalEqualities) {
             if (edge.appliedLevel > decisionLevel) edge.appliedLevel = -1
         }
-        for (edge in unconditionalDisequalities) {
-            if (edge.appliedLevel > decisionLevel) edge.appliedLevel = -1
-        }
         lateEqWatches.retractLate(decisionLevel) { late ->
             if (eqWatches[late.watchIndex].reified) indexEqWatchAtLevel(late.watchIndex, decisionLevel)
             pendingLateRecheck = true
@@ -375,18 +336,6 @@ class CongruenceClosureComponent : SearchComponent {
         for (edge in unconditionalEqualities) {
             if (edge.appliedLevel < 0) {
                 cc.enqueueEquality(edge.lhs, edge.rhs, CongruenceClosure.ROOT_REASON)
-                edge.appliedLevel = context.decisionLevel
-            }
-        }
-        for (edge in unconditionalDisequalities) {
-            if (edge.appliedLevel < 0) {
-                val conflict = assertDisequality(
-                    edge.lhs,
-                    edge.rhs,
-                    CongruenceClosure.ROOT_REASON,
-                    context.decisionLevel,
-                )
-                if (conflict != null) return ComponentResult.Conflict(conflict)
                 edge.appliedLevel = context.decisionLevel
             }
         }
@@ -422,10 +371,8 @@ class CongruenceClosureComponent : SearchComponent {
         return ComponentResult.Conflict(conflict)
     }
 
-    private fun registerNodeMetadata(id: Int, sort: Int, headSymbol: Int, args: IntArray?) {
+    private fun registerNodeMetadata(id: Int, sort: Int) {
         termSorts.add(sort)
-        termHeadSymbol.add(headSymbol)
-        termArgLists.add(args)
         eqWatchesByRep.add(IntArrayList(2))
         diseqsByRep.add(IntArrayList(2))
         check(termSorts.size == id + 1)
@@ -572,7 +519,6 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun buildDiseqConflict(lhs: Int, rhs: Int, diseqLiteral: Int): SearchExplanation {
         val eqProof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: IntArray(0)
-        if (diseqLiteral < 0) return SearchExplanation(eqProof)
         val negDiseq = diseqLiteral xor 1
         for (lit in eqProof) {
             if (lit == negDiseq) return SearchExplanation(eqProof)

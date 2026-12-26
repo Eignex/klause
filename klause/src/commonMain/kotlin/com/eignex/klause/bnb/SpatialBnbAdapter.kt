@@ -80,6 +80,7 @@ internal fun interface SpatialWitnessChecker {
 
 // Half the Long range, which keeps both sides of a split representable.
 private const val MAX_INTEGER_PIVOT = 4611686018427387904.0
+private val EXACT_HALF = BigFraction.ofLong(2L).reciprocal()
 
 // The largest value of the lower child, or null when no Long split leaves both children smaller than [box].
 internal fun integerSplit(box: RealBox, pivot: Double): Long? {
@@ -115,8 +116,9 @@ internal data class SpatialBnbConfig(
     val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
+        if (!numericalMode) return 0.0
         val scale = maxOf(1.0, abs(lo), abs(hi))
-        val tolFloor = if (numericalMode) spatialMinBoxWidthTolerance(feasibilityTolerance) * scale else 0.0
+        val tolFloor = spatialMinBoxWidthTolerance(feasibilityTolerance) * scale
         val ulpFloor = 4.0 * scale.ulp
         return maxOf(tolFloor, ulpFloor)
     }
@@ -181,11 +183,9 @@ internal class SpatialBnbAdapter(
     }
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
 
-    var lastConflictExplanation: SpatialConflictExplanation? = null
+    var lastConflictColumn: Int? = null
         private set
     var spatialSplits: Long = 0L
-        private set
-    var obbtProbes: Long = 0L
         private set
     var tangentCutsAdded: Long = 0L
         private set
@@ -266,16 +266,14 @@ internal class SpatialBnbAdapter(
         // 2. Sync LP driver via LCA (restores parent bounds and pops sibling local rows).
         driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
 
-        // 3. Populate current node boxes and build premise log from path decisions.
-        val premiseLog = SpatialPremiseLog(graph.numColumns)
-        loadCurrentBoxes(cp, node, premiseLog)
+        // 3. Populate current node boxes.
+        loadCurrentBoxes(cp)
 
         // 4. Run FBBT over linear rows, live-activated guarded rows, and unified NonlinearFunctionTable operators.
         val propResult = if (numericalMode) {
             SpatialPropagator.propagateNumerical(
                 graph = graph,
                 boxes = nodeBoxes,
-                premiseLog = premiseLog,
                 integralityTol = config.integralityTolerance,
                 operatorAbsTol = config.operatorResidualAbsTol,
                 operatorRelTol = config.operatorResidualRelTol,
@@ -288,7 +286,6 @@ internal class SpatialBnbAdapter(
                 graph = graph,
                 boxes = nodeExactBoxes,
                 arithmetic = arith,
-                premiseLog = premiseLog,
                 terms = config.exactTerms,
                 pointOnlyTranscendentalOps = config.pointOnlyTranscendentalFbbt,
                 stop = stop,
@@ -300,8 +297,8 @@ internal class SpatialBnbAdapter(
         when (propResult) {
             is SpatialPropagationResult.Conflict -> {
                 fbbtConflicts++
-                lastConflictExplanation = propResult.explanation
-                return BnbPropagationOutcome.Infeasible(propResult.explanation)
+                lastConflictColumn = propResult.column
+                return BnbPropagationOutcome.Infeasible()
             }
             is SpatialPropagationResult.Tightened -> Unit
         }
@@ -538,15 +535,15 @@ internal class SpatialBnbAdapter(
         // 3. Otherwise split an open nonlinear argument at a finite pivot (0 or LP coordinate).
         for (col in 0 until graph.numColumns) {
             if (!graph.isNonlinearArgument[col]) continue
-            val box = nodeBoxes[col]
-            if (box.isBounded) continue
-            val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
+            if (isColumnBounded(col)) continue
             if (graph.columns[col].kind == BnbColumnKind.INTEGER) {
+                val box = nodeBoxes[col]
+                val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
                 val below = integerSplit(box, pivot) ?: continue
                 return integerSplitBranch(node, col, pivot, below, BnbBranchSource.ADAPTER)
             }
             if (graph.columns[col].kind != BnbColumnKind.REAL) continue
-            return buildRealSplitBranch(node, col, pivot, result.primal.getOrElse(col) { pivot })
+            splitOpenRealColumn(node, col, result.primal)?.let { return it }
         }
         return null
     }
@@ -1138,6 +1135,47 @@ internal class SpatialBnbAdapter(
         return best
     }
 
+    private fun isColumnBounded(col: Int): Boolean =
+        if (numericalMode) nodeBoxes[col].isBounded else nodeExactBoxes[col].isBounded
+
+    private fun exactBoundedWidth(col: Int): BigFraction? {
+        val exBox = nodeExactBoxes[col]
+        val lo = exBox.lower
+        val hi = exBox.upper
+        return if (lo != null && hi != null && lo < hi) hi - lo else null
+    }
+
+    private fun selectNumericalRealColumn(arguments: IntArray): Int {
+        var bestCol = -1
+        var bestScore = -1.0
+        for (arg in arguments) {
+            if (graph.columns[arg].kind != BnbColumnKind.REAL) continue
+            val box = nodeBoxes[arg]
+            if (!box.isBounded) return arg
+            val w = box.width
+            if (w > config.minBoxWidth(box.lower, box.upper) && w > bestScore) {
+                bestScore = w
+                bestCol = arg
+            }
+        }
+        return bestCol
+    }
+
+    private fun selectExactRealColumn(arguments: IntArray): Int {
+        var bestCol = -1
+        var bestWidth: BigFraction? = null
+        for (arg in arguments) {
+            if (graph.columns[arg].kind != BnbColumnKind.REAL) continue
+            if (!nodeExactBoxes[arg].isBounded) return arg
+            val w = exactBoundedWidth(arg) ?: continue
+            if (bestWidth == null || w > bestWidth) {
+                bestWidth = w
+                bestCol = arg
+            }
+        }
+        return bestCol
+    }
+
     private fun buildSpatialBranchForViolation(
         node: BnbNode,
         violation: OpViolation,
@@ -1145,34 +1183,23 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbBranch? {
         val op = graph.ops[violation.opIndex]
-        // Choose the argument of this violated operator with the largest splittable width.
-        var bestCol = -1
-        var bestScore = -1.0
-        for (arg in op.arguments) {
-            if (graph.columns[arg].kind != BnbColumnKind.REAL) continue
-            val box = nodeBoxes[arg]
-            if (!box.isBounded) {
-                bestCol = arg
-                bestScore = Double.POSITIVE_INFINITY
-                break
-            }
-            val w = box.width
-            if (w <= config.minBoxWidth(box.lower, box.upper)) continue
-            if (w > bestScore) {
-                bestScore = w
-                bestCol = arg
+        val bestCol = if (numericalMode) {
+            selectNumericalRealColumn(op.arguments)
+        } else {
+            selectExactRealColumn(op.arguments)
+        }
+        return when {
+            bestCol < 0 -> buildIntegerOperandSplitBranch(node, op, primal)
+            isColumnBounded(bestCol) -> splitBoundedRealColumn(node, bestCol, primal)
+            else -> {
+                val obbt = probeColumnObbt(bestCol, stop)
+                when {
+                    obbt == null -> buildInfeasibleObbtBranch(bestCol)
+                    obbt.isNotEmpty() -> tightenedBranch(node, obbt, bestCol)
+                    else -> splitOpenRealColumn(node, bestCol, primal)
+                }
             }
         }
-        if (bestCol < 0) return buildIntegerOperandSplitBranch(node, op, primal)
-        val box = nodeBoxes[bestCol]
-        if (!box.isBounded) {
-            val obbt = probeColumnObbt(bestCol, stop) ?: return buildInfeasibleObbtBranch(bestCol)
-            if (obbt.isNotEmpty()) return tightenedBranch(node, obbt, bestCol)
-            val pivot = chooseOpenSplitPoint(box, primal.getOrElse(bestCol) { 0.0 }) ?: return null
-            return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
-        }
-        val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(bestCol) { box.midpoint() }) ?: return null
-        return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -1208,31 +1235,102 @@ internal class SpatialBnbAdapter(
         return integerSplitBranch(node, bestCol, fl + 0.5, fl, BnbBranchSource.ADAPTER)
     }
 
-    private fun findAnySplittableNonlinearBranch(
-        node: BnbNode,
-        primal: DoubleArray,
-    ): BnbBranch? {
+    private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? =
+        if (numericalMode) {
+            findAnyNumericalNonlinearBranch(node, primal)
+        } else {
+            findAnyExactNonlinearBranch(node, primal)
+        }
+
+    private fun findAnyNumericalNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
         var bestCol = -1
         var bestWidth = -1.0
         for (col in 0 until graph.numColumns) {
-            if (!graph.isNonlinearArgument[col]) continue
-            if (graph.columns[col].kind != BnbColumnKind.REAL) continue
+            if (!graph.isNonlinearArgument[col] || graph.columns[col].kind != BnbColumnKind.REAL) continue
             val box = nodeBoxes[col]
             if (!box.isBounded) {
-                val pivot = chooseOpenSplitPoint(box, primal.getOrElse(col) { 0.0 }) ?: continue
-                return buildRealSplitBranch(node, col, pivot, primal.getOrElse(col) { pivot })
+                splitOpenRealColumn(node, col, primal)?.let { return it }
+                continue
             }
             val w = box.width
-            if (w <= config.minBoxWidth(box.lower, box.upper)) continue
-            if (w > bestWidth) {
+            if (w > config.minBoxWidth(box.lower, box.upper) && w > bestWidth) {
                 bestWidth = w
                 bestCol = col
             }
         }
-        if (bestCol < 0) return null
-        val box = nodeBoxes[bestCol]
-        val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(bestCol) { box.midpoint() }) ?: return null
-        return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
+        return if (bestCol >= 0) splitBoundedRealColumn(node, bestCol, primal) else null
+    }
+
+    private fun findAnyExactNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
+        var bestCol = -1
+        var bestWidth: BigFraction? = null
+        for (col in 0 until graph.numColumns) {
+            if (!graph.isNonlinearArgument[col] || graph.columns[col].kind != BnbColumnKind.REAL) continue
+            if (!nodeExactBoxes[col].isBounded) {
+                splitOpenRealColumn(node, col, primal)?.let { return it }
+                continue
+            }
+            val w = exactBoundedWidth(col) ?: continue
+            if (bestWidth == null || w > bestWidth) {
+                bestWidth = w
+                bestCol = col
+            }
+        }
+        return if (bestCol >= 0) splitBoundedRealColumn(node, bestCol, primal) else null
+    }
+
+    private fun splitBoundedRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? =
+        if (numericalMode) {
+            val box = nodeBoxes[col]
+            chooseBoundedSplitPoint(box, primal.getOrElse(col) { box.midpoint() })
+                ?.let { pivot -> buildRealSplitBranch(node, col, pivot, primal.getOrElse(col) { pivot }) }
+        } else {
+            splitBoundedExactRealColumn(node, col, primal)
+        }
+
+    private fun splitBoundedExactRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+        val exBox = nodeExactBoxes[col]
+        val lo = exBox.lower
+        val hi = exBox.upper
+        if (lo == null || hi == null || lo >= hi) return null
+        val mid = (lo + hi) * EXACT_HALF
+        val midDouble = mid.toDouble()
+        return buildExactRealSplitBranch(
+            node, col, mid, preferLeft = primal.getOrElse(col) { midDouble } <= midDouble,
+        )
+    }
+
+    private fun splitOpenRealColumn(node: BnbNode, col: Int, primal: DoubleArray): BnbBranch? {
+        val lpValue = primal.getOrElse(col) { 0.0 }
+        if (numericalMode) {
+            return chooseOpenSplitPoint(nodeBoxes[col], lpValue)?.let { buildRealSplitBranch(node, col, it, lpValue) }
+        }
+        val exBox = nodeExactBoxes[col]
+        val candidate = chooseOpenSplitPoint(nodeBoxes[col], lpValue)
+            ?.let { BigFraction.ofDouble(it) }
+            ?.takeIf { (exBox.lower == null || it > exBox.lower) && (exBox.upper == null || it < exBox.upper) }
+            ?: chooseExactOpenSplitPoint(exBox)
+        return candidate?.let { buildExactRealSplitBranch(node, col, it, preferLeft = lpValue <= it.toDouble()) }
+    }
+
+    private fun chooseExactOpenSplitPoint(box: ExactBox): BigFraction? {
+        val lo = box.lower
+        val hi = box.upper
+        return when {
+            lo == null && hi == null -> BigFraction.ZERO
+            lo == null && hi != null -> if (hi.signum() > 0) {
+                BigFraction.ZERO
+            } else {
+                val neg = hi.negated()
+                hi - if (neg > BigFraction.ONE) neg else BigFraction.ONE
+            }
+            lo != null && hi == null -> if (lo.signum() < 0) {
+                BigFraction.ZERO
+            } else {
+                lo + if (lo > BigFraction.ONE) lo else BigFraction.ONE
+            }
+            else -> null
+        }
     }
 
     private fun chooseBoundedSplitPoint(box: RealBox, lpPoint: Double): Double? {
@@ -1279,21 +1377,17 @@ internal class SpatialBnbAdapter(
     }
 
     private fun buildRealSplitBranch(node: BnbNode, column: Int, pivot: Double, lpValue: Double): BnbBranch? {
-        val exactPivot = if (!numericalMode) {
-            val exBox = nodeExactBoxes[column]
-            val lo = exBox.lower
-            val hi = exBox.upper
-            if (lo != null && hi != null) {
-                val mid = (lo + hi) * BigFraction.ofLong(2L).reciprocal()
-                if (mid > lo && mid < hi) mid else BigFraction.ofDouble(pivot)
-            } else {
-                BigFraction.ofDouble(pivot)
-            }
-        } else {
-            BigFraction.ofDouble(pivot)
-        } ?: return null
+        val exactPivot = BigFraction.ofDouble(pivot) ?: return null
+        return buildExactRealSplitBranch(node, column, exactPivot, preferLeft = lpValue <= pivot)
+    }
+
+    private fun buildExactRealSplitBranch(
+        node: BnbNode,
+        column: Int,
+        exactPivot: BigFraction,
+        preferLeft: Boolean,
+    ): BnbBranch {
         val boundNum = ExactLpNumber.of(exactPivot)
-        val preferLeft = lpValue <= pivot
         fun child(upper: Boolean) = BnbBranchChild(
             boundChanges = listOf(BnbBoundChange(column, upper, boundNum)),
             adapterState = node.adapterState,
@@ -1555,7 +1649,7 @@ internal class SpatialBnbAdapter(
         for (col in 0 until graph.numColumns) {
             if (probed >= config.maxObbtColumnsPerNode || stop()) break
             if (!graph.isNonlinearArgument[col]) continue
-            if (nodeBoxes[col].isBounded) continue
+            if (isColumnBounded(col)) continue
             val colChanges = probeColumnObbt(col, stop) ?: return null
             changes.addAll(colChanges)
             probed++
@@ -1628,7 +1722,6 @@ internal class SpatialBnbAdapter(
         val allowance = LpFloatAllowance(work = 0L, iterations = config.obbtIterationLimit)
 
         fun probeDirection(maximize: Boolean): Pair<Boolean, Double?> {
-            obbtProbes++
             val sign = if (maximize) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
             val costs = List(numVars) { if (it == col) sign else zero }
             val probeObj = ExactLpObjective(costs = costs, sense = Sense.MINIMIZE)
@@ -1688,7 +1781,6 @@ internal class SpatialBnbAdapter(
 
         // Whether the side stays consistent, whether or not its probe closes it.
         fun closeSide(upper: Boolean): Boolean {
-            obbtProbes++
             val (inf, bound) = probeExactBound(col, upper, stop)
             if (inf) return false
             if (bound != null && bound.fitsSpatialLp()) {
@@ -1763,7 +1855,7 @@ internal class SpatialBnbAdapter(
         return null
     }
 
-    private fun loadCurrentBoxes(cp: PropagationSession?, node: BnbNode, premiseLog: SpatialPremiseLog) {
+    private fun loadCurrentBoxes(cp: PropagationSession?) {
         val stateModel = driver.solver.state.model
         for (c in 0 until graph.numColumns) {
             val spec = graph.columns[c]
@@ -1798,12 +1890,6 @@ internal class SpatialBnbAdapter(
             }
             nodeExactBoxes[c] = ExactBox(loExact, hiExact)
             nodeBoxes[c] = exactBoxToRealBox(nodeExactBoxes[c])
-        }
-        // Record branch decisions along the path from root in the premise log.
-        for (step in node.pathFromRoot()) {
-            for (change in step.boundChanges) {
-                premiseLog.recordDecision(change.column, change.upper, change.bound)
-            }
         }
     }
 

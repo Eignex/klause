@@ -1,10 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
@@ -29,9 +28,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         rational(expression)
     } catch (_: TranscendentalResourceLimit) {
         null
-    } catch (_: TranscendentalInterrupted) {
-        throw PolynomialSourceInterrupted()
-    } catch (_: PolynomialInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         throw PolynomialSourceInterrupted()
     }
 
@@ -97,13 +94,9 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         null
     } catch (_: RealDomainInvalid) {
         null
-    } catch (_: TranscendentalResourceLimit) {
+    } catch (_: ArithmeticResourceLimit) {
         null
-    } catch (_: PolynomialResourceLimit) {
-        null
-    } catch (_: TranscendentalInterrupted) {
-        throw PolynomialSourceInterrupted()
-    } catch (_: PolynomialInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         throw PolynomialSourceInterrupted()
     }
 

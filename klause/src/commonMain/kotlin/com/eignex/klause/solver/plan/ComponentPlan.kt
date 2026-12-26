@@ -373,17 +373,9 @@ class CpProblemProjection internal constructor(
 }
 
 /** Select component ownership from the source model. */
-fun Problem.componentPlan(preferFinite: Boolean = false): ComponentPlan =
-    componentPlan(preferFinite, ExecutionControl.Never)
-
-/** Select component ownership using the descriptors captured for this canonical source. */
-fun Problem.componentPlan(projections: PreparedFactorProjections, preferFinite: Boolean = false): ComponentPlan =
-    componentPlan(projections, preferFinite, ExecutionControl.Never)
-
-/** Select component ownership from the source model. */
 fun Problem.componentPlan(
     preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): ComponentPlan = componentPlan(
     (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.Default.prepare(this),
     preferFinite, cancellation,
@@ -393,7 +385,7 @@ fun Problem.componentPlan(
 fun Problem.componentPlan(
     projections: PreparedFactorProjections,
     preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): ComponentPlan = buildComponentPlan(projections, preferFinite, cancellation)
 
 internal fun Problem.buildComponentPlan(

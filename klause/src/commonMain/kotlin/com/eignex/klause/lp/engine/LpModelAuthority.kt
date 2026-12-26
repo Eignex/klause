@@ -3,15 +3,12 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 
+// Bench profiles look up this form by reflection.
+internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(ExecutionControl.Never)
+
 // Stored normalized Long/IEEE data is authoritative; probe sides are absent, origins stay finite.
-internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(null)
-
 internal fun LpModel.authoritativeModel(
-    structuralColumn: ((Int) -> ExactLpColumn?)?,
-): ExactLpModel? = authoritativeModel(ExecutionControl.Never, structuralColumn)
-
-internal fun LpModel.authoritativeModel(
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
     structuralColumn: ((Int) -> ExactLpColumn?)? = null,
 ): ExactLpModel? {
     if (cancellation()) return null

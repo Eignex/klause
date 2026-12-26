@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl

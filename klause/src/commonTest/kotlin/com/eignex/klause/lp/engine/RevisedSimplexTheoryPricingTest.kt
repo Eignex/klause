@@ -5,10 +5,11 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.serialArithmeticSource
+import com.eignex.klause.util.WorkReservation
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,8 +23,9 @@ class RevisedSimplexTheoryPricingTest {
     fun `a containing quota should stop pricing independently of cancellation polling`() {
         var charged = 0L
         val polling = StopPolling(8192).apply { rearm() }
-        val source = serialArithmeticSource(ExecutionControl.Never, { (1L - charged).coerceAtLeast(0L) }) {
-            charged += it
+        val source = object : ArithmeticWorkSource {
+            override val exhausted get() = charged >= 1L
+            override fun reserve(maximum: Int) = if (exhausted) null else WorkReservation(1) { charged += it }
         }
         val token = object : ExecutionControl() {
             override fun isCancelled(): Boolean = false

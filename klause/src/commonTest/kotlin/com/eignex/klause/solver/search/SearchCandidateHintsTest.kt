@@ -8,7 +8,6 @@ import com.eignex.klause.stats.OpenTheoryWorkSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 
 class SearchCandidateHintsTest {
 
@@ -60,10 +59,8 @@ class SearchCandidateHintsTest {
     @Test
     fun `caller preferences should precede component fallback and keep the complement`() {
         for (preferred in listOf(false, true)) {
-            val caller = SearchCandidateHints.ofLiterals(intArrayOf(literal(0, preferred)))
-            val component = SearchCandidateHints.ofLiterals(
-                intArrayOf(literal(0, !preferred), literal(1, true)),
-            )
+            val caller = prefer(preferred)
+            val component = prefer(!preferred, true)
             val hints = caller.followedBy(component)
             val commits = CommitRecorder()
             val session = SearchSession(emptyList())
@@ -86,7 +83,7 @@ class SearchCandidateHintsTest {
             val run = session.openRun(
                 numBoolVars = 1,
                 observer = commits,
-                candidateHints = SearchCandidateHints.ofLiterals(intArrayOf(literal(0, preferred))),
+                candidateHints = prefer(preferred),
             )
 
             assertIs<SearchRunEvent.Satisfied>(run.next())
@@ -105,7 +102,7 @@ class SearchCandidateHintsTest {
         val run = session.openRun(
             numBoolVars = 1,
             observer = commits,
-            candidateHints = SearchCandidateHints.ofLiterals(intArrayOf(literal(0, true))),
+            candidateHints = prefer(true),
         )
 
         assertIs<ComponentResult.Consistent>(session.initialize())
@@ -131,9 +128,7 @@ class SearchCandidateHintsTest {
         )
         val run = session.openRun(
             numBoolVars = 2,
-            candidateHints = SearchCandidateHints.ofLiterals(
-                intArrayOf(literal(0, true), literal(1, true)),
-            ),
+            candidateHints = prefer(true, true),
         )
 
         assertIs<ComponentResult.Consistent>(session.initialize())
@@ -149,9 +144,7 @@ class SearchCandidateHintsTest {
             numBoolVars = 2,
             params = SearchSolveParams(restart = OneShotRestart()),
             observer = commits,
-            candidateHints = SearchCandidateHints.ofLiterals(
-                intArrayOf(literal(0, true), literal(1, true)),
-            ),
+            candidateHints = prefer(true, true),
         )
 
         assertIs<SearchRunEvent.Satisfied>(run.next())
@@ -163,7 +156,7 @@ class SearchCandidateHintsTest {
     fun `a hinted run should charge the same decisions and open work as an unhinted one`() {
         val hints = listOf(
             "unhinted" to SearchCandidateHints.None,
-            "hinted" to SearchCandidateHints.ofLiterals(intArrayOf(literal(0, true), literal(1, true))),
+            "hinted" to prefer(true, true),
         )
 
         for ((name, hint) in hints) {
@@ -187,30 +180,10 @@ class SearchCandidateHintsTest {
         val run = session.openRun(
             numBoolVars = 2,
             params = SearchSolveParams(maxDecisions = 1),
-            candidateHints = SearchCandidateHints.ofLiterals(
-                intArrayOf(literal(0, true), literal(1, true)),
-            ),
+            candidateHints = prefer(true, true),
         )
 
         assertEquals(SearchRunEvent.Indeterminate.Budget, run.next())
-    }
-
-    @Test
-    fun `hints from literals should drop a variable hinted both ways`() {
-        val hints = SearchCandidateHints.ofLiterals(
-            intArrayOf(
-                literal(0, true),
-                literal(1, false),
-                literal(1, true),
-                literal(2, true),
-                literal(2, true),
-            ),
-        )
-
-        assertEquals(true, hints.preferredBool(0))
-        assertNull(hints.preferredBool(1))
-        assertEquals(true, hints.preferredBool(2))
-        assertNull(hints.preferredBool(3))
     }
 
     @Test
@@ -220,6 +193,8 @@ class SearchCandidateHintsTest {
 
         assertEquals(split, branching.alternatives(SearchSession(emptyList())))
     }
+
+    private fun prefer(vararg polarity: Boolean) = SearchCandidateHints { polarity.getOrNull(it) }
 
     private fun literal(variable: Int, value: Boolean): Int = (variable shl 1) or if (value) 0 else 1
 

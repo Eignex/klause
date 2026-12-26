@@ -7,12 +7,10 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -30,22 +28,12 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class CompletedEngineResultTest {
     private val scope = SourceScope(SourceRevision("original", "exact-affine"))
     private val identity = ModelIdentity.of(Any())
-
-    @Test
-    fun `completed certificate should not confer derivation coverage by itself`() {
-        val completion = CompletedEngineResult.Solve(scope, SolveResult.Unsat())
-        val certificate = assertNotNull(EvidenceCertificate.completed(identity, EvidenceKind.Infeasible, completion))
-        val context = SourceProofContext(scope, emptySet(), mapOf("contradiction" to premise(-1L)))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(certificate.verifyDerivation(SourceClaim.Refutation, context))
-    }
 
     @Test
     fun `search exhaustion without a cutoff should not issue a bound`() {
@@ -59,47 +47,6 @@ class CompletedEngineResultTest {
         )
 
         assertNull(certificate)
-    }
-
-    @Test
-    fun `evidence for another witness should be rejected`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(1, 3)), emptyArray())
-        val scoped = SourceScope(SourceRevision("original-ir", "klause-ir-exact-v1"))
-        val context = assertNotNull(model.sourceProofContext(scoped))
-        val actual = Sample(booleanArrayOf(), longArrayOf(1))
-        val other = Sample(booleanArrayOf(), longArrayOf(2))
-        val otherResult = SourceResultCapture(context).solve(SolveResult.Sat(other), "fixture")
-        val result = SolveResult.Sat(actual, evidence = otherResult.evidence)
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                identity,
-                EvidenceKind.Witness,
-                CompletedEngineResult.Solve(scoped, result),
-            ),
-        )
-
-        val checked = certificate.verifyDerivation(SourceClaim.Witness(other), context)
-
-        assertIs<SourceEvidenceCheck.Rejected>(checked)
-    }
-
-    @Test
-    fun `exhausted completion should reject a different cutoff`() {
-        val scoped = scope.copy(objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
-        val result = MinimizeResult.Unknown(TerminationReason.SearchExhausted)
-        val cutoff = SourceClaim.Bound(BigFraction.ONE)
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                identity,
-                EvidenceKind.Bound,
-                CompletedEngineResult.Minimize(scoped, result, cutoff),
-            ),
-        )
-        val context = SourceProofContext(scoped, emptySet(), emptyMap())
-
-        val checked = certificate.verifyDerivation(SourceClaim.Bound(BigFraction.ofLong(2)), context)
-
-        assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
 
     @Test
@@ -127,14 +74,8 @@ class CompletedEngineResultTest {
     }
 
     @Test
-    fun `unbounded completion should check its witness point`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val scoped = SourceScope(
-            SourceRevision("original-ir", "klause-ir-exact-v1"),
-            objective = SourceObjective("negative-x", ObjectiveSense.MINIMIZE),
-        )
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val context = assertNotNull(model.sourceProofContext(scoped, objective))
+    fun `unbounded completion should issue a witness certificate`() {
+        val scoped = scope.copy(objective = SourceObjective("negative-x", ObjectiveSense.MINIMIZE))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
         val evidence = SourceResultEvidence(
             scoped,
@@ -148,11 +89,10 @@ class CompletedEngineResultTest {
         )
         val result = MinimizeResult.Unbounded(point, 0.0, listOf(BigFraction.ONE), evidence = evidence)
         val completion = CompletedEngineResult.Minimize(scoped, result)
-        val certificate = assertNotNull(EvidenceCertificate.completed(identity, EvidenceKind.Witness, completion))
 
-        val checked = certificate.verifyDerivation(SourceClaim.Witness(point), context)
+        val certificate = EvidenceCertificate.completed(identity, EvidenceKind.Witness, completion)
 
-        assertEquals(SourceEvidenceCheck.Checked, checked)
+        assertNotNull(certificate)
     }
 
     @Test
@@ -199,12 +139,9 @@ class CompletedEngineResultTest {
         val completion = CompletedEngineResult.Minimize(scoped, result)
         direction[0] = BigFraction.MINUS_ONE
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val certificate = assertNotNull(EvidenceCertificate.completed(identity, EvidenceKind.Unbounded, completion))
 
-        val checked = certificate.verifyDerivation(
-            SourceClaim.Ray(point, mapOf(coordinate to BigFraction.ONE)),
-            context,
-        )
+        val checked = assertNotNull(completion.evidence)
+            .verify(SourceClaim.Ray(point, mapOf(coordinate to BigFraction.ONE)), context)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
@@ -225,19 +162,12 @@ class CompletedEngineResultTest {
         val point = Sample(booleanArrayOf(), longArrayOf(1))
         val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("int/0/lower"))
         val result = capture.minimize(MinimizeResult.Optimal(point, 1.0), objective, "fixture-engine", proof)
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                model,
-                EvidenceKind.Bound,
-                CompletedEngineResult.Minimize(binding, result),
-            ),
-        )
+        val completion = CompletedEngineResult.Minimize(binding, result)
 
-        val checked = certificate.verifyDerivation(
-            SourceClaim.Optimal(point, SourceValue.Rational(BigFraction.ONE)),
-            capture.context,
-        )
+        val checked = assertNotNull(completion.evidence)
+            .verify(SourceClaim.Optimal(point, SourceValue.Rational(BigFraction.ONE)), capture.context)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
+        assertNotNull(EvidenceCertificate.completed(model, EvidenceKind.Bound, completion))
     }
 }

@@ -125,7 +125,6 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.INFEASIBLE
             }
 
-            progressTrace?.lastEnteringGain = best
             val spike = operations.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0
             val range = numerical.boundRangeD(q)
@@ -143,7 +142,6 @@ internal class PrimalSimplexPhases(
                     leaving = step.leaving
                     leavingToUpper = step.toUpper
                     longStepChosen = true
-                    progressTrace?.let { it.passedPhaseOneBreakpoints += step.passed }
                 }
                 val cancelled = control.cancellation()
                 if (cancelled || control.workExhausted()) {
@@ -403,7 +401,6 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.COMPLETE // no improving column ⇒ optimal
             }
 
-            progressTrace?.lastEnteringGain = best
             val spike = operations.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
             // Ratio test with the entering variable's own bound flip as a candidate blocker.

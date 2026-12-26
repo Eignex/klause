@@ -23,21 +23,8 @@ internal fun OpenTheoryPipeline.execute(
     request: TranscendentalTheoryRequest,
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
-): TranscendentalTheoryExecution = execute(request, params, engine, 1)
-
-internal fun OpenTheoryPipeline.execute(
-    request: TranscendentalTheoryRequest,
-    params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
-    engine: FiniteEngine = FiniteEngine.MIXED,
-    cores: Int,
-): TranscendentalTheoryExecution = execute(request, params, engine, cores, BnbTuning.DEFAULT)
-
-internal fun OpenTheoryPipeline.execute(
-    request: TranscendentalTheoryRequest,
-    params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
-    engine: FiniteEngine = FiniteEngine.MIXED,
-    cores: Int,
-    bnbTuning: BnbTuning,
+    cores: Int = 1,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,

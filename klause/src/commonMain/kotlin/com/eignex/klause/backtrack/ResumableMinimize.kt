@@ -1861,9 +1861,7 @@ internal class ResumableMinimize(
                     LpVerdict.INFEASIBLE -> null
 
                     LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                        val witness = real.uncertifiedReals?.let {
-                            sample.copy(reals = it, exactReals = real.uncertifiedExactReals)
-                        }
+                        val witness = real.uncertifiedReals?.let { sample.copy(reals = it, exactReals = null) }
                         val accepted = witness != null && !params.cancellation() &&
                             params.toleranceCheck?.invoke(witness) == true && !params.cancellation()
                         if (pausable && params.cancellation()) return SearchModelDisposition.Pause
@@ -1924,7 +1922,7 @@ internal class ResumableMinimize(
             val floor = objective.evaluateExact(discrete) + infimum
             unattainedFloor = unattainedFloor?.let { if (floor < it) floor else it } ?: floor
             val point = real.exactReals?.let { sample.copy(reals = real.reals, exactReals = it) }
-                ?: real.uncertifiedReals?.let { sample.copy(reals = it, exactReals = real.uncertifiedExactReals) }
+                ?: real.uncertifiedReals?.let { sample.copy(reals = it, exactReals = null) }
                     ?.takeIf { params.toleranceCheck?.invoke(it) == true }
             if (pausable && params.cancellation()) return SearchModelDisposition.Pause
             realLeaf.finishLeaf()

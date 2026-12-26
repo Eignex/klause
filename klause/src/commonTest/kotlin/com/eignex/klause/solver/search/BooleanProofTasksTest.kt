@@ -47,7 +47,6 @@ class BooleanProofTasksTest {
         }
 
         assertTrue(tasks.nativeCoverageComplete)
-        assertFalse(tasks.independentlyCheckedCoverageComplete)
     }
 
     @Test
@@ -158,7 +157,7 @@ class BooleanProofTasksTest {
 
         val accepted = tasks.complete(lease) {
             tasks.cancel()
-            BooleanTaskCheck.IndependentlyCheckedRefutation
+            BooleanTaskCheck.NativeRefutation
         }
 
         assertFalse(accepted)
@@ -166,7 +165,7 @@ class BooleanProofTasksTest {
     }
 
     @Test
-    fun `unresolved checks should retry while native closure stays independently unverified`() {
+    fun `unresolved checks should leave their region open for a retry`() {
         val tasks = BooleanProofTasks(context, emptyList())
         val first = assertNotNull(tasks.acquire(0))
         assertFalse(tasks.complete(first) { BooleanTaskCheck.Unresolved })
@@ -175,20 +174,19 @@ class BooleanProofTasksTest {
         assertTrue(tasks.complete(retry) { BooleanTaskCheck.NativeRefutation })
 
         assertTrue(tasks.nativeCoverageComplete)
-        assertFalse(tasks.independentlyCheckedCoverageComplete)
     }
 
     @Test
     fun `cancellation should preserve accepted closures when the queue resumes`() {
         val tasks = BooleanProofTasks(context, listOf(0))
         val first = assertNotNull(tasks.acquire(0))
-        assertTrue(tasks.complete(first) { BooleanTaskCheck.IndependentlyCheckedRefutation })
+        assertTrue(tasks.complete(first) { BooleanTaskCheck.NativeRefutation })
         tasks.acquire(1)
         tasks.cancel()
 
         val pending = assertNotNull(tasks.acquire(2))
-        assertTrue(tasks.complete(pending) { BooleanTaskCheck.IndependentlyCheckedRefutation })
+        assertTrue(tasks.complete(pending) { BooleanTaskCheck.NativeRefutation })
 
-        assertTrue(tasks.independentlyCheckedCoverageComplete)
+        assertTrue(tasks.nativeCoverageComplete)
     }
 }

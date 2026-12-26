@@ -60,7 +60,7 @@ class CpSearchComponentTest {
         val shared = SearchSession(listOf(cp), cancellation = ExecutionControl { native.work >= stopAt })
         assertIs<ComponentResult.Consistent>(shared.initialize())
         for (variable in 0 until variables) {
-            native.importClause(SharedClause(intArrayOf(Lit.make(variable, true)), longArrayOf(), lbd = 1))
+            native.tryImportClause(SharedClause(intArrayOf(Lit.make(variable, true)), longArrayOf(), lbd = 1))
         }
         val allowance = 48L
         cp.propagationObserver = { stopAt = native.work + allowance }

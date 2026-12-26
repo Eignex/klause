@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -7,7 +8,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
@@ -361,7 +361,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
         val root = exactRootNode()
         when (val synced = it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> {
-                val conflictCol = it.lastConflictExplanation?.conflictColumn
+                val conflictCol = it.lastConflictColumn
                 if (conflictCol != null && provenance != null) {
                     connectedComponentAtoms(
                         atoms,
@@ -556,7 +556,7 @@ internal fun queryExactPolynomialBounds(
         when (it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> {
                 work.envelopeRefutations++
-                val conflictCol = it.lastConflictExplanation?.conflictColumn
+                val conflictCol = it.lastConflictColumn
                 val core = if (conflictCol != null && provenance != null) {
                     connectedComponentAtoms(
                         atoms,
@@ -763,9 +763,7 @@ internal class ExactPolynomialTighteningCursor(
         } catch (stop: PolynomialInterrupted) {
             close()
             throw stop
-        } catch (_: PolynomialResourceLimit) {
-            PolynomialLpBounds()
-        } catch (_: TranscendentalResourceLimit) {
+        } catch (_: ArithmeticResourceLimit) {
             PolynomialLpBounds()
         }
         if (step != null) {

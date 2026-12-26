@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import kotlin.jvm.JvmOverloads
 
 internal data class LpPricingOptions(
     val tieSeed: Long = 0L,
@@ -128,7 +129,6 @@ private class ScalingLpEngineFactory(
 internal data class LpSolveContext(
     val engineFactory: LpEngineFactory = ProductionLpEngineFactory,
     val certificationPolicy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-    val onRefinementBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     val sparsePointRecovery: Boolean = false,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
@@ -160,16 +160,12 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
-        fun finite(numerical: Boolean): LpSolveContext =
-            finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE, LpEngineTuning.DEFAULT)
-
-        fun finite(numerical: Boolean, feasibilityTolerance: Double): LpSolveContext =
-            finite(numerical, feasibilityTolerance, LpEngineTuning.DEFAULT)
-
+        // Bench profiles look up the form without optional arguments by reflection.
+        @JvmOverloads
         fun finite(
             numerical: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-            tuning: LpEngineTuning,
+            tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
         ): LpSolveContext = if (numerical) {
             LpSolveContext(
                 numericalDeductions = true,

@@ -1,14 +1,8 @@
 package com.eignex.klause.solver.incumbent
 
-import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.evidence.matchSourceClaims
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.SampleCertificate
@@ -40,63 +34,6 @@ internal class EvidenceCertificate private constructor(
 ) : SampleCertificate {
     override val semantics: EffectiveSourceSemantics? get() = model.semantics
 
-    fun verifyDerivation(
-        claim: SourceClaim, context: SourceProofContext, cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceEvidenceCheck {
-        val completed = completion ?: return SourceEvidenceCheck.Unavailable("completed derivation capture unavailable")
-        if (completed.scope == null || completed.invocation?.hasUncapturedSourceRestrictions == true) {
-            return SourceEvidenceCheck.Unavailable("original source revision or restriction capture unavailable")
-        }
-        if (completed.scope != context.scope) {
-            return SourceEvidenceCheck.Rejected("engine completion has a different original-source invocation")
-        }
-        val expectedKind = when (kind) {
-            EvidenceKind.Witness -> claim is SourceClaim.Witness
-            EvidenceKind.Infeasible -> claim == SourceClaim.Refutation
-            EvidenceKind.Unbounded -> claim is SourceClaim.Ray
-            EvidenceKind.Bound -> claim is SourceClaim.Bound || claim is SourceClaim.Optimal
-        }
-        if (!expectedKind) return SourceEvidenceCheck.Rejected("completion has a different mathematical claim kind")
-        val actual = when (completed) {
-            is CompletedEngineResult.Solve -> when (val result = completed.result) {
-                is SolveResult.Sat -> SourceClaim.Witness(result.assignment)
-                is SolveResult.Unsat -> SourceClaim.Refutation
-                is SolveResult.Unknown -> null
-            }
-            is CompletedEngineResult.Minimize -> when (val result = completed.result) {
-                // A gap optimum attains nothing: like an exhausted incumbent it supports only its captured cutoff.
-                is MinimizeResult.Optimal -> if (result.gapBound != null) when (claim) {
-                    is SourceClaim.Witness -> SourceClaim.Witness(result.sample)
-                    is SourceClaim.Bound -> completed.cutoff
-                    else -> null
-                } else when (claim) {
-                    is SourceClaim.Optimal -> SourceClaim.Optimal(result.sample, claim.value)
-                    is SourceClaim.Bound -> {
-                        if (claim.strict) return SourceEvidenceCheck.Rejected("attainment excludes a strict bound")
-                        SourceClaim.Optimal(result.sample, claim.value)
-                    }
-                    is SourceClaim.Witness -> SourceClaim.Witness(result.sample)
-                    else -> null
-                }
-                is MinimizeResult.Infeasible -> SourceClaim.Refutation
-                is MinimizeResult.Unbounded -> if (kind == EvidenceKind.Witness) SourceClaim.Witness(result.sample)
-                else SourceClaim.Ray(result.sample,
-                    result.direction.withIndex().associate { (id, step) ->
-                        SourceCoordinate(SourceCoordinate.Kind.Real, id) to step
-                    })
-                is MinimizeResult.BestFound -> if (kind == EvidenceKind.Bound) completed.cutoff
-                else SourceClaim.Witness(result.sample)
-                is MinimizeResult.Unknown -> completed.cutoff
-            }
-        } ?: return SourceEvidenceCheck.Unavailable("completion has no actual claim of the requested kind")
-        if (!(actual is SourceClaim.Optimal && claim is SourceClaim.Bound)) {
-            val matching = matchSourceClaims(actual, claim, cancellation)
-            if (matching != SourceEvidenceCheck.Checked) return matching
-        }
-        return completed.evidence?.verify(actual, context, cancellation)
-            ?: SourceEvidenceCheck.Unavailable("engine completion retains no original-source derivation")
-    }
-
     companion object {
         fun published(
             model: ModelIdentity, publication: QuadraticWitnessPublication,
@@ -118,9 +55,6 @@ internal class EvidenceCertificate private constructor(
             } == true
             if (!completion.attests(kind) || foreignCapture) return null
             if (completion.invocation?.model?.matches(model) == false) return null
-            if (kind != EvidenceKind.Witness &&
-                completion.evidence?.let { it.engineScope != completion.scope } == true
-            ) return null
             // A caller's score has no source row behind it; the invocation matched above binds the bound to it.
             if ((kind == EvidenceKind.Bound || kind == EvidenceKind.Unbounded) &&
                 completion.scope?.objective == null &&

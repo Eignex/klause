@@ -577,10 +577,10 @@ class LpSolveTest {
 
     @Test
     fun `sibling bounds should not reuse an exact point from another node`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L) }
+        fun model(upper: Long) = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, upper) }
         val cache = LpCounterResults()
-        assertNotNull(solveAndCertify(model, counterResults = cache).witness)
-        val sibling = model.rebind(longArrayOf(0L), longArrayOf(1L))
+        assertNotNull(solveAndCertify(model(3L), counterResults = cache).witness)
+        val sibling = model(1L)
 
         assertNull(cache.read(sibling, ProductionLpCertificationPolicy))
         assertEquals(LpVerdict.INFEASIBLE, solveAndCertify(sibling, counterResults = cache).verdict)

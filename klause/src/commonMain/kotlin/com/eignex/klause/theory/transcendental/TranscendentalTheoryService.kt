@@ -1,16 +1,14 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -75,7 +73,7 @@ internal class TranscendentalTheoryService(
     private val source: TranscendentalProblem,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val maximumWork: Long? = null,
-    maximumBits: Int = 65536,
+    maximumBits: Int? = null,
     private val polynomialLimits: PolynomialLimits = PolynomialLimits(),
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -116,11 +114,6 @@ internal class TranscendentalTheoryService(
     private val polynomial = PolynomialArithmetic(stop, polynomialLimits)
     private val arithmetic = ExactRealArithmetic(transcendental, AlgebraicArithmetic(polynomial))
 
-    private fun remainingWork(): Long = minOf(
-        (maximumWork ?: Long.MAX_VALUE) - work,
-        cancellation.admission?.quotaRemaining ?: Long.MAX_VALUE,
-    ).coerceAtLeast(0L)
-
     init {
         require(maximumWork == null || maximumWork >= 0)
     }
@@ -144,14 +137,9 @@ internal class TranscendentalTheoryService(
             } else {
                 query(condition, maximumProposals)
             }
-        } catch (_: TranscendentalInterrupted) {
+        } catch (_: ArithmeticInterrupted) {
             TranscendentalCheckResult.Unknown
-        } catch (_: PolynomialInterrupted) {
-            TranscendentalCheckResult.Unknown
-        } catch (_: TranscendentalResourceLimit) {
-            representationDeclined = true
-            TranscendentalCheckResult.Unknown
-        } catch (_: PolynomialResourceLimit) {
+        } catch (_: ArithmeticResourceLimit) {
             representationDeclined = true
             TranscendentalCheckResult.Unknown
         } finally {
@@ -201,12 +189,10 @@ internal class TranscendentalTheoryService(
         val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
             TranscendentalLpSearch(
-                source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula,
+                source, condition, polynomial, arithmetic, stop, strict, formula,
                 bnbTuning, lpEngineTuning,
             )
-        } catch (_: PolynomialResourceLimit) {
-            null
-        } catch (_: TranscendentalResourceLimit) {
+        } catch (_: ArithmeticResourceLimit) {
             null
         }
         var lpPending = lp != null
@@ -357,10 +343,7 @@ internal class TranscendentalTheoryService(
             values[id] = arithmetic.rational(value)
             val witness = try {
                 certify(values, bools, condition, auxiliaryStart)
-            } catch (limit: PolynomialResourceLimit) {
-                if (auxiliaryStart == null) throw limit
-                null
-            } catch (limit: TranscendentalResourceLimit) {
+            } catch (limit: ArithmeticResourceLimit) {
                 if (auxiliaryStart == null) throw limit
                 null
             }

@@ -1,11 +1,9 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression
@@ -123,16 +121,10 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                     } catch (_: RealCertificationUnavailable) {
                         refuse(EncoderDecline.UNSUPPORTED, index)
                         break
-                    } catch (_: PolynomialInterrupted) {
+                    } catch (_: ArithmeticInterrupted) {
                         refuse(EncoderDecline.RESOURCE, index)
                         break
-                    } catch (_: TranscendentalInterrupted) {
-                        refuse(EncoderDecline.RESOURCE, index)
-                        break
-                    } catch (_: PolynomialResourceLimit) {
-                        refuse(EncoderDecline.UNSUPPORTED, index)
-                        break
-                    } catch (_: TranscendentalResourceLimit) {
+                    } catch (_: ArithmeticResourceLimit) {
                         refuse(EncoderDecline.UNSUPPORTED, index)
                         break
                     }

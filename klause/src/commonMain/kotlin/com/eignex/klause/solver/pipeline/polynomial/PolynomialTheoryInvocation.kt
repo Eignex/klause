@@ -31,29 +31,14 @@ import com.eignex.util.numbers.bigIntOf
 
 // Optimize a finite objective while completing continuous coordinates exactly.
 // Continuous objective coefficients are unsupported; heuristic strategies publish incumbents only.
+@Suppress("LongParameterList")
 internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
-): PolynomialOptimizationExecution = minimize(request, objective, params, engine, 1)
-
-internal fun OpenTheoryPipeline.minimize(
-    request: PolynomialTheoryRequest,
-    objective: LinearObjective,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    cores: Int,
-): PolynomialOptimizationExecution = minimize(request, objective, params, engine, cores, BnbTuning.DEFAULT)
-
-@Suppress("LongParameterList")
-internal fun OpenTheoryPipeline.minimize(
-    request: PolynomialTheoryRequest,
-    objective: LinearObjective,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    cores: Int,
-    bnbTuning: BnbTuning,
+    cores: Int = 1,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -130,26 +115,13 @@ internal fun PolynomialTheoryRequest.capture(sample: Sample): Sample = Sample(
 
 // Execute a pipeline-selected polynomial source as one complete exact invocation.
 // Only original declared coordinates leave the pipeline; lowering auxiliaries remain private.
+@Suppress("LongParameterList")
 internal fun OpenTheoryPipeline.execute(
     request: PolynomialTheoryRequest,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
-): PolynomialTheoryExecution = execute(request, params, engine, 1)
-
-internal fun OpenTheoryPipeline.execute(
-    request: PolynomialTheoryRequest,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    cores: Int,
-): PolynomialTheoryExecution = execute(request, params, engine, cores, BnbTuning.DEFAULT)
-
-@Suppress("LongParameterList")
-internal fun OpenTheoryPipeline.execute(
-    request: PolynomialTheoryRequest,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    cores: Int,
-    bnbTuning: BnbTuning,
+    cores: Int = 1,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,

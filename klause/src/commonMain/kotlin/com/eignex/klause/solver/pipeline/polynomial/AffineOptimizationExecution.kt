@@ -16,47 +16,16 @@ import com.eignex.klause.solver.plan.FiniteEngine
 // Optimize an affine source objective with exact rational or algebraic results.
 // The quadratic source executor preserves attainment, strict limits and objective direction.
 // minimize rejects continuous objective costs; this entry point accepts them.
+// `onAccepted` observes accepted incumbents through the quadratic publication contract.
 internal fun OpenTheoryPipeline.optimize(
     request: PolynomialTheoryRequest,
     objective: LinearObjective,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-): QuadraticOptimizationExecution = optimize(request, objective, params, engine, sense, 1)
-
-internal fun OpenTheoryPipeline.optimize(
-    request: PolynomialTheoryRequest,
-    objective: LinearObjective,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-): QuadraticOptimizationExecution = minimize(
-    request.affineOperation(objective, sense), objective.toQuadraticObjectiveSpec(), params, engine, sense, cores,
-)
-
-// Observe exact affine source incumbents through the quadratic publication contract.
-internal fun OpenTheoryPipeline.optimize(
-    request: PolynomialTheoryRequest,
-    objective: LinearObjective,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-): QuadraticOptimizationExecution = optimize(
-    request, objective, params, engine, sense, cores, onAccepted, BnbTuning.DEFAULT,
-)
-
-internal fun OpenTheoryPipeline.optimize(
-    request: PolynomialTheoryRequest,
-    objective: LinearObjective,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning,
+    cores: Int = 1,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
+    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): QuadraticOptimizationExecution = minimize(

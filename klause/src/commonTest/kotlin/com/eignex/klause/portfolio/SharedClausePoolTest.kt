@@ -7,6 +7,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
+import com.eignex.klause.propagation.boolReasonClause
+import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl

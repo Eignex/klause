@@ -163,7 +163,7 @@ internal class Alns(
         // A caller-supplied starting point is outside every engine, so it is the one seed checked against the source.
         private fun accepts(sample: Sample, current: Sample?, cancellation: ExecutionControl): Boolean {
             // The candidate claims no value, so the check reads no objective.
-            val checked = finiteWitnessVerifier(problem, null, assumptions, cancellation, toleranceCheck)
+            val checked = finiteWitnessVerifier(problem, null, cancellation, toleranceCheck, assumptions)
                 .verify(Candidate(sample, null))
             return checked is Verification.Accepted && !cancellation() && improves(sample, current, cancellation)
         }

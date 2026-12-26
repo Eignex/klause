@@ -171,7 +171,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (cancellation() || !core.editSources(edit) { _, _ -> SearchAtomPremise.Unavailable } || cancellation()) {
             return null
         }
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, engine::noteSourceWork)
+        val rebound = retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork)
         currentModel = rebound.model
         persistentState = true
         sourceRoot = true
@@ -222,7 +222,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             } ?: return null
         }
         if (!core.editSources(edit) { column, upper -> boundPremise(edit, column, upper, session) }) return null
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, engine::noteSourceWork)
+        val rebound = retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork)
         currentModel = rebound.model
         persistentState = true
         return rebound
@@ -456,7 +456,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!core.compact(before, remap, cutEdit, edit)) return base
         val state = requireNotNull(core.state)
         val model = requireNotNull(state.ownerWorkingModel())
-        val rebound = source?.relaxation(state, SessionDomains(session), engine::noteSourceWork) ?: base.withModel(
+        val domains = SessionDomains(session)
+        val rebound = source?.relaxation(state, domains, onWork = engine::noteSourceWork) ?: base.withModel(
             model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork), remap = remap,
         )
         val map = rebound.sourceMap?.withCpBounds(model, session, engine::noteSourceWork)

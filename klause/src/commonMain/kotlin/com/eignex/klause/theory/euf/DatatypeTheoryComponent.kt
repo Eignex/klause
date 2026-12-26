@@ -76,7 +76,6 @@ class DatatypeTheoryComponent(
     private val isFiniteNonDatatypeSort: (sort: Int) -> Boolean = { false },
 ) : SearchComponent {
     private val sorts = MutableIntObjectMap<DatatypeSortSpec>()
-    private val sortOrder = IntArrayList()
     private val recursiveCache = MutableIntIntMap()
 
     private val constructorApps = ArrayList<ConstructorAppRecord>()
@@ -150,7 +149,6 @@ class DatatypeTheoryComponent(
                 selectorSymbols = selectorSymbols,
             )
             sorts.put(sortId, spec)
-            sortOrder.add(sortId)
             for (c in ctors.indices) {
                 val node = nullaryNodes[c]
                 if (node >= 0) {

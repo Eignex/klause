@@ -639,13 +639,12 @@ class CpLpAdapterTest {
             } -
                 coefficients[boolColumn]
             assertEquals(1L, rhs)
-            val premises = assertNotNull(authority.row(row).premises?.toRowPremises())
-            val facts = premises.vars.indices.map { index ->
+            val facts = assertNotNull(authority.row(row).premises).boundEntries().map { premise ->
                 CutProofFact(
                     CutPremise.Bound(
-                        CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, premises.vars[index]) to BigFraction.ONE)),
-                        premises.isUpper[index],
-                        BigFraction.ofLong(premises.thresholds[index]),
+                        CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, premise.variable) to BigFraction.ONE)),
+                        premise.upper,
+                        premise.threshold.value,
                     ),
                     false,
                 )

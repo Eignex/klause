@@ -355,29 +355,6 @@ class PreparedSourcePlan private constructor(
     /** Original Boolean coordinate's canonical location. */
     fun booleanCoordinate(sourceId: Int): Int = sourceId.also { require(it in 0 until sourceBoolCount) }
 
-    /** Compact finite projection coordinate, or null for a theory-owned integer or Boolean-backed source integer. */
-    fun finiteIntegerCoordinate(sourceId: Int): Int? {
-        require(sourceId in 0 until sourceIntCount)
-        if (hasLinearSourceCoordinates && Term.isBool(preparation.integerCoordinates[sourceId])) return null
-        val id = integerCoordinate(sourceId)
-        return when (val selected = execution) {
-            is PreparedExecution.Polynomial -> id
-
-            is PreparedExecution.FiniteLinear -> selected.ownership.cpIntVars.indexOf(id).takeIf { it >= 0 }
-
-            is PreparedExecution.Declined -> when (val retained = selected.retained) {
-                is PreparedExecution.Polynomial -> id
-                is PreparedExecution.FiniteLinear -> retained.ownership.cpIntVars.indexOf(id).takeIf { it >= 0 }
-                null -> null
-            }
-
-            is PreparedExecution.Transcendental -> selected.completion?.finiteIntegerId(id)
-
-            is PreparedExecution.NonlinearInteger -> selected.projection?.finiteOwnership?.cpIntVars
-                ?.indexOf(sourceId)?.takeIf { it >= 0 }
-        }
-    }
-
     /**
      * Original integer coordinate's canonical location.
      * A Boolean backing requires [workingCoordinate] instead.
@@ -430,10 +407,6 @@ class PreparedSourcePlan private constructor(
             }
         }
     }
-
-    /** Polynomial completion column for a finite integer, or null when no embedding is required. */
-    fun polynomialIntegerCoordinate(sourceId: Int): Int? =
-        execution.polynomial?.completion?.integerColumns?.get(integerCoordinate(sourceId))
 }
 
 /** Prepare source ownership and completion without running a solver or inventing finite bounds. */
@@ -441,22 +414,7 @@ fun Problem.prepareExecutionPlan(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
     preferFinite: Boolean = false,
-): PreparedSourcePlan = prepareExecutionPlan(objective, maximize, preferFinite, ExecutionControl.Never)
-
-/** Capture per-invocation factor mechanisms before selecting source ownership and admission. */
-fun Problem.prepareExecutionPlan(
-    providers: FactorProjectionProviders,
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    preferFinite: Boolean = false,
-): PreparedSourcePlan = prepareExecutionPlan(providers, objective, maximize, preferFinite, ExecutionControl.Never)
-
-/** Prepare source ownership and completion without running a solver or inventing finite bounds. */
-fun Problem.prepareExecutionPlan(
-    objective: LinearObjective? = null,
-    maximize: Boolean = false,
-    preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan = prepareExecutionPlan(this, objective, maximize, preferFinite, cancellation = cancellation)
 
 /** Capture per-invocation factor mechanisms before selecting source ownership and admission. */
@@ -465,7 +423,7 @@ fun Problem.prepareExecutionPlan(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
     preferFinite: Boolean = false,
-    cancellation: ExecutionControl,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan = prepareExecutionPlan(
     this,
     objective,

@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpBasisTest {
@@ -69,7 +68,6 @@ class LpBasisTest {
             assertFalse(bounds.consistent)
             assertFalse(bounds.fixed)
             assertFalse(ExactLpBasis(emptyList(), listOf(ExactLpStatus.FIXED)).validFor(model))
-            assertNull(model.toIntegerModel())
         }
     }
 }

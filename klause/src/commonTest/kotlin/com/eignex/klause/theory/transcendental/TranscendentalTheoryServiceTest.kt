@@ -17,9 +17,12 @@ import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -354,6 +357,50 @@ class TranscendentalTheoryServiceTest {
 
         val witness = assertIs<TranscendentalCheckResult.Witness>(result, "spent ${service.work} work units").value
         assertNull(checkNotNull(witness.reals.single().algebraic).rational)
+    }
+
+    @Test
+    fun `wide rational constants past 65536 bits should decide without a fixed bit cap`() {
+        val source = wideRationalBoundSource()
+        val service = TranscendentalTheoryService(source)
+
+        val result = service.check()
+
+        assertIs<TranscendentalCheckResult.Witness>(result)
+        assertFalse(service.representationDeclined)
+    }
+
+    @Test
+    fun `wide rational constants should stop under caller work budget without representation decline`() {
+        val source = wideRationalBoundSource()
+        val service = TranscendentalTheoryService(source, maximumWork = 200L)
+
+        val result = service.check()
+
+        assertEquals(TranscendentalCheckResult.Unknown, result)
+        assertFalse(service.representationDeclined)
+    }
+
+    @Test
+    fun `explicit maximumBits should still bound transcendental service arithmetic`() {
+        val source = wideRationalBoundSource()
+        val service = TranscendentalTheoryService(source, maximumBits = 65536)
+
+        val result = service.check(maximumProposals = 1)
+
+        assertEquals(TranscendentalCheckResult.Unknown, result)
+    }
+
+    private fun wideRationalBoundSource(): TranscendentalProblem {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val wide = TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ONE shl 70_000, BIG_ONE))
+        val formula = TranscendentalFormula.And(
+            listOf(
+                atom(x, PolynomialRelation.EQ, constant(1)),
+                atom(TranscendentalExpression.Function(TranscendentalFunction.EXP, x), PolynomialRelation.LT, wide),
+            ),
+        )
+        return TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), emptyMap())
     }
 
     private fun regionalPolynomialSource(): TranscendentalProblem {

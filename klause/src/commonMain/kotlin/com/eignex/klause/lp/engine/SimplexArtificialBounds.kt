@@ -181,7 +181,6 @@ internal class SimplexArtificialBounds(
             }
             released++
         }
-        observations.numericalMetrics.artificialReleases += released
         return released
     }
 

@@ -188,8 +188,6 @@ class PreparedSourcePlanTest {
 
         val assignment = assertIs<com.eignex.klause.result.SolveResult.Sat>(result).assignment
         assertEquals(1L, assignment.intValue(0))
-        assertEquals(0, route.preparedPlan.finiteIntegerCoordinate(0))
-        assertEquals(1, route.preparedPlan.finiteIntegerCoordinate(1))
         assertEquals(FactorOwner.CP, route.componentPlan.factorOwner(1))
         assertEquals(PreparedExecutionKind.FINITE_LINEAR, route.preparedPlan.kind)
     }
@@ -735,7 +733,7 @@ class PreparedSourcePlanTest {
         assertSame(plan, route.request.preparedPlan)
         assertEquals(listOf(1), plan.component(ComponentResponsibility.FINITE).factorIndices)
         assertEquals(listOf(0, 2), plan.component(ComponentResponsibility.COMPLETION).factorIndices)
-        assertEquals(4, plan.polynomialIntegerCoordinate(1))
+        assertEquals(4, plan.polynomialModel?.integerColumns?.get(1))
         assertEquals(listOf(0, 1), plan.component(ComponentResponsibility.FINITE).integerCoordinates)
         assertSame(source.factors[1], assertNotNull(plan.polynomialModel).finite.factors.single())
     }
@@ -792,7 +790,6 @@ class PreparedSourcePlanTest {
         assertEquals(0, plan.integerCoordinate(0))
         assertEquals(2, plan.integerCoordinate(1))
         assertEquals(1, plan.realCoordinate(0))
-        kotlin.test.assertNull(plan.finiteIntegerCoordinate(1))
     }
 
     private fun PreparedSourcePlan.component(responsibility: ComponentResponsibility) =

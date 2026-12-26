@@ -202,9 +202,6 @@ class PropagationState private constructor(
         assignments, problem.numBoolVars, compactRootBools, assumptions, usesNativeSat, nativeVariablePromotion,
     )
 
-    /** Decision level when each bool was first pinned (-1 = unpinned). */
-    val boolLevel: IntArray get() = booleanReasons.materializeLevels()
-
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
 
@@ -585,14 +582,8 @@ class PropagationState private constructor(
         get() = if (watchIndex.isInitialized()) watchIndex.value else null
 
     /**
-     * Reasons for implied Boolean pins, as eager antecedent literals or [lazyReason] markers. Null denotes a
-     * decision, assumption or deduction with no recorded reason, a leaf in conflict analysis.
-     */
-    val boolAntecedents: Array<IntArray?> get() = booleanReasons.materializeAntecedents()
-
-    /**
      * Literals that forced the current lower bound of `intDomains[v]`; null when none were recorded, which
-     * conflict analysis treats as a leaf. The int-side mirror of [boolAntecedents].
+     * conflict analysis treats as a leaf.
      */
     val intMinAntecedents: Array<IntArray?> = prepared?.intMinAntecedents ?: (arrayOfNulls(problem.numIntVars))
 

@@ -162,7 +162,6 @@ internal class LpRefinementRequest(
     private val sourceIterationLimit: Int = 0,
     private val preparationWork: Long = 0L,
     private val sourceSolve: LpSolveMetrics = LpSolveMetrics(),
-    val onBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
 ) {
     val pointCache: LpRefinementCache get() = source.pointRecoveryCache
 
@@ -206,7 +205,6 @@ internal class RefinementMeter(
     val limits: LpRefinementLimits,
     private val cache: LpRefinementCache,
     private val cancellation: ExecutionControl,
-    private val onBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     private val perAttempt: Boolean = false,
     val diagnostic: LpRefinementPath? = null,
 ) {
@@ -434,7 +432,6 @@ internal class RefinementMeter(
             luReuse = metrics.luReuse + checked.reuse,
             luSolves = metrics.luSolves + checked.solves,
         )
-        onBasisVerification?.invoke(checked)
     }
 
     fun finish(reason: LpRefinementDecline?): LpRefinementMetrics {

@@ -1,10 +1,9 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
@@ -40,7 +39,6 @@ internal class TranscendentalLpSearch(
     private val polynomial: PolynomialArithmetic,
     real: ExactRealArithmetic,
     private val control: ExecutionControl,
-    @Suppress("UnusedPrivateProperty") private val remainingWork: () -> Long,
     strict: List<PolynomialRealFormula>,
     sourceFormula: TranscendentalFormula,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
@@ -85,9 +83,7 @@ internal class TranscendentalLpSearch(
         complete: (List<PolynomialAtom>, BooleanArray) -> TranscendentalPolynomialCompletion?,
     ): TranscendentalCheckResult? = try {
         advanceScope(accept, complete)
-    } catch (_: PolynomialResourceLimit) {
-        TranscendentalCheckResult.Unknown
-    } catch (_: TranscendentalResourceLimit) {
+    } catch (_: ArithmeticResourceLimit) {
         TranscendentalCheckResult.Unknown
     }
 

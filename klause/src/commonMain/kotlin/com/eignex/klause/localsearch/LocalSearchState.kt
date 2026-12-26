@@ -176,7 +176,7 @@ class LocalSearchState private constructor(
     /** Implicit-solving setup: elected globals, disjoint seed set, owner map, implication graph. */
     val seeding: ImplicitSeeding = ImplicitSeeding(problem, projection)
 
-    /** Seeds every [ImplicitSeeding.implicitSeedFactors] global feasibly, skipping vars frozen by [assumptions];
+    /** Seeds disjoint [ImplicitSeeding.electedImplicit] globals feasibly, skipping vars frozen by [assumptions];
      *  the caller must [recompute] afterwards. */
     fun seedImplicitFeasible() = seeding.seedImplicitFeasible(this)
 
@@ -209,7 +209,6 @@ class LocalSearchState private constructor(
         internal set
 
     internal var booleanRepairs: BooleanRepairClosure? = null
-    internal var compoundTally: CompoundTally? = null
 
     /** Soft cap for `compressViolation` shared by every graded factor; set once per solve before [recompute]. */
     var violationSoftCap: Int = DEFAULT_VIOLATION_SOFT_CAP
@@ -607,29 +606,6 @@ class LocalSearchState private constructor(
         var sum = 0L
         forEachFactorDelta(move) { _, d -> sum += d }
         return sum
-    }
-
-    /**
-     * Capture a candidate's assignment through the ordinary reversible probe.
-     * This explicit diagnostic performs one probe, copies the assignment and violated order, and
-     * consumes no random values. It supplies heuristic grades, not source validation or a proof.
-     */
-    fun inspectMove(move: Move, objective: Objective? = null): LocalSearchMoveInspection {
-        var sample: Sample? = null
-        val violatedOrder = violated.toIntArray()
-        val evaluation = try {
-            evaluateMove(move, objective, capture = {
-                sample = assignment.snapshot()
-            })
-        } finally {
-            // Dense-set order determines which factor a later random index selects.
-            violated.clear()
-            for (id in violatedOrder) violated.add(id)
-        }
-        return LocalSearchMoveInspection(
-            checkNotNull(sample), evaluation.netDelta,
-            evaluation.weightedNetDelta, evaluation.objectiveDelta,
-        )
     }
 
     /** `Σ factorWeights(f) · Δviolated(f)` for [move]. Allocates [FactorWeightBook.factorWeights] when untouched, so

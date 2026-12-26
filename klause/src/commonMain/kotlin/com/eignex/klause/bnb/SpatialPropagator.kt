@@ -9,7 +9,6 @@ import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
@@ -21,113 +20,9 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-/** Premise recorded for a column bound change during spatial FBBT or branching. */
-internal sealed interface SpatialPremise {
-    data object Root : SpatialPremise
-    data class Decision(
-        val column: Int,
-        val upper: Boolean,
-        val bound: ExactLpNumber,
-    ) : SpatialPremise
-    class LinearRow(val rowIndex: Int, val parentIds: IntArray) : SpatialPremise
-    class Operator(val opIndex: Int, val parentIds: IntArray) : SpatialPremise
-}
-
-/** Conflict explanation produced when spatial propagation empties a column box. */
-internal data class SpatialConflictExplanation(
-    val conflictColumn: Int,
-    val decisions: List<SpatialPremise.Decision>,
-    val numericalSessionOnly: Boolean,
-)
-
-internal class SpatialPremiseLog(numColumns: Int) {
-    private val nodes = ArrayList<SpatialPremise>(64).apply { add(SpatialPremise.Root) }
-    private val lowerPremiseId = IntArray(numColumns)
-    private val upperPremiseId = IntArray(numColumns)
-
-    fun recordDecision(column: Int, upper: Boolean, bound: ExactLpNumber) {
-        val id = nodes.size
-        nodes.add(SpatialPremise.Decision(column, upper, bound))
-        if (upper) upperPremiseId[column] = id else lowerPremiseId[column] = id
-    }
-
-    fun addLinearRow(rowIndex: Int, row: SpatialLinearRow): Int {
-        val parents = IntArrayList(row.columns.size * 2)
-        for (c in row.columns) appendColumnPremises(c, parents)
-        val id = nodes.size
-        nodes.add(SpatialPremise.LinearRow(rowIndex, parents.toIntArray()))
-        return id
-    }
-
-    fun addOperator(opIndex: Int, op: SpatialOpNode): Int {
-        val parents = IntArrayList((op.arguments.size + 1) * 2)
-        for (c in op.arguments) appendColumnPremises(c, parents)
-        appendColumnPremises(op.result, parents)
-        val id = nodes.size
-        nodes.add(SpatialPremise.Operator(opIndex, parents.toIntArray()))
-        return id
-    }
-
-    fun recordLower(column: Int, premiseId: Int) {
-        lowerPremiseId[column] = premiseId
-    }
-
-    fun recordUpper(column: Int, premiseId: Int) {
-        upperPremiseId[column] = premiseId
-    }
-
-    inline fun recordMoved(column: Int, lower: Boolean, upper: Boolean, premise: SpatialPremiseLog.() -> Int) {
-        if (!lower && !upper) return
-        val id = premise()
-        if (lower) recordLower(column, id)
-        if (upper) recordUpper(column, id)
-    }
-
-    fun explainConflict(
-        conflictColumn: Int,
-        extraPremiseId: Int = 0,
-        numericalSessionOnly: Boolean,
-        stop: ExecutionControl,
-    ): SpatialConflictExplanation {
-        val visited = BooleanArray(nodes.size)
-        val stack = IntArrayDeque(initialCapacity = 16)
-        val decisions = LinkedHashSet<SpatialPremise.Decision>()
-        fun push(id: Int) {
-            if (id > 0 && !visited[id]) {
-                visited[id] = true
-                stack.addLast(id)
-            }
-        }
-        push(lowerPremiseId[conflictColumn])
-        push(upperPremiseId[conflictColumn])
-        push(extraPremiseId)
-        while (stack.isNotEmpty()) {
-            if (stop()) break
-            when (val cur = nodes[stack.removeLast()]) {
-                SpatialPremise.Root -> Unit
-                is SpatialPremise.Decision -> decisions.add(cur)
-                is SpatialPremise.LinearRow -> for (p in cur.parentIds) push(p)
-                is SpatialPremise.Operator -> for (p in cur.parentIds) push(p)
-            }
-        }
-        return SpatialConflictExplanation(
-            conflictColumn = conflictColumn,
-            decisions = decisions.toList(),
-            numericalSessionOnly = numericalSessionOnly,
-        )
-    }
-
-    private fun appendColumnPremises(column: Int, out: IntArrayList) {
-        val lo = lowerPremiseId[column]
-        val hi = upperPremiseId[column]
-        if (lo != 0) out.add(lo)
-        if (hi != 0 && hi != lo) out.add(hi)
-    }
-}
-
 internal sealed interface SpatialPropagationResult {
     data class Tightened(val changedColumns: IntArray) : SpatialPropagationResult
-    data class Conflict(val explanation: SpatialConflictExplanation) : SpatialPropagationResult
+    data class Conflict(val column: Int) : SpatialPropagationResult
 }
 
 /**
@@ -140,7 +35,6 @@ internal object SpatialPropagator {
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
         boxes: Array<RealBox>,
-        premiseLog: SpatialPremiseLog? = null,
         integralityTol: Double = lpIntegralityTolerance(),
         activeGuardedRows: List<SpatialLinearRow> = emptyList(),
         operatorAbsTol: Double = 0.0,
@@ -182,15 +76,12 @@ internal object SpatialPropagator {
         }
 
         // Moves a column of an operator, and returns false when the new box holds no value.
-        fun narrow(col: Int, next: RealBox, opIdx: Int): Boolean {
+        fun narrow(col: Int, next: RealBox): Boolean {
             val old = boxes[col]
             val nextStrictLo = if (next.lower > old.lower) false else strictLower[col]
             val nextStrictHi = if (next.upper < old.upper) false else strictUpper[col]
             if (next.isEmpty || (next.isPoint && (nextStrictLo || nextStrictHi))) return false
             if (isMeaningfulTightening(old, next, minImprovement)) {
-                premiseLog?.recordMoved(col, next.lower > old.lower, next.upper < old.upper) {
-                    addOperator(opIdx, graph.ops[opIdx])
-                }
                 strictLower[col] = nextStrictLo
                 strictUpper[col] = nextStrictHi
                 boxes[col] = next
@@ -207,7 +98,7 @@ internal object SpatialPropagator {
             val nextStrictLo = if (tightened.lower > boxes[col].lower) false else strictLower[col]
             val nextStrictHi = if (tightened.upper < boxes[col].upper) false else strictUpper[col]
             if (tightened.isEmpty || (tightened.isPoint && (nextStrictLo || nextStrictHi))) {
-                return premiseLog.conflict(col, true, stop)
+                return SpatialPropagationResult.Conflict(col)
             }
             if (tightened != boxes[col]) {
                 strictLower[col] = nextStrictLo
@@ -230,13 +121,11 @@ internal object SpatialPropagator {
             for (rowIdx in graph.rowsByColumn[col]) {
                 if (stop()) break
                 val conflictCol = propagateLinearRowNumerical(
-                    graph, graph.linearRows[rowIdx], rowIdx, boxes, strictLower, strictUpper,
-                    premiseLog, integralityTol, ::enqueue, touched, minImprovement,
+                    graph, graph.linearRows[rowIdx], boxes, strictLower, strictUpper,
+                    integralityTol, ::enqueue, touched, minImprovement,
                 )
                 if (conflictCol >= 0) {
-                    return premiseLog.conflict(conflictCol, true, stop) {
-                        addLinearRow(rowIdx, graph.linearRows[rowIdx])
-                    }
+                    return SpatialPropagationResult.Conflict(conflictCol)
                 }
             }
             if (liveGuarded.isNotEmpty()) {
@@ -246,11 +135,11 @@ internal object SpatialPropagator {
                     val gRow = liveGuarded[gIdx++]
                     if (col !in gRow.columns) continue
                     val conflictCol = propagateLinearRowNumerical(
-                        graph, gRow, -1, boxes, strictLower, strictUpper,
-                        premiseLog, integralityTol, ::enqueue, touched, minImprovement,
+                        graph, gRow, boxes, strictLower, strictUpper,
+                        integralityTol, ::enqueue, touched, minImprovement,
                     )
                     if (conflictCol >= 0) {
-                        return premiseLog.conflict(conflictCol, true, stop)
+                        return SpatialPropagationResult.Conflict(conflictCol)
                     }
                 }
             }
@@ -263,7 +152,7 @@ internal object SpatialPropagator {
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
                 val fwd = NonlinearFunctionTable.forwardNumerical(effectiveOp, argBoxes) { stop.charge(1L) }
                 if (fwd.isEmpty) {
-                    return premiseLog.conflict(op.result, true, stop) { addOperator(opIdx, op) }
+                    return SpatialPropagationResult.Conflict(op.result)
                 }
                 val opAbsTol = if (op.readsSlack) operatorAbsTol else 0.0
                 val opRelTol = if (op.readsSlack) operatorRelTol else 0.0
@@ -273,8 +162,8 @@ internal object SpatialPropagator {
                     boxes[op.result].intersect(relaxedFwd),
                     integralityTol,
                 )
-                if (!narrow(op.result, nextRes, opIdx)) {
-                    return premiseLog.conflict(op.result, true, stop) { addOperator(opIdx, op) }
+                if (!narrow(op.result, nextRes)) {
+                    return SpatialPropagationResult.Conflict(op.result)
                 }
 
                 val targetImg = relaxImageBox(boxes[op.result], opAbsTol, opRelTol)
@@ -282,9 +171,7 @@ internal object SpatialPropagator {
                     stop.charge(1L)
                 }
                 if (bwd == null) {
-                    return premiseLog.conflict(op.arguments.firstOrNull() ?: op.result, true, stop) {
-                        addOperator(opIdx, op)
-                    }
+                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
@@ -293,8 +180,8 @@ internal object SpatialPropagator {
                         boxes[argCol].intersect(bwd[k]),
                         integralityTol,
                     )
-                    if (!narrow(argCol, nextArg, opIdx)) {
-                        return premiseLog.conflict(argCol, true, stop) { addOperator(opIdx, op) }
+                    if (!narrow(argCol, nextArg)) {
+                        return SpatialPropagationResult.Conflict(argCol)
                     }
                 }
             }
@@ -327,11 +214,9 @@ internal object SpatialPropagator {
     private fun propagateLinearRowNumerical(
         graph: SpatialExpressionGraph,
         row: SpatialLinearRow,
-        rowIdx: Int,
         boxes: Array<RealBox>,
         strictLower: BooleanArray,
         strictUpper: BooleanArray,
-        premiseLog: SpatialPremiseLog?,
         integralityTol: Double,
         enqueue: (Int) -> Unit,
         touched: BooleanArray,
@@ -474,7 +359,6 @@ internal object SpatialPropagator {
             val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
             if (next.isPoint && (nextStrictLo || nextStrictHi)) return col
             if (isMeaningfulTightening(boxes[col], next, minImprovement)) {
-                if (rowIdx >= 0) premiseLog?.recordMoved(col, loMoved, hiMoved) { addLinearRow(rowIdx, row) }
                 strictLower[col] = nextStrictLo
                 strictUpper[col] = nextStrictHi
                 boxes[col] = next
@@ -501,7 +385,6 @@ internal object SpatialPropagator {
         graph: SpatialExpressionGraph,
         boxes: Array<ExactBox>,
         arithmetic: TranscendentalArithmetic,
-        premiseLog: SpatialPremiseLog? = null,
         terms: Int = 8,
         pointOnlyTranscendentalOps: Boolean = false,
         stop: ExecutionControl = ExecutionControl.Never,
@@ -535,9 +418,6 @@ internal object SpatialPropagator {
             if (next.isEmpty) return false
             val old = boxes[col]
             if (isExactTightening(old, next, minExactImprovement)) {
-                premiseLog?.recordMoved(col, next.lower != old.lower, next.upper != old.upper) {
-                    addOperator(opIdx, graph.ops[opIdx])
-                }
                 boxes[col] = next
                 touched[col] = true
                 markOpsDirty(col, excludeOp = opIdx)
@@ -549,7 +429,7 @@ internal object SpatialPropagator {
         for (col in 0 until n) {
             val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
             if (tightened.isEmpty) {
-                return premiseLog.conflict(col, false, stop)
+                return SpatialPropagationResult.Conflict(col)
             }
             if (tightened != boxes[col]) {
                 boxes[col] = tightened
@@ -570,7 +450,6 @@ internal object SpatialPropagator {
                     graph,
                     rowIdx,
                     boxes,
-                    premiseLog,
                     { changedCol ->
                         markOpsDirty(changedCol)
                         enqueue(changedCol)
@@ -579,9 +458,7 @@ internal object SpatialPropagator {
                     minExactImprovement,
                 )
                 if (conflictCol >= 0) {
-                    return premiseLog.conflict(conflictCol, false, stop) {
-                        addLinearRow(rowIdx, graph.linearRows[rowIdx])
-                    }
+                    return SpatialPropagationResult.Conflict(conflictCol)
                 }
             }
 
@@ -604,21 +481,19 @@ internal object SpatialPropagator {
                 val fwd = roundExactBoxOutward(rawFwd, arithmetic, maxExactBoundBits, exactRoundingBits)
                 val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
                 if (!narrow(op.result, nextRes, opIdx)) {
-                    return premiseLog.conflict(op.result, false, stop) { addOperator(opIdx, op) }
+                    return SpatialPropagationResult.Conflict(op.result)
                 }
 
                 if (skipSeries) {
                     val staticDom = exactStaticArgDomain(op.operator, argBoxes, boxes[op.result])
                     if (staticDom == null) {
-                        return premiseLog.conflict(op.arguments.firstOrNull() ?: op.result, false, stop) {
-                            addOperator(opIdx, op)
-                        }
+                        return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
                     }
                     for (k in op.arguments.indices) {
                         val argCol = op.arguments[k]
                         val nextArg = tightenDiscreteExact(graph.columns[argCol].kind, staticDom[k])
                         if (nextArg.isEmpty) {
-                            return premiseLog.conflict(argCol, false, stop) { addOperator(opIdx, op) }
+                            return SpatialPropagationResult.Conflict(argCol)
                         }
                         if (isExactTightening(boxes[argCol], nextArg, minExactImprovement)) {
                             boxes[argCol] = nextArg
@@ -638,9 +513,7 @@ internal object SpatialPropagator {
                     continue
                 }
                 if (bwd == null) {
-                    return premiseLog.conflict(op.arguments.firstOrNull() ?: op.result, false, stop) {
-                        addOperator(opIdx, op)
-                    }
+                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
@@ -650,7 +523,7 @@ internal object SpatialPropagator {
                         boxes[argCol].intersect(roundedArg),
                     )
                     if (!narrow(argCol, nextArg, opIdx)) {
-                        return premiseLog.conflict(argCol, false, stop) { addOperator(opIdx, op) }
+                        return SpatialPropagationResult.Conflict(argCol)
                     }
                 }
             }
@@ -663,7 +536,6 @@ internal object SpatialPropagator {
         graph: SpatialExpressionGraph,
         rowIdx: Int,
         boxes: Array<ExactBox>,
-        premiseLog: SpatialPremiseLog?,
         enqueue: (Int) -> Unit,
         touched: BooleanArray,
         minExactImprovement: Double,
@@ -723,9 +595,6 @@ internal object SpatialPropagator {
             val next = tightenDiscreteExact(graph.columns[col].kind, boxes[col].intersect(implied))
             if (next.isEmpty) return col
             if (isExactTightening(boxes[col], next, minExactImprovement)) {
-                premiseLog?.recordMoved(col, next.lower != boxes[col].lower, next.upper != boxes[col].upper) {
-                    addLinearRow(rowIdx, row)
-                }
                 boxes[col] = next
                 touched[col] = true
                 enqueue(col)
@@ -890,13 +759,3 @@ private fun tightenedColumns(touched: BooleanArray): SpatialPropagationResult {
     for (column in touched.indices) if (touched[column]) changed.add(column)
     return SpatialPropagationResult.Tightened(changed.toIntArray())
 }
-
-private inline fun SpatialPremiseLog?.conflict(
-    column: Int,
-    numericalSessionOnly: Boolean,
-    stop: ExecutionControl,
-    premise: SpatialPremiseLog.() -> Int = { 0 },
-) = SpatialPropagationResult.Conflict(
-    if (this == null) SpatialConflictExplanation(column, emptyList(), numericalSessionOnly)
-    else explainConflict(column, premise(this), numericalSessionOnly, stop),
-)

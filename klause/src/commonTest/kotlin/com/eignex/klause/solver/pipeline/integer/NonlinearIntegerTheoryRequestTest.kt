@@ -60,7 +60,6 @@ class NonlinearIntegerTheoryRequestTest {
         assertTrue(request.preparedPlan.belongsTo(source))
         assertEquals(1, request.preparedPlan.integerCoordinate(0))
         assertEquals(0, request.preparedPlan.realCoordinate(0))
-        assertEquals(null, request.preparedPlan.finiteIntegerCoordinate(0))
     }
 
     @Test

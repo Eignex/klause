@@ -68,9 +68,6 @@ internal data class BnbTuning(
     val frontierRefutationMaxVerifyPolls: Long = 4096L,
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
-    // Memory cap on retained exact linear bound-coverage tree nodes; exceeding refuses further splits and stops
-    // exact linear traversal with RepresentationDeclined.
-    val maxRetainedCoverageBytes: Long = 512L * 1024L * 1024L,
 ) {
     init {
         require(aggressiveRootCutRounds >= 0) { "aggressiveRootCutRounds must be >= 0" }
@@ -112,7 +109,6 @@ internal data class BnbTuning(
         require(frontierRefutationMaxVerifyPolls > 0L) { "frontierRefutationMaxVerifyPolls must be > 0" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
         require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
-        require(maxRetainedCoverageBytes > 0L) { "maxRetainedCoverageBytes must be > 0" }
     }
 
     companion object {

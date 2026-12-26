@@ -19,8 +19,10 @@ internal class ProjectionSubresultantCache(
 
     private val discriminants = HashMap<SelfKey, List<Polynomial>>()
     private val pairs = HashMap<PairKey, List<Polynomial>>()
+    private val selfResultants = HashMap<SelfKey, Polynomial>()
+    private val pairResultants = HashMap<PairKey, Polynomial>()
 
-    val size: Int get() = discriminants.size + pairs.size
+    val size: Int get() = discriminants.size + pairs.size + selfResultants.size + pairResultants.size
 
     fun getDiscriminant(polynomial: Polynomial, variable: Int): List<Polynomial>? =
         discriminants[SelfKey(polynomial, variable)]
@@ -31,8 +33,19 @@ internal class ProjectionSubresultantCache(
         discriminants[key] = result
     }
 
+    fun getSelfResultant(polynomial: Polynomial, variable: Int): Polynomial? {
+        val key = SelfKey(polynomial, variable)
+        return selfResultants[key] ?: discriminants[key]?.firstOrNull()
+    }
+
+    fun putSelfResultant(polynomial: Polynomial, variable: Int, result: Polynomial) {
+        val key = SelfKey(polynomial, variable)
+        if (maxEntries != null && key !in selfResultants && size >= maxEntries) return
+        selfResultants[key] = result
+    }
+
     fun getPair(first: Polynomial, second: Polynomial, variable: Int): List<Polynomial>? =
-        pairs[PairKey(first, second, variable)]
+        pairs[PairKey(first, second, variable)] ?: pairs[PairKey(second, first, variable)]
 
     fun putPair(first: Polynomial, second: Polynomial, variable: Int, result: List<Polynomial>) {
         val key = PairKey(first, second, variable)
@@ -40,9 +53,25 @@ internal class ProjectionSubresultantCache(
         pairs[key] = result
     }
 
+    fun getPairResultant(first: Polynomial, second: Polynomial, variable: Int): Polynomial? {
+        val forward = PairKey(first, second, variable)
+        pairResultants[forward]?.let { return it }
+        pairs[forward]?.firstOrNull()?.let { return it }
+        val reverse = PairKey(second, first, variable)
+        return pairResultants[reverse] ?: pairs[reverse]?.firstOrNull()
+    }
+
+    fun putPairResultant(first: Polynomial, second: Polynomial, variable: Int, result: Polynomial) {
+        val key = PairKey(first, second, variable)
+        if (maxEntries != null && key !in pairResultants && size >= maxEntries) return
+        pairResultants[key] = result
+    }
+
     fun clear() {
         discriminants.clear()
         pairs.clear()
+        selfResultants.clear()
+        pairResultants.clear()
     }
 }
 

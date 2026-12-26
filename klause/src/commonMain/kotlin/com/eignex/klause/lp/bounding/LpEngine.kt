@@ -557,9 +557,6 @@ internal class LpEngine(
         termination: LpFloatTermination? = null,
         pointObjective: Any? = null,
         admission: LpRootAdmissionObservation? = null,
-        valueCommit: LpRootValueCommit? = null,
-        bound: Double? = null,
-        priorSharedBound: Double? = null,
     ) {
         if (rootPointRetiring) return
         val observer = rootPointObserver ?: return
@@ -569,8 +566,7 @@ internal class LpEngine(
         }
         val event = LpRootPointObservation(checkNotNull(rootPointOwner), problem, objective,
             ++rootPointSequence, rootPointQuery, stage, disposition, model, point, previousPoint,
-            false, auxiliary, partial, sourceRoot, paused, termination, pointObjective, admission,
-            valueCommit, bound, priorSharedBound)
+            false, auxiliary, partial, sourceRoot, paused, termination, pointObjective, admission)
         try {
             observer.onRootPoint(event)
         } catch (failure: CancellationException) {

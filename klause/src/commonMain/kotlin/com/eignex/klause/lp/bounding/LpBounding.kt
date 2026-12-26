@@ -145,7 +145,6 @@ internal fun LpEngine.solveNode(
     model: LpModel,
     warm: Basis?,
     cancellation: ExecutionControl,
-    continuationWorkAllowance: (() -> Long?)? = null,
     queryAdmission: ((Boolean) -> Boolean)? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
     val scopedAllowance = this::scopedNodeAllowance
@@ -156,19 +155,13 @@ internal fun LpEngine.solveNode(
     val queryAllowance = this::retainedNodeQueryAllowance
     nodeUsesTrail = cpAdapter.currentModel === model
     if (nodeUsesTrail) {
-        return propagator.solveFloat(
-            warm, cancellation, continuationWorkAllowance,
-            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
-        )
+        return propagator.solveFloat(warm, cancellation, queryAllowance, queryAdmission, scopedAllowance)
     }
     model.authoritativeModel()?.let { exact ->
         nodeUsesTrail = true
         cpAdapter.localModel()
         if (!propagator.install(model, exact)) return null
-        return propagator.solveFloat(
-            warm, cancellation, continuationWorkAllowance,
-            queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
-        )
+        return propagator.solveFloat(warm, cancellation, queryAllowance, queryAdmission, scopedAllowance)
     }
     if (queryAdmission?.invoke(false) == false) return null
     noteNodeOverhead(model.extent() * LpNodeOverhead.SETUP)
@@ -1090,8 +1083,7 @@ private fun learnedClause(
     sink: SolveStatsSink,
     component: LpComponentRefutation? = null,
 ): IntArray? {
-    val clause = if (component != null) LpExplanation.infeasibilityClause(relaxation, component, session)
-    else LpExplanation.infeasibilityClause(relaxation, ray, session)
+    val clause = LpExplanation.infeasibilityClause(relaxation, component?.ray ?: ray, session, component?.columns)
     sink.observeDeduction(if (clause != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
     return clause
 }

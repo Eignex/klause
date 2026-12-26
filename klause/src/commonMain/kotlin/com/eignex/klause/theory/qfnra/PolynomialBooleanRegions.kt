@@ -30,12 +30,6 @@ internal class PolynomialBooleanRegions(
         trackWitnesses = true,
         assumptions = assumptions,
         onBacktrack = ::rollbackPartial,
-        onSignExclusionUse = { reused ->
-            progress?.let {
-                it.partialExclusionUses++
-                if (reused) it.partialExclusionReuses++
-            }
-        },
     )
     private val signs = PolynomialBooleanSigns(nodes, atoms, state, arithmetic)
     private var partialAvailable = arithmeticPruning
@@ -85,7 +79,7 @@ internal class PolynomialBooleanRegions(
                 if (!consistent) {
                     val coreLits = pendingSignConflict
                     pendingSignConflict = null
-                    if (coreLits == null || !state.addExternalConflict(coreLits, isSignExclusion = true)) {
+                    if (coreLits == null || !state.addExternalConflict(coreLits)) {
                         exhaustedAtRoot = true
                         return@sequence
                     }
@@ -117,7 +111,7 @@ internal class PolynomialBooleanRegions(
         val coreAtomIds = pendingRejectionCore
         pendingRejectionCore = null
         val rejectionLits = buildRejectionLiterals(proof, coreAtomIds)
-        if (!state.addExternalConflict(rejectionLits, isSignExclusion = false)) {
+        if (!state.addExternalConflict(rejectionLits)) {
             exhaustedAtRoot = true
             return false
         }
@@ -152,19 +146,14 @@ internal class PolynomialBooleanRegions(
                 return@sequence
             }
             progress?.let { it.partialChecks++ }
-            val retained = partialSigns
-            val propagation = retained ?: PolynomialSignPropagation(signs.realCount, arithmetic).also {
-                partialSigns = it
-                progress?.let { observed -> observed.partialBuilds++ }
-            }
-            progress?.let { if (retained != null) it.partialExtensions++ }
+            val propagation = partialSigns
+                ?: PolynomialSignPropagation(signs.realCount, arithmetic).also { partialSigns = it }
             val added = ArrayList<PolynomialAtom>()
             val addedNodes = IntArrayList()
             while (cursor < trailEnd) {
                 added.clear()
                 addedNodes.clear()
                 val chunkEnd = collectLevelChunk(cursor, trailEnd, added, addedNodes)
-                progress?.let { it.partialInputAtoms += added.size }
                 val before = propagation.checkpoint()
                 val conflict = awaitResult(propagation.prepare(added, addedNodes.toIntArray()))
                 arithmetic.step()
@@ -183,7 +172,6 @@ internal class PolynomialBooleanRegions(
         } catch (_: PolynomialResourceLimit) {
             discardPartial()
             partialAvailable = false
-            progress?.let { it.partialDeclines++ }
             yield(true)
         }
     }.iterator()
@@ -235,10 +223,7 @@ internal class PolynomialBooleanRegions(
             }
         }
         pendingSignConflict = blockingLits
-        progress?.let {
-            it.partialConflicts++
-            it.partialConflictPremises += coreNodes.size
-        }
+        progress?.let { it.partialConflicts++ }
         if (required != null) {
             onConflict?.let { observer ->
                 arithmetic.execution.handoff {

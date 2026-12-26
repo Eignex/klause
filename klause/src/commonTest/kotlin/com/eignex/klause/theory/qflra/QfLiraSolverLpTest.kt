@@ -772,23 +772,9 @@ class QfLiraSolverLpTest {
             realLower = DoubleArray(extra + 1) { -10.0 },
             realUpper = DoubleArray(extra + 1) { 10.0 },
         )
-        val noFloatRayFactory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override val infeasibleRay: DoubleArray? get() = null
-                }
+        val noFloatRayFactory = persistentEngineFactory { request ->
+            object : PersistentLpSolver by request.production() {
+                override val infeasibleRay: DoubleArray? get() = null
             }
         }
         ExactLiraSearchComponent(source).use { component ->

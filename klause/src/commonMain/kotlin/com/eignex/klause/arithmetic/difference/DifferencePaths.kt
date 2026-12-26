@@ -138,7 +138,6 @@ internal fun differenceShortestPaths(
     needed: IntIndexedCollection,
     scratch: DifferencePathScratch,
     stop: ExecutionControl = ExecutionControl.Never,
-    skipped: BooleanArray? = null,
 ): DifferencePathCompletion {
     val accounting = stop.accounting
     val pending = scratch.begin(origin, needed, stop)
@@ -147,7 +146,7 @@ internal fun differenceShortestPaths(
             accounting?.charge(1)
             if (stop()) return DifferencePathCompletion.Abandoned.also { scratch.completion = it }
             val edge = edges.adjacencyEdge[visit]
-            if (!active[edge] || skipped?.get(edge) == true) continue
+            if (!active[edge]) continue
             if (edges.weight[edge] == Long.MIN_VALUE) return DifferencePathCompletion.Declined
             val target = edges.target[edge]
             if (scratch.settled(target)) continue

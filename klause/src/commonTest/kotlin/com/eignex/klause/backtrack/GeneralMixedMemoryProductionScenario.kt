@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.IntegerConflictRow
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.boolReasonClause
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -57,7 +58,7 @@ internal fun generalMixedMemoryProductionScenario(cap: Int) {
         assertEquals(integerReason, state.intMaxReason[0])
         assertEquals(generation, session.learnedRetirementGeneration)
     }
-    session.importClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
+    session.tryImportClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
     repeat(16) {
         val before = session.work
         forgetIfOverCap(session, params)

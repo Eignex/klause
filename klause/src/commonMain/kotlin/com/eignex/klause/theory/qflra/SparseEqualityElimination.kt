@@ -101,6 +101,7 @@ internal class EqualityElimination(
         scale: BigFraction,
         steps: EliminationSteps,
     ): FalseRowCombination? {
+        if (stop.stoppedAfter(eliminated.size.toLong() + 1L)) return null
         val pending = arrayOfNulls<BigFraction>(eliminated.size)
         fun distribute(weight: BigFraction, taken: EliminationSteps): Boolean {
             for (index in 0 until taken.pivots.size) {
@@ -122,6 +123,7 @@ internal class EqualityElimination(
             }
             if (!distribute(weight, eliminated[index].steps)) return null
         }
+        if (stop.stoppedAfter(weights.size.toLong() * sortLogWeight(weights.size) + 1L)) return null
         val rows = weights.keys.sorted()
         return FalseRowCombination(rows.toIntArray(), rows.map { weights.getValue(it) })
     }
@@ -140,7 +142,6 @@ internal class EqualityElimination(
 internal class SparseEqualityEliminator(
     private val elimination: EqualityElimination,
     private val work: MixedPointArithmetic,
-    private val budget: SparseEliminationBudget,
     private val stop: ExecutionControl,
     private val onStage: ((String) -> Unit)?,
 ) {
@@ -177,9 +178,8 @@ internal class SparseEqualityEliminator(
             if (pivot !in 0 until elimination.columns) return EliminationOutcome.DECLINED
             val previous = elimination.equation(pivot)
             if (previous == null) {
-                if (!budget.commitEntries(coefficients.size + 1L)) return EliminationOutcome.DECLINED
-                stop.charge(coefficients.size.toLong() * sortLogWeight(coefficients.size) + 1L)
-                if (stop()) return EliminationOutcome.DECLINED
+                val commitWork = (coefficients.size.toLong() + 1L) * (sortLogWeight(coefficients.size) + 1L)
+                if (stop.stoppedAfter(commitWork)) return EliminationOutcome.DECLINED
                 elimination.add(pivot, EliminatedEquality(exactRow(coefficients, bound), equality, steps))
                 onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
                 return EliminationOutcome.PIVOT
@@ -195,7 +195,7 @@ internal class SparseEqualityEliminator(
         previous: ExactRationalInequality,
         coefficients: HashMap<Int, BigFraction>,
     ): BigFraction? {
-        if (!budget.chargeElimination(previous.columns.size + 1L)) return null
+        if (stop.stoppedAfter(previous.columns.size + 1L)) return null
         val scale = work.quotient(pivotCoefficient, previous.coefficients.first()) ?: return null
         coefficients.remove(pivot)
         steps.add(pivot, scale)
@@ -209,45 +209,10 @@ internal class SparseEqualityEliminator(
                 coefficients.remove(column)
             } else if (coefficients.put(column, value) == null) {
                 heap.push(column)
-                if (!budget.admitsFill(coefficients.size + 1L)) return null
+                if (stop.stoppedAfter()) return null
             }
         }
         return nextBound
-    }
-}
-
-internal class SparseEliminationBudget(
-    private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)?,
-) {
-    private var entries = 0L
-    private var eliminationWork = 0L
-
-    fun admitsFill(pendingEntries: Long): Boolean {
-        if (entries + pendingEntries > MAX_REPAIR_ENTRIES) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return true
-    }
-
-    fun commitEntries(added: Long): Boolean {
-        entries += added
-        if (entries > MAX_REPAIR_ENTRIES) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return true
-    }
-
-    fun chargeElimination(units: Long): Boolean {
-        eliminationWork += units
-        stop.charge(units)
-        if (eliminationWork > MAX_REPAIR_ELIMINATION_WORK) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return !stop()
     }
 }
 

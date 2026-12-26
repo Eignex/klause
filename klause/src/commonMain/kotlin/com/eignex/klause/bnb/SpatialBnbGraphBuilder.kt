@@ -52,7 +52,7 @@ internal data class SpatialBnbGraphBuild(
     val sourceIntCount: Int,
     val sourceRealCount: Int,
 ) {
-    fun toSample(point: DoubleArray): Sample? {
+    fun toSample(point: DoubleArray, integralityTolerance: Double): Sample? {
         val bools = BooleanArray(sourceBoolCount) { b ->
             val v = point[boolOffset + b]
             if (!v.isFinite()) return null
@@ -62,7 +62,9 @@ internal data class SpatialBnbGraphBuild(
             val v = point[intOffset + i]
             if (!v.isFinite()) return null
             val r = round(v)
-            if (abs(v - r) > 1e-5 || r < Long.MIN_VALUE.toDouble() || r >= Long.MAX_VALUE.toDouble()) return null
+            if (abs(v - r) > integralityTolerance || r < Long.MIN_VALUE.toDouble() || r >= Long.MAX_VALUE.toDouble()) {
+                return null
+            }
             r.toLong()
         }
         val reals = DoubleArray(sourceRealCount) { r ->

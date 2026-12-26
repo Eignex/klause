@@ -478,20 +478,7 @@ internal object FinitePortfolioLpCapture {
                     }
                 })
             }
-            for (name in listOf("Freed", "RefutationRoots")) {
-                put(name.replaceFirstChar { it.lowercaseChar() },
-                    JsonArray((get(observation, name) as List<*>).map { JsonPrimitive(it as Int) }))
-            }
-            put("support", JsonArray((get(observation, "Support") as List<*>).map { bound ->
-                val value = requireNotNull(bound)
-                val coordinate = get(value, "Coordinate")
-                buildJsonObject {
-                    put("kind", get(coordinate, "Kind").toString())
-                    put("id", get(coordinate, "Id") as Int)
-                    put("upper", get(value, "Upper") as Boolean)
-                    put("value", call(value, "getValue")?.toString())
-                }
-            }))
+            put("freed", JsonArray((get(observation, "Freed") as List<*>).map { JsonPrimitive(it as Int) }))
             put("sourceVerdictClaim", false)
         }
 
@@ -635,22 +622,6 @@ internal object FinitePortfolioLpCapture {
         }
     }
 
-    internal data class RootPointValueCommit(
-        val variable: Int,
-        val preferred: Long,
-        val limit: Long,
-        val atMost: Boolean,
-        val level: Int,
-    ) {
-        fun json(): JsonObject = buildJsonObject {
-            put("variable", variable)
-            put("preferred", preferred)
-            put("limit", limit)
-            put("atMost", atMost)
-            put("level", level)
-        }
-    }
-
     internal data class RootPointRecord(
         val worker: String,
         val owner: Int,
@@ -672,9 +643,6 @@ internal object FinitePortfolioLpCapture {
         val termination: String?,
         val elapsedNs: Long,
         val admission: RootAdmissionRecord? = null,
-        val valueCommit: RootPointValueCommit? = null,
-        val bound: Double? = null,
-        val priorSharedBound: Double? = null,
     ) {
         fun json(): JsonObject = buildJsonObject {
             put("worker", worker)
@@ -697,11 +665,6 @@ internal object FinitePortfolioLpCapture {
             put("termination", termination)
             put("elapsedNs", elapsedNs)
             admission?.let { put("admission", it.json()) }
-            valueCommit?.let { put("valueCommit", it.json()) }
-            bound?.let {
-                put("bound", it)
-                put("priorSharedBound", priorSharedBound)
-            }
         }.also { require(it.toString().encodeToByteArray().size <= ROOT_POINT_RECORD_BYTE_LIMIT) }
     }
 
@@ -947,34 +910,10 @@ internal object FinitePortfolioLpCapture {
                             !auxiliary && !partial && sourceRoot == null && paused == null && termination == null)
                         RootAdmissionRecord.read(get(event, "Admission"), disposition, automatic, ::call)
                     } else null
-                    val valueCommit = if (stage == "CONSUMER" && disposition == "VALUE_COMMITTED") {
-                        require(automatic && !auxiliary && !partial && sourceRoot == true && point != null)
-                        val commit = get(event, "ValueCommit")
-                        RootPointValueCommit(get(commit, "Variable") as Int, get(commit, "Preferred") as Long,
-                            get(commit, "Limit") as Long, get(commit, "AtMost") as Boolean,
-                            get(commit, "Level") as Int).also {
-                            require(it.variable >= 0 && it.level > 0)
-                            require(if (it.atMost) it.preferred <= it.limit else it.preferred >= it.limit)
-                        }
-                    } else null
-                    val bound = if (stage == "BOUND") get(event, "Bound") as Double else null
-                    val priorSharedBound = if (stage == "BOUND") call(event, "getPriorSharedBound") as Double? else null
-                    if (bound != null) {
-                        require(bound.isFinite() && automatic && sourceRoot == true && model != null)
-                        require(disposition in setOf("BOUND_CHECKED", "BOUND_APPLIED"))
-                        if (disposition == "BOUND_CHECKED") {
-                            require(priorSharedBound == null)
-                        } else {
-                            require(paused == null)
-                            require(
-                                priorSharedBound == null || (priorSharedBound.isFinite() && priorSharedBound < bound),
-                            )
-                        }
-                    }
                     records.add(RootPointRecord(worker, index, source, objective, pointObjective, model,
                         point, previous, sequence, query, stage, disposition,
                         automatic, auxiliary, partial, sourceRoot, paused, termination,
-                        elapsedNs, admission, valueCommit, bound, priorSharedBound))
+                        elapsedNs, admission))
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (_: UnsupportedAdmissionPayload) {

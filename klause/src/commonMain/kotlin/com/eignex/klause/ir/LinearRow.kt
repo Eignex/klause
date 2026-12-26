@@ -128,32 +128,6 @@ private class BooleanLinearRow(
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
 }
 
-/** Immutable tagged row, with discrete terms before real terms for [RealConstants]. */
-class TaggedLinearRow(
-    private val refs: IntArray,
-    override val constants: LinearConstants,
-    override val relation: LinearOp,
-    override val activator: Int = LinearRow.ALWAYS,
-) : LinearRow {
-    init {
-        val coefficientCount = when (constants) {
-            is IntegerConstants -> constants.coefficients.size
-            is WideConstants -> constants.coefficients.size
-            is RealConstants -> constants.intCoefficients.size + constants.realCoefficients.size
-        }
-        require(refs.size == coefficientCount) { "row term and coefficient counts differ" }
-        require(activator >= LinearRow.ALWAYS) { "invalid row activator" }
-        if (constants is RealConstants) {
-            require(refs.indices.all { Term.isReal(refs[it]) == (it >= constants.intCoefficients.size) }) {
-                "real terms must follow discrete terms"
-            }
-        }
-    }
-
-    override val size: Int get() = refs.size
-    override fun ref(k: Int): Int = refs[k]
-}
-
 /** Disjoint references to integer columns, Boolean literals and real columns. */
 object Term {
     internal const val MAX_COLUMN: Int = Lit.MAX_VARIABLE

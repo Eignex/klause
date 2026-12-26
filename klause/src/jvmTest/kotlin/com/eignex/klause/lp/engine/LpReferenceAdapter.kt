@@ -1,11 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.exact.ExactRationalFeasibilityModel
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.simplex.exact.RationalFeasibility
-import com.eignex.klause.simplex.exact.bigRationalMinimum
-import com.eignex.klause.simplex.exact.bigRationalOutcome
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 internal sealed interface LpReferenceResult {
@@ -13,12 +8,8 @@ internal sealed interface LpReferenceResult {
 
     data object Infeasible : LpReferenceResult
 
-    class Declined(val reason: LpReferenceDecline) : LpReferenceResult
-}
-
-internal enum class LpReferenceDecline {
-    CANCELLED_OR_PIVOT_LIMIT,
-    NON_FINITE_INPUT,
+    // The model has an open lower bound or a value that is not finite.
+    data object Declined : LpReferenceResult
 }
 
 internal sealed interface LpReferenceObjective {
@@ -27,50 +18,23 @@ internal sealed interface LpReferenceObjective {
     data object Unbounded : LpReferenceObjective
 }
 
-internal class LpReferenceAdapter(
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
-    private val maxPivots: Int = Int.MAX_VALUE,
-) {
+internal object LpReferenceAdapter {
     fun solve(model: LpModel, enforcedRows: BooleanArray? = null): LpReferenceResult {
-        val data = exactData(model, enforcedRows)
-            ?: return LpReferenceResult.Declined(LpReferenceDecline.NON_FINITE_INPUT)
-        val referenceModel = ExactRationalFeasibilityModel(model.n, data.rows, List(model.n) { null })
-        val feasibility = bigRationalOutcome(referenceModel, cancellation, maxPivots)
-        when (feasibility.feasibility) {
-            RationalFeasibility.INFEASIBLE -> return LpReferenceResult.Infeasible
+        val data = exactData(model, enforcedRows) ?: return LpReferenceResult.Declined
+        val simplex = ExactReferenceSimplex(model.n, data.rows)
+        if (!simplex.feasible()) return LpReferenceResult.Infeasible
+        val feasibleShifted = simplex.point()
+        check(data.accepts(feasibleShifted)) { "the reference returned an infeasible witness" }
 
-            RationalFeasibility.UNKNOWN -> return interrupted()
-
-            RationalFeasibility.FEASIBLE -> Unit
-        }
-        val feasibleShifted = checkNotNull(feasibility.witness)
-        check(data.accepts(feasibleShifted)) { "exact feasibility returned an infeasible witness" }
-
-        val optimum = bigRationalMinimum(referenceModel, data.costs, cancellation, maxPivots)
-        when (optimum.feasibility) {
-            RationalFeasibility.INFEASIBLE -> error("exact optimization contradicted exact feasibility")
-            RationalFeasibility.UNKNOWN -> return interrupted()
-            RationalFeasibility.FEASIBLE -> Unit
-        }
-        if (optimum.unbounded) {
-            return LpReferenceResult.Feasible(
-                data.unshift(feasibleShifted),
-                LpReferenceObjective.Unbounded,
-            )
-        }
-
-        val shiftedInfimum = checkNotNull(optimum.infimum)
-        val attainment = bigRationalOutcome(data.withObjectiveEquality(shiftedInfimum), cancellation, maxPivots)
-        val attainedShifted = when (attainment.feasibility) {
-            RationalFeasibility.FEASIBLE -> checkNotNull(attainment.witness)
-            RationalFeasibility.INFEASIBLE -> null
-            RationalFeasibility.UNKNOWN -> return interrupted()
-        }
+        val shiftedInfimum = simplex.infimum(data.costs) ?: return LpReferenceResult.Feasible(
+            data.unshift(feasibleShifted),
+            LpReferenceObjective.Unbounded,
+        )
+        val attainment = ExactReferenceSimplex(model.n, data.rows + data.objectiveEquality(shiftedInfimum))
+        val attainedShifted = if (attainment.feasible()) attainment.point() else null
         if (attainedShifted != null) {
-            check(data.accepts(attainedShifted)) { "exact attainment returned an infeasible witness" }
-            check(data.objective(attainedShifted) == shiftedInfimum) {
-                "exact attainment witness misses the imposed objective"
-            }
+            check(data.accepts(attainedShifted)) { "the reference returned an infeasible optimum" }
+            check(data.objective(attainedShifted) == shiftedInfimum) { "the reference optimum misses its objective" }
         }
         val witness = attainedShifted ?: feasibleShifted
         return LpReferenceResult.Feasible(
@@ -97,9 +61,6 @@ internal class LpReferenceAdapter(
             witness.mapIndexed { column, value -> value - data.shifts[column] },
         ) + data.objectiveConstant
     }
-
-    private fun interrupted(): LpReferenceResult.Declined =
-        LpReferenceResult.Declined(LpReferenceDecline.CANCELLED_OR_PIVOT_LIMIT)
 }
 
 private class ExactModelData(
@@ -126,14 +87,13 @@ private class ExactModelData(
     fun objective(witness: List<BigFraction>): BigFraction =
         witness.foldIndexed(BigFraction.ZERO) { column, total, value -> total + costs[column] * value }
 
-    fun withObjectiveEquality(infimum: BigFraction): ExactRationalFeasibilityModel {
+    fun objectiveEquality(infimum: BigFraction): List<ExactRationalInequality> {
         val columns = costs.indices.filter { !costs[it].isZero }.toIntArray()
         val coefficients = columns.map(costs::get)
-        val equality = listOf(
+        return listOf(
             ExactRationalInequality(columns, coefficients, infimum),
             ExactRationalInequality(columns, coefficients.map(BigFraction::negated), infimum.negated()),
         )
-        return ExactRationalFeasibilityModel(costs.size, rows + equality, List(costs.size) { null })
     }
 }
 
@@ -215,7 +175,6 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
             )
         }
     }
-    // The reference cannot refute a model through a column bound, so upper bounds become rows.
     for (column in 0 until model.n) {
         if (model.hasFiniteUpper(column)) {
             rows.add(

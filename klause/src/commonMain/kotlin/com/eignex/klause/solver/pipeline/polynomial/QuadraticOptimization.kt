@@ -20,59 +20,15 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 
+// `onAccepted` observes verified exact source incumbents in publication order.
 internal fun OpenTheoryPipeline.minimize(
     request: PolynomialTheoryRequest,
     objective: QuadraticObjectiveSpec,
     params: PolynomialTheoryParams = PolynomialTheoryParams(),
     engine: FiniteEngine = FiniteEngine.MIXED,
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, 1)
-
-internal fun OpenTheoryPipeline.minimize(
-    request: PolynomialTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-): QuadraticOptimizationExecution = minimize(request, objective, params, engine, sense, cores, null)
-
-// Observe verified exact source incumbents in their invocation publication order.
-internal fun OpenTheoryPipeline.minimize(
-    request: PolynomialTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-): QuadraticOptimizationExecution = minimize(
-    request, objective, params, engine, sense, cores, onAccepted, BnbTuning.DEFAULT,
-)
-
-internal fun OpenTheoryPipeline.minimize(
-    request: PolynomialTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): QuadraticOptimizationExecution = optimizeQuadratic(
-    request, objective, params, engine, sense, cores, onAccepted, bnbTuning, backtrackTuning, lpEngineTuning,
-)
-
-internal fun optimizeQuadratic(
-    request: PolynomialTheoryRequest,
-    objective: QuadraticObjectiveSpec,
-    params: PolynomialTheoryParams,
-    engine: FiniteEngine,
-    sense: ObjectiveSense,
-    cores: Int,
-    onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
+    cores: Int = 1,
+    onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,

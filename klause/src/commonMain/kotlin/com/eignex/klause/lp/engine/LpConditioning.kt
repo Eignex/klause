@@ -26,7 +26,7 @@ internal class LpConditioning(
     }
 }
 
-// O(nnz), so callers run it once per model: `LpModel.rebind` keeps the same `LpModel.csc`.
+// O(nnz), so callers run it once per model.
 internal fun lpConditioning(model: LpModel): LpConditioning {
     val n = model.n
     val m = model.m

@@ -5,7 +5,7 @@ package com.eignex.klause.factor.scheduling.internals
  * propagator on `Cumulative` (P. Vilím, "Edge Finding Filtering Algorithm for Discrete Cumulative
  * Resources in O(kn log n)", CP 2009, https://doi.org/10.1007/978-3-642-04244-7_62).
  *
- * Tasks keep a stable id `0..n-1`; [setLeafOrder] maps ids to EST-sorted leaf positions. The envelope of
+ * Tasks keep a stable id `0..n-1`; an EST sort assigns each its leaf. The envelope of
  * Ω ⊆ Θ is `Env(Ω) = C · est(Ω) + e(Ω)`, and with leaves in EST order each node keeps
  * `e(v) = e(L) + e(R)` and `env(v) = max(env(L) + e(R), env(R))`. Mutations are O(log n); the root
  * queries are O(1). Inactive leaves hold `e = 0` and [NO_ENV].
@@ -32,19 +32,6 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
     private val env = LongArray(treeSize) { NO_ENV }
 
     private val leafOf = IntArray(n) { leafBase + it }
-
-    /**
-     * Sets each task's EST-sorted leaf position from the permutation [leafPos] and deactivates every task.
-     */
-    fun setLeafOrder(leafPos: IntArray) {
-        require(leafPos.size == n) { "leafPos.size=${leafPos.size}, expected n=$n" }
-        clear()
-        for (id in 0 until n) {
-            val pos = leafPos[id]
-            require(pos in 0 until n) { "leafPos[$id]=$pos out of 0..${n - 1}" }
-            leafOf[id] = leafBase + pos
-        }
-    }
 
     // Consume the active prefix before the sweep reuses the sort buffers for completion times.
     internal fun setTasksByStart(tasks: IntArray) {
@@ -87,9 +74,6 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     /** `max(C · est(Ω) + e(Ω))` over non-empty Ω ⊆ Θ, or [NO_ENV] when Θ is empty. */
     fun envOfTheta(): Long = env[1]
-
-    /** Summed energy of active tasks in Θ. */
-    fun energyOfTheta(): Long = energy[1]
 
     /** Root envelope if [id] were activated with (`est`, [taskEnergy]), without mutating the tree. */
     fun envIfActivated(id: Int, est: Long, taskEnergy: Long): Long {

@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ContiguousColumnPromotion
 
-// Native pins keep antecedent slots on demand until bounded promotion or public materialization.
+// Native pins keep antecedent slots on demand until bounded promotion.
 internal class NativeBoolAntecedents(private val size: Int, promotion: ContiguousColumnPromotion? = null) {
     private val promotion = promotion?.takeIf { it.supports(size, Long.SIZE_BYTES) }
     private var pages = arrayOfNulls<Array<IntArray?>>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
@@ -44,12 +44,10 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
         }
     }
 
-    fun materialize(): Array<IntArray?> {
-        dense?.let { return it }
+    private fun materialize() {
         val array = arrayOfNulls<IntArray>(size)
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
         installDense(array)
-        return array
     }
 
     private fun installDense(array: Array<IntArray?>) {

@@ -2052,28 +2052,14 @@ internal class RevisedSimplex(
             val reduced = cost(j) - products[j]
             if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
             if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
-                return recordDualFailure(j, reduced)
+                dualFailureColumn = j
+                return false
             }
         }
         return true
     }
 
     private var dualFailureColumn = -1
-
-    private fun recordDualFailure(column: Int, reduced: Double): Boolean {
-        dualFailureColumn = column
-        progressTrace?.let { trace ->
-            if (trace.dualStart == null) {
-                val singleton = columnNnz(column) == 1
-                val start = colPtr[column]
-                trace.dualStart = SimplexDualStart(column, status[column], reduced,
-                    finiteLowerAt(column), finiteUpperAt(column), columnNnz(column),
-                    if (singleton) colVal[start] else null,
-                    if (singleton) model.fixed(n + rowIdx[start]) else null)
-            }
-        }
-        return false
-    }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
     private fun trySingletonStart(kept: Boolean, progress: SolveProgress): IterationResult {
@@ -2983,8 +2969,6 @@ internal class SimplexNumericalMetrics {
     var artificialWidenings = 0
 
     var artificialHandoffs = 0
-
-    var artificialReleases = 0
 
     var dualPerturbations = 0
 }

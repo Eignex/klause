@@ -16,32 +16,12 @@ data class SourceEngineAttestation(
 }
 
 /** Optional immutable evidence retained by a completed solver result. */
-class SourceResultEvidence private constructor(
+class SourceResultEvidence(
     /** Original revision, assumptions, declared semantics and objective scope. */
     val scope: SourceScope,
     derivations: List<SourceEvidence>,
-    attestations: List<SourceEngineAttestation>,
-    /** Invocation admitting terminal engine completion; null withholds mapped terminal authority. */
-    val engineScope: SourceScope?,
-    mappings: List<SourceMappingEvidence>,
+    attestations: List<SourceEngineAttestation> = emptyList(),
 ) {
-    /** Capture original-scoped claims and separate engine completion labels. */
-    constructor(
-        scope: SourceScope,
-        derivations: List<SourceEvidence>,
-        attestations: List<SourceEngineAttestation> = emptyList(),
-    ) : this(scope, derivations, attestations, scope, emptyList())
-
-    private val capturedMappings = mappings.toList()
-
-    /** Retained reduced-source evidence and optional transformation justifications. */
-    val mappings: List<SourceMappingEvidence> get() = capturedMappings.toList()
-
-    internal fun withMappings(
-        engineScope: SourceScope?, mappings: List<SourceMappingEvidence>,
-    ): SourceResultEvidence = SourceResultEvidence(scope, capturedDerivations, capturedAttestations,
-        engineScope, capturedMappings + mappings)
-
     private val capturedDerivations = derivations.toList()
     private val capturedAttestations = attestations.toList()
 

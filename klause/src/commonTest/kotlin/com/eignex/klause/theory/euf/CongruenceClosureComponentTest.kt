@@ -82,11 +82,11 @@ class CongruenceClosureComponentTest {
         val f = cc.addConstant()
         val g = cc.addConstant()
         val x = cc.addConstant()
-        val fx = cc.addApply(f, x)
-        val gx = cc.addApply(g, x)
+        val fx = cc.addApplication(f, intArrayOf(x))
+        val gx = cc.addApplication(g, intArrayOf(x))
 
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), f, g))
-        assertTrue(cc.addUnconditionalDisequality(fx, gx))
+        cc.separate(fx, gx)
 
         val session = startedSession(1, cc)
         val result = assertIs<SearchResult.Satisfied>(session.solve(1))
@@ -198,7 +198,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), c, d))
         assertTrue(cc.addUnconditionalEquality(a, b))
-        assertTrue(cc.addUnconditionalDisequality(c, d))
+        cc.separate(c, d)
 
         val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
         assertIs<ComponentResult.Conflict>(session.initialize())

@@ -160,7 +160,6 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         },
         intTuningField("compact-refutation-max-depth", min = 1) { t, v -> t.copy(compactRefutationMaxDepth = v) },
         intTuningField("compact-refutation-max-visited", min = 1) { t, v -> t.copy(compactRefutationMaxVisited = v) },
-        longTuningField("max-retained-coverage-bytes", min = 1L) { t, v -> t.copy(maxRetainedCoverageBytes = v) },
     ),
 )
 

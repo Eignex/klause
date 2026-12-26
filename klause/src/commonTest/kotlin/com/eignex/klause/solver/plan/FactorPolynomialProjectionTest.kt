@@ -101,7 +101,6 @@ class FactorPolynomialProjectionTest {
         val plan = assertNotNull(invocation.preparedPlan)
         assertEquals(ComponentResponsibility.FINITE, plan.factorOwner(3).responsibility)
         assertSame(count, assertNotNull(plan.model).factors[3])
-        assertNull(plan.finiteIntegerCoordinate(0))
         val integer = BigFraction.of(parseBigInt(point.intValue(0)), BIG_ONE)
         assertEquals(integer, point.algebraicRealValue(0)?.rational)
         val square = assertNotNull(point.algebraicRealValue(1)?.rational)
@@ -279,7 +278,6 @@ class FactorPolynomialProjectionTest {
             assertEquals(0, plan.integerCoordinate(0))
             assertEquals(1, plan.realCoordinate(0))
             assertEquals(2, plan.realCoordinate(1))
-            assertNull(plan.finiteIntegerCoordinate(0))
             assertTrue(source.intBounds.isOpenLower(0) && source.intBounds.isOpenUpper(0))
             assertEquals(mapOf(SourceRealId(0) to TheoryRealId(1), SourceRealId(1) to TheoryRealId(2)),
                 projection.attributions.single().realEmbeddings)

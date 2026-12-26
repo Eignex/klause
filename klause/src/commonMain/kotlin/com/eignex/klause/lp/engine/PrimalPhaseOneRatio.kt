@@ -8,7 +8,6 @@ internal data class PrimalPhaseOneStep(
     val length: Double,
     val leaving: Int,
     val toUpper: Boolean,
-    val passed: Int,
 )
 
 internal class PrimalPhaseOneRatio(rows: Int) {
@@ -70,9 +69,8 @@ internal class PrimalPhaseOneRatio(rows: Int) {
             val first = sorted[position]
             val length = times[first]
             // The entering column can end the edge without changing the basis.
-            if (range <= length) return PrimalPhaseOneStep(range, -1, false, position)
+            if (range <= length) return PrimalPhaseOneStep(range, -1, false)
             var selected = first
-            val passed = position
             do {
                 val event = sorted[position++]
                 val eventSlot = slots[event]
@@ -84,10 +82,10 @@ internal class PrimalPhaseOneRatio(rows: Int) {
             } while (position < count && times[sorted[position]] <= length + tolerance)
             // Bound crossings increase the slope of the convex sum of basic-bound violations.
             if (slope >= -tolerance) {
-                return PrimalPhaseOneStep(times[selected], slots[selected], upper[selected], passed)
+                return PrimalPhaseOneStep(times[selected], slots[selected], upper[selected])
             }
         }
-        return if (range < Double.MAX_VALUE) PrimalPhaseOneStep(range, -1, false, count) else null
+        return if (range < Double.MAX_VALUE) PrimalPhaseOneStep(range, -1, false) else null
     }
 
     private fun add(time: Double, slot: Int, toUpper: Boolean, range: Double) {

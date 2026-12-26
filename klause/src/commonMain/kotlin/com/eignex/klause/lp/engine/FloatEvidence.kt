@@ -38,17 +38,12 @@ internal enum class FloatDualVerdict {
 // Every wrong-signed reduced cost, basic columns included, improves the objective by at most its magnitude plus noise
 // times its column's range; the total must stay within `tolerance` of the objective's size. `offset` is the minimized
 // objective's constant held outside `model`, in source units. A column with no opposite bound spans the range its
-// rows imply; a wrong sign beyond rounding on a column still unbounded rejects, however small. With `exactDuals` the
-// bound is taken for those duals instead of `result`'s.
-internal fun floatDualFeasible(
-    model: LpModel,
-    result: FloatLpResult,
-    offset: Double = 0.0,
-    tolerance: Double = floatEvidenceTolerance(),
-    exactDuals: ExactDuals? = null,
-): Boolean = floatDualVerdict(model, result, offset, tolerance, exactDuals) == FloatDualVerdict.ACCEPTED
+// rows imply; a wrong sign beyond rounding on a column still unbounded rejects, however small.
+internal fun floatDualFeasible(model: LpModel, result: FloatLpResult, offset: Double = 0.0): Boolean =
+    floatDualVerdict(model, result, offset) == FloatDualVerdict.ACCEPTED
 
-// The Lagrangian bound holds for any duals, so exact duals change only which reduced costs are decided exactly:
+// With `exactDuals` the bound is taken for those duals instead of `result`'s. The Lagrangian bound holds for any
+// duals, so exact duals change only which reduced costs are decided exactly:
 // their doubles lie within an ulp of them, which two more units of rounding cover, and inside the band the exact
 // value decides. A basic column's exact reduced cost is exactly its own, so an unbounded basic column is priced
 // like any other rather than left to the engine.
@@ -57,10 +52,10 @@ internal fun floatDualVerdict(
     model: LpModel,
     result: FloatLpResult,
     offset: Double = 0.0,
-    tolerance: Double = floatEvidenceTolerance(),
     exactDuals: ExactDuals? = null,
 ): FloatDualVerdict {
     val refused = FloatDualVerdict.REFUSED
+    val tolerance = floatEvidenceTolerance()
     if (model.exactState == null && !model.floatProjectionAuthoritative()) return refused
     if (exactDuals != null && model.exactState == null) return refused
     val exact = FloatEvidenceModel(model)

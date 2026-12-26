@@ -1,11 +1,10 @@
 package com.eignex.klause.arithmetic.real
 
+import com.eignex.klause.arithmetic.ArithmeticInterrupted
+import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
@@ -27,13 +26,9 @@ internal class RealDomainInvalid : RuntimeException()
 // Answers `withheld` when a stop, a resource limit or a missing certificate keeps `block` from its own answer.
 internal inline fun <T> certifiedOr(withheld: T, block: () -> T): T = try {
     block()
-} catch (_: PolynomialInterrupted) {
+} catch (_: ArithmeticInterrupted) {
     withheld
-} catch (_: PolynomialResourceLimit) {
-    withheld
-} catch (_: TranscendentalInterrupted) {
-    withheld
-} catch (_: TranscendentalResourceLimit) {
+} catch (_: ArithmeticResourceLimit) {
     withheld
 } catch (_: RealCertificationUnavailable) {
     withheld
@@ -424,9 +419,7 @@ internal class ExactRealArithmetic(
                 enclose(difference, terms)
             } catch (_: RealCertificationUnavailable) {
                 null
-            } catch (_: TranscendentalResourceLimit) {
-                return null
-            } catch (_: PolynomialResourceLimit) {
+            } catch (_: ArithmeticResourceLimit) {
                 return null
             }
             if (interval != null) {

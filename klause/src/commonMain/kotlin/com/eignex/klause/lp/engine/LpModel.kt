@@ -135,77 +135,6 @@ internal class LpModel(
         }
     }
 
-    // Same structure with fresh structural bounds in source coordinates; updates only the bound vectors in O(n),
-    // leaving `rhs`, `objConstant` and `loShift` intact.
-    fun rebind(lo: LongArray, hi: LongArray): LpModel {
-        require(exactState == null) { "exact state bounds require the bound trail" }
-        require(lo.size == n && hi.size == n) { "rebind expects $n bounds, got ${lo.size}/${hi.size}" }
-        val newLower = lower.copyOf()
-        val newHasLower = hasLower.copyOf()
-        val newUpper = upper.copyOf()
-        val newHasUpper = hasUpper.copyOf()
-        for (j in 0 until n) {
-            require(lo[j] <= hi[j]) { "empty domain [${lo[j]}, ${hi[j]}] for column $j" }
-            newLower[j] = subExact(lo[j], loShift[j])
-            newHasLower[j] = true
-            newUpper[j] = subExact(hi[j], loShift[j])
-            newHasUpper[j] = true
-        }
-        val dv = doubleView?.let { view ->
-            val dLower = view.lower.copyOf()
-            val dHasLower = view.hasLower.copyOf()
-            val dUpper = view.upper.copyOf()
-            val dHasUpper = view.hasUpper.copyOf()
-            val roundedLowers = IntArrayList()
-            val roundedUppers = IntArrayList()
-            for (j in 0 until n) {
-                require(BigFraction.ofDouble(view.loShift[j]) == BigFraction.ofLong(loShift[j])) {
-                    "real rebind requires unchanged exact origins"
-                }
-                dLower[j] = newLower[j].toDouble()
-                dHasLower[j] = true
-                if (newLower[j].roundsInBinary64()) roundedLowers.add(j)
-                dUpper[j] = newUpper[j].toDouble()
-                dHasUpper[j] = true
-                if (newUpper[j].roundsInBinary64()) roundedUppers.add(j)
-            }
-            LpDoubleView(
-                view.colPtr, view.rowIdx, view.colVal, view.rhs, view.cost, dUpper,
-                dHasUpper, view.objConstant, view.loShift, view.inexactCoefficients,
-                lazy {
-                    view.shifts.value.withStructuralBounds(
-                        n,
-                        roundedLowers.toIntArray(),
-                        List(roundedLowers.size) { BigFraction.ofLong(newLower[roundedLowers[it]]) },
-                        roundedUppers.toIntArray(),
-                        List(roundedUppers.size) { BigFraction.ofLong(newUpper[roundedUppers[it]]) },
-                    )
-                },
-                view.rowMajor,
-                dLower,
-                dHasLower,
-            )
-        }
-        return copy(lower = newLower, hasLower = newHasLower, upper = newUpper, hasUpper = newHasUpper, doubleView = dv)
-    }
-
-    private fun copy(
-        cost: LongArray = this.cost,
-        objConstant: Long = this.objConstant,
-        lower: LongArray = this.lower,
-        hasLower: BooleanArray = this.hasLower,
-        upper: LongArray = this.upper,
-        hasUpper: BooleanArray = this.hasUpper,
-        doubleView: LpDoubleView?,
-    ) = LpModel(
-        n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-        upper = upper, hasUpper = hasUpper, loShift = loShift,
-        objConstant = objConstant, sense = sense, tag = tag,
-        lower = lower, hasLower = hasLower,
-        rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-        colContinuous = colContinuous, doubleView = doubleView,
-    )
-
     // Replaces every structural and logical cost. Objective arrays are copied so retained models and their proof
     // snapshots keep the objective they were built with.
     fun withRowObjective(cols: IntArray, coeffs: LongArray): LpModel {
@@ -227,7 +156,14 @@ internal class LpModel(
             }
             dv.objConstant = dc
         }
-        return copy(cost = cost, objConstant = constant, doubleView = dv)
+        return LpModel(
+            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
+            upper = upper, hasUpper = hasUpper, loShift = loShift,
+            objConstant = constant, sense = sense, tag = tag,
+            lower = lower, hasLower = hasLower,
+            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
+            colContinuous = colContinuous, doubleView = dv,
+        )
     }
 
     fun slackCol(i: Int): Int = n + i
@@ -388,24 +324,6 @@ internal class LpExactShifts(
             subLowerCols.toIntArray(),
             subLower,
         )
-    }
-
-    fun withStructuralBounds(
-        structuralColumns: Int,
-        newLowerCols: IntArray,
-        newLowerVals: List<BigFraction>,
-        newUpperCols: IntArray,
-        newUpperVals: List<BigFraction>,
-    ): LpExactShifts {
-        val firstLogicalLo = lowerColumns.indexOfFirst { it >= structuralColumns }
-            .let { if (it < 0) lowerColumns.size else it }
-        val firstLogicalHi = columns.indexOfFirst { it >= structuralColumns }
-            .let { if (it < 0) columns.size else it }
-        val mergedLoCols = newLowerCols + lowerColumns.copyOfRange(firstLogicalLo, lowerColumns.size)
-        val mergedLoVals = newLowerVals + lower.subList(firstLogicalLo, lower.size)
-        val mergedHiCols = newUpperCols + columns.copyOfRange(firstLogicalHi, columns.size)
-        val mergedHiVals = newUpperVals + upper.subList(firstLogicalHi, upper.size)
-        return LpExactShifts(rows, rhs, mergedHiCols, mergedHiVals, mergedLoCols, mergedLoVals)
     }
 
     companion object {
