@@ -403,7 +403,7 @@ class ImpliedLinearPropagatorTest {
         assertTrue(state.setInt(1, 2L))
         assertNull(state.runToFixpoint(allFactors = false))
         assertEquals(false, state.boolValues[0])
-        val reasonMarker = state.boolAntecedents[0]
+        val reasonMarker = state.booleanReasons.antecedentsAt(0)
 
         // Carve another hole in x at a deeper level; expanding the lazy reason must not cite it.
         state.currentLevel = 2

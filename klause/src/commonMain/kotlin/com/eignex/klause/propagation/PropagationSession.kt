@@ -30,7 +30,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import kotlin.math.ln
 
-/** Variable kind discriminator for [PropagationSession.popUntilUnpinned]. */
+/** Variable kind discriminator for [PropagationSession.decisionAt]. */
 enum class VarKind {
     /** A Boolean variable. */
     Bool,
@@ -1581,20 +1581,6 @@ class PropagationSession private constructor(
     /** Unified truth of a bool or atom literal — null when undetermined. */
     fun litTruth(lit: Int): Boolean? = state.litTruth(lit)
 
-    /**
-     * The clause that forced the current pin of Boolean variable [v], as `pinned ∨ antecedents`, or null for a
-     * decision or a factor that records no antecedents. Lets a shared analyzer resolve through a CP-implied
-     * literal instead of stopping at it.
-     */
-    fun boolReasonClause(v: Int): IntArray? {
-        val antecedents = state.reasonOf(state.booleanReasons.antecedentsAt(v)) ?: return null
-        val assigned = state.boolValues[v] ?: return null
-        val reason = IntArray(antecedents.size + 1)
-        reason[0] = Lit.make(v, assigned)
-        antecedents.copyInto(reason, destinationOffset = 1)
-        return reason
-    }
-
     internal fun analyzeConflictClause(conflictClause: IntArray): ConflictAnalyzer.AnalysisResult =
         state.conflictAnalyzer.analyzeConflictClause(conflictClause)
 
@@ -1762,13 +1748,6 @@ class PropagationSession private constructor(
     /** Clear the reuse flag of learned clause [learnedIndex] (called for survivors after a reduction). */
     fun clearLearnedClauseUsed(learnedIndex: Int) = state.clearLearnedClauseUsed(learnedIndex)
 
-    /**
-     * Export this session's glue learned clauses (LBD ≤ [maxLbd], length ≤ [maxLen]) in session-portable
-     * [SharedClause] form for cross-arm sharing.
-     */
-    fun exportGlueClauses(maxLbd: Int, maxLen: Int, skipPermanent: Boolean = false): List<SharedClause> =
-        checkNotNull(exportGlueClausesBounded(maxLbd, maxLen, skipPermanent) { false })
-
     // Set by a search whose learning rests on a bound no peer shares, such as a repair's objective cutoff row.
     internal var withholdsExports = false
 
@@ -1787,6 +1766,8 @@ class PropagationSession private constructor(
     // `literals` conditioned on the binding in force, or null when the binding satisfies them.
     internal fun bindingScopedClause(literals: IntArray): IntArray? = state.bindingScopedClause(literals)
 
+    // Learned clauses with LBD at most `maxLbd` and length at most `maxLen` in session-portable form, or null when
+    // `cancelled` stops the scan.
     internal fun exportGlueClausesBounded(
         maxLbd: Int,
         maxLen: Int,
@@ -1905,16 +1886,9 @@ class PropagationSession private constructor(
         return if (key == null) SharedClause(bools, quads, lbd) else SharedClause(bools, quads, lbd, key)
     }
 
-    /**
-     * Register an imported [shared] nogood from another arm of the same problem, translating its atom literals
-     * into this session's atom space. Call at a restart or the post-assumption root of a compatible search scope;
-     * the next fixpoint evaluates it against existing root facts. [origin] names the source arm and is credited
-     * each time the clause is used; see [drainImportUses].
-     */
-    fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) {
-        tryImportClause(shared, origin)
-    }
-
+    // Registers a nogood from another arm of the same problem, translating its atom literals into this session's atom
+    // space. Call at a restart or the post-assumption root of a compatible search scope; the next fixpoint evaluates it
+    // against existing root facts. `origin` is credited each time the clause is used; see drainImportUses.
     internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean {
         val pb = shared.pb
         if (pb != null) {
@@ -2089,21 +2063,6 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
-    }
-
-    /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */
-    fun popUntilUnpinned(kind: VarKind, v: Int) {
-        val pinned = when (kind) {
-            VarKind.Bool -> decisionBoolPin(v) != -1
-            VarKind.Int -> intPinnedSet[v]
-        }
-        if (!pinned) return
-        val target = if (kind == VarKind.Bool) encBool(v) else encInt(v)
-        while (trail.size > 0) {
-            val top = trail[trail.size - 1]
-            popLast()
-            if (top == target && (kind == VarKind.Bool || !intPinnedSet[v])) break
-        }
     }
 
     /** Snapshot the current pin set as an [Assumptions]. Maps are fresh copies, in trail

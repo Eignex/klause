@@ -42,9 +42,6 @@ class ArrayTheoryComponent(
         arraySorts.put(arraySort, ArraySortSpec(indexSort, elementSort))
     }
 
-    /** True when [sort] has been registered as an array sort. */
-    fun isArraySort(sort: Int): Boolean = arraySorts[sort] != null
-
     /** Snapshot all recorded `select(array, index) = term` nodes, including lazily introduced reads. */
     internal fun selectsSnapshot(): List<Triple<Int, Int, Int>> =
         List(selects.size) { Triple(selects[it].term, selects[it].array, selects[it].index) }

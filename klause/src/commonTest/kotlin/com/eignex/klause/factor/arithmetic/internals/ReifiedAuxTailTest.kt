@@ -27,7 +27,7 @@ class ReifiedAuxTailTest {
 
             assertTrue(result)
             assertEquals(value, state.boolValues[0])
-            assertEquals(listOf(premise), state.boolAntecedents[0]?.toList())
+            assertEquals(listOf(premise), state.booleanReasons.antecedentsAt(0)?.toList())
         }
     }
 }

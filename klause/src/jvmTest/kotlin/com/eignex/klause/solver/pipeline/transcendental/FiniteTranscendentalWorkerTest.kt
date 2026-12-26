@@ -90,7 +90,6 @@ class FiniteTranscendentalWorkerTest(
         val plan = assertNotNull(invocation.preparedPlan)
         val model = assertNotNull(assertIs<PreparedExecution.Transcendental>(plan.execution).completion)
         assertSame(global, model.finite.factors.single())
-        assertEquals(0, plan.finiteIntegerCoordinate(0))
         assertEquals(0, plan.integerCoordinate(0))
         assertEquals(0, plan.realCoordinate(0))
         val params = TranscendentalTheoryParams(maximumWork = 30000, maximumDepth = 0,

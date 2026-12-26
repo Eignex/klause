@@ -3173,11 +3173,9 @@ public final class com/eignex/klause/factor/scheduling/internals/CumulativeTheta
 	public final fun activate (IJJ)V
 	public final fun clear ()V
 	public final fun deactivate (I)V
-	public final fun energyOfTheta ()J
 	public final fun envIfActivated (IJJ)J
 	public final fun envOfTheta ()J
 	public final fun isActive (I)Z
-	public final fun setLeafOrder ([I)V
 }
 
 public final class com/eignex/klause/factor/scheduling/internals/CumulativeThetaTree$Companion {
@@ -5919,21 +5917,6 @@ public final class com/eignex/klause/ir/StructuralKey : java/lang/Comparable {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/ir/TaggedLinearRow : com/eignex/klause/ir/LinearRow {
-	public fun <init> ([ILcom/eignex/klause/ir/LinearConstants;Lcom/eignex/klause/ir/LinearOp;I)V
-	public synthetic fun <init> ([ILcom/eignex/klause/ir/LinearConstants;Lcom/eignex/klause/ir/LinearOp;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun coeff (I)J
-	public fun getActivator ()I
-	public fun getBound ()J
-	public fun getConstants ()Lcom/eignex/klause/ir/LinearConstants;
-	public fun getRelation ()Lcom/eignex/klause/ir/LinearOp;
-	public fun getSize ()I
-	public fun getStrict ()Z
-	public fun isIntegerOnly ()Z
-	public fun isLongUnconditional ()Z
-	public fun ref (I)I
-}
-
 public final class com/eignex/klause/ir/Term {
 	public static final field INSTANCE Lcom/eignex/klause/ir/Term;
 	public final fun intVar (I)I
@@ -6283,7 +6266,6 @@ public final class com/eignex/klause/localsearch/ImplicitSeeding {
 	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/localsearch/LocalSearchProblem;)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/localsearch/LocalSearchProblem;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getElectedImplicit ()[I
-	public final fun getImplicitSeedFactors ()[I
 	public final fun getOwnerInt ()[I
 }
 
@@ -6387,13 +6369,6 @@ public final class com/eignex/klause/localsearch/LocalSearchModel$Companion {
 	public final fun open (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/localsearch/LocalSearchModel;
 	public final fun open (Lcom/eignex/klause/ir/Problem;[Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/localsearch/LocalSearchModel;
 	public static synthetic fun open$default (Lcom/eignex/klause/localsearch/LocalSearchModel$Companion;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/projection/PreparedFactorProjections;[Lcom/eignex/klause/ir/IntDomain;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchModel;
-}
-
-public final class com/eignex/klause/localsearch/LocalSearchMoveInspection {
-	public final fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public final fun getNetDelta ()J
-	public final fun getObjectiveDelta ()D
-	public final fun getWeightedNetDelta ()D
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/klause/engine/SolverParams {
@@ -6581,8 +6556,6 @@ public final class com/eignex/klause/localsearch/LocalSearchState {
 	public final fun getViolated ()Lcom/eignex/util/collections/IntSwapSet;
 	public final fun getViolationSoftCap ()I
 	public final fun getWeights ()Lcom/eignex/klause/localsearch/FactorWeightBook;
-	public final fun inspectMove (Lcom/eignex/klause/solution/Move;Lcom/eignex/klause/solver/objective/Objective;)Lcom/eignex/klause/localsearch/LocalSearchMoveInspection;
-	public static synthetic fun inspectMove$default (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;Lcom/eignex/klause/solver/objective/Objective;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchMoveInspection;
 	public final fun makeScore (Lcom/eignex/klause/solution/Move;)I
 	public final fun netDelta (Lcom/eignex/klause/solution/Move;)J
 	public final fun objectiveDelta (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solution/Move;)Ljava/lang/Double;
@@ -10820,7 +10793,6 @@ public final class com/eignex/klause/propagation/PropagationSession {
 	public static synthetic fun addLearnedPb$default (Lcom/eignex/klause/propagation/PropagationSession;[J[IJIZILjava/lang/Object;)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun assertObjectiveBound (IJZ)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun assignmentNogood ([Z[J)[I
-	public final fun boolReasonClause (I)[I
 	public final fun boolValue (I)Ljava/lang/Boolean;
 	public final fun boundGeLit (IJZ)I
 	public final fun boundLeLit (IJZ)I
@@ -10829,8 +10801,6 @@ public final class com/eignex/klause/propagation/PropagationSession {
 	public final fun decisionAt (I)Lkotlin/Pair;
 	public final fun drainImportUses (Lkotlin/jvm/functions/Function2;)V
 	public final fun enableIntegerRowLearning ()V
-	public final fun exportGlueClauses (IIZ)Ljava/util/List;
-	public static synthetic fun exportGlueClauses$default (Lcom/eignex/klause/propagation/PropagationSession;IIZILjava/lang/Object;)Ljava/util/List;
 	public final fun fixedVariableCount ()I
 	public final fun forgetLearnedClauses (Lkotlin/jvm/functions/Function2;)V
 	public final fun getDecisionLevel ()I
@@ -10846,8 +10816,6 @@ public final class com/eignex/klause/propagation/PropagationSession {
 	public final fun implyIntAtLeastWithReason (IJ[I)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun implyIntAtMost (IJ)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun implyIntAtMostWithReason (IJ[I)Lcom/eignex/klause/propagation/PropagationResult;
-	public final fun importClause (Lcom/eignex/klause/propagation/SharedClause;I)V
-	public static synthetic fun importClause$default (Lcom/eignex/klause/propagation/PropagationSession;Lcom/eignex/klause/propagation/SharedClause;IILjava/lang/Object;)V
 	public final fun installObjectiveBoolBound ([J)Z
 	public final fun intDomain (I)Lcom/eignex/klause/ir/IntDomain;
 	public final fun isUnsatAtRoot ()Z
@@ -10862,7 +10830,6 @@ public final class com/eignex/klause/propagation/PropagationSession {
 	public final fun pinIntAtMost (IJ)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun popLast ()V
 	public final fun popToLevel (I)V
-	public final fun popUntilUnpinned (Lcom/eignex/klause/propagation/VarKind;I)V
 	public final fun reseedFrom (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun rootFixedVariableCount ()I
 	public final fun rootIntDomain (I)Lcom/eignex/klause/ir/IntDomain;
@@ -10884,8 +10851,6 @@ public final class com/eignex/klause/propagation/PropagationState {
 	public final fun drainIntEventDirtyVars (I)[I
 	public final fun excludeIntValue (IJ)Z
 	public final fun excludeIntValue (IJ[I)Z
-	public final fun getBoolAntecedents ()[[I
-	public final fun getBoolLevel ()[I
 	public final fun getBoolReason ()[I
 	public final fun getBoolValues ()Lcom/eignex/klause/propagation/PropagationState$BoolView;
 	public final fun getHasBinaryClauses ()Z
@@ -13294,7 +13259,6 @@ public final class com/eignex/klause/solver/plan/PreparedSourcePlan {
 	public final fun belongsTo (Ljava/lang/Object;)Z
 	public final fun booleanCoordinate (I)I
 	public final fun factorOwner (I)Lcom/eignex/klause/solver/plan/ExecutionComponentDescriptor;
-	public final fun finiteIntegerCoordinate (I)Ljava/lang/Integer;
 	public final fun getCapabilities ()Lcom/eignex/klause/solver/plan/ExecutionCapabilities;
 	public final fun getComponentPlan ()Lcom/eignex/klause/solver/plan/ComponentPlan;
 	public final fun getComponents ()Ljava/util/List;
@@ -13312,7 +13276,6 @@ public final class com/eignex/klause/solver/plan/PreparedSourcePlan {
 	public final fun getSourceLinearObjective ()Lcom/eignex/klause/ir/LinearSourceObjective;
 	public final fun getSourceRealCount ()I
 	public final fun integerCoordinate (I)I
-	public final fun polynomialIntegerCoordinate (I)Ljava/lang/Integer;
 	public final fun prepareConditionedLinearQuery ()Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public final fun prepareConditionedLinearQuery (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public final fun realCoordinate (I)I
@@ -13643,7 +13606,6 @@ public final class com/eignex/klause/solver/search/BooleanProofTasks {
 	public final fun complete (Lcom/eignex/klause/solver/search/BooleanTaskLease;Lkotlin/jvm/functions/Function1;)Z
 	public final fun getClosed ()I
 	public final fun getContext ()Lcom/eignex/klause/solver/search/BooleanProofContext;
-	public final fun getIndependentlyCheckedCoverageComplete ()Z
 	public final fun getNativeCoverageComplete ()Z
 	public final fun getPending ()I
 	public final fun getSize ()I
@@ -13969,12 +13931,7 @@ public final class com/eignex/klause/solver/search/SearchCancellationPoller {
 }
 
 public abstract interface class com/eignex/klause/solver/search/SearchCandidateHints {
-	public static final field Companion Lcom/eignex/klause/solver/search/SearchCandidateHints$Companion;
 	public abstract fun preferredBool (I)Ljava/lang/Boolean;
-}
-
-public final class com/eignex/klause/solver/search/SearchCandidateHints$Companion {
-	public final fun ofLiterals ([I)Lcom/eignex/klause/solver/search/SearchCandidateHints;
 }
 
 public final class com/eignex/klause/solver/search/SearchCandidateHints$None : com/eignex/klause/solver/search/SearchCandidateHints {
@@ -16972,7 +16929,6 @@ public final class com/eignex/klause/theory/euf/ArrayTheoryComponent : com/eigne
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun getRetainsOwnExplanations ()Z
 	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public final fun isArraySort (I)Z
 	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
@@ -16984,18 +16940,14 @@ public final class com/eignex/klause/theory/euf/CongruenceClosureComponent : com
 	public fun <init> ()V
 	public final fun addApplication (I[II)I
 	public static synthetic fun addApplication$default (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;I[IIILjava/lang/Object;)I
-	public final fun addApply (III)I
-	public static synthetic fun addApply$default (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;IIIILjava/lang/Object;)I
 	public final fun addConstant (I)I
 	public static synthetic fun addConstant$default (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;IILjava/lang/Object;)I
 	public final fun addEqualityLiteral (IIIZ)Z
 	public static synthetic fun addEqualityLiteral$default (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;IIIZILjava/lang/Object;)Z
 	public final fun addFunctionSymbol ()I
-	public final fun addUnconditionalDisequality (II)Z
 	public final fun addUnconditionalEquality (II)Z
 	public final fun areDisequal (II)Z
 	public final fun areEqual (II)Z
-	public final fun argumentsOf (I)[I
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public final fun classMembers (I)[I
@@ -17005,7 +16957,6 @@ public final class com/eignex/klause/theory/euf/CongruenceClosureComponent : com
 	public final fun explainEquality (II)[I
 	public fun getRetainsOwnExplanations ()Z
 	public final fun getTermCount ()I
-	public final fun headSymbolOf (I)I
 	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public final fun markDistinctConstant (II)V
 	public static synthetic fun markDistinctConstant$default (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;IIILjava/lang/Object;)V
@@ -17164,8 +17115,6 @@ public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com
 	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
-	public final fun registerInequality (Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;Z)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
-	public static synthetic fun registerInequality$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;ZILjava/lang/Object;)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
 	public fun retract (I)V
 }
 

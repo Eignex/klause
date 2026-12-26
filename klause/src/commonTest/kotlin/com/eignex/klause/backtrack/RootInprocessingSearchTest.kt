@@ -113,7 +113,7 @@ class RootInprocessingSearchTest {
         for ((native, resumed) in listOf(false to false, false to true, true to false, true to true)) {
             val exchange = object : ClauseExchange {
                 override fun onSearchStart(session: PropagationSession) {
-                    session.importClause(SharedClause(intArrayOf(0, 2, 8), longArrayOf(), 3), 6)
+                    session.tryImportClause(SharedClause(intArrayOf(0, 2, 8), longArrayOf(), 3), 6)
                 }
                 override fun onRestart(session: PropagationSession) = Unit
             }
@@ -150,7 +150,9 @@ class RootInprocessingSearchTest {
             var importedUses = 0L
             val exchange = object : ClauseExchange {
                 override fun onRestart(session: PropagationSession) {
-                    if (retained == null) session.importClause(SharedClause(intArrayOf(2, 6, 8), longArrayOf(), 3), 6)
+                    if (retained == null) {
+                        session.tryImportClause(SharedClause(intArrayOf(2, 6, 8), longArrayOf(), 3), 6)
+                    }
                     retained = session
                 }
                 override fun onSearchClose(session: PropagationSession) {
@@ -188,7 +190,7 @@ class RootInprocessingSearchTest {
             override fun onRestart(session: PropagationSession) {
                 if (recipient != null) return
                 upperAtImport = session.intDomain(2).max
-                session.importClause(SharedClause(intArrayOf(), longArrayOf(2L, 0L, 1L, 1L), lbd = 1), 6)
+                session.tryImportClause(SharedClause(intArrayOf(), longArrayOf(2L, 0L, 1L, 1L), lbd = 1), 6)
                 recipient = session
             }
         }
@@ -383,7 +385,7 @@ class RootInprocessingSearchTest {
             assertEquals(native, session.usesNativeSat)
             this.session = session
             target = session.learnedClauseCount
-            session.importClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
+            session.tryImportClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
         }
 
         override fun onRestart(session: PropagationSession) = Unit

@@ -221,7 +221,7 @@ class ConflictAnalyzerTest {
     }
 
     private fun levelOf(state: PropagationState, v: Int): Int = if (v < state.problem.numBoolVars) {
-        state.boolLevel[v]
+        state.booleanReasons.levelAt(v)
     } else {
         state.atomLevelForConflict(v - state.problem.numBoolVars)
     }

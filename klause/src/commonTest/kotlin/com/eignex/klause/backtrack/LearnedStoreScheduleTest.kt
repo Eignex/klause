@@ -10,6 +10,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.boolReasonClause
+import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl

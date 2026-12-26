@@ -64,7 +64,7 @@ class EqualitySharingComponentTest {
             val yVar = lira.addIntVariable(lower = bigIntOf(1), upper = bigIntOf(1))
             sharer.shareIntTerm(xTerm, xVar)
             sharer.shareIntTerm(yTerm, yVar)
-            assertTrue(cc.addUnconditionalDisequality(fx, fy))
+            cc.separate(fx, fy)
 
             val session = startedSession(0, cc, lira, sharer)
             assertIs<SearchResult.Exhausted>(session.solve(0))
@@ -88,7 +88,7 @@ class EqualitySharingComponentTest {
             val yVar = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(1))
             sharer.shareIntTerm(xTerm, xVar)
             sharer.shareIntTerm(yTerm, yVar)
-            assertTrue(cc.addUnconditionalDisequality(fx, fy))
+            cc.separate(fx, fy)
 
             val session = startedSession(0, cc, lira, sharer)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
@@ -136,7 +136,7 @@ class EqualitySharingComponentTest {
             )
             assertTrue(cc.addUnconditionalEquality(fx1, y1))
             assertTrue(cc.addUnconditionalEquality(fx2, y2))
-            assertTrue(cc.addUnconditionalDisequality(gy1, gy2))
+            cc.separate(gy1, gy2)
 
             val session = startedSession(0, cc, lira, sharer)
             assertIs<SearchResult.Exhausted>(session.solve(0))
@@ -178,7 +178,7 @@ class EqualitySharingComponentTest {
                         reified = false,
                     ),
                 )
-                assertTrue(cc.addUnconditionalDisequality(fx, fy))
+                cc.separate(fx, fy)
 
                 val session = SearchSession(order(cc, lira, sharer), atoms = SearchAtomRegistry(1))
                 assertIs<ComponentResult.Consistent>(session.initialize())

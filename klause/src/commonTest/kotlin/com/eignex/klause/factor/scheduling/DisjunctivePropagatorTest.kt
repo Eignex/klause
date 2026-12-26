@@ -209,7 +209,7 @@ class DisjunctivePropagatorTest {
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0) && state.boolValues[0] == false)
-        val recorded = state.boolAntecedents[0]
+        val recorded = state.booleanReasons.antecedentsAt(0)
         state.currentFactor = -1
         state.currentLevel = 2
         check(state.tightenIntMax(0, 0))
@@ -306,7 +306,7 @@ class DisjunctivePropagatorTest {
         check((0 until 3).all { state.tightenIntMax(it, 2) } && (3 until 6).all { state.tightenIntMin(it, 2) })
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0))
-        val recorded = state.boolAntecedents[2]
+        val recorded = state.booleanReasons.antecedentsAt(2)
         state.currentFactor = -1
         state.currentLevel = 2
         check(state.tightenIntMax(0, 1) && state.tightenIntMin(3, 3))

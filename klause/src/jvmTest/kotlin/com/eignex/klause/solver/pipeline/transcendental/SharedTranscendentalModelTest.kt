@@ -69,7 +69,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedTranscendentalModelTest {
@@ -179,8 +178,6 @@ class SharedTranscendentalModelTest {
             arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
         )
         val request = source.pipelineRequest()
-        assertNull(request.preparedPlan.finiteIntegerCoordinate(0))
-        assertEquals(0, request.preparedPlan.finiteIntegerCoordinate(1))
 
         val execution = OpenTheoryPipeline.execute(request, engine = FiniteEngine.FIXED)
 

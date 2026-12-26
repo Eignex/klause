@@ -2,9 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
@@ -39,28 +37,6 @@ class ImplicitSeedingTest {
         assertEquals(0L, state.cost)
         state.moveSink.addIntSet(1, state.assignment.intValue(0))
         assertTrue(state.moveSink.list.isEmpty())
-    }
-
-    private fun row(a: Int, b: Int) = AllDifferent(vars = intArrayOf(a, b), domainMin = 0, domainSize = 2)
-
-    private fun latinSquare(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-        factors = arrayOf<Factor>(row(0, 1), row(2, 3), row(0, 2), row(1, 3)),
-    )
-
-    @Test
-    fun `the implicit seed set should be scope-disjoint`() {
-        val problem = latinSquare()
-        val state = LocalSearchState(problem.bake(), Random(1))
-        val owned = HashSet<Int>()
-        for (fid in state.seeding.implicitSeedFactors) {
-            for (v in problem.factors[fid].intVars) {
-                assertTrue(owned.add(v), "seed factors must not share var $v")
-            }
-        }
-        assertTrue(state.seeding.implicitSeedFactors.isNotEmpty(), "at least one all-different must be seeded")
     }
 
     @Test

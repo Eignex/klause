@@ -272,21 +272,6 @@ class IncrementalLiraComponent :
         return literal
     }
 
-    /**
-     * Register an exact rational inequality atom `sum(terms) <= threshold` (or `<` when [strict])
-     * paired with its complement in [context].
-     */
-    fun registerInequality(
-        context: SearchContext,
-        terms: List<SourceBoundTerm>,
-        threshold: BigFraction,
-        strict: Boolean = false,
-    ): SearchTheoryAtom? {
-        check(!closed) { "incremental linear component is closed" }
-        if (normalizeRelation(terms, LinearOp.LE, threshold, strict) == null) return null
-        return SourceBoundAtom.rationalSplit(context, terms, threshold, strict)
-    }
-
     /** Exact integer value of [variable] in the current feasible candidate, or `null` if unavailable. */
     fun currentIntValue(variable: Int): BigInt? {
         if (variable !in 0 until intColumns.size) return null

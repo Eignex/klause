@@ -24,7 +24,7 @@ internal class SharedPb private constructor(
 /**
  * A learned nogood in a session-portable form, for sharing across arms of one `Problem`. Order-literal atoms are
  * allocated lazily per session, so their ids differ between sessions: Boolean literals travel as-is and each atom
- * travels as `(intVar, kind, threshold, sign)`, re-allocated by [PropagationSession.importClause]. A learned
+ * travels as `(intVar, kind, threshold, sign)`, re-allocated by the importing session. A learned
  * pseudo-Boolean row carries its Boolean literals with weights and degree.
  */
 class SharedClause internal constructor(
