@@ -46,9 +46,9 @@ class CorpusFeaturesTest {
         val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", workspace))
 
         assertEquals(listOf("plain.mzn", "tiny.mps"), loaded.entries.map { it.path }.sorted())
-        assertEquals(setOf("finite-cp"), loaded.entry("plain.mzn")?.themes)
+        assertEquals(setOf("cp-finite"), loaded.entry("plain.mzn")?.themes)
         assertEquals("MIP", loaded.entry("tiny.mps")?.logic)
-        assertEquals(setOf("mip"), loaded.entry("tiny.mps")?.themes)
+        assertEquals(setOf("mp-mip"), loaded.entry("tiny.mps")?.themes)
     }
 
     @Test
@@ -95,11 +95,11 @@ class CorpusFeaturesTest {
         )
 
         assertEquals("MIP", mpsFeatures["logic"])
-        assertEquals("mip", mpsFeatures["themes"])
-        assertEquals("sat", dimacsFeatures["themes"])
-        assertEquals("finite-cp", xcspFeatures["themes"])
+        assertEquals("mp-mip", mpsFeatures["themes"])
+        assertEquals("bool-sat", dimacsFeatures["themes"])
+        assertEquals("cp-finite", xcspFeatures["themes"])
         assertEquals("QF_NRA", smtFeatures["logic"])
-        assertEquals("nonlinear-real", smtFeatures["themes"])
+        assertEquals("smt-nonlinear-real", smtFeatures["themes"])
     }
 
     @Test
@@ -108,7 +108,7 @@ class CorpusFeaturesTest {
         val dir = workspace.resolve(CommittedCorpusFeatures.DIRECTORY)
         val files = dir.listFiles { f -> f.name.endsWith(".tsv.gz") }.orEmpty().sortedBy { it.name }
         val knownThemes = InstanceClassifier.THEMES.toSet()
-        val exactSmtRealThemes = setOf("linear-real", "nonlinear-real")
+        val exactSmtRealThemes = setOf("smt-linear-real", "smt-nonlinear-real")
 
         assertTrue(files.isNotEmpty())
         for (file in files) {
@@ -158,8 +158,8 @@ class CorpusFeaturesTest {
 
         val published = publishedFeatures(root, sources, "a.xml,b.xml")
 
-        assertEquals(setOf("finite-cp"), published.entry("a.xml")?.themes)
-        assertEquals(setOf("routing"), published.entry("b.xml")?.themes)
+        assertEquals(setOf("cp-finite"), published.entry("a.xml")?.themes)
+        assertEquals(setOf("cp-routing"), published.entry("b.xml")?.themes)
     }
 
     @Test
@@ -176,6 +176,6 @@ class CorpusFeaturesTest {
         val published = publishedFeatures(root, sources, path)
 
         assertEquals(listOf(path), published.entries.map { it.path })
-        assertEquals(setOf("globals"), published.entry(path)?.themes)
+        assertEquals(setOf("cp-globals"), published.entry(path)?.themes)
     }
 }

@@ -14,29 +14,29 @@ import kotlin.test.assertTrue
 class InstanceClassifierTest {
     @ParameterizedTest
     @CsvSource(
-        "QF_ABV, arrays bitvectors",
-        "QF_ALIA, arrays linear-int",
-        "QF_ANIA, arrays nonlinear-int",
-        "QF_AUFBV, arrays bitvectors free-functions",
-        "QF_AUFLIA, arrays free-functions linear-int",
-        "QF_AUFNIA, arrays free-functions nonlinear-int",
-        "QF_AX, arrays",
-        "QF_BV, bitvectors",
-        "QF_DT, datatypes",
-        "QF_NIA, nonlinear-int",
-        "QF_NIRA, nonlinear-int nonlinear-real",
-        "QF_UF, free-functions",
-        "QF_UFBV, bitvectors free-functions",
-        "QF_UFBVDT, bitvectors datatypes free-functions",
-        "QF_UFDT, datatypes free-functions",
-        "QF_UFDTLIA, datatypes free-functions linear-int",
-        "QF_UFDTLIRA, datatypes free-functions linear-real linear-int",
-        "QF_UFDTNIA, datatypes free-functions nonlinear-int",
-        "QF_UFIDL, free-functions linear-int",
-        "QF_UFLIA, free-functions linear-int",
-        "QF_UFLRA, free-functions linear-real",
-        "QF_UFNIA, free-functions nonlinear-int",
-        "QF_UFNRA, free-functions nonlinear-real",
+        "QF_ABV, smt-arrays smt-bitvectors",
+        "QF_ALIA, smt-arrays smt-linear-int",
+        "QF_ANIA, smt-arrays smt-nonlinear-int",
+        "QF_AUFBV, smt-arrays smt-bitvectors smt-free-functions",
+        "QF_AUFLIA, smt-arrays smt-free-functions smt-linear-int",
+        "QF_AUFNIA, smt-arrays smt-free-functions smt-nonlinear-int",
+        "QF_AX, smt-arrays",
+        "QF_BV, smt-bitvectors",
+        "QF_DT, smt-datatypes",
+        "QF_NIA, smt-nonlinear-int",
+        "QF_NIRA, smt-nonlinear-int smt-nonlinear-real",
+        "QF_UF, smt-free-functions",
+        "QF_UFBV, smt-bitvectors smt-free-functions",
+        "QF_UFBVDT, smt-bitvectors smt-datatypes smt-free-functions",
+        "QF_UFDT, smt-datatypes smt-free-functions",
+        "QF_UFDTLIA, smt-datatypes smt-free-functions smt-linear-int",
+        "QF_UFDTLIRA, smt-datatypes smt-free-functions smt-linear-real smt-linear-int",
+        "QF_UFDTNIA, smt-datatypes smt-free-functions smt-nonlinear-int",
+        "QF_UFIDL, smt-free-functions smt-linear-int",
+        "QF_UFLIA, smt-free-functions smt-linear-int",
+        "QF_UFLRA, smt-free-functions smt-linear-real",
+        "QF_UFNIA, smt-free-functions smt-nonlinear-int",
+        "QF_UFNRA, smt-free-functions smt-nonlinear-real",
     )
     fun `ground SMT logics expose each declared theory theme`(logic: String, expected: String) {
         val features = InstanceClassifier.fromSource(Format.SMTLIB, "(set-logic $logic)\n(assert true)")
@@ -88,19 +88,22 @@ class InstanceClassifierTest {
         fun themes(format: Format, text: String) = InstanceClassifier.fromSource(format, text).themes
 
         assertEquals(
-            setOf("scheduling"),
+            setOf("cp-scheduling"),
             themes(Format.MINIZINC, "var int: s;\nconstraint cumulative([s], [1], [1], 1);"),
         )
-        assertEquals(setOf("finite-cp"), themes(Format.MINIZINC, "var int: x;\nconstraint x >= 0;"))
-        assertEquals(setOf("globals"), themes(Format.MINIZINC, "var 1..9: x;\nconstraint all_different([x]);"))
-        assertEquals(setOf("float-cp"), themes(Format.MINIZINC, "var 0.0..1.0: x;\nconstraint x >= 0.5;"))
+        assertEquals(setOf("cp-finite"), themes(Format.MINIZINC, "var int: x;\nconstraint x >= 0;"))
+        assertEquals(setOf("cp-globals"), themes(Format.MINIZINC, "var 1..9: x;\nconstraint all_different([x]);"))
+        assertEquals(setOf("cp-float"), themes(Format.MINIZINC, "var 0.0..1.0: x;\nconstraint x >= 0.5;"))
         assertEquals(
-            setOf("routing"),
+            setOf("cp-routing"),
             themes(Format.XCSP3, "<instance><constraints><circuit>x</circuit></constraints></instance>"),
         )
-        assertEquals(setOf("linear-int", "linear-real"), themes(Format.SMTLIB, "(set-logic QF_LIRA)\n(assert true)"))
-        assertEquals(setOf("nonlinear-real"), themes(Format.SMTLIB, "(set-logic QF_NRA)\n(assert true)"))
-        assertEquals(setOf("maxsat"), themes(Format.WCNF, "p wcnf 1 1 2\n1 1 0\n"))
+        assertEquals(
+            setOf("smt-linear-int", "smt-linear-real"),
+            themes(Format.SMTLIB, "(set-logic QF_LIRA)\n(assert true)"),
+        )
+        assertEquals(setOf("smt-nonlinear-real"), themes(Format.SMTLIB, "(set-logic QF_NRA)\n(assert true)"))
+        assertEquals(setOf("bool-maxsat"), themes(Format.WCNF, "p wcnf 1 1 2\n1 1 0\n"))
     }
 
     @Test
@@ -126,13 +129,13 @@ class InstanceClassifierTest {
             ENDATA
         """.trimIndent()
 
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
+        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
+        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
         assertLogicAndTheme("LP", Format.MPS, continuous)
     }
 
     @Test
-    fun `finite domain minizinc and xcsp3 models without globals classify as finite-cp`() {
+    fun `finite domain minizinc and xcsp3 models without globals classify as cp-finite`() {
         val mzn = """
             % include "globals.mzn"; % increasing(x)
             array[1..4] of var 1..4: x;
@@ -146,8 +149,8 @@ class InstanceClassifierTest {
             </instance>
         """.trimIndent()
 
-        assertEquals(setOf("finite-cp"), InstanceClassifier.fromSource(Format.MINIZINC, mzn).themes)
-        assertEquals(setOf("finite-cp"), InstanceClassifier.fromSource(Format.XCSP3, xcsp).themes)
+        assertEquals(setOf("cp-finite"), InstanceClassifier.fromSource(Format.MINIZINC, mzn).themes)
+        assertEquals(setOf("cp-finite"), InstanceClassifier.fromSource(Format.XCSP3, xcsp).themes)
     }
 
     @Test
@@ -162,7 +165,7 @@ class InstanceClassifierTest {
         val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
 
         assertEquals("global", features.structure)
-        assertEquals(setOf("globals"), features.themes)
+        assertEquals(setOf("cp-globals"), features.themes)
     }
 
     @Test
@@ -181,7 +184,7 @@ class InstanceClassifierTest {
         val pureInt = mps.replace("    y obj 2\n", "")
 
         assertLogicAndTheme("MIP", Format.MPS, mps)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
     @Test
@@ -190,7 +193,7 @@ class InstanceClassifierTest {
 
         val features = InstanceClassifier.fromSource(Format.MPS, mps)
         assertEquals("LP", features.logic)
-        assertEquals(setOf("lp"), features.themes)
+        assertEquals(setOf("mp-lp"), features.themes)
     }
 
     @Test
@@ -198,7 +201,7 @@ class InstanceClassifierTest {
         for (bound in listOf("LI x 1", "UI x 5", "SI x 8")) {
             val mps = "ROWS\n N obj\nCOLUMNS\n x obj 1\nBOUNDS\n $bound\nENDATA"
 
-            assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes, bound)
+            assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes, bound)
         }
     }
 
@@ -218,7 +221,7 @@ class InstanceClassifierTest {
         val pureInt = mps.replace("    y obj 2\n", "")
 
         assertLogicAndTheme("MIP", Format.MPS, mps)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
     @Test
@@ -243,11 +246,11 @@ class InstanceClassifierTest {
             (assert (forall ((s String)) (> (str.len s) 0)))
         """.trimIndent()
 
-        assertEquals(setOf("nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, nia).themes)
-        assertEquals(setOf("nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, powNia).themes)
-        assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.SMTLIB, nra).themes)
+        assertEquals(setOf("smt-nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, nia).themes)
+        assertEquals(setOf("smt-nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, powNia).themes)
+        assertEquals(setOf("smt-nonlinear-real"), InstanceClassifier.fromSource(Format.SMTLIB, nra).themes)
         assertEquals(
-            setOf("nonlinear-int", "nonlinear-real"),
+            setOf("smt-nonlinear-int", "smt-nonlinear-real"),
             InstanceClassifier.fromSource(Format.SMTLIB, nira).themes,
         )
         val lia = """
@@ -255,34 +258,40 @@ class InstanceClassifierTest {
             (assert (>= x 1))
             (check-sat)
         """.trimIndent()
-        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.SMTLIB, lra).themes)
-        assertEquals(setOf("linear-int"), InstanceClassifier.fromSource(Format.SMTLIB, lia).themes)
-        assertEquals(setOf("sat"), InstanceClassifier.fromSource(Format.SMTLIB, sat).themes)
+        assertEquals(setOf("smt-linear-real"), InstanceClassifier.fromSource(Format.SMTLIB, lra).themes)
+        assertEquals(setOf("smt-linear-int"), InstanceClassifier.fromSource(Format.SMTLIB, lia).themes)
+        assertEquals(setOf("bool-sat"), InstanceClassifier.fromSource(Format.SMTLIB, sat).themes)
         assertEquals(
-            setOf("arrays", "bitvectors", "datatypes", "floating-point", "free-functions", "quantifiers", "strings"),
+            setOf(
+                "smt-arrays", "smt-bitvectors", "smt-datatypes", "smt-floating-point",
+                "smt-free-functions", "smt-quantifiers", "smt-strings",
+            ),
             InstanceClassifier.fromSource(Format.SMTLIB, fpCombined).themes,
         )
     }
 
     @Test
     fun `deterministic formats classify without reading source bytes and reject non-logic smt names`() {
-        assertEquals(setOf("sat"), InstanceClassifier.classifyDeclared(Format.DIMACS, "satlib-ais")?.themes)
-        assertEquals(setOf("maxsat"), InstanceClassifier.classifyDeclared(Format.WCNF, "mse24-exact-weighted")?.themes)
-        assertEquals(setOf("pb"), InstanceClassifier.classifyDeclared(Format.OPB, "pb-comp-2025")?.themes)
+        assertEquals(setOf("bool-sat"), InstanceClassifier.classifyDeclared(Format.DIMACS, "satlib-ais")?.themes)
         assertEquals(
-            setOf("arrays", "bitvectors"),
+            setOf("bool-maxsat"),
+            InstanceClassifier.classifyDeclared(Format.WCNF, "mse24-exact-weighted")?.themes,
+        )
+        assertEquals(setOf("bool-pb"), InstanceClassifier.classifyDeclared(Format.OPB, "pb-comp-2025")?.themes)
+        assertEquals(
+            setOf("smt-arrays", "smt-bitvectors"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_abv")?.themes,
         )
         assertEquals(
-            setOf("floating-point", "linear-real"),
+            setOf("smt-floating-point", "smt-linear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_fplra")?.themes,
         )
         assertEquals(
-            setOf("strings", "linear-int"),
+            setOf("smt-strings", "smt-linear-int"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_slia")?.themes,
         )
         assertEquals(
-            setOf("arrays", "free-functions", "linear-int", "quantifiers"),
+            setOf("smt-arrays", "smt-free-functions", "smt-linear-int", "smt-quantifiers"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-auflia")?.themes,
         )
         assertNull(InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-core"))
@@ -304,11 +313,11 @@ class InstanceClassifierTest {
             )
         assertEquals(31, allCollections.size)
         assertEquals(
-            setOf("free-functions", "linear-int", "linear-real"),
+            setOf("smt-free-functions", "smt-linear-int", "smt-linear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_uflira")?.themes,
         )
         assertEquals(
-            setOf("free-functions", "nonlinear-int", "nonlinear-real"),
+            setOf("smt-free-functions", "smt-nonlinear-int", "smt-nonlinear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_ufnira")?.themes,
         )
         for (collection in allCollections) {
@@ -408,10 +417,10 @@ class InstanceClassifierTest {
 
         assertEquals("nonlinear", qpFeatures.structure)
         assertEquals("QP", qpFeatures.logic)
-        assertEquals(setOf("qp"), qpFeatures.themes)
+        assertEquals(setOf("mp-qp"), qpFeatures.themes)
         assertEquals("nonlinear", miqpFeatures.structure)
         assertEquals("MIQP", miqpFeatures.logic)
-        assertEquals(setOf("miqp"), miqpFeatures.themes)
+        assertEquals(setOf("mp-miqp"), miqpFeatures.themes)
     }
 
     @Test
@@ -438,10 +447,10 @@ class InstanceClassifierTest {
 
         assertEquals("nonlinear", cont.structure)
         assertEquals("QP", cont.logic)
-        assertEquals(setOf("qp"), cont.themes)
+        assertEquals(setOf("mp-qp"), cont.themes)
         assertEquals("nonlinear", bin.structure)
         assertEquals("MIQP", bin.logic)
-        assertEquals(setOf("miqp"), bin.themes)
+        assertEquals(setOf("mp-miqp"), bin.themes)
     }
 
     @Test
@@ -466,12 +475,12 @@ class InstanceClassifierTest {
 
         assertEquals("nonlinear", features.structure)
         assertEquals("MINLP", features.logic)
-        assertEquals(setOf("minlp"), features.themes)
+        assertEquals(setOf("mp-minlp"), features.themes)
     }
 
     private fun assertLogicAndTheme(logic: String, format: Format, source: String) {
         val features = InstanceClassifier.fromSource(format, source)
         assertEquals(logic, features.logic)
-        assertEquals(setOf(logic.lowercase()), features.themes)
+        assertEquals(setOf("mp-${logic.lowercase()}"), features.themes)
     }
 }

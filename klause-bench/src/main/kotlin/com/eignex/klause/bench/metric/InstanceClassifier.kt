@@ -66,20 +66,22 @@ internal object InstanceClassifier {
         "flow", "cut",
     )
 
-    // Numerical mathematical programming (MPS/LP/AMPL NL): lp, mip, qp, miqp, nlp, minlp.
-    // Finite and float CP (MiniZinc/XCSP3): scheduling, routing, packing, globals, finite-cp, float-cp.
-    // Exact Boolean/PB: sat, maxsat, pb.
-    // Exact arithmetic and SMT theories: linear-int, linear-real, nonlinear-int, nonlinear-real, arrays, bitvectors,
-    // datatypes, floating-point, strings, free-functions, quantifiers.
+    // Exact Boolean/PB: bool-sat, bool-maxsat, bool-pb.
+    // Finite and float CP (MiniZinc/XCSP3): cp-finite, cp-float, cp-globals, cp-packing, cp-routing, cp-scheduling.
+    // Numerical mathematical programming (MPS/LP/AMPL NL): mp-lp, mp-mip, mp-qp, mp-miqp, mp-nlp, mp-minlp.
+    // Exact arithmetic and SMT theories: smt-linear-int, smt-linear-real, smt-nonlinear-int, smt-nonlinear-real,
+    // smt-arrays, smt-bitvectors, smt-datatypes, smt-floating-point, smt-strings, smt-free-functions, smt-quantifiers.
     val THEMES = listOf(
-        "linear-int", "linear-real", "nonlinear-real", "lp", "mip", "qp", "miqp", "nlp", "minlp",
-        "scheduling", "routing", "packing", "globals", "finite-cp", "float-cp", "sat", "maxsat", "pb",
-        "nonlinear-int", "arrays", "bitvectors", "datatypes", "floating-point", "strings", "free-functions",
-        "quantifiers",
+        "bool-sat", "bool-maxsat", "bool-pb",
+        "cp-finite", "cp-float", "cp-globals", "cp-packing", "cp-routing", "cp-scheduling",
+        "mp-lp", "mp-mip", "mp-qp", "mp-miqp", "mp-nlp", "mp-minlp",
+        "smt-linear-int", "smt-linear-real", "smt-nonlinear-int", "smt-nonlinear-real",
+        "smt-arrays", "smt-bitvectors", "smt-datatypes", "smt-floating-point", "smt-strings",
+        "smt-free-functions", "smt-quantifiers",
     )
 
-    // `globals` is for an instance with globals but none of these.
-    private val STRUCTURED = setOf("scheduling", "routing", "packing")
+    // `cp-globals` is for an instance with globals but none of these.
+    private val STRUCTURED = setOf("cp-scheduling", "cp-routing", "cp-packing")
 
     private val MZN_GLOBAL_REGEX = wordAlternation(MZN_GLOBALS)
     private val MZN_SCHEDULING_REGEX = wordAlternation(MZN_SCHEDULING)
@@ -134,9 +136,9 @@ internal object InstanceClassifier {
 
     // Deterministic features that depend only on format and collection identity, needing no source bytes.
     fun classifyDeclared(format: Format, collection: String): InstanceFeatures? = when (format) {
-        Format.DIMACS -> InstanceFeatures("dimacs", "sat", 0, 0, boolHeavy = true, themes = setOf("sat"))
-        Format.WCNF -> InstanceFeatures("wcnf", "sat", 0, 0, boolHeavy = true, themes = setOf("maxsat"))
-        Format.OPB -> InstanceFeatures("opb", "pseudo-boolean", 0, 0, boolHeavy = true, themes = setOf("pb"))
+        Format.DIMACS -> InstanceFeatures("dimacs", "sat", 0, 0, boolHeavy = true, themes = setOf("bool-sat"))
+        Format.WCNF -> InstanceFeatures("wcnf", "sat", 0, 0, boolHeavy = true, themes = setOf("bool-maxsat"))
+        Format.OPB -> InstanceFeatures("opb", "pseudo-boolean", 0, 0, boolHeavy = true, themes = setOf("bool-pb"))
         Format.SMTLIB -> if (collection.startsWith("smtlib-")) {
             val logic = collection.removePrefix("smtlib-").uppercase()
             val themes = smtThemes(logic)
@@ -191,12 +193,12 @@ internal object InstanceClassifier {
     private fun themes(format: Format, text: String, features: InstanceFeatures): Set<String> = buildSet {
         when (format) {
             Format.MINIZINC -> {
-                if (MZN_REAL_REGEX.containsMatchIn(text)) add("float-cp")
-                if (MZN_SCHEDULING_REGEX.containsMatchIn(text)) add("scheduling")
-                if (MZN_ROUTING_REGEX.containsMatchIn(text)) add("routing")
-                if (MZN_PACKING_REGEX.containsMatchIn(text)) add("packing")
-                if (features.numGlobal > 0 && none { it in STRUCTURED }) add("globals")
-                if (isEmpty()) add("finite-cp")
+                if (MZN_REAL_REGEX.containsMatchIn(text)) add("cp-float")
+                if (MZN_SCHEDULING_REGEX.containsMatchIn(text)) add("cp-scheduling")
+                if (MZN_ROUTING_REGEX.containsMatchIn(text)) add("cp-routing")
+                if (MZN_PACKING_REGEX.containsMatchIn(text)) add("cp-packing")
+                if (features.numGlobal > 0 && none { it in STRUCTURED }) add("cp-globals")
+                if (isEmpty()) add("cp-finite")
             }
 
             Format.SMTLIB -> {
@@ -204,17 +206,17 @@ internal object InstanceClassifier {
                 if (declared.isNotEmpty()) addAll(declared) else addAll(inferSmtThemes(text))
             }
 
-            Format.DIMACS -> add("sat")
+            Format.DIMACS -> add("bool-sat")
 
-            Format.WCNF -> add("maxsat")
+            Format.WCNF -> add("bool-maxsat")
 
-            Format.OPB -> add("pb")
+            Format.OPB -> add("bool-pb")
 
             Format.JSON_SCHEMA -> {
                 if (""""type":"number"""" in text || """"type": "number"""" in text) {
-                    add("linear-real")
+                    add("smt-linear-real")
                 } else {
-                    add("finite-cp")
+                    add("cp-finite")
                 }
             }
 
@@ -229,45 +231,45 @@ internal object InstanceClassifier {
         if (rest.isEmpty() || !rest.all { it in 'A'..'Z' }) return@buildSet
         val arith = SMT_ARITHMETIC_SUFFIXES.firstOrNull(rest::endsWith)
         if (arith != null) rest = rest.removeSuffix(arith)
-        if (arith in SMT_LINEAR_INT_SUFFIXES) add("linear-int")
-        if (arith in SMT_LINEAR_REAL_SUFFIXES) add("linear-real")
-        if (arith in SMT_NONLINEAR_INT_SUFFIXES) add("nonlinear-int")
-        if (arith in SMT_NONLINEAR_REAL_SUFFIXES) add("nonlinear-real")
+        if (arith in SMT_LINEAR_INT_SUFFIXES) add("smt-linear-int")
+        if (arith in SMT_LINEAR_REAL_SUFFIXES) add("smt-linear-real")
+        if (arith in SMT_NONLINEAR_INT_SUFFIXES) add("smt-nonlinear-int")
+        if (arith in SMT_NONLINEAR_REAL_SUFFIXES) add("smt-nonlinear-real")
         var pos = 0
         while (pos < rest.length) {
             when {
                 pos == 0 && rest.startsWith("AX", pos) -> {
-                    add("arrays")
+                    add("smt-arrays")
                     pos += 2
                 }
                 pos == 0 && rest[pos] == 'A' -> {
-                    add("arrays")
+                    add("smt-arrays")
                     pos += 1
                 }
                 rest.startsWith("UF", pos) -> {
-                    add("free-functions")
+                    add("smt-free-functions")
                     pos += 2
                 }
                 rest.startsWith("BV", pos) -> {
-                    add("bitvectors")
+                    add("smt-bitvectors")
                     pos += 2
                 }
                 rest.startsWith("FP", pos) -> {
-                    add("floating-point")
+                    add("smt-floating-point")
                     pos += 2
                 }
                 rest.startsWith("DT", pos) -> {
-                    add("datatypes")
+                    add("smt-datatypes")
                     pos += 2
                 }
                 rest[pos] == 'S' -> {
-                    add("strings")
+                    add("smt-strings")
                     pos += 1
                 }
                 else -> return emptySet()
             }
         }
-        if (quantified && isNotEmpty()) add("quantifiers")
+        if (quantified && isNotEmpty()) add("smt-quantifiers")
     }
 
     // Fallback for scripts declaring `(set-logic ALL)` or omitting `(set-logic …)`.
@@ -278,19 +280,19 @@ internal object InstanceClassifier {
         val hasNonlinear =
             SMT_TRANSCENDENTAL_REGEX.containsMatchIn(code) || SMT_NONLINEAR_MUL_REGEX.containsMatchIn(code)
         if (hasInt) {
-            add(if (hasNonlinear) "nonlinear-int" else "linear-int")
+            add(if (hasNonlinear) "smt-nonlinear-int" else "smt-linear-int")
         }
         if (hasReal) {
-            add(if (hasNonlinear) "nonlinear-real" else "linear-real")
+            add(if (hasNonlinear) "smt-nonlinear-real" else "smt-linear-real")
         }
-        if (SMT_ARRAY_REGEX.containsMatchIn(code)) add("arrays")
-        if (SMT_BV_REGEX.containsMatchIn(code)) add("bitvectors")
-        if (SMT_DT_REGEX.containsMatchIn(code)) add("datatypes")
-        if (SMT_FP_REGEX.containsMatchIn(code)) add("floating-point")
-        if (SMT_STRING_REGEX.containsMatchIn(code)) add("strings")
-        if (SMT_UF_DECL_REGEX.containsMatchIn(code)) add("free-functions")
-        if (SMT_QUANTIFIER_REGEX.containsMatchIn(code)) add("quantifiers")
-        if (isEmpty()) add("sat")
+        if (SMT_ARRAY_REGEX.containsMatchIn(code)) add("smt-arrays")
+        if (SMT_BV_REGEX.containsMatchIn(code)) add("smt-bitvectors")
+        if (SMT_DT_REGEX.containsMatchIn(code)) add("smt-datatypes")
+        if (SMT_FP_REGEX.containsMatchIn(code)) add("smt-floating-point")
+        if (SMT_STRING_REGEX.containsMatchIn(code)) add("smt-strings")
+        if (SMT_UF_DECL_REGEX.containsMatchIn(code)) add("smt-free-functions")
+        if (SMT_QUANTIFIER_REGEX.containsMatchIn(code)) add("smt-quantifiers")
+        if (isEmpty()) add("bool-sat")
     }
 
     // Follows local relative `include "..."` model files beside the model or in includeDirs, skipping stdlib includes.
@@ -393,7 +395,7 @@ internal object InstanceClassifier {
             numLinear = 0,
             boolHeavy = false,
             logic = logic,
-            themes = setOf(logic.lowercase()),
+            themes = setOf("mp-${logic.lowercase()}"),
         )
     }
 
@@ -474,11 +476,11 @@ internal object InstanceClassifier {
             else -> "arithmetic"
         }
         val themes = buildSet {
-            if (scheduling) add("scheduling")
-            if (routing) add("routing")
-            if (packing) add("packing")
-            if (numGlobal > 0 && none { it in STRUCTURED }) add("globals")
-            if (isEmpty()) add("finite-cp")
+            if (scheduling) add("cp-scheduling")
+            if (routing) add("cp-routing")
+            if (packing) add("cp-packing")
+            if (numGlobal > 0 && none { it in STRUCTURED }) add("cp-globals")
+            if (isEmpty()) add("cp-finite")
         }
         return InstanceFeatures("xcsp3", structure, numGlobal, numLinear, boolHeavy, themes = themes)
     }

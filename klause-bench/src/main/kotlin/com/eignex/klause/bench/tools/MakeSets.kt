@@ -34,6 +34,21 @@ internal object MakeSets {
     // hakank's many small models would otherwise fill the MiniZinc share of every set with their theme.
     private val SUITE_SHARE = mapOf("hakank" to 0.15)
 
+    // Maps each set filename to its prefixed theme label in InstanceClassifier.
+    private val THEME_OF = mapOf(
+        "linear-int" to "smt-linear-int",
+        "linear-real" to "smt-linear-real",
+        "nonlinear-real" to "smt-nonlinear-real",
+        "mip" to "mp-mip",
+        "scheduling" to "cp-scheduling",
+        "routing" to "cp-routing",
+        "packing" to "cp-packing",
+        "globals" to "cp-globals",
+        "sat" to "bool-sat",
+        "maxsat" to "bool-maxsat",
+        "pb" to "bool-pb",
+    )
+
     private val UNIONS = mapOf("linear" to listOf("linear-int", "linear-real"))
 
     private val TIERS = listOf(Tier("easy", 0, 1_000), Tier("medium", 1_000, 10_000), Tier("hard", 10_000, 60_001))
@@ -99,9 +114,10 @@ internal object MakeSets {
             val easy = Math.rint(size * EASY_SHARE).toInt()
             val quotas = linkedMapOf("easy" to easy, "hard" to HARD, "medium" to size - easy - HARD)
             val picked = LinkedHashMap<String, List<Candidate>>()
+            val theme = THEME_OF.getValue(name)
             // A tier short of candidates hands its quota on, easiest-first fallback last.
             for (tier in TIERS.sortedBy { -it.low }.map { it.name }) {
-                val open = pools[name to tier].orEmpty().filter { (it.suite to it.problem) !in taken }
+                val open = pools[theme to tier].orEmpty().filter { (it.suite to it.problem) !in taken }
                 val chosen = spread(open, quotas.getValue(tier), rng)
                 picked[tier] = chosen
                 chosen.forEach { taken += it.suite to it.problem }
