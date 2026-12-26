@@ -367,6 +367,10 @@ internal interface BnbNodeAdapter {
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
 
+    // Whether root cut separation should pause the root node once so the next slice runs root cuts
+    // with a fresh budget instead of permanently skipping them after a long root LP.
+    fun deferRootCutsForNextSlice(): Boolean = false
+
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(
         node: BnbNode,

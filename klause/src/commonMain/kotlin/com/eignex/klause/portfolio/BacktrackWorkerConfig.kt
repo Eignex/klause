@@ -266,8 +266,8 @@ internal data class BacktrackWorkerConfig(
             !problem.statesRealChoices() &&
             isLinearBnbModel(problem) &&
             (recipe.arm == BacktrackArm.LpDefault ||
-                recipe.arm == BacktrackArm.LpAggressive ||
-                recipe.arm == BacktrackArm.LpLbTree) &&
+                recipe.arm == BacktrackArm.LpAggressive) &&
+            !params.lpPlan.lbTreeSearch &&
             LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective, lpTuning).bounding
         if (useBnbEngine) {
             val bnbParams = params

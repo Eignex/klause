@@ -332,12 +332,16 @@ internal class BnbEngine(
 
         // 3. Root cut separation through lp/cut under default config.
         if (node.depth == 0 && config.rootCutRounds && lpResult is BnbNodeLpResult.Optimal &&
-            !lpResult.isFallback && !sliceStop()
+            !lpResult.isFallback
         ) {
-            val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
-            if (tightened !== lpResult) {
-                lpResult = tightened
-                stats.totalLpIterations += tightened.iterations
+            if (sliceStop() && !stop()) {
+                if (adapter.deferRootCutsForNextSlice()) return pauseNode(node)
+            } else if (!stop()) {
+                val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
+                if (tightened !== lpResult) {
+                    lpResult = tightened
+                    stats.totalLpIterations += tightened.iterations
+                }
             }
         }
 
@@ -370,7 +374,7 @@ internal class BnbEngine(
             }
 
             is BnbNodeLpResult.Indeterminate -> {
-                if (lpResult.paused || ((sliceStop() || shouldPauseLp?.invoke() == true) && !stop())) {
+                if (!stop() && (lpResult.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
                     return pauseNode(node)
                 }
                 stats.unresolvedLeaves++

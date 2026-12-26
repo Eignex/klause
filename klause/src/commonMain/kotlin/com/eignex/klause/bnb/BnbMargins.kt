@@ -3,6 +3,8 @@ package com.eignex.klause.bnb
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexDualTolerance
+import com.eignex.klause.util.UNIT_ROUNDOFF
+import kotlin.math.abs
 
 // Every float margin of the branch-and-bound engine and its spatial search, in one place so that each can
 // be read against the others and against the tolerances of the LP engine underneath. Integrality checks use
@@ -29,6 +31,14 @@ internal fun reducedCostFixingTolerance(feasibilityTolerance: Double = SIMPLEX_F
 
 internal fun reducedCostFixingSafety(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
     lpIntegralityTolerance(feasibilityTolerance)
+
+// Binary64 rounding allowance for `cutoff - constant - lowerBound`: four units of roundoff cover converting
+// a wide integer objective constant and the two subtractions (matching FloatEvidence), so reduced-cost
+// fixing never over-tightens past the cutoff.
+internal const val REDUCED_COST_GAP_ROUNDOFF_UNITS: Double = 4.0
+
+internal fun reducedCostGapRoundingMargin(cutoff: Double, constant: Double, lowerBound: Double): Double =
+    REDUCED_COST_GAP_ROUNDOFF_UNITS * UNIT_ROUNDOFF * (abs(cutoff) + abs(constant) + abs(lowerBound))
 
 // Spatial point polish: the error at which a point is settled (~9 * UNIT_ROUNDOFF, binary64 precision floor) and
 // central-difference slope width (~cbrt(UNIT_ROUNDOFF), balancing O(h²) truncation against O(u/h) rounding).
