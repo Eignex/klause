@@ -113,7 +113,7 @@ internal class FiniteBnbAdapter(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val lastPublishedLo: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min },
     private val lastPublishedHi: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max },
-    private val clauseExchangeStarted: Boolean = false,
+    initialPeerDeductions: Boolean = false,
 ) : BnbNodeAdapter, CutSharing, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
@@ -147,7 +147,10 @@ internal class FiniteBnbAdapter(
     private var rootCutsApplied = false
     private var leftRoot = false
     private var globalUnsat = false
+    private var importedPeerDeductions = initialPeerDeductions
+    private var importedPeerClauses = false
     private var pendingResumeSync = false
+    private var clauseExchangeStarted = false
     private var clauseExchangeEnded = false
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private var guidedIncumbent: Sample? = null
@@ -607,6 +610,34 @@ internal class FiniteBnbAdapter(
 
     override fun isRootInfeasible(): Boolean = globalUnsat
 
+    override fun mayDependOnExternalCutoff(): Boolean = importedPeerDeductions
+
+    override fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome {
+        val ex = params.clauseExchange ?: return BnbPropagationOutcome.Consistent()
+        if (clauseExchangeStarted) return BnbPropagationOutcome.Consistent()
+        if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (session.decisionLevel != cpTrail.rootLevel) cpTrail.popToRoot()
+        clauseExchangeStarted = true
+        val before = session.pendingClauseAttachments
+        ex.onSearchStart(session)
+        if (session.pendingClauseAttachments > before || session.explanationState.learned.unitsPending) {
+            importedPeerClauses = true
+            importedPeerDeductions = true
+            when (settleImportedClauses(session, stop)) {
+                false -> {
+                    globalUnsat = true
+                    return BnbPropagationOutcome.Infeasible()
+                }
+                null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+                true -> Unit
+            }
+            applyNewRootBoundsToLp(stop)
+            if (globalUnsat) return BnbPropagationOutcome.Infeasible()
+            if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        }
+        return BnbPropagationOutcome.Consistent()
+    }
+
     override fun onRestart(stop: ExecutionControl) {
         syncSharedStateAtRoot(stop)
     }
@@ -645,13 +676,21 @@ internal class FiniteBnbAdapter(
             problem, session, params, lastPublishedLo, lastPublishedHi,
             onUnsat = { globalUnsat = true },
         )
+        if (importedBounds) importedPeerDeductions = true
         if (globalUnsat || session.fixpointCancelled || stop()) return
         var importedClauses = false
         params.clauseExchange?.let { ex ->
             val before = session.pendingClauseAttachments
-            ex.onRestart(session)
+            if (!clauseExchangeStarted) {
+                clauseExchangeStarted = true
+                ex.onSearchStart(session)
+            } else {
+                ex.onRestart(session)
+            }
             if (session.pendingClauseAttachments > before || session.explanationState.learned.unitsPending) {
                 importedClauses = true
+                importedPeerClauses = true
+                importedPeerDeductions = true
                 when (settleImportedClauses(session, stop)) {
                     false -> {
                         globalUnsat = true
@@ -662,7 +701,7 @@ internal class FiniteBnbAdapter(
                 }
             }
         }
-        if (!hasAssumptions && session.decisionLevel == 0) {
+        if (!hasAssumptions && !importedPeerClauses && session.decisionLevel == 0) {
             publishGlobalVarBounds(problem, session, params, lastPublishedLo, lastPublishedHi)
         }
         if (importedBounds || importedClauses) {
@@ -1425,10 +1464,15 @@ internal class FiniteBnbAdapter(
 
     override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
         if (bound.isFinite()) {
-            if (!leftRoot) {
-                sink.lp.observeRootBound(0, bound)
+            val published = if (importedPeerDeductions) {
+                minOf(bound, externalIncumbentCutoff())
+            } else {
+                bound
             }
-            onDualBound(bound)
+            if (!leftRoot) {
+                sink.lp.observeRootBound(0, published)
+            }
+            onDualBound(published)
         }
     }
 
@@ -1502,6 +1546,7 @@ internal class FiniteBnbAdapter(
     internal sealed interface OpenOutcome {
         data class Ready(val adapter: FiniteBnbAdapter) : OpenOutcome
         data object Infeasible : OpenOutcome
+        data class ExhaustedByExternalCutoff(val cutoff: Double) : OpenOutcome
         data object Unsupported : OpenOutcome
     }
 
@@ -1532,9 +1577,7 @@ internal class FiniteBnbAdapter(
             val plan = LpAutoConfig.resolve(problem, lpConfig, params.lpPlan, objective, lpTuning)
             if (!plan.bounding) return OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
-            var clauseExchangeStarted = false
             fun decline(outcome: OpenOutcome): OpenOutcome {
-                if (clauseExchangeStarted) params.clauseExchange?.onSearchClose(session)
                 session.releaseRetainedState()
                 return outcome
             }
@@ -1546,20 +1589,17 @@ internal class FiniteBnbAdapter(
             val lastPublishedLo = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min }
             val lastPublishedHi = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max }
             var rootUnsat = false
-            importGlobalVarBounds(problem, session, params, lastPublishedLo, lastPublishedHi) {
+            val peerDeductions = importGlobalVarBounds(
+                problem, session, params, lastPublishedLo, lastPublishedHi,
+            ) {
                 rootUnsat = true
             }
             if (rootUnsat || session.fixpointCancelled || stop()) {
-                return decline(OpenOutcome.Infeasible)
-            }
-            params.clauseExchange?.let { ex ->
-                clauseExchangeStarted = true
-                ex.onSearchStart(session)
-                if (session.pendingClauseAttachments > 0 || session.explanationState.learned.unitsPending) {
-                    if (settleImportedClauses(session, stop) != true) {
-                        return decline(OpenOutcome.Infeasible)
-                    }
-                }
+                val ext = if (!stop()) boundSupplier() else Double.POSITIVE_INFINITY
+                return decline(
+                    if (rootUnsat && ext.isFinite()) OpenOutcome.ExhaustedByExternalCutoff(ext)
+                    else OpenOutcome.Infeasible,
+                )
             }
             if (!hasAssumptions && session.decisionLevel == 0) {
                 publishGlobalVarBounds(problem, session, params, lastPublishedLo, lastPublishedHi)
@@ -1627,7 +1667,7 @@ internal class FiniteBnbAdapter(
                 lpTuning = lpTuning,
                 lastPublishedLo = lastPublishedLo,
                 lastPublishedHi = lastPublishedHi,
-                clauseExchangeStarted = clauseExchangeStarted,
+                initialPeerDeductions = peerDeductions,
             )
             adapter.exchangeCuts(stop)
             adapter.pollPooledIncumbent()

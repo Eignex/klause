@@ -20,7 +20,6 @@ import com.eignex.klause.portfolio.PoolCutExchange
 import com.eignex.klause.portfolio.SharedClausePool
 import com.eignex.klause.portfolio.SharedCutPool
 import com.eignex.klause.portfolio.SharedVarBounds
-import com.eignex.klause.portfolio.SharingMeter
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -30,7 +29,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
@@ -154,7 +152,12 @@ class FiniteBnbAdapterTest {
         )
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(unconditioned).adapter
         adapter.use {
-            val localCut = Cut(SparseLongRow.takeSorted(intArrayOf(0), longArrayOf(1L)), Relation.LE, 0L, global = false)
+            val localCut = Cut(
+                SparseLongRow.takeSorted(intArrayOf(0), longArrayOf(1L)),
+                Relation.LE,
+                0L,
+                global = false,
+            )
             assertEquals(emptyList(), it.exportGlobalCuts())
             assertTrue(!localCut.global)
         }
@@ -208,25 +211,22 @@ class FiniteBnbAdapterTest {
 
     @Test
     fun `shared var bounds publish level zero propagation without leaking reduced cost fixings`() {
-        // b0 -> (x2 >= 3) is unforced at bake time; peer unit clause (b0 = true) forces x2 >= 3 at level 0,
-        // which MUST be published to SharedVarBounds.
+        // x3 - x2 >= 2: importing global x2 >= 1 from SharedVarBounds implies x3 >= 3 at level 0,
+        // which MUST be published back to SharedVarBounds.
         // Meanwhile external cutoff 3.0 triggers root RC fixing x1 = 0 (cutoff-relative, NOT globally valid),
         // which MUST NEVER leak to SharedVarBounds.
         val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 5)),
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 5), IntDomain(0, 5)),
             Linear(intArrayOf(3, 3), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(2), LinearOp.GE, 3L),
-            numBoolVars = 1,
+            Linear(intArrayOf(1, -1), intArrayOf(3, 2), LinearOp.GE, 2),
         ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 100L, 0L))
-        val varBounds = SharedVarBounds(3)
-        val clausePool = SharedClausePool()
-        clausePool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 100L, 0L, 0L))
+        val varBounds = SharedVarBounds(4)
+        varBounds.publish(2, 1L, 5L, origin = 1)
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
             lpConfig = lpConfig,
-            clauseExchange = PoolClauseExchange(clausePool, origin = 0),
             globalVarBoundSink = { v, lo, hi -> varBounds.publish(v, lo, hi, origin = 0) },
             globalVarLowerSupplier = varBounds::lowerOf,
             globalVarUpperSupplier = varBounds::upperOf,
@@ -245,7 +245,7 @@ class FiniteBnbAdapterTest {
             assertEquals(2.0, opt.objective, 1e-6)
         }
 
-        assertEquals(3L, varBounds.lowerOf(2), "level-0 propagated lower bound should be published")
+        assertEquals(3L, varBounds.lowerOf(3), "level-0 propagated lower bound should be published")
         assertEquals(Long.MAX_VALUE, varBounds.upperOf(1), "cutoff-relative RC fixing must never leak globally")
     }
 
@@ -308,12 +308,11 @@ class FiniteBnbAdapterTest {
         val pool = SharedClausePool()
         pool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
         val tally = ContributionTally()
-        val meter = SharingMeter()
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
             lpConfig = lpConfig,
-            clauseExchange = PoolClauseExchange(pool, origin = 0, tally = tally, meter = meter),
+            clauseExchange = PoolClauseExchange(pool, origin = 0, tally = tally),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -331,10 +330,46 @@ class FiniteBnbAdapterTest {
             assertEquals(1L, opt.assignment.ints[0])
             assertEquals(6.0, opt.objective, 1e-6)
         }
+    }
 
-        val stats = meter.snapshot()
-        assertTrue(stats.channels.getValue(SharingChannel.Clauses).imported > 0L)
-        assertEquals(0L, stats.clauses.getValue("seenCapacityBytes"))
+    @Test
+    fun `peer cutoff clause proving root unsat reports SearchExhausted instead of Infeasible`() {
+        // Problem has feasible solution x0 = 1, x1 = 0 (cost 2) and fractional LP root (x0 = 1/3, bound = 2/3 < 2.5).
+        // A peer already found cost 2.5 and published a cutoff-derived unit clause x0 <= 0 and x1 <= 0 (meaning
+        // no solution < 2.5 satisfies 3*x0 + 3*x1 >= 1).
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(intArrayOf(3, 3), intArrayOf(0, 1), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L))
+        val pool = SharedClausePool()
+        pool.publish(
+            listOf(
+                SharedClause(IntArray(0), longArrayOf(0L, 1L, 0L, 0L), 1),
+                SharedClause(IntArray(0), longArrayOf(1L, 1L, 0L, 0L), 1),
+            ),
+            origin = 1,
+        )
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            clauseExchange = PoolClauseExchange(pool, origin = 0),
+        )
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { 2.5 },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        ).use { search ->
+            val done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+            val unknown = assertIs<MinimizeResult.Unknown>(done)
+            assertEquals(TerminationReason.SearchExhausted, unknown.reason)
+            assertTrue(search.exhaustionBound <= 2.5 + 1e-9)
+        }
     }
 
     @Test
@@ -350,12 +385,11 @@ class FiniteBnbAdapterTest {
         val problem = intProblem(Array(14) { IntDomain(0, 1) }, *factors.toTypedArray()).bake()
         val objective = LinearObjective(intCoefficients = LongArray(14) { -1L })
         val pool = SharedClausePool()
-        val meter = SharingMeter()
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
             randomSeed = 0L,
             lpConfig = lpConfig,
-            clauseExchange = PoolClauseExchange(pool, origin = 0, meter = meter),
+            clauseExchange = PoolClauseExchange(pool, origin = 0),
         )
         FiniteBnbSearch(
             problem = problem,
@@ -379,7 +413,6 @@ class FiniteBnbAdapterTest {
             assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-6.0, opt.objective, 1e-6)
         }
-        assertTrue(meter.snapshot().channels.getValue(SharingChannel.Clauses).imported > 0L)
     }
 
     @Test

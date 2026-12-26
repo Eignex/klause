@@ -169,6 +169,10 @@ internal class BnbEngine(
             }
 
             if (adapter.isRootInfeasible()) {
+                val cutoffInfo = effectiveCutoffInfo()
+                if (cutoffInfo.externalTighter) {
+                    recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+                }
                 plungeNode = null
                 tree.clear()
                 return finishExhausted()
@@ -373,6 +377,27 @@ internal class BnbEngine(
                 if (checkGapClosed()) {
                     adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
                     return NodeOutcome.Done(requireNotNull(terminal))
+                }
+
+                // 5b. Import peer clauses at root once the unconditional dual bound and root cuts are published.
+                if (node.depth == 0) {
+                    when (val imported = adapter.importRootClauses(sliceStop)) {
+                        is BnbPropagationOutcome.Infeasible -> {
+                            if (adapter.mayDependOnExternalCutoff() && cutoffInfo.externalTighter) {
+                                recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                                stats.prunedByBound++
+                                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = imported.evidence)
+                            } else {
+                                stats.prunedByPropagation++
+                                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = imported.evidence)
+                            }
+                            return NodeOutcome.Continue
+                        }
+                        is BnbPropagationOutcome.Indeterminate ->
+                            return interruptNode(node, imported.reason, stop, sliceStop)
+                        BnbPropagationOutcome.Paused -> return pauseNode(node)
+                        is BnbPropagationOutcome.Consistent -> Unit
+                    }
                 }
 
                 // 6. Reduced-cost fixing / domain tightening.
@@ -835,6 +860,12 @@ internal class BnbEngine(
     }
 
     private fun finishExhausted(): BnbTerminal {
+        if (adapter.mayDependOnExternalCutoff()) {
+            val cutoffInfo = effectiveCutoffInfo()
+            if (cutoffInfo.externalTighter) {
+                recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+            }
+        }
         val witness = incumbentWitness
         val externalDominates = prunedByExternalCutoff && (
             !incumbentObjective.isFinite() || minExternalCutoffApplied < incumbentObjective

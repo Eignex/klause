@@ -469,4 +469,11 @@ internal interface BnbNodeAdapter {
 
     // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
     fun isRootInfeasible(): Boolean = false
+
+    // Whether peer clauses or bounds imported into this adapter may rely on the pool's standing cutoff.
+    fun mayDependOnExternalCutoff(): Boolean = false
+
+    // Called once at the root node after its unconditional LP bound and root cuts are recorded,
+    // before reduced-cost fixing or branching, to import peer clauses at level 0.
+    fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
 }

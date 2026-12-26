@@ -11,7 +11,7 @@ import com.eignex.util.numbers.BigFraction
 // was interrupted.
 internal class BnbCpTrail(
     private val session: PropagationSession,
-    private val rootLevel: Int,
+    val rootLevel: Int,
     private val applyNode: (BnbNode) -> Boolean?,
 ) {
     private val nodes = ArrayList<BnbNode>()

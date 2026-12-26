@@ -153,6 +153,13 @@ internal class FiniteBnbSearch(
                             else MinimizeResult.Infeasible(stats = buildStats()),
                         )
                     }
+                    is FiniteBnbAdapter.OpenOutcome.ExhaustedByExternalCutoff -> {
+                        recordedExhaustionBound = opened.cutoff
+                        return finish(
+                            if (stop()) MinimizeResult.Unknown(stopReason(stop), buildStats())
+                            else MinimizeResult.Unknown(TerminationReason.SearchExhausted, buildStats()),
+                        )
+                    }
                     FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                         // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
                         fallback = com.eignex.klause.backtrack.BacktrackSolver(
