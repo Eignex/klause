@@ -475,8 +475,8 @@ internal class PolynomialBooleanPropagation(
         return heuristic
     }
 
-    // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches never trigger spurious partial checks.
-    // Before the first conflict all VSIDS activities are equal, so scanning in source order avoids unnecessary heap work.
+    // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches avoid spurious partial checks.
+    // Before the first conflict all VSIDS activities are equal, so source-order scanning avoids heap work.
     private fun pickUnassignedLeaf(): Int? {
         if (leaves.size == 0) return null
         if (conflicts == 0L) {
