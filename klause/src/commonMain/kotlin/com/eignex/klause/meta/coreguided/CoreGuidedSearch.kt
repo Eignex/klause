@@ -11,7 +11,6 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
@@ -46,6 +45,7 @@ import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -54,6 +54,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
@@ -67,9 +68,9 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 // OLL soft cardinality constraints (A. Morgado, C. Dodaro and J. Marques-Silva, "Core-Guided MaxSAT with Soft
-// Cardinality Constraints", CP 2014, https://doi.org/10.1007/978-3-319-10428-7_41): each core raises the lower bound
-// by its minimum weight and adds a reified `≥ 2` threshold over its literals as a new soft, whose successor enters
-// once it is spent.
+// Cardinality Constraints", CP 2014, https://doi.org/10.1007/978-3-319-10428-7_41) with incremental clausal
+// totalizers, weight stratification, persistent incremental SAT reuse across disjoint cores and strata, and
+// soft-literal hardening (`weight >= UB - LB`).
 //
 // An integer cost `c·x` is a sum of soft threshold literals `[x ≥ v]` (`[x ≤ v]` when `c < 0`), one per gap between
 // consecutive root values, weighted by `|c|` times the gap. Only the first unspent threshold per column exists.
@@ -78,7 +79,7 @@ internal class CoreGuidedSearch(
     private val objective: LinearObjective,
     private val params: BacktrackParams,
     private val lpSolveContext: LpSolveContext,
-    private val stratify: Boolean = false,
+    private val stratify: Boolean = true,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
     private val timeSource: TimeSource = TimeSource.Monotonic,
@@ -93,10 +94,16 @@ internal class CoreGuidedSearch(
     private val opened = timeSource.markNow()
     private var activeTime = Duration.ZERO
     private var activeSlice: TimeMark? = null
-    private val continuation = if (continueProductive) CoreGuidedContinuation(requireNotNull(maximumMillis)) else null
+    private val continuation = if (continueProductive && (maximumMillis != null || maximumWork != null)) {
+        CoreGuidedContinuation(maximumMillis, maximumWork)
+    } else {
+        null
+    }
     private val activeMillisLimit: Long? get() = continuation?.maximumMillis ?: maximumMillis
+    private val activeWorkLimit: Long? get() = continuation?.maximumWork ?: maximumWork
     private var continuationCaller: ExecutionControl = ExecutionControl.Never
     private val lifetime = params.cancellation.lifetimeCancellation()
+    private val scalarBoundsExact = scalarProofs(base, objective)
     private val queryClauseExchange: ClauseExchange? =
         params.clauseExchange?.takeIf { params.assumptions.deductions.isEmpty }?.let { delegate ->
             object : ClauseExchange {
@@ -130,16 +137,22 @@ internal class CoreGuidedSearch(
                     delegate.onSearchClose(session)
                 }
 
-                // Inner queries run under soft assumptions, so global nogoods are not unconditioned.
+                // Inner queries run under soft/hardened assumptions, so global nogoods are not unconditioned.
                 override fun publishGlobal(clause: SharedClause) = Unit
             }
         }
-    private val retainedClauseLimit = minOf(params.maxLearnedClauses ?: 16, 16)
+    private val retainedClauseLimit = minOf(
+        params.maxLearnedClauses ?: CORE_QUERY_LEARNING_MAX_CLAUSES,
+        CORE_QUERY_LEARNING_MAX_CLAUSES,
+    )
     private val queryLearning = if (retainQueryLearning && base.numIntVars == 0 &&
         !base.hasSymmetryBreaking && params.componentFactory == null && params.lpConfig == null &&
         params.lpPlan.hasDefaultNumericalSettings() && params.integerRowLearning != true &&
         retainedClauseLimit > 0
     ) CoreQueryLearning(retainedClauseLimit) else null
+    private val canRebindSat = params.nativeSat != false && params.componentFactory == null &&
+        params.lpConfig == null && params.assumptions.deductions.isEmpty &&
+        params.maxDecisions == Long.MAX_VALUE && params.maxInstructions == null
     private var factors = ArrayList<Factor>().apply {
         addAll(base.factors)
         (base.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
@@ -157,14 +170,19 @@ internal class CoreGuidedSearch(
     private var objectivePrepared = false
     private val objectiveTerms get() = costs.boolWeightValues.size + costs.intCoefficientValues.size
     private var initialIndex = 0
+    private var initialMaxWeight: BigInt? = null
     private var lower = cheapest(base, objective)
     private var threshold: BigInt? = null
     private var query: ResumableSolve? = null
+    private var queryRebindable = false
+    private var queryNeedsRebind = false
+    private var handleQueryCount = 0L
+    private var queryStartNodes = 0.0
     private var queryModel: BakedProblem? = null
     private var queryPins: Assumptions? = null
     private var resumableOpening = false
     private var objectivePreparation: Iterator<Unit>? = null
-    private var corePreparation: Iterator<Unit>? = null
+    private var flushPreparation: Iterator<Unit>? = null
     private var queryPreparation: Iterator<Unit>? = null
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
@@ -183,6 +201,10 @@ internal class CoreGuidedSearch(
         private set
     internal var queryCount = 0L
         private set
+    internal var satRebindCount = 0L
+        private set
+    internal var hardenedCount = 0L
+        private set
     private var querySofts = IntArray(0)
     private var completedStats = SolveStats.EMPTY
     private var completedWork = 0L
@@ -193,7 +215,13 @@ internal class CoreGuidedSearch(
     private var bestValue: BigFraction? = null
     private var terminal: MinimizeResult? = null
     private var closed = false
-    private var core: IntArray? = null
+    private val pendingCores = ArrayList<PendingCore>()
+    private val spentTails = ArrayList<Tail>()
+    private val excludedInRound = IntHashSet()
+    private val hardenedLiterals = IntArrayList()
+    private var hardenedAssumptions: Assumptions = Assumptions.None
+    private var hardenedDirty = false
+    private var hardenedFloor: BigFraction? = null
     private var coreWeight = BIG_ZERO
     private var completedCores = 0L
     private var largestCore = 0
@@ -202,9 +230,11 @@ internal class CoreGuidedSearch(
     private var refinementRemoved = 0L
     private var refinementWork = 0L
 
+    private class PendingCore(val literals: IntArray, val weight: BigInt)
+
     private sealed interface Tail
 
-    private class ThresholdTail(val literals: IntArray, val minimum: Int, val weight: BigInt) : Tail
+    private class ThresholdTail(val totalizer: IncrementalTotalizer, val minimum: Int, val weight: BigInt) : Tail
 
     private class FrontierTail(val variable: Int, val coefficient: Long, val reached: Long) : Tail
 
@@ -222,11 +252,12 @@ internal class CoreGuidedSearch(
         return current.copy(
             search = current.search.copy(learning = current.search.learning +
                 mapOf("coreQueryPreparationWork" to preparationVisits, "coreQueryCount" to queryCount,
+                    "coreSatRebinds" to satRebindCount, "coreHardenedSofts" to hardenedCount,
                     "coreInstalledPremises" to installedPremises,
                     "corePropagationProbes" to refinementProbes, "corePropagationPremisesRemoved" to refinementRemoved,
                     "corePropagationProbeWork" to refinementWork) +
                 (queryLearning?.statistics() ?: emptyMap())),
-            coreGuided = CoreGuidedStats(completedCores, largestCore, lower, maximumWork, activeMillisLimit,
+            coreGuided = CoreGuidedStats(completedCores, largestCore, lower, activeWorkLimit, activeMillisLimit,
                 continuation?.grants ?: 0L),
         )
     }
@@ -241,14 +272,15 @@ internal class CoreGuidedSearch(
         return saturatedAdd(saturatedAdd(completedWork, query?.work ?: 0L),
             saturatedAdd(preparationVisits / PROPAGATION_WORK_PER_NODE, carried))
     }
-    private val allowanceExhausted: Boolean get() = maximumWork?.let { work >= it } == true ||
+    private val allowanceExhausted: Boolean get() = activeWorkLimit?.let { work >= it } == true ||
         (!lifetime.workScheduled() &&
             activeMillisLimit?.let { activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO) >= it.milliseconds } ==
             true)
     override val initialWork: Long = work
     override val canReseed: Boolean get() = false
     override val preparationPending: Boolean
-        get() = !closed && (!costsPrepared || !objectivePrepared || core != null || candidate != null ||
+        get() = !closed && (!costsPrepared || !objectivePrepared || pendingCores.isNotEmpty() ||
+            spentTails.isNotEmpty() || flushPreparation != null || candidate != null ||
             transitionPreparation != null ||
             query?.preparationPending == true ||
             ((queryPreparation != null || queryModel != null || queryPins != null) && query == null))
@@ -287,7 +319,7 @@ internal class CoreGuidedSearch(
         val repaid = if (sliceNodes < 0L) 0L else minOf(workDebt, sliceNodes)
         workDebt -= repaid
         val offered = if (sliceNodes < 0L) -1L else sliceNodes - repaid
-        val remainingWork = maximumWork?.let { (it - work).coerceAtLeast(0L) }
+        val remainingWork = activeWorkLimit?.let { (it - work).coerceAtLeast(0L) }
         val allowance = if (remainingWork == null) offered else if (offered < 0L) remainingWork
         else minOf(offered, remainingWork)
         if (allowance == 0L) return null
@@ -358,18 +390,19 @@ internal class CoreGuidedSearch(
                 publishLowerBound()
                 return finish(stopped(TerminationReason.SearchExhausted))
             }
-            if (core != null) {
-                val builder = corePreparation ?: extendCore().also { corePreparation = it }
+            flushPreparation?.let { builder ->
                 if (!advancePreparation(builder, preparation)) continue
-                corePreparation = null
+                flushPreparation = null
             }
             if (allowance >= 0L && work - start >= allowance) {
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
             }
-            if (query == null && (queryPins == null || queryPreparation != null)) {
+            if (queryPins == null || queryPreparation != null) {
                 val builder = queryPreparation ?: prepareQuery().also { queryPreparation = it }
                 if (!advancePreparation(builder, preparation)) continue
                 queryPreparation = null
+                // Flushing may have been queued when no unexcluded softs remained in the disjoint round.
+                if (flushPreparation != null || terminal != null) continue
             }
             if (preparation()) continue
             val handle = query ?: try {
@@ -381,6 +414,15 @@ internal class CoreGuidedSearch(
             val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
                 ?: Long.MAX_VALUE
             val traversalToken = token or ExecutionControl { allowanceExhausted }
+            if (queryRebindable && queryNeedsRebind) {
+                val rebindable = handle as ResumableSatisfaction
+                queryStartNodes = rebindable.stats.search.nodes.sum
+                rebindable.rebind(requireNotNull(queryPins), traversalToken.withLifetime(lifetime))
+                queryNeedsRebind = false
+                if (handleQueryCount > 0L) satRebindCount = saturatedAdd(satRebindCount, 1L)
+                handleQueryCount = saturatedAdd(handleQueryCount, 1L)
+                queryCount = saturatedAdd(queryCount, 1L)
+            }
             val result = try {
                 handle.runSlice(traversalToken.withLifetime(lifetime), millis, remaining)
             } catch (failure: SearchInitializationCancelled) {
@@ -388,6 +430,9 @@ internal class CoreGuidedSearch(
                 recordPreparation(1L)
                 settleQuery(failure.stats, failure.work)
                 query = null
+                queryRebindable = false
+                queryNeedsRebind = false
+                handleQueryCount = 0L
                 resumableOpening = true
                 queryPreparation = prepareQueryConstruction()
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
@@ -404,13 +449,20 @@ internal class CoreGuidedSearch(
             val paused = result is SolveResult.Unknown &&
                 (result.reason == TerminationReason.Cancelled || result.reason == TerminationReason.BudgetExhausted) &&
                 segment() && !token() && !quotaExhausted
+            val zeroDecisionQuery = result.stats.search.nodes.sum == queryStartNodes
             val refutationModel = if (result is SolveResult.Unsat &&
-                coreRefinement == CoreRefinementMode.AUTO && result.stats.search.nodes.sum == 0.0
+                coreRefinement == CoreRefinementMode.AUTO && zeroDecisionQuery
             ) queryModel else null
-            finishQuery(keepModel = paused)
             if (paused) {
+                if (queryRebindable) {
+                    queryNeedsRebind = true
+                } else {
+                    finishQuery(keepModel = true)
+                }
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
             }
+            val keepRebindable = queryRebindable && result !is SolveResult.Unknown
+            if (!keepRebindable) finishQuery(keepModel = false)
             when (result) {
                 is SolveResult.Unknown -> return finish(stopped(result.reason))
 
@@ -422,7 +474,14 @@ internal class CoreGuidedSearch(
                 }
 
                 is SolveResult.Unsat -> {
-                    transitionPreparation = prepareCore(result.assumptionCore, refutationModel)
+                    val reboundSeedHandle = if (keepRebindable && zeroDecisionQuery) {
+                        query as ResumableSatisfaction
+                    } else {
+                        null
+                    }
+                    transitionPreparation = prepareCore(
+                        result.assumptionCore, refutationModel, reboundSeedHandle, keepRebindable,
+                    )
                 }
             }
         }
@@ -444,16 +503,40 @@ internal class CoreGuidedSearch(
             )
         }
         if (value == lowerBound) return finish(MinimizeResult.Optimal(sample, value.toDouble(), stats))
+        hardenSofts()
+        if (pendingCores.isNotEmpty() || spentTails.isNotEmpty()) {
+            finishQuery()
+            flushPreparation = flushPendingCores()
+            queryPins = null
+            return null
+        }
         val current = requireNotNull(threshold)
+        queryPins = null
         queryPreparation = sequence {
-            threshold = maximumWeight(current)
-            check(threshold != null) { "core objective identity differs from source objective" }
+            val nextBelow = maximumWeight(current)
+            if (nextBelow == null) {
+                check(!hardenedLiterals.isEmpty()) { "core objective identity differs from source objective" }
+                threshold = BIG_ONE
+            } else {
+                threshold = nextStratifiedThreshold(current, nextBelow)
+            }
             yieldAll(prepareQuery())
         }.iterator()
         return null
     }
 
-    private fun prepareCore(assumptions: Assumptions?, model: BakedProblem?): Iterator<Unit> = sequence {
+    private fun nextStratifiedThreshold(current: BigInt, maxBelow: BigInt): BigInt {
+        val halved = current / bigIntOf(CORE_STRATIFY_STEP_DIVISOR)
+        val stepped = if (halved > BIG_ONE) halved else BIG_ONE
+        return if (maxBelow < stepped) maxBelow else stepped
+    }
+
+    private fun prepareCore(
+        assumptions: Assumptions?,
+        model: BakedProblem?,
+        reboundSeedHandle: ResumableSatisfaction?,
+        keepRebindable: Boolean,
+    ): Iterator<Unit> = sequence {
         val projected = IntArrayList()
         for (literal in querySofts) {
             recordPreparation(1L)
@@ -466,15 +549,16 @@ internal class CoreGuidedSearch(
         recordPreparation(projected.size.toLong())
         val original = projected.toIntArray()
         val selected = when {
-            model == null || preparationToken() -> original
-            original.size in CORE_AUTO_REFINEMENT_MIN_LITERALS..CORE_AUTO_REFINEMENT_MAX_LITERALS -> {
+            preparationToken() -> original
+            reboundSeedHandle != null && original.size > 1 -> minimizeReboundCore(reboundSeedHandle, original)
+            model != null && original.size in CORE_AUTO_REFINEMENT_MIN_LITERALS..CORE_AUTO_REFINEMENT_MAX_LITERALS -> {
                 // Removing a cheaper member can increase the exact payment for this core.
                 recordPreparation(original.size.toLong())
                 val candidates = original.sortedWith { first, second ->
                     requireNotNull(weights[first]).compareTo(requireNotNull(weights[second]))
                 }.take(CORE_AUTO_REFINEMENT_CANDIDATES).toIntArray()
                 CoreRefinement.refine(
-                    model, original, params.assumptions, preparationToken, candidates,
+                    model, original, baseHardPins(), preparationToken, candidates,
                     onProbe = { refinementProbes++ }, charge = ::recordRefinement,
                 )
             }
@@ -482,7 +566,22 @@ internal class CoreGuidedSearch(
         }
         yield(Unit)
         if (selected.isEmpty()) {
-            finish(MinimizeResult.Infeasible(stats = stats))
+            val floor = hardenedFloor
+            if (floor == null) {
+                finish(MinimizeResult.Infeasible(stats = stats))
+            } else {
+                // Every feasible point violates a hardened literal and therefore costs at least `floor`.
+                val integerFloor = ceilInteger(floor)
+                if (integerFloor > lower) lower = integerFloor
+                publishLowerBound()
+                val incumbent = best
+                val incumbentValue = bestValue
+                if (incumbent != null && incumbentValue != null && incumbentValue <= lowerBound) {
+                    finish(MinimizeResult.Optimal(incumbent, incumbentValue.toDouble(), stats))
+                } else {
+                    finish(stopped(TerminationReason.SearchExhausted))
+                }
+            }
             return@sequence
         }
         var minimum = requireNotNull(weights[selected[0]])
@@ -494,26 +593,211 @@ internal class CoreGuidedSearch(
         }
         recordPreparation(selected.size.toLong())
         coreWeight = minimum
-        core = selected
-        factors.add(Clause(selected))
         refinementRemoved += original.size - selected.size
         queryLearning?.retireCore(selected, ::recordPreparation)
         lower += coreWeight
         completedCores++
         installedPremises = saturatedAdd(installedPremises, selected.size.toLong())
         largestCore = maxOf(largestCore, selected.size)
+        for (literal in selected) {
+            recordPreparation(1L)
+            val residual = requireNotNull(weights[literal]) - coreWeight
+            if (residual == BIG_ZERO) {
+                weights.remove(literal)
+                tails.remove(literal)?.let { spentTails.add(it) }
+            } else {
+                weights.put(literal, residual)
+            }
+            yield(Unit)
+        }
+        pendingCores.add(PendingCore(selected, coreWeight))
         publishLowerBound()
         fundContinuation()
+        hardenSofts()
+        queryPins = null
+        if (keepRebindable && hasMoreDisjointSofts(selected)) {
+            for (literal in selected) excludedInRound.add(literal)
+        } else {
+            finishQuery()
+            flushPreparation = flushPendingCores()
+        }
+    }.iterator()
+
+    private fun hasMoreDisjointSofts(justExtracted: IntArray): Boolean {
+        val currentThreshold = threshold ?: BIG_ZERO
+        for (literal in justExtracted) excludedInRound.add(literal)
+        var remaining = false
+        for (index in 0 until weightOrder.size) {
+            val literal = weightOrder[index]
+            val weight = weights[literal] ?: continue
+            if (weight >= currentThreshold && !excludedInRound.contains(literal)) {
+                remaining = true
+                break
+            }
+        }
+        for (literal in justExtracted) excludedInRound.remove(literal)
+        return remaining
+    }
+
+    // Shrinks an over-approximate zero-decision rebound conflict using binary prefix bisection on the
+    // persistent SAT handle (0 search decisions per probe), prioritizing heavier literals.
+    private suspend fun SequenceScope<Unit>.minimizeReboundCore(
+        handle: ResumableSatisfaction,
+        original: IntArray,
+    ): IntArray {
+        val baseHard = baseHardPins()
+        val probeToken = preparationToken.withLifetime(lifetime)
+        var probes = 0
+
+        fun probeUnsat(confirmed: IntArrayList, prefix: IntArray, prefixLen: Int): Boolean {
+            if (probes >= CORE_REBOUND_MINIMIZE_MAX_PROBES || probeToken()) return false
+            probes++
+            refinementProbes++
+            val total = confirmed.size + prefixLen
+            recordRefinement(total.toLong() + 1L)
+            val subset = IntArray(total)
+            for (i in 0 until confirmed.size) subset[i] = confirmed[i]
+            for (i in 0 until prefixLen) subset[confirmed.size + i] = prefix[i]
+            handle.rebind(mergeSoftPins(baseHard, subset), probeToken)
+            val res = handle.runSlice(probeToken, Long.MAX_VALUE, 0L)
+            return !probeToken() && res is SolveResult.Unsat
+        }
+
+        if (probeUnsat(IntArrayList(0), IntArray(0), 0)) return IntArray(0)
+        if (probes >= CORE_REBOUND_MINIMIZE_MAX_PROBES || probeToken()) return original
+
+        val remaining = original.sortedWith { a, b ->
+            requireNotNull(weights[b]).compareTo(requireNotNull(weights[a]))
+        }.toIntArray()
+        recordRefinement(remaining.size.toLong())
+        val confirmed = IntArrayList()
+        var remLen = remaining.size
+        while (remLen > 0 && probes < CORE_REBOUND_MINIMIZE_MAX_PROBES && !probeToken()) {
+            var lo = 0
+            var hi = remLen - 1
+            while (lo < hi && probes < CORE_REBOUND_MINIMIZE_MAX_PROBES && !probeToken()) {
+                val mid = (lo + hi) ushr 1
+                val unsat = probeUnsat(confirmed, remaining, mid + 1)
+                if (probeToken()) return combineCertified(confirmed, remaining, hi + 1)
+                if (unsat) hi = mid else lo = mid + 1
+                yield(Unit)
+            }
+            if (lo < hi || probeToken()) return combineCertified(confirmed, remaining, hi + 1)
+            confirmed.add(remaining[lo])
+            remLen = lo
+            if (remLen == 0) break
+            if (probeUnsat(confirmed, remaining, 0)) return confirmed.toIntArray()
+            yield(Unit)
+        }
+        return combineCertified(confirmed, remaining, remLen)
+    }
+
+    private fun combineCertified(confirmed: IntArrayList, remaining: IntArray, remLen: Int): IntArray {
+        val out = IntArray(confirmed.size + remLen)
+        for (i in 0 until confirmed.size) out[i] = confirmed[i]
+        for (i in 0 until remLen) out[confirmed.size + i] = remaining[i]
+        return out
+    }
+
+    private fun flushPendingCores(): Iterator<Unit> = sequence {
+        val coresToRelax = pendingCores.toList()
+        pendingCores.clear()
+        val tailsToExpand = spentTails.toList()
+        spentTails.clear()
+        excludedInRound.clear()
+        for (pending in coresToRelax) {
+            factors.add(Clause(pending.literals))
+            recordPreparation(1L + pending.literals.size)
+            if (pending.literals.size > 1) {
+                val totalizer = IncrementalTotalizer(
+                    pending.literals,
+                    allocateBool = { nextBool++ },
+                    addClause = { lits ->
+                        factors.add(Clause(lits))
+                        recordPreparation(1L + lits.size)
+                    },
+                )
+                val lit = with(totalizer) { extendTo(2) }
+                addWeight(lit, pending.weight)
+                if (2 < totalizer.size) tails[lit] = ThresholdTail(totalizer, 3, pending.weight)
+            }
+            yield(Unit)
+        }
+        for (tail in tailsToExpand) {
+            when (tail) {
+                is ThresholdTail -> {
+                    val lit = with(tail.totalizer) { extendTo(tail.minimum) }
+                    addWeight(lit, tail.weight)
+                    if (tail.minimum < tail.totalizer.size) {
+                        tails[lit] = ThresholdTail(tail.totalizer, tail.minimum + 1, tail.weight)
+                    }
+                }
+                is FrontierTail -> appendFrontier(tail.variable, tail.coefficient, tail.reached)
+            }
+            yield(Unit)
+        }
+        hardenSofts()
+        val current = threshold ?: coreWeight
+        val maximum = maximumWeight()
+        threshold = when {
+            maximum == null -> BIG_ONE
+            current < maximum -> current
+            else -> maximum
+        }
     }.iterator()
 
     private fun fundContinuation() {
         val budget = continuation ?: return
-        if (continuationCaller() || continuationCaller.workScheduled() || lifetime.workScheduled()) return
-        val incumbent = params.objectiveBoundSupplier?.invoke() ?: return
-        val remaining = continuationCaller.deadline()?.let { -it.elapsedNow() }?.takeIf { it.isFinite() }
-            ?.inWholeMilliseconds?.coerceAtLeast(0L)
-        budget.fund(completedCores, lower, coreWeight, incumbent,
-            (activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO)).inWholeMilliseconds, remaining)
+        if (continuationCaller()) return
+        val incumbent = bestValue?.toDouble() ?: params.objectiveBoundSupplier?.invoke()
+        if (continuationCaller.workScheduled() || lifetime.workScheduled() || activeWorkLimit != null) {
+            budget.fundWork(completedCores, lower, coreWeight, incumbent, work)
+        } else {
+            val remaining = continuationCaller.deadline()?.let { -it.elapsedNow() }?.takeIf { it.isFinite() }
+                ?.inWholeMilliseconds?.coerceAtLeast(0L)
+            budget.fund(completedCores, lower, coreWeight, incumbent,
+                (activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO)).inWholeMilliseconds, remaining)
+        }
+    }
+
+    private fun effectiveUpperBound(): BigFraction? {
+        var upper = bestValue
+        if (scalarBoundsExact) {
+            val external = params.objectiveBoundSupplier?.invoke()?.takeIf { it.isFinite() }
+                ?.let(BigFraction::ofDouble)
+            if (external != null && (upper == null || external < upper)) upper = external
+        }
+        return upper
+    }
+
+    private fun hardenSofts() {
+        val upper = effectiveUpperBound() ?: return
+        val upperCeil = ceilInteger(upper)
+        val minWeight = upperCeil - lower
+        if (minWeight <= BIG_ZERO) return
+        for (index in 0 until weightOrder.size) {
+            val literal = weightOrder[index]
+            val weight = weights[literal] ?: continue
+            if (weight >= minWeight) {
+                weights.remove(literal)
+                tails.remove(literal)
+                excludedInRound.remove(literal)
+                hardenedLiterals.add(literal)
+                hardenedCount++
+                hardenedDirty = true
+                val prev = hardenedFloor
+                if (prev == null || upper < prev) hardenedFloor = upper
+            }
+        }
+    }
+
+    private fun baseHardPins(): Assumptions {
+        if (hardenedLiterals.isEmpty()) return params.assumptions
+        if (hardenedDirty) {
+            hardenedDirty = false
+            hardenedAssumptions = softAssumptionsOf(hardenedLiterals.toIntArray())
+        }
+        return params.assumptions.mergedWith(hardenedAssumptions)
     }
 
     private fun prepareObjective(): Iterator<Unit> = sequence {
@@ -531,7 +815,7 @@ internal class CoreGuidedSearch(
             }
             val weight = costs.boolWeightValues[id]
             if (weight == 0L) continue
-            val exact = bigIntOf(weight)
+            val exact = bigIntOf(weight).abs()
             val preferred = Lit.make(id, weight < 0L)
             val violation = if (params.assumptions.isFrozenBool(id)) {
                 // Private assumptions must not overwrite a caller's source pin.
@@ -541,46 +825,11 @@ internal class CoreGuidedSearch(
                 recordPreparation(6L)
                 Lit.make(selector, true)
             } else Lit.negate(preferred)
-            addWeight(violation, exact.abs())
+            addWeight(violation, exact)
         }
-        threshold = if (stratify) maximumWeight() else BIG_ONE
+        threshold = if (stratify) initialMaxWeight ?: BIG_ONE else BIG_ONE
         objectivePrepared = true
     }.iterator()
-
-    private fun extendCore(): Iterator<Unit> = sequence {
-        val selected = requireNotNull(core)
-        if (selected.size > 1) appendThreshold(selected, 2, coreWeight)
-        yield(Unit)
-        for (id in selected) {
-            recordPreparation(1L)
-            val residual = requireNotNull(weights[id]) - coreWeight
-            if (residual == BIG_ZERO) {
-                weights.remove(id)
-                when (val tail = tails.remove(id)) {
-                    is ThresholdTail -> appendThreshold(tail.literals, tail.minimum, tail.weight)
-                    is FrontierTail -> appendFrontier(tail.variable, tail.coefficient, tail.reached)
-                    null -> Unit
-                }
-            } else {
-                weights.put(id, residual)
-            }
-            yield(Unit)
-        }
-        val current = threshold ?: coreWeight
-        val maximum = maximumWeight() ?: coreWeight
-        threshold = if (current < maximum) current else maximum
-        core = null
-    }.iterator()
-
-    private fun appendThreshold(literals: IntArray, minimum: Int, weight: BigInt) {
-        val aux = nextBool++
-        val literal = Lit.make(aux, true)
-        factors.add(ReifiedCardinality(aux, literals, min = minimum, max = literals.size))
-        addWeight(literal, weight)
-        recordPreparation(1L + literals.size)
-        // A latent higher threshold implies its frontier; spending the frontier exposes its successor.
-        if (minimum < literals.size) tails[literal] = ThresholdTail(literals, minimum + 1, weight)
-    }
 
     private fun appendFrontier(variable: Int, coefficient: Long, reached: Long) {
         val domain = base.rootIntDomain(variable)
@@ -600,6 +849,8 @@ internal class CoreGuidedSearch(
         weightOrder.add(literal)
         weights.put(literal, weight)
         weightPeak = maxOf(weightPeak, weights.size)
+        val prev = initialMaxWeight
+        if (!objectivePrepared && (prev == null || weight > prev)) initialMaxWeight = weight
     }
 
     private suspend fun SequenceScope<Unit>.maximumWeight(below: BigInt? = null): BigInt? {
@@ -645,19 +896,33 @@ internal class CoreGuidedSearch(
 
     private fun prepareQuery(): Iterator<Unit> = sequence {
         val literals = IntArrayList()
+        var live = 0
+        val currentThreshold = threshold ?: BIG_ZERO
         for (index in 0 until weightOrder.size) {
             val literal = weightOrder[index]
-            val weight = weights.getValue(literal)
+            val weight = weights[literal]
             recordPreparation(1L)
+            if (weight == null) {
+                yield(Unit)
+                continue
+            }
+            weightOrder[live++] = literal
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
-            if (weight >= (threshold ?: BIG_ZERO)) {
+            if (weight >= currentThreshold && !excludedInRound.contains(literal)) {
                 literals.add(literal)
                 recordPreparation(1L)
             }
             yield(Unit)
         }
-        recordPreparation(2L * literals.size + params.assumptions.numBools +
-            params.assumptions.numInts)
+        weightOrder.truncateTo(live)
+        if (literals.isEmpty() && (pendingCores.isNotEmpty() || spentTails.isNotEmpty()) && best != null) {
+            finishQuery()
+            flushPreparation = flushPendingCores()
+            queryPins = null
+            return@sequence
+        }
+        val baseHard = baseHardPins()
+        recordPreparation(2L * literals.size + baseHard.numBools + baseHard.numInts)
         querySofts = literals.toIntArray()
         val keys = querySofts.sortedArray()
         val values = BooleanArray(keys.size)
@@ -667,8 +932,12 @@ internal class CoreGuidedSearch(
             values[index] = !Lit.isPositive(literal)
             yield(Unit)
         }
-        queryPins = params.assumptions.mergedWith(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
-        yieldAll(prepareQueryConstruction())
+        queryPins = baseHard.mergedWith(Assumptions(keys, values, emptyIntArray(), emptyLongArray()))
+        if (query != null && queryRebindable) {
+            queryNeedsRebind = true
+        } else {
+            yieldAll(prepareQueryConstruction())
+        }
     }.iterator()
 
     private fun prepareQueryConstruction(): Iterator<Unit> = sequence {
@@ -703,17 +972,30 @@ internal class CoreGuidedSearch(
                     if (refuted || stratify) learning.complete(session, preparationToken, ::recordPreparation)
                 }
             }
-            if (!resumableOpening && params.nativeSat != false && baked.isClausal()) {
-                ResumableSatisfaction(solver, queryParams, ownsWorkDebt = false, coreProjection = coreProjection,
-                    containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
+            val useNative = !resumableOpening && params.nativeSat != false && baked.isClausal()
+            val rebind = useNative && canRebindSat
+            queryRebindable = rebind
+            queryNeedsRebind = rebind
+            handleQueryCount = 0L
+            queryStartNodes = 0.0
+            if (useNative) {
+                // Rebindable handles seed only permanent caller assumptions at root so soft and hardened
+                // assumptions can be rebound across cores and strata without polluting level 0.
+                val openParams = if (rebind) queryParams.copy(assumptions = params.assumptions) else queryParams
+                ResumableSatisfaction(solver, openParams, ownsWorkDebt = false, coreProjection = coreProjection,
+                    rebindable = rebind, containingSlice = querySlice, retainedRootClauses = retained,
+                    onCompletedQuery = capture)
             } else {
                 PreparingSatisfaction(solver, queryParams.copy(nativeSat = false), coreProjection = coreProjection,
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture,
                     allowMixedClauseWatches = params.nativeSat != false,
                     nativeWatchProjection = nativeWatchProjection.takeIf { baked === base })
-            }.also { queryCount = saturatedAdd(queryCount, 1L) }
+            }.also { if (!rebind) queryCount = saturatedAdd(queryCount, 1L) }
         } catch (failure: SearchInitializationCancelled) {
             settleQuery(failure.stats, failure.work)
+            queryRebindable = false
+            queryNeedsRebind = false
+            handleQueryCount = 0L
             // A native opening is atomic; after a stop the retained general preparer guarantees progress.
             resumableOpening = true
             queryPreparation = prepareQueryConstruction()
@@ -757,12 +1039,15 @@ internal class CoreGuidedSearch(
         recordPreparation(1L)
         settleQuery(handle.stats, handle.work)
         query = null
+        queryRebindable = false
+        queryNeedsRebind = false
+        handleQueryCount = 0L
+        queryStartNodes = 0.0
         if (!keepModel) {
             queryModel = null
             queryPins = null
             resumableOpening = false
         } else {
-            resumableOpening = true
             queryPreparation = prepareQueryConstruction()
         }
     }
@@ -793,20 +1078,44 @@ internal class CoreGuidedSearch(
         queryModel = null
         queryPins = null
         objectivePreparation = null
-        corePreparation = null
+        flushPreparation = null
         queryPreparation = null
         transitionPreparation = null
         queryLearning?.close(::recordPreparation)
-        recordPreparation(tails.size.toLong() + weights.size + factors.size + (core?.size ?: 0) + querySofts.size)
+        recordPreparation(
+            tails.size.toLong() + weights.size + factors.size + pendingCores.size + spentTails.size +
+                hardenedLiterals.size + querySofts.size,
+        )
         tails = HashMap()
         weights = MutableIntObjectMap()
         weightOrder = IntArrayList()
         factors = ArrayList()
-        core = null
-        candidate = null
+        pendingCores.clear()
+        spentTails.clear()
+        excludedInRound.clear()
+        hardenedLiterals.clear()
+        hardenedAssumptions = Assumptions.None
+        hardenedDirty = false
         querySofts = IntArray(0)
         closed = true
     }
+
+    private fun mergeSoftPins(baseHard: Assumptions, softLiterals: IntArray): Assumptions =
+        if (softLiterals.isEmpty()) baseHard else baseHard.mergedWith(softAssumptionsOf(softLiterals))
+
+    private fun softAssumptionsOf(softLiterals: IntArray): Assumptions {
+        val keys = softLiterals.sortedArray()
+        val values = BooleanArray(keys.size)
+        for (index in keys.indices) {
+            val literal = keys[index]
+            keys[index] = Lit.variable(literal)
+            values[index] = !Lit.isPositive(literal)
+        }
+        return Assumptions(keys, values, emptyIntArray(), emptyLongArray())
+    }
+
+    private fun ceilInteger(value: BigFraction): BigInt =
+        if (value.den == BIG_ONE) value.num else value.floorInteger() + BIG_ONE
 
     companion object {
         fun scalarProofs(problem: BakedProblem, objective: LinearObjective): Boolean {

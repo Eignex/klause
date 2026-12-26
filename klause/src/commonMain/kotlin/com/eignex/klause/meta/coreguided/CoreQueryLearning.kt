@@ -13,27 +13,39 @@ internal class CoreQueryLearning(private val limit: Int) {
     private var adopted = 0L
     private var peakLiteralBytes = 0L
 
+    private class ClauseKey(val literals: IntArray) {
+        private val hash = literals.contentHashCode()
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean =
+            other is ClauseKey && literals.contentEquals(other.literals)
+    }
+
     fun complete(session: PropagationSession, cancellation: ExecutionControl, charge: (Long) -> Unit) {
         val learned = session.retainCompletedBooleanClauses(limit, 8 * limit, cancellation)
         if (learned.isEmpty()) return
 
-        val next = ArrayList<RetainedBooleanClause>(limit)
-        for (clause in learned + clauses) {
+        val previous = HashSet<ClauseKey>(clauses.size * 2 + 1)
+        for (clause in clauses) previous.add(ClauseKey(clause.literals))
+        val seen = HashSet<ClauseKey>(limit * 2 + 1)
+        val next = ArrayList<RetainedBooleanClause>(minOf(limit, learned.size + clauses.size))
+        var added = 0L
+        for (clause in learned) {
+            charge(1L + clause.literals.size)
+            if (next.size == limit) break
+            val key = ClauseKey(clause.literals)
+            if (seen.add(key)) {
+                next.add(clause)
+                if (key !in previous) added++
+            }
+        }
+        for (clause in clauses) {
             charge(1L)
             if (next.size == limit) break
-            if (!next.containsClause(clause, charge)) next.add(clause)
+            if (seen.add(ClauseKey(clause.literals))) next.add(clause)
         }
-        adopted = saturatedAdd(adopted, next.count { !clauses.containsClause(it, charge) }.toLong())
+        adopted = saturatedAdd(adopted, added)
         clauses = next
         peakLiteralBytes = maxOf(peakLiteralBytes, clauses.sumOf { it.literals.size.toLong() * Int.SIZE_BYTES })
-    }
-
-    private fun List<RetainedBooleanClause>.containsClause(
-        candidate: RetainedBooleanClause,
-        charge: (Long) -> Unit,
-    ): Boolean = any {
-        charge(1L + minOf(it.literals.size, candidate.literals.size))
-        it.matches(candidate.literals)
     }
 
     fun retireCore(literals: IntArray, charge: (Long) -> Unit) {

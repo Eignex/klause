@@ -92,16 +92,19 @@ class CoreGuidedSearchTest {
     }
 
     @Test
-    fun `the query after a paid core should keep native clause propagation`() {
+    fun `the query after a paid core should keep native sat propagation`() {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
-        val search = CoreGuidedSearch(source, objective, inputOrderParams(), LpSolveContext.Production)
+        val search = CoreGuidedSearch(
+            source, objective, inputOrderParams(), LpSolveContext.Production, stratify = false,
+        )
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
         assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
         assertEquals(2L, search.queryCount)
-        assertEquals(1L, search.stats.search.learning["propagationMixedClauseSessions"])
+        assertEquals(2L, search.stats.search.learning["propagationNativeSatSessions"])
+        assertNull(search.stats.search.learning["propagationMixedClauseSessions"])
     }
 
     @Test
@@ -109,9 +112,9 @@ class CoreGuidedSearchTest {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val params = inputOrderParams()
-        val retained = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+        val retained = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
         val control = CoreGuidedSearch(source, objective, params,
-            LpSolveContext.Production, retainQueryLearning = false)
+            LpSolveContext.Production, stratify = false, retainQueryLearning = false)
 
         val withLearning = retained.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
         val withoutLearning = control.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -129,7 +132,9 @@ class CoreGuidedSearchTest {
     fun `retained clauses keep the premise of a released objective pin`() {
         val source = repeatedQueryProblem(conditional = true)
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
-        val search = CoreGuidedSearch(source, objective, inputOrderParams(), LpSolveContext.Production)
+        val search = CoreGuidedSearch(
+            source, objective, inputOrderParams(), LpSolveContext.Production, stratify = false,
+        )
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -163,7 +168,8 @@ class CoreGuidedSearchTest {
                 rootValues += session.boolValue(0)
             }
         }
-        val search = CoreGuidedSearch(source, objective, inputOrderParams(selector), LpSolveContext.Production)
+        val search = CoreGuidedSearch(source, objective, inputOrderParams(selector).copy(nativeSat = false),
+            LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -179,7 +185,7 @@ class CoreGuidedSearchTest {
         val params = inputOrderParams().copy(
             assumptions = Assumptions(bools = mapOf(7 to false)), objectiveLowerBoundSink = { stopped = true },
         )
-        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
         val cancellation = ExecutionControl { stopped }
 
         val paused = search.runSlice(cancellation, Long.MAX_VALUE, -1L) {}
@@ -208,7 +214,8 @@ class CoreGuidedSearchTest {
                 return InputOrder.pick(session, rng)
             }
         }
-        val search = CoreGuidedSearch(source, objective, inputOrderParams(selector), LpSolveContext.Production)
+        val search = CoreGuidedSearch(source, objective, inputOrderParams(selector).copy(nativeSat = false),
+            LpSolveContext.Production, stratify = false)
 
         search.use { it.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {} }
 
@@ -721,7 +728,13 @@ class CoreGuidedSearchTest {
 
         val selection = providers.prepare(source).projected(engineView, intArrayOf(0))
 
-        val optimal = solveToOptimum(engineView.bake(selection), objective)
+        val search = CoreGuidedSearch(
+            engineView.bake(selection), objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production,
+            stratify = false,
+        )
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+        )
 
         assertEquals(3L, objective.evaluateLong(optimal.sample))
         assertTrue(augmentedChecks > 0)
@@ -979,7 +992,13 @@ class CoreGuidedSearchTest {
         val problem = pairCover(6, channels).bake()
         val floors = mutableListOf<Double>()
         val objective = LinearObjective(longArrayOf(3, 3, 3, 5, 7, 8))
-        val search = recordingSearch(problem, objective, floors)
+        val search = CoreGuidedSearch(
+            problem,
+            objective,
+            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }),
+            LpSolveContext.Production,
+            stratify = false,
+        )
 
         val result = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
 
@@ -1195,7 +1214,7 @@ class CoreGuidedSearchTest {
                     }
                 }
                 val params = inputOrderParams().copy(nativeSat = native, clauseExchange = exchange)
-                val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production)
+                val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production, stratify = false)
 
                 val optimal = assertIs<MinimizeResult.Optimal>(
                     search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
@@ -1247,6 +1266,118 @@ class CoreGuidedSearchTest {
             assertTrue(imported > 0)
             assertTrue(withImport.stats.search.nodes.sum < control.stats.search.nodes.sum)
         }
+    }
+
+    @Test
+    fun `disjoint core extraction reuses one persistent native sat session across cores`() {
+        val clauses = Array<Factor>(6) { i ->
+            val base = (i / 3) * 3
+            val a = base + (i % 3)
+            val b = base + ((i + 1) % 3)
+            Clause(intArrayOf(Lit.make(a, false), Lit.make(b, false)))
+        }
+        val problem = Problem(6, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(longArrayOf(-1, -1, -1, -1, -1, -1), constant = 6)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(4L, objective.evaluateLong(optimal.sample))
+        assertEquals("4", optimal.stats.coreGuided.lowerBound.toString())
+        assertTrue(search.satRebindCount > 0L)
+        assertNull(optimal.stats.search.learning["propagationMixedClauseSessions"])
+    }
+
+    @Test
+    fun `soft literal hardening proves optimality on hardened unsat rather than infeasibility`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        ).bake()
+        val objective = LinearObjective(longArrayOf(10, 3, 2))
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(5L, objective.evaluateLong(optimal.sample))
+        assertEquals("5", optimal.stats.coreGuided.lowerBound.toString())
+        assertTrue(search.hardenedCount > 0L)
+    }
+
+    @Test
+    fun `geometric stratification steps across dense distinct weights to exact optimum`() {
+        val clauses = Array<Factor>(10) { i ->
+            Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true)))
+        }
+        val weights = LongArray(20) { (it + 1).toLong() }
+        val problem = Problem(20, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(weights)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        val expected = (0 until 10).sumOf { (2 * it + 1).toLong() }
+        assertEquals(expected, objective.evaluateLong(optimal.sample))
+        assertEquals(expected.toString(), optimal.stats.coreGuided.lowerBound.toString())
+    }
+
+    @Test
+    fun `productive continuation extends past initial active limit with short remainder and wide gap`() {
+        val clock = TestTimeSource()
+        val clauses = Array<Factor>(4) { i ->
+            Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true)))
+        }
+        val source = Problem(8, 0, emptyArray(), clauses)
+        var advanced = false
+        val providers = observingHard(clauses[0]) { state ->
+            if (!advanced && state.problem.numBoolVars > source.numBoolVars) {
+                advanced = true
+                clock += 3.seconds
+            }
+        }
+        val search = CoreGuidedSearch(
+            source.bake(providers.prepare(source)),
+            LinearObjective(LongArray(8) { 1L }),
+            BacktrackParams(randomSeed = 0L, nativeSat = false, objectiveBoundSupplier = { 8.0 }),
+            LpSolveContext.Production,
+            maximumMillis = 2_000L,
+            timeSource = clock,
+            continueProductive = true,
+        )
+        val caller = ExecutionControl.after(6.seconds)
+
+        val result = search.use { handle ->
+            handle.runSlice(caller, 2_000L, -1L) {} ?: handle.runSlice(caller, 5_000L, -1L) {}
+        }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(4.0, optimal.objective)
+        assertTrue(advanced)
+        assertTrue(search.stats.coreGuided.continuationGrants > 0L)
+        assertTrue(search.stats.coreGuided.activeMillisLimit!! > 2_000L)
+    }
+
+    @Test
+    fun `rebound seed core minimization shrinks an over approximate propagation conflict`() {
+        val factors = buildList<Factor> {
+            add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
+            add(Clause(intArrayOf(Lit.make(18, true), Lit.make(19, true))))
+        }
+        val problem = Problem(20, 0, emptyArray(), factors).bake()
+        val weights = LongArray(20) { if (it < 2) 10L else 5L }
+        val objective = LinearObjective(weights)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(15L, objective.evaluateLong(optimal.sample))
+        assertEquals(2, optimal.stats.coreGuided.largestCore)
     }
 
     private fun assertAllExportedClausesSatisfied(exported: List<SharedClause>, vararg witnesses: BooleanArray) {
