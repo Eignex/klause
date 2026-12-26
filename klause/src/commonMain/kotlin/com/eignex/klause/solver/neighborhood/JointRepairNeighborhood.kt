@@ -20,12 +20,8 @@ internal class JointRepairNeighborhood private constructor(
     private val integers: Int,
     private val rows: List<IntArray>,
     private val occurrences: Array<IntArray>,
-    private val inputs: IntArray?,
 ) : ExactNeighborhoodProposal {
-    private val eligible = inputs?.let { indices ->
-        BooleanArray(integers).also { mask -> indices.forEach { mask[it] = true } }
-    }
-    private var seeds = inputs?.toList() ?: (0 until integers).toList()
+    private var seeds = (0 until integers).toList()
     var selectedIntegers: Long = 0
         private set
     var visitedEntries: Long = 0
@@ -43,11 +39,11 @@ internal class JointRepairNeighborhood private constructor(
         radius: BigFraction, cutoff: BigFraction?,
     ): ExactNeighborhoodCondition {
         val freed = if (round == 0L || seeds.isEmpty()) emptySet() else {
-            val width = minOf(inputs?.size ?: integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
+            val width = minOf(integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
             connected(seeds[((round - 1) % seeds.size).toInt()], width)
         }
         selectedIntegers += freed.size
-        val pins = (inputs?.asIterable() ?: (0 until integers)).filter { it !in freed }.associateWith { centers[it] }
+        val pins = (0 until integers).filter { it !in freed }.associateWith { centers[it] }
         // The full continuous residual stays free: an omitted boundary row could invalidate a local repair.
         return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
     }
@@ -67,7 +63,7 @@ internal class JointRepairNeighborhood private constructor(
                     if (++visits > REPAIR_MAX_SELECTION_VISITS) break
                     if (!seenColumns.add(peer)) continue
                     queue.addLast(peer)
-                    if (peer < integers && (eligible == null || eligible[peer])) selected += peer
+                    if (peer < integers) selected += peer
                     if (selected.size == count) break
                 }
                 if (selected.size == count) break
@@ -80,16 +76,9 @@ internal class JointRepairNeighborhood private constructor(
     companion object {
         fun prepare(
             source: SourceProofContext, integers: Int, reals: Int, cancellation: ExecutionControl,
-            sourceIntegers: IntArray? = null,
         ): JointRepairNeighborhood? {
             if (cancellation() || integers.toLong() + reals > REPAIR_MAX_INDEX_ENTRIES) return null
             if (cancellation.stoppedAfter(integers.toLong() + reals)) return null
-            val inputs = sourceIntegers?.copyOf()
-            if (inputs != null) {
-                if (cancellation.stoppedAfter(inputs.size.toLong())) return null
-                require(inputs.size <= integers && inputs.all { it in 0 until integers } &&
-                    inputs.distinct().size == inputs.size)
-            }
             val topology = Topology(integers + reals)
             var entries = integers + reals
             for (premise in source.premises.values) {
@@ -108,7 +97,7 @@ internal class JointRepairNeighborhood private constructor(
                 }
                 topology.add(columns)
             }
-            return if (cancellation()) null else topology.build(integers, inputs)
+            return if (cancellation()) null else topology.build(integers)
         }
 
         fun prepare(problem: Problem, cancellation: ExecutionControl): JointRepairNeighborhood? {
@@ -188,7 +177,7 @@ internal class JointRepairNeighborhood private constructor(
             rows += columns.toIntArray()
         }
 
-        fun build(integers: Int, inputs: IntArray?) = JointRepairNeighborhood(integers, rows,
-            Array(occurrences.size) { occurrences[it]?.toIntArray() ?: emptyIntArray() }, inputs)
+        fun build(integers: Int) = JointRepairNeighborhood(integers, rows,
+            Array(occurrences.size) { occurrences[it]?.toIntArray() ?: emptyIntArray() })
     }
 }

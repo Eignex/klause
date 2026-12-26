@@ -63,7 +63,6 @@ internal class JointLinearRepair(
     private val boundOrdered: Boolean = false,
     private val external: () -> Sample? = { null },
     private val publicationLifetime: ExecutionControl? = null,
-    sourceIntegers: IntArray? = null,
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
@@ -74,7 +73,6 @@ internal class JointLinearRepair(
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
-    private val sourceIntegers = sourceIntegers?.copyOf()
     private val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val state = OpenTheorySolveState(params)
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
@@ -216,12 +214,8 @@ internal class JointLinearRepair(
             cuts.mapKeys { (key, _) -> "jointRepair" + key.removePrefix("numerical") }
     }
 
-    fun search(
-        adaptive: Boolean, seed: Long = params.randomSeed, sourceInputPass: Boolean = sourceIntegers != null,
-    ): ExactNeighborhood {
-        var focusedCutoff: BigFraction? = null
-        var focusedRemaining = 0
-        return ExactNeighborhood(
+    fun search(adaptive: Boolean, seed: Long = params.randomSeed): ExactNeighborhood =
+        ExactNeighborhood(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
             coordinateValues = model::coordinateValues, adaptive = adaptive, seed = seed,
             nodeBudget = params.nodeBudget?.allowance,
@@ -250,31 +244,20 @@ internal class JointLinearRepair(
                 }
                 val from = pooled?.let(model::coordinateValues) ?: centers
                 val limit = current?.value ?: cutoff
-                if (sourceInputPass && !adaptive && limit != null && limit != focusedCutoff) {
-                    focusedCutoff = limit
-                    focusedRemaining = sourceIntegers?.size ?: model.numIntVars
-                    observe("jointRepairSourceInputPasses")
-                }
-                val width = if (sourceInputPass && !adaptive && round > 0L && focusedRemaining > 0) {
-                    focusedRemaining--
-                    observe("jointRepairSourceInputProposals")
-                    minOf(count, 2)
-                } else count
                 if (pooled != null) onIncumbentUse?.invoke()
                 requireNotNull(selection).propose(
-                    from, pooled?.bools ?: bools, width, round, radius, limit)
+                    from, pooled?.bools ?: bools, count, round, radius, limit)
                     .also { condition ->
                         if (observation != null) {
                             proposalSequence++
                             observationQuery = 0L
                             observation.proposal(proposalSequence, observedOperator, observedSchedulingRound,
-                                round, count, width, if (pooled == null) "stored" else "checked-pooled",
-                                from, model.numIntVars, sourceIntegers, condition)
+                                round, count, if (pooled == null) "stored" else "checked-pooled",
+                                from, model.numIntVars, condition)
                         }
                     }
             },
         )
-    }
 
     private fun prepare(cancellation: ExecutionControl): Boolean {
         check(!closed)
@@ -289,8 +272,7 @@ internal class JointLinearRepair(
                     token.charge(units)
                 }
             }
-            selection = JointRepairNeighborhood.prepare(source, model.numIntVars, model.numRealVars, construction,
-                sourceIntegers)
+            selection = JointRepairNeighborhood.prepare(source, model.numIntVars, model.numRealVars, construction)
             if (selection == null) {
                 declined = !stop() && !cancellation()
                 return false
@@ -411,7 +393,7 @@ internal class JointLinearRepair(
                 observeExternalIncumbents = observeExternalIncumbents,
                 solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
                 bnbTuning = bnbTuning)
-            val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
+            val freed = model.numIntVars - pinnedIntegers
             queryFreedIntegers = freed
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())
             observe("jointRepairCandidates")
