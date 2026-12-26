@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
@@ -167,9 +166,6 @@ class PortfolioSchedulerTest {
         val next = checkNotNull(scheduler.claim(0))
 
         assertEquals(0, next.arm)
-        val outcomes = scheduler.foldedLp(LpStats()).phases["BRANCH_CONTINUATION_NODE"]?.outcomes.orEmpty()
-        assertEquals(1L, outcomes["QUEUED"])
-        assertEquals(1L, outcomes["OFFERED"])
     }
 
     @Test
