@@ -310,7 +310,7 @@ enum class PresolvePass(
         RECOVER_INTEGER_STRUCTURE -> problem.numIntVars >= 3 || (problem.numIntVars > 0 && problem.numBoolVars > 0)
         PROBE_OPEN_RANGES -> (problem.numBoolVars > 0 || problem.numIntVars > 0) &&
             (problem.numRealVars > 0 || problem.intBounds.hasOpenSides)
-        PROBE -> problem.numBoolVars > 0 || problem.numIntVars > 0
+        PROBE -> problem.numBoolVars > 0 || problem.numIntVars > 0 || problem.numRealVars == 0
         DERIVE_XOR_UNITS, BREAK_SYMMETRIES, BREAK_OBJECTIVE_SYMMETRIES, ->
             problem.numBoolVars > 0 || problem.numIntVars > 0
         AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3

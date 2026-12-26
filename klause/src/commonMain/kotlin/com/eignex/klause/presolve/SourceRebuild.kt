@@ -477,12 +477,18 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
             val ints = sample.ints
             try {
                 rebuildInto(bools, ints, reals)
-                return@lift sample.copy(
-                    bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-                    ints = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts),
-                    reals = reals ?: sample.reals,
-                    exactReals = updatedExactReals(reals),
-                )
+                val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
+                val outInts = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts)
+                return@lift if (reals != null) {
+                    sample.copy(
+                        bools = outBools,
+                        ints = outInts,
+                        reals = reals,
+                        exactReals = updatedExactReals(reals),
+                    )
+                } else {
+                    sample.copy(bools = outBools, ints = outInts)
+                }
             } catch (_: WideIntegerReconstruction) {
                 // Earlier steps may have run before a value exceeded the finite representation.
                 bools = sample.bools
@@ -496,12 +502,22 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         } else {
             emptyLongArray()
         }
-        sample.copy(
-            bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-            ints = finite,
-            reals = reals ?: sample.reals,
-            exactInts = ints.asList().take(sourceInts),
-            exactReals = updatedExactReals(reals),
-        )
+        val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
+        val outExactInts = ints.asList().take(sourceInts)
+        if (reals != null) {
+            sample.copy(
+                bools = outBools,
+                ints = finite,
+                reals = reals,
+                exactInts = outExactInts,
+                exactReals = updatedExactReals(reals),
+            )
+        } else {
+            sample.copy(
+                bools = outBools,
+                ints = finite,
+                exactInts = outExactInts,
+            )
+        }
     }
 }

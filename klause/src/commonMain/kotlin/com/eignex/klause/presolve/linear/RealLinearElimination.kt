@@ -10,7 +10,9 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.REAL_ELIM_DOUBLETON_MAX_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_MAX_MULTIPLIER
+import com.eignex.klause.presolve.REAL_ELIM_MAX_TOL_FACTOR
 import com.eignex.klause.presolve.REAL_ELIM_PIVOT_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_SHIFT_ERROR_FRACTION
 import com.eignex.klause.presolve.REAL_ELIM_ZERO_CANCEL_REL
@@ -503,7 +505,7 @@ internal object RealLinearElimination {
                 val ac = abs(coeffs[j])
                 if (ac > maxAbsRest) maxAbsRest = ac
             }
-            if (abs(a) > maxOf(NO_SCALING_MAX_MAGNITUDE, maxAbsRest)) continue
+            if (abs(a) > maxOf(1.0, maxAbsRest)) continue
             val newLo: Double
             val newHi: Double
             var maxProdMag = abs(rhs)
@@ -605,8 +607,13 @@ internal object RealLinearElimination {
             val aR = coeffs[p]
             val aS = coeffs[sIdx]
             val impliedFree = isImpliedFreeReal(r, p, refs, coeffs, rhs, columns)
-            // Transferring bounds requires |a_s / a_r| <= 1.0 so bound tolerance is never amplified, and s real.
-            if (!impliedFree && (abs(aR) < abs(aS) || !Term.isReal(sRef))) continue
+            // Transferring bounds requires |a_s| <= |a_r| <= REAL_ELIM_DOUBLETON_MAX_RATIO * |a_s| so neither
+            // reconstruction nor the transferred bound amplifies tolerance excessively, and s must be real.
+            if (!impliedFree && (abs(aR) < abs(aS) || abs(aR) > REAL_ELIM_DOUBLETON_MAX_RATIO * abs(aS) ||
+                    !Term.isReal(sRef))
+            ) {
+                continue
+            }
             if (impliedFree && abs(aR) < REAL_ELIM_PIVOT_RATIO * maxOf(abs(aR), abs(aS))) continue
             val cR = objCoeffs[r]
             if (cR != 0.0 && (!canRewriteObjective || !Term.isReal(sRef))) continue
@@ -643,6 +650,18 @@ internal object RealLinearElimination {
                         if (!raw.isFinite()) continue
                         transferHi = raw.nextUp()
                     }
+                }
+                // Refuse bound transfer if it would cross s's existing bounds within the doubleton's own slack band,
+                // leaving borderline feasible doubletons to the LP solver instead of risking false infeasibility.
+                val s = Term.realVar(sRef)
+                val rowScale = maxOf(1.0, 2.0 * maxOf(abs(aR), abs(aS)))
+                val transferSlack = (abs(aR) * columns.absTolerance + columns.absTolerance * rowScale) / abs(aS)
+                val curLoS = columns.realLower(s)
+                val curHiS = columns.realUpper(s)
+                if ((transferLo.isFinite() && curHiS.isFinite() && transferLo > curHiS - transferSlack) ||
+                    (transferHi.isFinite() && curLoS.isFinite() && transferHi < curLoS + transferSlack)
+                ) {
+                    continue
                 }
             }
             val targets = prepareTargets(matrix, slot, r, p, refs, coeffs, rhs, aR, scan) ?: continue
@@ -766,6 +785,12 @@ internal object RealLinearElimination {
         val liveSlots = matrix.liveRealSlots(r, scan)
         if (scan.stopped) return null
         val shiftBudget = columns.absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION
+        var defMaxAbs = 0.0
+        for (k in defCoeffs.indices) {
+            val ac = abs(defCoeffs[k])
+            if (ac > defMaxAbs) defMaxAbs = ac
+        }
+        val defEquil = maxOf(1.0, defMaxAbs)
         val out = ArrayList<RewrittenTarget>(maxOf(0, liveSlots.size - 1))
         val pivotRef = Term.ofRealVar(r)
 
@@ -791,6 +816,8 @@ internal object RealLinearElimination {
                 if (!ac.isFinite()) return null
                 if (ac > oldMaxAbs) oldMaxAbs = ac
             }
+            val oldEquil = maxOf(1.0, oldMaxAbs)
+            if (abs(mult) * defEquil > REAL_ELIM_MAX_TOL_FACTOR * oldEquil) return null
             val scaleLimit = maxOf(NO_SCALING_MAX_MAGNITUDE, oldMaxAbs)
 
             val rhsShift = mult * defRhs
@@ -810,10 +837,12 @@ internal object RealLinearElimination {
                 if (qRow.hasLower) abs(qDbl.lower) else 0.0,
                 if (qRow.hasUpper) abs(qDbl.upper) else 0.0,
             )
-            if (rhsShift != 0.0) {
-                val shiftErr = 4.0 * HIGHAM_U * (maxBoundMag + abs(rhsShift)) + RELAXED_ROUNDING_ERROR_FLOOR
-                if (shiftErr > shiftBudget) return null
+            val shiftErr = if (rhsShift != 0.0) {
+                4.0 * HIGHAM_U * (maxBoundMag + abs(rhsShift)) + RELAXED_ROUNDING_ERROR_FLOOR
+            } else {
+                0.0
             }
+            if (shiftErr > shiftBudget) return null
 
             // Merge sorted canonical term lists: qRow - mult * defRow.
             val maxOut = qRefs.size + defRefs.size
@@ -821,6 +850,7 @@ internal object RealLinearElimination {
             val outCoeffs = DoubleArray(maxOut)
             var outSize = 0
             var newMaxAbs = 0.0
+            var droppedActivity = shiftErr
             var iq = 0
             var ip = 0
             while (iq < qRefs.size || ip < defRefs.size) {
@@ -841,7 +871,21 @@ internal object RealLinearElimination {
                         val v = oldC - subC
                         if (!v.isFinite()) return null
                         val mag = maxOf(abs(oldC), abs(subC))
-                        if (abs(v) > REAL_ELIM_ZERO_CANCEL_REL * mag) {
+                        val canDrop = if (v == 0.0) {
+                            true
+                        } else if (abs(v) <= REAL_ELIM_ZERO_CANCEL_REL * mag) {
+                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val actErr = abs(v) * vBound
+                            if (vBound.isFinite() && actErr.isFinite() && droppedActivity + actErr <= shiftBudget) {
+                                droppedActivity += actErr
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                        if (!canDrop) {
                             val av = abs(v)
                             if (av > scaleLimit) return null
                             if (av > newMaxAbs) newMaxAbs = av
@@ -877,6 +921,7 @@ internal object RealLinearElimination {
                     }
                 }
             }
+            if (outSize > 0 && maxOf(1.0, newMaxAbs) < oldEquil / REAL_ELIM_MAX_TOL_FACTOR) return null
             val rewritten = MatrixRow.ofDouble(
                 refs = if (outSize == outRefs.size) outRefs else outRefs.copyOf(outSize),
                 coeffs = if (outSize == outCoeffs.size) outCoeffs else outCoeffs.copyOf(outSize),
@@ -886,6 +931,24 @@ internal object RealLinearElimination {
             out.add(RewrittenTarget(qSlot, rewritten))
         }
         return out
+    }
+
+    private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
+        Term.isBool(ref) -> 1.0
+        Term.isInt(ref) -> {
+            val v = Term.intVar(ref)
+            if (!columns.hasIntLower(v) || !columns.hasIntUpper(v)) {
+                Double.POSITIVE_INFINITY
+            } else {
+                maxOf(abs(columns.intLower(v).toDouble()), abs(columns.intUpper(v).toDouble()))
+            }
+        }
+        else -> {
+            val r = Term.realVar(ref)
+            val lo = columns.realLower(r)
+            val hi = columns.realUpper(r)
+            if (!lo.isFinite() || !hi.isFinite()) Double.POSITIVE_INFINITY else maxOf(abs(lo), abs(hi))
+        }
     }
 
     private fun commitTargets(

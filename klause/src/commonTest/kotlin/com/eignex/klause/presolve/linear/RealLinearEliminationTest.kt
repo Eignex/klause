@@ -248,4 +248,42 @@ class RealLinearEliminationTest {
         assertTrue(PresolvePass.ELIMINATE_AFFINE_SINGLETONS.namespaceEligible(problem))
         assertTrue(PresolvePass.PROJECT_SINGLETON_INEQUALITIES.namespaceEligible(problem))
     }
+
+    @Test
+    fun `doubleton real equality skips ill-conditioned bound transfer`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1e6, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 100.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(2, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `real equality substitution refuses to shrink target row equilibrated scale`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1e6, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 2), doubleArrayOf(1e6, 1.0), LinearOp.LE, 1.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(2, prepared.problem.factors.size)
+    }
 }
