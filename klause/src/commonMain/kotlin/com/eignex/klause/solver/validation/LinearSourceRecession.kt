@@ -18,6 +18,7 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
@@ -54,7 +55,7 @@ internal fun checkLinearSourceRecession(
                 if (!value.isFinite() || BigFraction.ofDouble(value) != direction[index]) return false
                 value
             }
-            return checkNumericalQuadraticSourceRecession(base, quadratic, numeric, stop, withinRounding = true)
+            return checkNumericalQuadraticSourceRecession(base, quadratic, numeric, stop)
         }
         return checkQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = false)
     }
@@ -108,7 +109,6 @@ internal fun checkNumericalQuadraticSourceRecession(
     quadratic: QuadraticSourceProblem,
     direction: DoubleArray,
     stop: ExecutionControl,
-    withinRounding: Boolean = true,
 ): Boolean {
     val source = quadratic.linearized
     val objective = source.objective ?: return false
@@ -158,12 +158,12 @@ internal fun checkNumericalQuadraticSourceRecession(
                     val u0 = c0[u] ?: return false
                     val v0 = c0[v] ?: return false
                     if ((c2[u] != ZERO_INTERVAL && vMoves) || (c2[v] != ZERO_INTERVAL && uMoves)) return false
-                    val p0 = u0.outwardProduct(v0) ?: return false
-                    val p1a = u0.outwardProduct(c1[v]) ?: return false
-                    val p1b = c1[u].outwardProduct(v0) ?: return false
-                    val p2a = u0.outwardProduct(c2[v]) ?: return false
-                    val p2b = c1[u].outwardProduct(c1[v]) ?: return false
-                    val p2c = c2[u].outwardProduct(v0) ?: return false
+                    val p0 = u0.intervalMul(v0) ?: return false
+                    val p1a = u0.intervalMul(c1[v]) ?: return false
+                    val p1b = c1[u].intervalMul(v0) ?: return false
+                    val p2a = u0.intervalMul(c2[v]) ?: return false
+                    val p2b = c1[u].intervalMul(c1[v]) ?: return false
+                    val p2c = c2[u].intervalMul(v0) ?: return false
                     c0[r] = p0
                     c1[r] = p1a.intervalAdd(p1b) ?: return false
                     c2[r] = p2a.intervalAdd(p2b)?.intervalAdd(p2c) ?: return false
@@ -179,14 +179,14 @@ internal fun checkNumericalQuadraticSourceRecession(
                     val col = term.column
                     val v0 = c0[col]
                     s0 = if (s0 != null && v0 != null) {
-                        coeff.outwardProduct(v0)?.let { s0.intervalAdd(it) }
+                        coeff.intervalMul(v0)?.let { s0.intervalAdd(it) }
                     } else null
                     if (c1[col] != ZERO_INTERVAL) {
-                        val t1 = coeff.outwardProduct(c1[col]) ?: return false
+                        val t1 = coeff.intervalMul(c1[col]) ?: return false
                         s1 = s1.intervalAdd(t1) ?: return false
                     }
                     if (c2[col] != ZERO_INTERVAL) {
-                        val t2 = coeff.outwardProduct(c2[col]) ?: return false
+                        val t2 = coeff.intervalMul(c2[col]) ?: return false
                         s2 = s2.intervalAdd(t2) ?: return false
                     }
                 }
@@ -257,10 +257,8 @@ internal fun checkNumericalQuadraticSourceRecession(
         }
         val slope1 = intervalSlope(row.termValues, c1, poll) ?: return false
         val slope2 = intervalSlope(row.termValues, c2, poll) ?: return false
-        val r1 = if (withinRounding) slope1.roundingAllowance() else 0.0
-        val r2 = if (withinRounding) slope2.roundingAllowance() else 0.0
-        if (row.lower != null && (slope2.interval.lo < -r2 || slope1.interval.lo < -r1)) return false
-        if (row.upper != null && (slope2.interval.hi > r2 || slope1.interval.hi > r1)) return false
+        if (row.lower != null && (slope2.lo < 0.0 || slope1.lo < 0.0)) return false
+        if (row.upper != null && (slope2.hi > 0.0 || slope1.hi > 0.0)) return false
     }
 
     for (extension in source.extensions) {
@@ -273,8 +271,8 @@ internal fun checkNumericalQuadraticSourceRecession(
         if (poll() || !stationary(fr.result) || !stationary(fr.expected)) return false
     }
 
-    val obj1 = intervalSlope(objective.termValues, c1, poll)?.interval ?: return false
-    val obj2 = intervalSlope(objective.termValues, c2, poll)?.interval ?: return false
+    val obj1 = intervalSlope(objective.termValues, c1, poll) ?: return false
+    val obj2 = intervalSlope(objective.termValues, c2, poll) ?: return false
     val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) {
         obj2.lo > 0.0 || (obj2 == ZERO_INTERVAL && obj1.lo > 0.0)
     } else {
@@ -561,31 +559,42 @@ private fun logicalIsStationary(
     return true
 }
 
-private class IntervalSlope(val interval: FloatInterval, val magnitude: Double, val terms: Int) {
-    fun roundingAllowance(): Double = (terms + 4) * UNIT_ROUNDOFF * magnitude
-}
-
 private fun intervalSlope(
     terms: List<LinearSourceTerm>,
     direction: Array<FloatInterval>,
     poll: Poll,
-): IntervalSlope? {
+): FloatInterval? {
     var sum = ZERO_INTERVAL
-    var magnitude = 0.0
-    var moving = 0
     for (term in terms) {
         if (poll()) return null
         val step = direction[term.column]
         if (step == ZERO_INTERVAL) continue
         val coeff = term.coefficient.fraction().outwardInterval() ?: return null
-        val rate = coeff.outwardProduct(step) ?: return null
+        val rate = coeff.intervalMul(step) ?: return null
         sum = sum.intervalAdd(rate) ?: return null
-        val termMag = maxOf(abs(rate.lo), abs(rate.hi))
-        magnitude += termMag
-        if (!magnitude.isFinite()) return null
-        moving++
     }
-    return IntervalSlope(sum, magnitude, moving)
+    return sum
+}
+
+// Preserves exact singletons on sign flips and normal power-of-two scaling so exact binary64 cancellation holds.
+@Suppress("ReturnCount")
+private fun FloatInterval.intervalMul(other: FloatInterval): FloatInterval? {
+    if (this == ZERO_INTERVAL || other == ZERO_INTERVAL) return ZERO_INTERVAL
+    if (this == ONE_INTERVAL) return other
+    if (other == ONE_INTERVAL) return this
+    if (this == MINUS_ONE_INTERVAL) return FloatInterval(-other.hi, -other.lo)
+    if (other == MINUS_ONE_INTERVAL) return FloatInterval(-hi, -lo)
+    if (isSingleton && other.isSingleton && (lo.isExactPowerOfTwo() || other.lo.isExactPowerOfTwo())) {
+        val prod = lo * other.lo
+        if (prod.isFinite() && abs(prod) >= MIN_NORMAL) return FloatInterval(prod, prod)
+    }
+    return outwardProduct(other)
+}
+
+private fun Double.isExactPowerOfTwo(): Boolean {
+    val mag = abs(this)
+    if (!mag.isFinite() || mag < MIN_NORMAL) return false
+    return (mag.toRawBits() and MANTISSA_MASK) == 0L
 }
 
 // A representable singleton sum keeps its exact zero when opposite affine terms cancel.
@@ -605,6 +614,9 @@ private fun Double.isExactBinary64Integer(): Boolean =
 private fun FloatInterval.isExactIntegerSingleton(): Boolean = isSingleton && lo.isExactBinary64Integer()
 
 private val ZERO_INTERVAL = FloatInterval(0.0, 0.0)
+private val ONE_INTERVAL = FloatInterval(1.0, 1.0)
+private val MINUS_ONE_INTERVAL = FloatInterval(-1.0, -1.0)
+private const val MANTISSA_MASK: Long = 0x000F_FFFF_FFFF_FFFFL
 
 // A row's slope along a ray, with the magnitudes and count of the products it sums.
 private class Slope(val value: BigFraction, val magnitude: BigFraction, val terms: Int) {

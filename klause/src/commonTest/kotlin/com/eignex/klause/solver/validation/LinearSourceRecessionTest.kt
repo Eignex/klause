@@ -339,6 +339,47 @@ class LinearSourceRecessionTest {
         )
     }
 
+    @Test
+    fun `a tiny positive quadratic row slope should be rejected numerically`() {
+        val nearOne = SemanticRational.of(bigIntOf((1L shl 53) - 1L), bigIntOf(1L shl 53))
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L), sourceVariable("y", false, 0L)),
+            listOf(LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
+                SemanticRational.ZERO, SemanticRational.ZERO)),
+            LinearSourceObjective(emptyList()),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(
+                sourceVariable("x", false, 0L),
+                sourceVariable("y", false, 0L),
+                LinearSourceVariable("xx", false),
+                LinearSourceVariable("yy", false),
+            ),
+            listOf(
+                LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
+                    SemanticRational.ZERO, SemanticRational.ZERO),
+                LinearSourceRow(
+                    listOf(LinearSourceTerm(2, SemanticRational.ONE), LinearSourceTerm(3, SemanticRational.of(
+                        -nearOne.numerator, nearOne.denominator,
+                    ))),
+                    upper = SemanticRational.ONE,
+                ),
+            ),
+            LinearSourceObjective(listOf(term(2, -1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized,
+            listOf(QuadraticSourceDefinition.Product(0, 0, 2), QuadraticSourceDefinition.Product(1, 1, 3)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertFalse(
+            checkLinearSourceRecession(
+                base, listOf(BigFraction.ONE, BigFraction.ONE), ExecutionControl.Never, withinRounding = true,
+            ),
+        )
+    }
+
     private fun quadraticWitness(quadratic: QuadraticSourceProblem, vararg values: BigFraction): LinearSourceWitness =
         assertIs<LinearSourceCheck.Accepted>(
             checkLinearSourceWitness(quadratic.linearized, values.toList(), ExecutionControl.Never, quadratic),

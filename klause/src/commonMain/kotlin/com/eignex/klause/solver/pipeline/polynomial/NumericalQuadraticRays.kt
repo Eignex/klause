@@ -188,7 +188,7 @@ internal class NumericalQuadraticRays(
             if ((step < 0.0 && !allowedFall[col]) || (step > 0.0 && !allowedRise[col])) return null
         }
         val obj = base.objective ?: return null
-        if (!checkNumericalQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = true)) {
+        if (!checkNumericalQuadraticSourceRecession(base, quadratic, direction, stop)) {
             return null
         }
         val packed = ArrayList<BigFraction>(origCount)
