@@ -355,7 +355,7 @@ class PresolveMatrixCodecTest {
     fun `runTransaction should roll back when bounded polling stop fires inside block`() {
         val problem = Problem.of(
             numBoolVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 10L), IntDomain(0L, 10L)),
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
             factors = arrayOf(
                 Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 10L),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
@@ -383,7 +383,7 @@ class PresolveMatrixCodecTest {
     fun `runTransaction should roll back when block returns null`() {
         val problem = Problem.of(
             numBoolVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 10L), IntDomain(0L, 10L)),
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
             factors = arrayOf(
                 Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 10L),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),

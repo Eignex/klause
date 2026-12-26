@@ -303,7 +303,7 @@ class BinaryColumnSubstitutionTest {
         val rows = Array<Factor>(count) { i ->
             Linear(longArrayOf(1L, 1L), intArrayOf(i, (i + 1) % count), LinearOp.GE, 1L)
         }
-        val model = Problem.of(numBoolVars = 1, intDomains = binary(count), factors = rows)
+        val model = intProblem(binary(count), *rows, numBoolVars = 1)
         val baked = model.bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
         val budget = PresolveBudget(1_000_000L)
