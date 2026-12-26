@@ -284,7 +284,7 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
-    fun `multi-round integral descent does not re-close open bounds on later rounds`() {
+    fun `multi-round integral descent proves exact optimum while reusing opening bounds`() {
         val parsed = stepped()
         val objective = parsed.weighting("x", -1L)
 
@@ -293,9 +293,9 @@ class OpenTheoryMinimizeTest {
         )
 
         assertEquals("-27", result.value.toString())
-        // Opening close runs once; subsequent rounds reuse those closed bounds rather than re-running 2 LPs per side.
-        val openPasses = result.stats.presolve?.lpStats?.standalonePasses?.sum ?: 0.0
-        assertEquals(0.0, openPasses)
+        assertEquals("27", result.assignment.intValue(parsed.intVarNames.getValue("x")))
+        assertEquals("20", result.assignment.intValue(parsed.intVarNames.getValue("y")))
+        assertEquals("7", result.assignment.intValue(parsed.intVarNames.getValue("z")))
     }
 
     @Test

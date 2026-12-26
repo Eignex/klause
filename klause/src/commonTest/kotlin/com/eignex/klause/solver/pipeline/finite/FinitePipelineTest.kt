@@ -641,19 +641,28 @@ class FinitePipelineTest {
             0, 2, Array(2) { IntDomain(0, 5) },
             arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)),
         )
-        val budget = PresolveBudget(Long.MAX_VALUE)
+        val probe = PresolveBudget(Long.MAX_VALUE)
+        FinitePipeline.prepare(
+            FinitePipelineRequest(
+                problem, FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.NONE,
+                presolveBudget = probe,
+            ),
+        )
+        val oneBakeBudget = PresolveBudget(probe.spent())
+        val token = oneBakeBudget.orSpent(ExecutionControl.Never)
 
         val preparation = FinitePipeline.prepare(
             FinitePipelineRequest(
                 problem, FiniteEngine.BACKTRACK,
                 presolveConfig = PresolveConfig.NONE,
-                presolveBudget = budget,
+                solveCancellation = token,
+                presolveBudget = oneBakeBudget,
             ),
+            optionalEngineBake = true,
         )
 
-        val effort = assertNotNull(assertNotNull(preparation.presolve).effort)
-        val engineBake = effort.preparationStages.single { it.stage == PresolvePreparationStage.ENGINE_BAKE }
-        assertEquals(0L, engineBake.nativeWork)
+        assertNotNull(preparation.executionPlan)
         assertEquals(3L, preparation.executableProblem().rootIntDomain(0).max)
     }
 

@@ -464,7 +464,7 @@ class IndependentOpenComponentsTest {
             factors = List(count) { i -> Linear(intArrayOf(1), intArrayOf(i), LinearOp.GE, i + 1) },
             openIntHi = BooleanArray(count) { true },
         )
-        val request = OpenTheoryRequest(source, presolveConfig = PresolveConfig.NONE)
+        val request = OpenTheoryRequest(source).withPresolve(PresolveConfig.NONE)
 
         val execution = OpenTheoryPipeline.execute(
             request,

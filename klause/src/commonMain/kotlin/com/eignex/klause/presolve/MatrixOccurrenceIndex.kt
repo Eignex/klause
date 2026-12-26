@@ -235,8 +235,7 @@ internal class MatrixOccurrenceIndex(
             return true
         }
         if (columns.takeDirty(variable)) {
-            compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)
-            if (matrix.inTransaction && list.size >= columns.degree(variable) * 2 && list.size > 0) {
+            if (compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)) {
                 columns.markDirty(variable)
             }
         }
@@ -256,20 +255,24 @@ internal class MatrixOccurrenceIndex(
         matrix: PresolveMatrix,
         mentions: (Int) -> Boolean,
         keepTombstoned: Boolean,
-    ) {
+    ): Boolean {
         slotMarks.ensureCapacity(matrix.slotCount)
         slotMarks.clear()
         var write = 0
+        var retainedTombstoned = false
         for (read in 0 until list.size) {
             val slot = list[read]
             if (slot >= matrix.slotCount || slot in slotMarks) continue
-            val keep = if (matrix.isLive(slot)) mentions(slot) else keepTombstoned
+            val live = matrix.isLive(slot)
+            val keep = if (live) mentions(slot) else keepTombstoned
             if (keep) {
+                if (!live) retainedTombstoned = true
                 slotMarks.add(slot)
                 list[write++] = slot
             }
         }
         list.truncateTo(write)
+        return retainedTombstoned
     }
 
     // A Boolean term that is also the other row's activator keeps its occurrence across the edit.

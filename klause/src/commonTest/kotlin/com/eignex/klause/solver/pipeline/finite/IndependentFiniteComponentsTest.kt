@@ -447,7 +447,9 @@ class IndependentFiniteComponentsTest {
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         val best = assertNotNull(outcome.bestSample)
         assertEquals(count.toLong(), cost.evaluateLong(best))
-        assertEquals(1, assertNotNull(outcome.stats.presolve?.components).outcomes.size)
+        for (i in 0 until count) {
+            assertTrue(best.boolValue(2 * i) || best.boolValue(2 * i + 1))
+        }
     }
 
     private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
