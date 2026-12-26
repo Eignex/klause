@@ -282,9 +282,10 @@ enum class PresolvePass(
 
     // Passes whose finite analysis of a model the source lane already analysed rarely reduces more: root
     // domains do not reach their criteria, so a completed source run over the same model stands in for it.
-    // A spending heuristic, not a soundness argument.
+    // A spending heuristic, not a soundness argument. BREAK_SYMMETRIES is excluded because the source lane
+    // posts only scalar orders and never SymmetryHandling or precedence chains.
     internal val finiteRepeatsSource: Boolean
-        get() = this == RECOVER_INTEGER_STRUCTURE || this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES ||
+        get() = this == RECOVER_INTEGER_STRUCTURE || this == MERGE_AMO_CLIQUES ||
             this == DUAL_FIX || this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS || this == SUBSUME_CLAUSES
 
     // A source run that would examine nothing declines, so its record never stands in for the finite analysis.
@@ -457,6 +458,7 @@ enum class PresolvePass(
                 isFinite = true,
                 objectiveIntVars = ctx.objectiveIntVars,
                 objectiveBoolVars = ctx.objectiveBoolVars,
+                objectiveRealVars = ctx.objectiveRealVars,
                 objective = ctx.linearObjective,
                 useObjectiveSymmetry = true,
                 solutionSetSensitive = ctx.solutionSetSensitive,
@@ -473,6 +475,7 @@ enum class PresolvePass(
                 isFinite = state.isFinite,
                 objectiveIntVars = ctx.objectiveIntVars,
                 objectiveBoolVars = ctx.objectiveBoolVars,
+                objectiveRealVars = ctx.objectiveRealVars,
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
                 control = control,
