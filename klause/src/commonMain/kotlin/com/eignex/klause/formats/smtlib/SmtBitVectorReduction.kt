@@ -73,15 +73,15 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private data class GateKey(
         val operator: String,
-        val arg0: SExpr,
-        val arg1: SExpr? = null,
-        val arg2: SExpr? = null,
+        val arg0: Any,
+        val arg1: Any? = null,
+        val arg2: Any? = null,
     )
 
     private data class ScalarObservationKey(
         val type: Type.Scalar,
-        val expression: SExpr,
-        val activation: SExpr?,
+        val expression: Any,
+        val activation: Any?,
     )
 
     private data class IteOpKey(
@@ -945,13 +945,16 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         return 0
     }
 
+    private fun exprKey(expression: SExpr): Any =
+        if (expression is SExpr.Atom) expression.text else SmtExpressionIdentity(expression)
+
     private fun gate(operator: String, vararg arguments: SExpr): SExpr {
         cancellation.polynomialSourceCheckpoint(1)
         val key = GateKey(
             operator,
-            arguments[0],
-            arguments.getOrNull(1),
-            arguments.getOrNull(2),
+            exprKey(arguments[0]),
+            arguments.getOrNull(1)?.let(::exprKey),
+            arguments.getOrNull(2)?.let(::exprKey),
         )
         return gateCache.getOrPut(key) {
             val result = fresh("Bool")
@@ -1017,7 +1020,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         if (scalar.expression is SExpr.Atom &&
             (scalar.type == boolType || scalar.expression.text.toBigIntOrNull() == null)) return scalar
         val effectiveActivation = if (containsLog(scalar.expression)) activation else null
-        val key = ScalarObservationKey(scalar.type, scalar.expression, effectiveActivation)
+        val key = ScalarObservationKey(
+            scalar.type,
+            exprKey(scalar.expression),
+            effectiveActivation?.let(::exprKey),
+        )
         return scalarObservationCache.getOrPut(key) {
             val name = fresh(scalar.type.name)
             val equality = form("=", name, scalar.expression)

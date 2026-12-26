@@ -818,7 +818,7 @@ private val smtNonTermHeads = setOf(
     "declare-const", "declare-fun", "declare-sort", "declare-sort-parameter", "define-sort",
     "declare-datatype", "declare-datatypes", "set-logic", "set-info", "set-option",
     "check-sat", "get-model", "get-objectives", "get-assertions", "get-assignment",
-    "get-unsat-core", "get-unsat-assumptions", "get-info", "get-option",
+    "get-unsat-core", "get-unsat-assumptions", "get-proof", "get-info", "get-option",
     "push", "pop", "reset", "reset-assertions", "exit", "echo",
     "model", "objectives",
 )
@@ -843,8 +843,20 @@ private fun shareDagIfNeeded(root: SExpr): SExpr {
             val shared = shareTermDag(list.items[4])
             if (shared === list.items[4]) root else SExpr.SList(list.items.take(4) + shared)
         }
-        "check-sat-assuming" -> {
-            val terms = list.items.getOrNull(1) as? SExpr.SList ?: return root
+        "define-funs-rec" -> {
+            if (list.items.size != 3) return root
+            val bodies = list.items[2] as? SExpr.SList ?: return root
+            var changed = false
+            val updated = bodies.items.map { body ->
+                val shared = shareTermDag(body)
+                if (shared !== body) changed = true
+                shared
+            }
+            if (!changed) root else SExpr.SList(listOf(list.items[0], list.items[1], SExpr.SList(updated)))
+        }
+        "check-sat-assuming", "get-value" -> {
+            if (list.items.size != 2) return root
+            val terms = list.items[1] as? SExpr.SList ?: return root
             var changed = false
             val updated = terms.items.map { term ->
                 val shared = shareTermDag(term)
