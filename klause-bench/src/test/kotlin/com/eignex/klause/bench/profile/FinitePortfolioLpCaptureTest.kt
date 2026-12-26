@@ -41,7 +41,7 @@ class FinitePortfolioLpCaptureTest {
         val original = admittedRecord()
 
         assertFailsWith<ClassCastException> {
-            FinitePortfolioLpCapture.RootAdmissionRecord.read(original, original.disposition, false) { value, getter ->
+            FinitePortfolioLpCapture.RootAdmissionRecord.read(original, original.disposition) { value, getter ->
                 if (getter == "getResolvedBoundMaxDepth") Int.MAX_VALUE.toLong() + 1L
                 else value.javaClass.getMethod(getter).invoke(value)
             }
