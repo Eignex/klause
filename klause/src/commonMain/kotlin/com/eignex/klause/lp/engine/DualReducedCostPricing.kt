@@ -64,10 +64,11 @@ internal class DualReducedCostPricing(
         val alpha = entries[entering]
         val step = cache.values[entering] / alpha
         val pivotError = abs(alpha - spikePivot)
-        val driftAllowance = 0.25 * tolerance
+        val driftAllowance = carriedStateDriftAllowance(tolerance)
         val remainingDrift = driftAllowance - accumulatedDrift
-        val baseDrift = abs(step) * pivotError +
-            maxOf(1.0, abs(step)) * abs(entries[leaving] - 1.0) +
+        val stepScale = maxOf(1.0, abs(step))
+        val leavingResidual = abs(entries[leaving] - 1.0)
+        val baseDrift = (abs(step) * pivotError) / stepScale + leavingResidual +
             abs(step) * rowNorm * ROUNDING_MARGIN
         if (!step.isFinite() || !spikePivot.isFinite() ||
             pivotError > abs(alpha) * pivotRelativeError(tolerance) ||
@@ -84,7 +85,7 @@ internal class DualReducedCostPricing(
             val change = step * entries[column]
             if (!change.isFinite()) return clear()
             if (status[column] == VarStatus.BASIC) {
-                val leak = abs(change)
+                val leak = abs(change) / stepScale
                 if (leak > maxBasicLeak) {
                     maxBasicLeak = leak
                     if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
@@ -93,7 +94,11 @@ internal class DualReducedCostPricing(
                 val value = cache.values[column]
                 val reduced = value - change
                 if (!reduced.isFinite()) return clear()
-                val round = if (change == 0.0) 0.0 else maxOf(abs(value), abs(change)) * ROUNDING_MARGIN
+                val round = if (change == 0.0) {
+                    0.0
+                } else {
+                    maxOf(abs(value), abs(change)) * ROUNDING_MARGIN / maxOf(1.0, abs(reduced))
+                }
                 if (round > maxColumnDrift) {
                     maxColumnDrift = round
                     if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
@@ -109,7 +114,11 @@ internal class DualReducedCostPricing(
             val change = step * rho
             val value = y[i] + change
             if (!value.isFinite()) return clear()
-            val round = if (change == 0.0) 0.0 else maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN
+            val round = if (change == 0.0) {
+                0.0
+            } else {
+                maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN / maxOf(1.0, abs(value))
+            }
             if (round > maxDualDrift) {
                 maxDualDrift = round
                 if (baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift) > remainingDrift) {

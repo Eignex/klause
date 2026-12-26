@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.abs
@@ -117,7 +118,18 @@ internal class ForrestTomlinFactors private constructor(
 
     // Each pass of `update` is its own method: one body holding every loop is compiled again for each loop it
     // enters on-stack, at the cost of the whole body each time.
-    fun update(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
+    fun update(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean =
+        runUpdate(pivot, spike, precomputedColumn = null, tolerance)
+
+    fun updateWithPrecomputedColumn(pivot: Int, precomputedColumn: BasisWorkspace, tolerance: Double): Boolean =
+        runUpdate(pivot, spike = null, precomputedColumn = precomputedColumn, tolerance)
+
+    private fun runUpdate(
+        pivot: Int,
+        spike: BasisWorkspace?,
+        precomputedColumn: BasisWorkspace?,
+        tolerance: Double,
+    ): Boolean {
         column.clear()
         row.clear()
         multipliers.clear()
@@ -127,7 +139,7 @@ internal class ForrestTomlinFactors private constructor(
         var published = false
         lastUpdateWork = null
         try {
-            published = prepareAndPublishUpdate(pivot, spike, tolerance)
+            published = prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
             return published
         } catch (_: ArithmeticException) {
             return false
@@ -146,11 +158,28 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    private fun prepareAndPublishUpdate(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
-        scatterSpike(spike)
+    @Suppress("LongMethod", "ReturnCount")
+    private fun prepareAndPublishUpdate(
+        pivot: Int,
+        spike: BasisWorkspace?,
+        precomputedColumn: BasisWorkspace?,
+        tolerance: Double,
+    ): Boolean {
+        if (precomputedColumn != null) {
+            column.copyFrom(precomputedColumn)
+            columnProducts += column.count
+        } else {
+            scatterSpike(checkNotNull(spike))
+        }
         stageRowsWithSpike(pivot)
-        row.load(rowEdits[pivot])
-        val order = upper.orderArray()
+        val pivotRowEdit = rowEdits.overrideOrNull(pivot)
+        if (pivotRowEdit != null) {
+            row.load(pivotRowEdit)
+        } else {
+            row.load(
+                transpose.baseIndices, transpose.baseValues, transpose.baseOffset(pivot), transpose.baseCount(pivot),
+            )
+        }
         val position = positionAt(pivot)
         eliminateSpikeRow(position)
         column.requireFinite()
@@ -163,7 +192,6 @@ internal class ForrestTomlinFactors private constructor(
         copiedEntries++
         column.set(pivot, diag)
         stageColumnsWithSpike(pivot)
-        val nextOrder = pivotMovedLast(order, position, pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers))
         val entries = upperEntries + columnEdits.entryChange()
         val report = ForrestTomlinWork(
@@ -177,8 +205,8 @@ internal class ForrestTomlinFactors private constructor(
         transforms.add(transform)
         columnEdits.publish()
         rowEdits.publish()
-        upper.setOrder(nextOrder)
-        transpose.setOrder(nextOrder)
+        val nextOrder = upper.moveOrderToLastInPlace(position, pivot)
+        transpose.shareOrderFrom(upper)
         val positions = customPositionOf ?: IntArray(n) { it }.also { customPositionOf = it }
         for (k in position until n) positions[nextOrder[k]] = k
         diagonal[pivot] = diag
@@ -196,7 +224,7 @@ internal class ForrestTomlinFactors private constructor(
             if (value == 0.0) continue
             val override = upper.overrideOrNull(j)
             val colCount = override?.count ?: upper.baseCount(j)
-            column.scatter(
+            column.scatterUnchecked(
                 value,
                 override?.indices ?: upper.baseIndices,
                 override?.values ?: upper.baseValues,
@@ -218,7 +246,7 @@ internal class ForrestTomlinFactors private constructor(
             val i = oldIndices[k]
             val next = column.values[i]
             if (oldValues[k] != next) {
-                val replacement = replace(transpose.slice(i), pivot, next)
+                val replacement = replaceRowEntry(i, pivot, next)
                 rowEdits[i] = replacement
                 copiedEntries += replacement.count
             }
@@ -228,11 +256,23 @@ internal class ForrestTomlinFactors private constructor(
             val next = column.values[i]
             if (next == 0.0 || rowEdits.contains(i)) continue
             if (transpose.entry(i, pivot) != next) {
-                val replacement = replace(transpose.slice(i), pivot, next)
+                val replacement = replaceRowEntry(i, pivot, next)
                 rowEdits[i] = replacement
                 copiedEntries += replacement.count
             }
         }
+    }
+
+    private fun replaceRowEntry(rowIndex: Int, pivot: Int, value: Double): BasisSlice {
+        val override = transpose.overrideOrNull(rowIndex)
+        return replace(
+            override?.indices ?: transpose.baseIndices,
+            override?.values ?: transpose.baseValues,
+            override?.offset ?: transpose.baseOffset(rowIndex),
+            override?.count ?: transpose.baseCount(rowIndex),
+            pivot,
+            value,
+        )
     }
 
     // Eliminate the pivot row past its position in `order`, visiting only reached columns in order.
@@ -248,10 +288,14 @@ internal class ForrestTomlinFactors private constructor(
             if (value == 0.0) continue
             val multiplier = value / diagonal[j]
             multipliers.set(j, multiplier)
-            val factorRow = rowEdits[j]
+            val override = rowEdits.overrideOrNull(j)
+            val factorIndices = override?.indices ?: transpose.baseIndices
+            val factorValues = override?.values ?: transpose.baseValues
+            val factorOffset = override?.offset ?: transpose.baseOffset(j)
+            val factorCount = override?.count ?: transpose.baseCount(j)
             val beforeCount = row.count
-            row.scatter(-multiplier, factorRow)
-            rowProducts += factorRow.count
+            row.scatterUnchecked(-multiplier, factorIndices, factorValues, factorOffset, factorCount)
+            rowProducts += factorCount
             // The eliminated entry is structural zero, independent of division roundoff.
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
@@ -309,8 +353,14 @@ internal class ForrestTomlinFactors private constructor(
         for (k in rowOffset until rowOffset + rowCount) {
             val j = rowIndices[k]
             if (j == pivot) continue
-            if (upper.entry(j, pivot) != 0.0) {
-                val replacement = replace(upper.slice(j), pivot, 0.0)
+            val colOverride = upper.overrideOrNull(j)
+            val colIndices = colOverride?.indices ?: upper.baseIndices
+            val colValues = colOverride?.values ?: upper.baseValues
+            val colOffset = colOverride?.offset ?: upper.baseOffset(j)
+            val colCount = colOverride?.count ?: upper.baseCount(j)
+            val found = colIndices.binarySearchInt(pivot, colOffset, colOffset + colCount)
+            if (found >= 0 && colValues[found] != 0.0) {
+                val replacement = removeAt(colIndices, colValues, colOffset, colCount, found)
                 columnEdits[j] = replacement
                 copiedEntries += replacement.count
             }
@@ -323,7 +373,7 @@ internal class ForrestTomlinFactors private constructor(
 
         fun contains(index: Int): Boolean = replacements[index] != null
 
-        operator fun get(index: Int): BasisSlice = replacements[index] ?: published.slice(index)
+        fun overrideOrNull(index: Int): BasisSlice? = replacements[index] ?: published.overrideOrNull(index)
 
         operator fun set(index: Int, slice: BasisSlice) {
             if (replacements[index] == null) touched.add(index)
@@ -352,39 +402,66 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    private fun pivotMovedLast(order: IntArray, position: Int, pivot: Int): IntArray {
-        val nextOrder = order.copyOf()
-        for (k in position until n - 1) nextOrder[k] = order[k + 1]
-        nextOrder[n - 1] = pivot
-        return nextOrder
+    private fun removeAt(
+        indices: IntArray,
+        values: DoubleArray,
+        offset: Int,
+        count: Int,
+        found: Int,
+    ): BasisSlice {
+        val newCount = count - 1
+        val newIndices = IntArray(newCount)
+        val newValues = DoubleArray(newCount)
+        val prefix = found - offset
+        if (prefix > 0) {
+            indices.copyInto(newIndices, 0, offset, found)
+            values.copyInto(newValues, 0, offset, found)
+        }
+        val suffixStart = found + 1
+        val end = offset + count
+        if (suffixStart < end) {
+            indices.copyInto(newIndices, prefix, suffixStart, end)
+            values.copyInto(newValues, prefix, suffixStart, end)
+        }
+        return BasisSlice(newIndices, newValues)
     }
 
-    private fun replace(slice: BasisSlice, index: Int, value: Double): BasisSlice {
-        val previous = slice[index]
-        val count = slice.count + (if (value == 0.0) 0 else 1) - (if (previous == 0.0) 0 else 1)
-        val indices = IntArray(count)
-        val values = DoubleArray(count)
-        var out = 0
-        var inserted = false
-        for (k in slice.offset until slice.offset + slice.count) {
-            val i = slice.indices[k]
-            if (!inserted && i >= index) {
-                if (value != 0.0) {
-                    indices[out] = index
-                    values[out++] = value
-                }
-                inserted = true
-            }
-            if (i != index) {
-                indices[out] = i
-                values[out++] = slice.values[k]
-            }
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun replace(
+        indices: IntArray,
+        values: DoubleArray,
+        offset: Int,
+        count: Int,
+        index: Int,
+        value: Double,
+    ): BasisSlice {
+        val end = offset + count
+        val found = indices.binarySearchInt(index, offset, end)
+        if (found >= 0) {
+            if (value == 0.0) return removeAt(indices, values, offset, count, found)
+            val newIndices = indices.copyOfRange(offset, end)
+            val newValues = values.copyOfRange(offset, end)
+            newValues[found - offset] = value
+            return BasisSlice(newIndices, newValues)
         }
-        if (!inserted && value != 0.0) {
-            indices[out] = index
-            values[out] = value
+        if (value == 0.0) {
+            return BasisSlice(indices.copyOfRange(offset, end), values.copyOfRange(offset, end))
         }
-        return BasisSlice(indices, values)
+        val insertAt = found.inv()
+        val prefix = insertAt - offset
+        val newIndices = IntArray(count + 1)
+        val newValues = DoubleArray(count + 1)
+        if (prefix > 0) {
+            indices.copyInto(newIndices, 0, offset, insertAt)
+            values.copyInto(newValues, 0, offset, insertAt)
+        }
+        newIndices[prefix] = index
+        newValues[prefix] = value
+        if (insertAt < end) {
+            indices.copyInto(newIndices, prefix + 1, insertAt, end)
+            values.copyInto(newValues, prefix + 1, insertAt, end)
+        }
+        return BasisSlice(newIndices, newValues)
     }
 
     private fun compact(work: BasisWorkspace): BasisSlice {
@@ -429,7 +506,7 @@ internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
         lastWork = 0
         val value = work.values[pivot]
         if (value == 0.0) return 0
-        work.scatter(-value, entries)
+        work.scatterUnchecked(-value, entries.indices, entries.values, entries.offset, entries.count)
         lastWork = entries.count.toLong()
         return lastWork
     }

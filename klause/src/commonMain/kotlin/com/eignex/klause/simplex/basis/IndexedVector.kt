@@ -9,7 +9,9 @@ import com.eignex.util.linalg.SparseMatrix
 private const val DENSE_NORM_DENSITY = 0.25
 
 // Dense values with unique sparse support. Explicit zeros stay stored until clear; arrays never escape.
-internal class IndexedVector(val size: Int) {
+// Setting [retainForUpdate] lets the basis solver cache its pre-U FTRAN intermediate for this carrier so a
+// subsequent `update` receiving the same unmodified carrier avoids re-multiplying `U * spike`.
+internal class IndexedVector(val size: Int, internal val retainForUpdate: Boolean = false) {
     init {
         require(size >= 0)
     }
@@ -18,6 +20,8 @@ internal class IndexedVector(val size: Int) {
     private val indices = IntArray(size)
     private val stored = IntArray(size)
     var count: Int = 0
+        private set
+    internal var version: Long = 0L
         private set
     val density: Double get() = if (size == 0) 0.0 else count.toDouble() / size
 
@@ -43,11 +47,13 @@ internal class IndexedVector(val size: Int) {
         stored[i] = 1
         indices[count++] = i
         values[i] = value
+        version++
     }
 
     fun clear() {
         SparseSlices.clearTouchedUnchecked(indices, 0, count, values, stored)
         count = 0
+        version++
     }
 
     fun unit(i: Int) {
@@ -69,6 +75,7 @@ internal class IndexedVector(val size: Int) {
             1.0, indices, indexOffset, source, valueOffset, count,
             values, stored, 1, this.indices, 0, 0,
         )
+        version++
     }
 
     // Accumulates alpha * source into stored positions; indices within the slice must be unique.
@@ -86,6 +93,7 @@ internal class IndexedVector(val size: Int) {
             alpha, indices, indexOffset, source, valueOffset, count,
             values, stored, 1, this.indices, 0, this.count,
         )
+        version++
     }
 
     fun scatter(dense: DoubleArray) {

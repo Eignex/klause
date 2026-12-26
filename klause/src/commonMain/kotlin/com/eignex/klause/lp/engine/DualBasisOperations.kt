@@ -12,6 +12,7 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     fun spike(column: Int): IndexedVector
     fun flipDelta(columns: IntArrayList, count: Int): IndexedVector?
     fun refactorAtSafePoint(): SimplexBasisRefactor?
+    fun pivotalRowResidualAcceptable(row: Int): Boolean
     fun recoverNumerically(): SimplexBasisRefactor
     fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold
     fun columnNnz(column: Int): Int

@@ -87,6 +87,8 @@ internal class DualSimplexPhase(
         var useCached = cachedValues
         var valueUpdates = 0
         var valueDrift = 0.0
+        var devexPivotsSinceReset = 0
+        val devexResetCadence = maxOf(tuning.devexDualResetMinPivots, 2 * model.m)
         leavingPricing.begin(carryValues = true)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
@@ -127,7 +129,6 @@ internal class DualSimplexPhase(
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
-                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations--
                     continue
@@ -140,16 +141,16 @@ internal class DualSimplexPhase(
             haveBeta = true
             betaCurrent = true
             monitor.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
-            // Leaving: the most infeasible basic bound, scored by Devex — violation² / γ_i (approximate
-            // dual steepest edge). Verify the chosen weight against the pivotal row which this iteration
-            // needs anyway. Correcting an underestimate and reselecting is bounded by the row count:
-            // every retry makes at least one selected weight exact in this reference frame.
+            // Leaving: the most infeasible basic bound, scored by Devex/DSE — violation² / γ_i. Verify the
+            // chosen weight against the pivotal row which this iteration needs anyway, bounding retries per
+            // iteration so underestimated rows never stall the solve in a BTRAN storm.
             var r = -1
             var worst = 0.0
             var belowLower = false
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             var trueWeight: Double
+            var weightCorrections = 0
             while (true) {
                 r = profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
@@ -195,13 +196,16 @@ internal class DualSimplexPhase(
                 pivotRow = operations.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
                 trueWeight = pivotRowNorm * pivotRowNorm
-                if (!(gamma[r] < tuning.devexWeightThreshold * trueWeight)) {
-                    if (pricingState.steepestEdge) pricingState.correctWeight(r, trueWeight)
+                if (!(gamma[r] < tuning.devexWeightThreshold * trueWeight) ||
+                    weightCorrections >= tuning.devexMaxCorrectionRetries
+                ) {
+                    pricingState.correctWeight(r, trueWeight)
                     break
                 }
                 pricingState.correctWeight(r, trueWeight)
                 profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
+                weightCorrections++
                 if (cancellation()) {
                     return stop(
                         LpFloatTermination.CANCELLED,
@@ -230,7 +234,6 @@ internal class DualSimplexPhase(
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
-                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations--
                     continue
@@ -278,12 +281,12 @@ internal class DualSimplexPhase(
                 continue
             }
             if (q == null) {
-                // An update chain can turn a tiny violation into a false infeasibility candidate even
-                // though β is recomputed every iteration. Rebuild the factors—not merely the RHS solve—
-                // and retry once per solve. A basis with no folded updates is already fresh.
-                if (!progress.dualNumericalRecoveryTried && worst <= recoveryViolationLimit &&
-                    operations.updateCount > 0
-                ) {
+                // An update chain can produce an inaccurate pivotal row or a tiny violation that turns into a
+                // false infeasibility candidate. Rebuild the factors once per solve when the violation is near
+                // tolerance or the pivotal-row residual fails the refactorization threshold.
+                val needsRecovery = !progress.dualNumericalRecoveryTried && operations.updateCount > 0 &&
+                    (worst <= recoveryViolationLimit || !operations.pivotalRowResidualAcceptable(r))
+                if (needsRecovery) {
                     progress.dualNumericalRecoveryTried = true
                     if (cancellation()) {
                         return stop(
@@ -299,7 +302,6 @@ internal class DualSimplexPhase(
                         SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
                         SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
                     }
-                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
@@ -360,9 +362,15 @@ internal class DualSimplexPhase(
                 val tau = if (spike.count > 1) operations.weightFtran(pivotRow) else null
                 if (pricingState.updateDse(spike, tau, r, trueWeight, pivotRowNorm)) {
                     leavingPricing.begin(carryValues = true)
+                    devexPivotsSinceReset = 0
                 }
             } else {
                 pricingState.updateDevex(spike, r)
+                if (++devexPivotsSinceReset >= devexResetCadence) {
+                    pricingState.resetDevexReference()
+                    leavingPricing.begin(carryValues = true)
+                    devexPivotsSinceReset = 0
+                }
             }
             val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
@@ -404,8 +412,8 @@ internal class DualSimplexPhase(
             }
             observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
-            // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
-            // frame; a failed one gives up soundly.
+            // in costs one FTRAN rather than a recomputation. Basis refactorization leaves B unchanged, so
+            // Devex weights stay valid across rebuilds.
             when (operations.foldPivot(r, q, leaving)) {
                 PivotFold.UPDATED -> {
                     if (carried) {
@@ -415,7 +423,6 @@ internal class DualSimplexPhase(
                     }
                 }
                 PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
-                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                 }
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
@@ -461,7 +468,7 @@ internal class DualSimplexPhase(
     ): Double {
         val spikePivot = spike[row]
         val pivotError = abs(alpha - spikePivot)
-        val driftAllowance = 0.25 * tolerance
+        val driftAllowance = carriedStateDriftAllowance(feasibilityTolerance)
         val remainingDrift = driftAllowance - accumulatedDrift
         if (!spikePivot.isFinite() || !alpha.isFinite() ||
             pivotError > abs(alpha) * pivotRelativeError(tolerance) || remainingDrift < 0.0
@@ -474,7 +481,7 @@ internal class DualSimplexPhase(
             flipRowDelta = flipDelta[row]
             if (!flipRowDelta.isFinite() || !expectedFlipRow.isFinite()) return Double.NaN
             flipRowError = abs(flipRowDelta - expectedFlipRow)
-            if (flipRowError > remainingDrift) return Double.NaN
+            if (flipRowError > maxOf(1.0, abs(expectedFlipRow)) * remainingDrift) return Double.NaN
             rowErrorScale = flipRowError / abs(spikePivot)
         } else {
             flipRowDelta = 0.0
@@ -487,7 +494,8 @@ internal class DualSimplexPhase(
         if (!prePivotRowValue.isFinite() || !step.isFinite() || !entered.isFinite()) return Double.NaN
         val rowRound = if (flipRowDelta == 0.0) 0.0 else maxOf(abs(beta[row]), abs(flipRowDelta)) * ROUNDING_MARGIN
         val enteredRound = if (step == 0.0) 0.0 else maxOf(abs(enteringSeat), abs(step)) * ROUNDING_MARGIN
-        var stepDrift = rowRound + enteredRound + abs(step) * relativePivotError + rowErrorScale
+        val enteredScale = maxOf(1.0, abs(entered))
+        var stepDrift = (rowRound + enteredRound + abs(step) * relativePivotError + rowErrorScale) / enteredScale
         if (!stepDrift.isFinite() || stepDrift > remainingDrift) return Double.NaN
         val next = workspace.boundChange
         work.add(2L * ((flipDelta?.count ?: 0) + spike.count) + 1L)
@@ -498,8 +506,8 @@ internal class DualSimplexPhase(
                     val mid = beta[i] + delta
                     next[i] = mid
                     if (!mid.isFinite()) finite = false
-                    val drift = (if (delta == 0.0) 0.0 else maxOf(abs(beta[i]), abs(delta)) * ROUNDING_MARGIN) +
-                        flipRowError
+                    val drift = ((if (delta == 0.0) 0.0 else maxOf(abs(beta[i]), abs(delta)) * ROUNDING_MARGIN) +
+                        flipRowError) / maxOf(1.0, abs(mid))
                     if (drift > stepDrift) stepDrift = drift
                 }
             }
@@ -514,8 +522,8 @@ internal class DualSimplexPhase(
                 if (!value.isFinite()) finite = false
                 val flipRound = if (flipEntry == 0.0) 0.0 else maxOf(abs(beta[i]), abs(flipEntry)) * ROUNDING_MARGIN
                 val pivotRound = if (change == 0.0) 0.0 else maxOf(abs(mid), abs(change)) * ROUNDING_MARGIN
-                val drift = flipRound + pivotRound + abs(change) * relativePivotError +
-                    abs(coefficient) * rowErrorScale
+                val drift = (flipRound + pivotRound + abs(change) * relativePivotError +
+                    abs(coefficient) * rowErrorScale) / maxOf(1.0, abs(value))
                 if (drift > stepDrift) stepDrift = drift
             }
         }

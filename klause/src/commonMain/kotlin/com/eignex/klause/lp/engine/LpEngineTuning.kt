@@ -41,18 +41,26 @@ internal data class LpEngineTuning(
     // Relative residual tolerance triggering adaptive basis refactorization (default in `FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
     // Primal phases: blandStallBase activates Bland anti-cycling pivot order on stalls; primalRefreshInterval clears
-    // carried basic values and duals and recomputes from basis factors.
+    // carried basic values and duals and recomputes from basis factors; primalDevexMinRows skips Devex weight
+    // allocation and updates on tiny models where plain pricing already finishes in a few pivots.
     val blandStallBase: Int = 50,
     val primalRefreshInterval: Int = 8,
+    val primalDevexMinRows: Int = 8,
     // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); theorySampleLimit
     // caps zero-objective entering candidates probed for minimum bound support.
     val dualStallThreshold: Int = 48,
     val dualStallRelief: Int = 4,
     val theorySampleLimit: Int = 8,
-    // Dual pricing. A Devex weight below devexWeightThreshold of the computed pivotal-row norm is corrected. The
-    // steepest-edge constants decide when dense weight solves switch the pricing to Devex. Models with fewer rows
-    // than minIndexedLeavingRows use a dense scan instead of the indexed leaving heap.
+    // Dual pricing. A Devex weight below devexWeightThreshold of the computed pivotal-row norm is corrected up to
+    // devexMaxCorrectionRetries times per iteration (exceeding accepts the current row with its exact weight so
+    // underestimated rows cannot trigger an unbounded BTRAN storm). Devex reference frameworks reset only after
+    // devexDualResetMinPivots / devexPrimalResetMinPivots (or a multiple of m) pivots rather than on every LU
+    // refactorization. The steepest-edge constants decide when dense weight solves switch the pricing to Devex.
+    // Models with fewer rows than minIndexedLeavingRows use a dense scan instead of the indexed leaving heap.
     val devexWeightThreshold: Double = 0.25,
+    val devexMaxCorrectionRetries: Int = 4,
+    val devexDualResetMinPivots: Int = 500,
+    val devexPrimalResetMinPivots: Int = 250,
     val dseMinWeight: Double = DEFAULT_DSE_MIN_WEIGHT,
     val dseMinAdaptiveRows: Int = 32,
     val dseMaxDensity: Double = 0.08,
@@ -152,12 +160,16 @@ internal data class LpEngineTuning(
         }
         require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
         require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
+        require(primalDevexMinRows >= 1) { "primalDevexMinRows must be positive" }
         require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
         require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
         require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }
         require(devexWeightThreshold.isFinite() && devexWeightThreshold > 0.0 && devexWeightThreshold <= 1.0) {
             "devexWeightThreshold must be in (0, 1]"
         }
+        require(devexMaxCorrectionRetries >= 1) { "devexMaxCorrectionRetries must be positive" }
+        require(devexDualResetMinPivots >= 1) { "devexDualResetMinPivots must be positive" }
+        require(devexPrimalResetMinPivots >= 1) { "devexPrimalResetMinPivots must be positive" }
         require(dseMinWeight.isFinite() && dseMinWeight > 0.0) { "dseMinWeight must be positive" }
         require(dseMinAdaptiveRows >= 1) { "dseMinAdaptiveRows must be positive" }
         require(dseMaxDensity.isFinite() && dseMaxDensity > 0.0 && dseMaxDensity <= 1.0) {

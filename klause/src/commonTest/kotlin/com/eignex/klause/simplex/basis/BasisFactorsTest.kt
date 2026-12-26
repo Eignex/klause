@@ -317,6 +317,72 @@ class BasisFactorsTest {
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
     }
 
+    @Test
+    fun `dense Schur switch should factorize a dense active kernel accurately and deterministically`() {
+        val n = 40
+        val random = Random(6694)
+        val dense = Array(n) { DoubleArray(n) }
+        for (i in 0 until 8) {
+            dense[i][i] = 2.0
+            dense[i][8 + i] = 0.5
+        }
+        for (i in 8 until n) {
+            for (j in 8 until n) {
+                if (i == j) {
+                    dense[i][j] = 15.0
+                } else if (random.nextDouble() < 0.6) {
+                    dense[i][j] = (random.nextInt(5) - 2).let { if (it == 0) 1 else it }.toDouble()
+                }
+            }
+        }
+        val matrix = sparse(dense)
+        val basis = IntArray(n) { it }
+        val builder = BasisFactors(matrix)
+
+        val first = assertIs<LuBuildResult.Built>(builder.build(basis))
+        val second = assertIs<LuBuildResult.Built>(builder.build(basis))
+
+        assertTrue(reconstructionResidual(matrix, basis, first.factors) <= 1e-11)
+        assertTrue(reconstructionResidual(matrix, basis, second.factors) <= 1e-11)
+        assertEquals(first.factors.lower, second.factors.lower)
+        assertEquals(first.factors.upper, second.factors.upper)
+    }
+
+    @Test
+    fun `batched column singleton peeling should handle dense columns across singleton waves accurately`() {
+        val n = 64
+        val dense = Array(n) { DoubleArray(n) }
+        // Columns 0..59 form two cascading singleton waves while columns 60..63 are dense across all rows.
+        for (i in 0 until 30) {
+            dense[i][i] = 2.0
+            dense[i][30 + i] = 0.5
+        }
+        for (i in 30 until 60) {
+            dense[i][i] = 3.0
+        }
+        for (i in 0 until n) {
+            for (j in 60 until n) {
+                dense[i][j] = if (i == j) 10.0 else if ((i + j) % 3 == 0) 0.25 else -0.5
+            }
+        }
+        val matrix = sparse(dense)
+        val basis = IntArray(n) { it }
+        val built = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(basis))
+
+        assertTrue(reconstructionResidual(matrix, basis, built.factors) <= 1e-11)
+        // Verify sorted CSC row indices in both U and U^T after out-of-order singleton upper appends.
+        for (c in 0 until n) {
+            val u = built.factors.upper
+            for (k in u.colPointers[c] + 1 until u.colPointers[c + 1]) {
+                assertTrue(u.rowIndices[k - 1] < u.rowIndices[k])
+            }
+            val ut = built.factors.upperTranspose
+            for (k in ut.colPointers[c] + 1 until ut.colPointers[c + 1]) {
+                assertTrue(ut.rowIndices[k - 1] < ut.rowIndices[k])
+            }
+        }
+    }
+
     private fun sparse(values: Array<DoubleArray>): SparseMatrix {
         val cols = values.firstOrNull()?.size ?: 0
         return SparseMatrix.ofColumns(

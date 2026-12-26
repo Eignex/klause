@@ -37,9 +37,14 @@ internal fun theoryPivotMagnitudeFloor(simplexTolerance: Double = SIMPLEX_TOLERA
 
 // Pivot acceptance, shared by the primal phases, the dual phase and dual reduced-cost pricing:
 // relative discrepancy between row and spike pivot elements follows the simplex tolerance; single-update
-// rounding margin is ~90 * UNIT_ROUNDOFF (binary64 arithmetic).
+// rounding margin is ~90 * UNIT_ROUNDOFF (binary64 arithmetic); carried-state drift allowance follows 10x
+// simplex tolerance because optimality, infeasibility and refactorization always refresh from scratch;
+// Harris two-pass ratio slack is half the simplex tolerance so a pivot never exceeds the feasibility bound.
 internal fun pivotRelativeError(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = simplexTolerance
 internal const val ROUNDING_MARGIN: Double = 1.0e-14
+internal fun carriedStateDriftAllowance(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double =
+    10.0 * simplexTolerance
+internal fun simplexHarrisTolerance(tolerance: Double = SIMPLEX_TOLERANCE): Double = 0.5 * tolerance
 
 // Minimum relative pivot ratio in triangular crash basis construction: fixed-node MIP/LP A/B over 1e-9..1e-4
 // tied verdicts and objectives with 1e-7 giving the lowest total LP work.

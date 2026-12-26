@@ -31,6 +31,15 @@ internal class LuCountBuckets(dimension: Int) {
 
     fun next(index: Int): Int = next[index]
 
+    fun isActive(index: Int): Boolean = count[index] >= 0
+
+    fun reset() {
+        first.fill(-1)
+        next.fill(-1)
+        previous.fill(-1)
+        count.fill(-1)
+    }
+
     fun move(index: Int, size: Int) {
         if (count[index] == size) return
         remove(index)

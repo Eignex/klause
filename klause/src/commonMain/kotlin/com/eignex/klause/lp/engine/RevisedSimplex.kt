@@ -293,6 +293,8 @@ internal class RevisedSimplex(
         override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
             this@RevisedSimplex.flipDelta(columns, count)
         override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
+        override fun pivotalRowResidualAcceptable(row: Int): Boolean =
+            this@RevisedSimplex.pivotalRowResidualAcceptable(row)
         override fun recoverNumerically(): SimplexBasisRefactor = refactorize(LpRefactorReason.NUMERICAL_RECOVERY)
         override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
             this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = true)
@@ -338,6 +340,7 @@ internal class RevisedSimplex(
         ),
     )
     private var pendingSolveQuality: BasisSolveQuality? = null
+    private var qualitySampleDue = false
 
     internal val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
 
@@ -770,6 +773,7 @@ internal class RevisedSimplex(
         )
         if (basisChanged) pricingState.invalidateWeights()
         pendingSolveQuality = null
+        qualitySampleDue = false
     }
 
     private fun installRecoveredBasis(recovered: EngineBasisState) {
@@ -877,7 +881,10 @@ internal class RevisedSimplex(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
         )
-        sampleSolveQuality(solver, b, carrier, transpose = false)
+        if (qualitySampleDue || shouldSampleQuality()) {
+            qualitySampleDue = false
+            sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
+        }
         return carrier.gather(out)
     }
 
@@ -902,7 +909,10 @@ internal class RevisedSimplex(
         if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        sampleSolveQuality(solver, b, carrier, transpose = true)
+        if (qualitySampleDue || shouldSampleQuality()) {
+            qualitySampleDue = false
+            sampleSolveQuality(solver, b, carrier, transpose = true, cadenceChecked = true)
+        }
         return carrier.gather(out)
     }
 
@@ -914,7 +924,8 @@ internal class RevisedSimplex(
         val before = operationWork(solver)
         profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        if (shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality()) {
+            qualitySampleDue = false
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
         ftranDensity = spikeVec.density
@@ -955,7 +966,8 @@ internal class RevisedSimplex(
         return rhsVec
     }
 
-    // ρ = B⁻ᵀeᵣ, left as the solver filled it.
+    // ρ = B⁻ᵀeᵣ, left as the solver filled it. Defer residual sampling to the following FTRAN where
+    // quality verification visits only the spike's support instead of scanning all n columns of B.
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
@@ -963,13 +975,7 @@ internal class RevisedSimplex(
         val before = operationWork(solver)
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (shouldSampleQuality()) {
-            val rhs = qualityRhs.also {
-                it.fill(0.0)
-                it[r] = 1.0
-            }
-            sampleSolveQuality(solver, rhs, pivotEtaVec, transpose = true, cadenceChecked = true)
-        }
+        if (shouldSampleQuality()) qualitySampleDue = true
         btranDensity = pivotEtaVec.density
     }
 
@@ -1712,7 +1718,7 @@ internal class RevisedSimplex(
         basisLifecycle.kept = false
         if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
             !preparedCrashAttempted && model.exactState?.depth == 0 &&
-            basicValueCache.model == null && objectiveCostColumn() in 0 until n &&
+            basicValueCache.model == null &&
             basicVar.indices.all { basicVar[it] == model.slackCol(it) }
         ) {
             preparedCrashAttempted = true
@@ -1910,6 +1916,7 @@ internal class RevisedSimplex(
         )
         work.add(forward.metrics.workOps)
         val basis = forward.basis ?: run {
+            if (forward.metrics.candidates == 0) return true
             val remaining = offered - (work.ops - before)
             if (remaining <= 0L || !resourcesRemain(progress)) return true
             val ordinary = triangularCrashBasis(
@@ -1992,6 +1999,23 @@ internal class RevisedSimplex(
         progress.restarts++
         basisLifecycle.kept = true
         return true
+    }
+
+    private fun pivotalRowResidualAcceptable(row: Int): Boolean {
+        val solver = solver()
+        if (solver.updateCount == 0) return true
+        val rhs = qualityRhs.also {
+            it.fill(0.0)
+            it[row] = 1.0
+        }
+        val quality = try {
+            solver.solveQuality(rhs, pivotEtaVec, transpose = true)
+        } catch (_: ArithmeticException) {
+            BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+        }
+        qualitySampleDue = false
+        return quality.relativeResidual.isFinite() &&
+            quality.relativeResidual <= tuning.refactorRelativeResidualTolerance
     }
 
     private fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {

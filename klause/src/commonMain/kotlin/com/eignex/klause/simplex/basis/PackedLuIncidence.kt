@@ -125,6 +125,55 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
         return 0.0
     }
 
+    // Removes every entry in `column` whose row carries a non-negative pivot index in `removedMark` in one
+    // linear pass, invoking `onRemoved(pivot, value)` for each removed entry.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    inline fun removeMarkedRowsFromColumn(
+        column: Int,
+        removedMark: IntArray,
+        onRemoved: (pivot: Int, value: Double) -> Boolean,
+    ): Boolean {
+        val start = colStart[column]
+        val end = colEnd[column]
+        val rows = colRows
+        val vals = colVals
+        var write = start
+        for (p in start until end) {
+            val r = rows[p]
+            val piv = removedMark[r]
+            if (piv >= 0) {
+                if (!onRemoved(piv, vals[p])) {
+                    if (write < p) {
+                        rows.copyInto(rows, write, p, end)
+                        vals.copyInto(vals, write, p, end)
+                        val newEnd = write + (end - p)
+                        rows.fill(-1, newEnd, end)
+                        colLive -= p - write
+                        colEnd[column] = newEnd
+                    }
+                    return false
+                }
+            } else {
+                if (write != p) {
+                    rows[write] = r
+                    vals[write] = vals[p]
+                }
+                write++
+            }
+        }
+        if (write < end) {
+            rows.fill(-1, write, end)
+            colLive -= end - write
+            if (write == start) {
+                colStart[column] = 0
+                colEnd[column] = 0
+            } else {
+                colEnd[column] = write
+            }
+        }
+        return true
+    }
+
     fun removeColumnFromRow(row: Int, column: Int) {
         val cols = rowCols
         val start = rowStart[row]

@@ -47,12 +47,17 @@ internal class KotlinBasisSolver private constructor(
     override val n = source.rows
     private val solveWorkspace = BasisWorkspace(n)
     private val mapped = BasisWorkspace(n)
+    private val retainedSpikeW = BasisWorkspace(n)
     private val reachWorkspace = BasisReachWorkspace(n)
     private val qualityProduct = DoubleArray(n)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
     private var retainedOrder: SymbolicLu? = null
+    private var retainedOrderColumns = IntArray(0)
+    private var retainedSpikeGeneration = -1L
+    private var retainedSpikeVector: IndexedVector? = null
+    private var retainedSpikeVersion = -1L
     private var closed = false
     private var repairActive = false
     private var generation = 0L
@@ -110,7 +115,7 @@ internal class KotlinBasisSolver private constructor(
         requireOpen()
         validateBasis(basicIndex)
         operationMeter.attempt(BasisOperationKind.REFACTORIZATION)
-        val proposedOrder = retainedOrder.takeIf { reusePivotOrder }
+        val proposedOrder = retainedOrder.takeIf { reusePivotOrder && shouldReuseOrder(basicIndex) }
         // Invalidate before a numerical attempt: even an exceptional build cannot expose stale factors.
         invalidate()
         val meter = BasisBuildAccumulator(BasisBuildKind.REFACTORIZATION)
@@ -283,6 +288,7 @@ internal class KotlinBasisSolver private constructor(
             columns = installedColumns
             unitRows = installedUnits
             retainedOrder = installedOrder
+            retainedOrderColumns = installedColumns.copyOf()
             singular = false
             generation++
             return result
@@ -417,16 +423,24 @@ internal class KotlinBasisSolver private constructor(
 
     private class RepairStopped : RuntimeException()
 
-    override fun ftran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = false)
+    override fun ftran(x: IndexedVector, expectedDensity: Double) =
+        solve(x, expectedDensity, transpose = false, retainIntermediate = x.retainForUpdate)
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
-    private fun solve(x: IndexedVector, expectedDensity: Double, transpose: Boolean) {
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private fun solve(
+        x: IndexedVector,
+        expectedDensity: Double,
+        transpose: Boolean,
+        retainIntermediate: Boolean = false,
+    ) {
         requireOpen()
         val current = checkNotNull(cache) { "basis has no usable factors" }
         require(x.size == n)
         require(expectedDensity.isFinite() && expectedDensity in 0.0..1.0)
         lastSolveWork = null
+        if (retainIntermediate) clearRetainedSpike()
         recordSolveAttempt(transpose)
         if (x.count == 0) {
             val empty = TriangularSolveWork(true, 0, 0L, 0, 0L)
@@ -452,16 +466,23 @@ internal class KotlinBasisSolver private constructor(
                 if (transpose) current.ft.backward(solveWorkspace) else current.ft.forward(solveWorkspace)
             completedUnits = saturatedAdd(completedUnits, transformEntries)
             transformStarted = false
+            if (retainIntermediate) retainedSpikeW.copyFrom(solveWorkspace)
             activeSolve = closing
             val second = closing.solve(solveWorkspace, expectedDensity)
             completedUnits = saturatedAdd(completedUnits, second.units)
             activeSolve = null
             solveWorkspace.write(x, if (transpose) symbolic.rowOrder else symbolic.columnOrder)
+            if (retainIntermediate) {
+                retainedSpikeGeneration = generation
+                retainedSpikeVector = x
+                retainedSpikeVersion = x.version
+            }
             lastSolveWork = BasisSolveWork(first, second, transformEntries, x.count)
             recordSolveSuccess(transpose, checkNotNull(lastSolveWork).units)
             successful = true
         } finally {
             if (!successful) {
+                if (retainIntermediate) clearRetainedSpike()
                 val triangularUnits = activeSolve?.lastWork?.units ?: 0
                 val transformUnits = if (transformStarted) current.ft.lastSolveEntries else 0
                 workMeter.solveDecline(
@@ -495,16 +516,25 @@ internal class KotlinBasisSolver private constructor(
         }
         val validationUnits = saturatedAdd(1, spike.count.toLong())
         if (!usable) return declineUpdate(validationUnits)
-        mapped.load(spike, current.factors.symbolic.columnPosition)
+        val reusePrecomputed = retainedSpikeGeneration == generation &&
+            retainedSpikeVector === spike &&
+            retainedSpikeVersion == spike.version
         val pivotLabel = current.factors.symbolic.columnPosition[pivotRow]
         val updated = try {
-            current.ft.update(pivotLabel, mapped, policy.absoluteTolerance)
+            if (reusePrecomputed) {
+                current.ft.updateWithPrecomputedColumn(pivotLabel, retainedSpikeW, policy.absoluteTolerance)
+            } else {
+                mapped.load(spike, current.factors.symbolic.columnPosition)
+                current.ft.update(pivotLabel, mapped, policy.absoluteTolerance)
+            }
         } catch (failure: BasisArithmeticException) {
+            clearRetainedSpike()
             val units = saturatedAdd(validationUnits, current.ft.lastUpdateWork?.units ?: 0)
             workMeter.updateDecline(units)
             operationMeter.declineUnknown(BasisOperationKind.UPDATE, units)
             throw failure
         }
+        clearRetainedSpike()
         if (!updated) {
             val attemptedUnits = current.ft.lastUpdateWork?.units ?: 0
             return declineUpdate(saturatedAdd(validationUnits, attemptedUnits))
@@ -524,22 +554,36 @@ internal class KotlinBasisSolver private constructor(
 
     internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.ft?.lastUpdateWork
 
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     override fun solveQuality(rhs: DoubleArray, solution: IndexedVector, transpose: Boolean): BasisSolveQuality {
         requireOpen()
         checkNotNull(cache) { "basis has no usable factors" }
         require(rhs.size == n && solution.size == n)
         val product = qualityProduct
         product.fill(0.0)
-        for (j in 0 until n) {
-            val unitRow = unitRows[j]
-            if (unitRow >= 0) {
-                if (transpose) product[j] = solution[unitRow] else product[unitRow] += solution[j]
-            } else {
-                val column = columns[j]
-                if (transpose) {
-                    product[j] = solution.dot(source, column)
-                } else {
-                    source.axpyColumn(solution[j], column, product)
+        if (transpose) {
+            if (solution.count > 0) {
+                for (j in 0 until n) {
+                    val unitRow = unitRows[j]
+                    if (unitRow >= 0) {
+                        product[j] = solution[unitRow]
+                    } else {
+                        product[j] = solution.dot(source, columns[j])
+                    }
+                }
+            }
+        } else {
+            solution.forEachStored { j, xj ->
+                if (!xj.isFinite()) {
+                    return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+                }
+                if (xj != 0.0) {
+                    val unitRow = unitRows[j]
+                    if (unitRow >= 0) {
+                        product[unitRow] += xj
+                    } else {
+                        source.axpyColumn(xj, columns[j], product)
+                    }
                 }
             }
         }
@@ -593,6 +637,7 @@ internal class KotlinBasisSolver private constructor(
                 copied.columns = this@KotlinBasisSolver.columns.copyOf()
                 copied.unitRows = this@KotlinBasisSolver.unitRows.copyOf()
                 copied.retainedOrder = factors.symbolic
+                copied.retainedOrderColumns = this@KotlinBasisSolver.retainedOrderColumns.copyOf()
                 copied.singular = false
                 if (!valid()) return null
                 published = true
@@ -631,6 +676,8 @@ internal class KotlinBasisSolver private constructor(
         columns = IntArray(0)
         unitRows = IntArray(0)
         retainedOrder = null
+        retainedOrderColumns = IntArray(0)
+        clearRetainedSpike()
         solveWorkspace.clear()
         mapped.clear()
         lastSolveWork = null
@@ -640,12 +687,33 @@ internal class KotlinBasisSolver private constructor(
     private fun validateBasis(basicIndex: IntArray) =
         require(basicIndex.size == n && basicIndex.all { it in 0 until source.cols })
 
+    private fun shouldReuseOrder(basicIndex: IntArray): Boolean {
+        if (n < REUSED_ORDER_MIN_BASIS_DIM || retainedOrderColumns.size != n) return true
+        // After more than a handful of basis column swaps on a non-tiny basis, replaying the exact prior
+        // pivot sequence almost always fails mid-elimination and doubles refactorization cost.
+        var changed = 0
+        for (i in 0 until n) {
+            if (basicIndex[i] != retainedOrderColumns[i] && ++changed > MAX_REUSED_ORDER_COLUMN_CHANGES) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun clearRetainedSpike() {
+        retainedSpikeGeneration = -1L
+        retainedSpikeVector = null
+        retainedSpikeVersion = -1L
+        retainedSpikeW.clear()
+    }
+
     private fun invalidate() {
         generation++
         cache = null
         singular = true
         columns = IntArray(0)
         unitRows = IntArray(0)
+        clearRetainedSpike()
         lastSolveWork = null
         workMeter.reset(null)
     }
@@ -658,6 +726,7 @@ internal class KotlinBasisSolver private constructor(
             result.factors.symbolic.rowOrder.copyOf(),
             result.factors.symbolic.columnOrder.copyOf(),
         )
+        retainedOrderColumns = this.columns.copyOf()
         singular = false
         generation++
     }

@@ -95,6 +95,25 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
+    fun copyFrom(other: BasisWorkspace) {
+        if (other === this) return
+        clear()
+        val otherIndices = other.indices
+        val otherValues = other.values
+        val otherCount = other.count
+        var out = 0
+        for (k in 0 until otherCount) {
+            val i = otherIndices[k]
+            val value = otherValues[i]
+            if (value != 0.0) {
+                marks[i] = 1
+                indices[out++] = i
+                values[i] = value
+            }
+        }
+        count = out
+    }
+
     // A nonfinite result leaves `vector` untouched.
     fun write(vector: IndexedVector, order: IntArray? = null) {
         try {
@@ -334,6 +353,18 @@ internal class BasisTriangularMatrix private constructor(
 
     fun setOrder(next: IntArray) {
         customOrder = next
+    }
+
+    // Mutates the owned permutation in place once initialized; forks receive an independent copy via [orderCopy].
+    fun moveOrderToLastInPlace(position: Int, pivot: Int): IntArray {
+        val order = customOrder ?: IntArray(size) { it }.also { customOrder = it }
+        if (position + 1 < size) order.copyInto(order, position, position + 1, size)
+        order[size - 1] = pivot
+        return order
+    }
+
+    fun shareOrderFrom(other: BasisTriangularMatrix) {
+        customOrder = other.customOrder
     }
 
     fun fork(cancelled: () -> Boolean, copiedOrder: IntArray?): BasisTriangularMatrix? {
