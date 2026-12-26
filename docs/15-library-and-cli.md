@@ -129,9 +129,10 @@ klause --format smtlib - < script.smt2
 ```
 
 `klause <file>` is short for `klause solve <file>`. The other subcommands support it:
-`params` lists every tuning parameter with its default, `formats` lists input and output
-formats, `minizinc install` registers Klause with MiniZinc, and `completions` prints a
-shell completion script. `klause solve --help` describes all flags.
+`params` lists the public solver parameters with their defaults (internal per-engine
+tuning constants stay separate from the public option surface), `formats` lists input and
+output formats, `minizinc install` registers Klause with MiniZinc, and `completions`
+prints a shell completion script. `klause solve --help` describes all flags.
 
 **Formats.** The file extension selects the format, after removing a compression suffix
 such as `.gz` or `.zst`. `--format` overrides it and is required when reading standard

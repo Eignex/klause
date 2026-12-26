@@ -166,7 +166,9 @@ to decide, and the LP finds `x = 10` and `y = 2` in one go.
 
 The LP follows the arithmetic mode of the model, floating point under a tolerance or
 [exact](08-numbers.md). If it finds no completion, that candidate is dropped and the walk
-continues. This says nothing about other discrete choices.
+continues. This says nothing about other discrete choices. When the objective is a
+caller's own scoring function, the walk keeps its real coordinates as graded instead of
+replacing them via an LP completion.
 
 ## Large neighborhoods
 
@@ -197,16 +199,19 @@ Neither the method nor the length of the repair is decided in advance. The searc
 score of which choices have led to improvements and uses those more often. This is the
 *adaptive* in adaptive large neighborhood search (ALNS).
 
-Learning from a repair is [discarded when the neighborhood changes](06-learning.md),
-because it was derived with most of the model fixed. The method also needs a solution to
-start from, so it has no role in pure satisfaction problems.
+Learning from a repair is [discarded when the neighborhood changes](06-learning.md) and
+never exported, because it was derived with most of the model fixed. A repair still
+imports globally valid clauses from the portfolio pool so it steers clear of dead ends
+already proved by peer workers. On finite models the method needs a solution to improve,
+so it has no role in pure finite satisfaction problems.
 
 Related workers apply the same principle to models dominated by arithmetic. For linear MIP
 models solved numerically that mix real variables with integers or Booleans, one releases a
 group of discrete variables linked through common rows, leaves all real variables free and
 searches that neighborhood with the LP. Where an exact theory decides every variable, the
-repair instead asks the theory for a better point within a window around the current one.
-The window grows when it is empty.
+repair asks the theory for a feasible or better point within an expanding window around a
+seed point, running alongside complete branching on both optimization and mixed nonlinear
+integer satisfaction problems.
 
 ## What local search may claim
 

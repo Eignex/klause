@@ -42,7 +42,12 @@ flowchart TD
 
 Work is therefore charged upward to everything that contains it. A nested operation can
 have a smaller limit of its own, never a larger one, and restarting, rebuilding or
-resuming does not refill anything.
+resuming does not refill anything. Optional preparation and tightening — such as the number
+of presolve rounds or root cut rounds — keep bounded effort caps so they hand off to
+search once their share is spent. Operations that would otherwise end a solve or drop a
+deduction for good — lowering, source LPs, exact certification, ray searches, primal
+recovery and theory completion — draw directly from this containing work budget instead
+of hitting fixed solve-ending ceilings, so a larger budget lets them run further.
 
 Some operations cannot be interrupted halfway and may overshoot. The overshoot is recorded
 as a debt that later turns pay off. With several cores, all workers draw from the same
@@ -73,7 +78,7 @@ does not hold up the others.
 
 By default the solver uses the clock in a few places, for instance to make sure every kind
 of worker gets a fair chance early on, and to stop presolve from taking too long.
-`--reproducible` replaces those with work counts. The deadline then remains only as an
+Reproducible mode replaces those with work counts. The deadline then remains only as an
 emergency stop. Two completed runs with the same model, settings and seed on the same
 platform follow the same path. This applies to a single core, since the interleaving of
 parallel workers is up to the operating system.

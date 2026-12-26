@@ -39,7 +39,7 @@ digits an hour sooner is worth more. The source model says which kind it is thro
 flowchart TD
     T{"Feasibility<br/>tolerance"}
     T -->|positive| N["Numerical mode<br/>MPS, LP, NL and FlatZinc by default"]
-    T -->|zero| E["Exact mode<br/>every other format, or --exact"]
+    T -->|zero| E["Exact mode<br/>every other format, or exact mode requested"]
     N --> NF["Floating point decides,<br/>under its tolerances"]
     E --> EF["Floating point proposes,<br/>exact arithmetic decides"]
     NF -->|cannot tell| U1["UNKNOWN"]
@@ -50,10 +50,10 @@ flowchart TD
 **Numerical mode** accepts what the floating-point engine concludes. By default a
 constraint may be missed by `1e-7`. In FlatZinc this applies only to constraints with real
 variables, in MPS, LP and NL to every row. For MPS, LP and NL models, optimization also
-stops at a relative gap of `1e-4`. A solution with real values is still checked against
-the source model, with the slack read on each row's own scale, before it is reported. A
-claim that no solution exists, or that none is better, rests on the engine's tolerances
-and carries that weight and no more.
+stops at a relative gap of `1e-4` (with an absolute gap floor of `1e-7`). A solution with
+real values is still checked against the source model, with the slack read on each row's
+own scale, before it is reported. A claim that no solution exists, or that none is better,
+rests on the engine's tolerances and carries that weight and no more.
 
 **Exact mode** uses floating point too, but only to make suggestions. A fast simplex run
 finds a likely answer, and rational arithmetic checks it. When the check fails, the solver
@@ -63,7 +63,7 @@ spends more digits. Nothing is reported on the strength of a rounded number.
 
 It would be easy to let a numerical solve switch to exact arithmetic when it gets stuck.
 Klause does not do this. In numerical mode an undecided case answers `UNKNOWN`, and the
-user can run the model again with `--exact`.
+user can run the model again in exact mode.
 
 The reason is cost. Exact arithmetic can be slower by orders of magnitude, and its running
 time is hard to predict. A fallback would make a fast solve slow at unpredictable moments,
@@ -82,9 +82,9 @@ Three things look like exceptions and are not:
   integer row in MPS, LP or NL, but it never lets an integer take a fractional value.
 - Checking a finished solution against the source carries extra digits to measure how far
   a constraint is missed. The digits are floating point, and the slack is the source's.
-- For MPS input the user can ask for exact reasoning over rows that have first been
-  widened by the absolute tolerance. That is an exact solve of a slightly larger model,
-  and it is exact throughout.
+- For linear input such as MPS, the user can ask for exact reasoning over rows that have
+  first been widened by the absolute tolerance. That is an exact solve of a slightly
+  larger model, and it is exact throughout.
 
 ## What exactness costs
 
@@ -143,7 +143,7 @@ library functions are not used, because their error is not guaranteed.
 
 If the intervals separate, the order is settled. If they still overlap, Klause spends more
 terms and narrows the intervals until they separate, the caller's budget ends or
-intermediate sizes reach the representation limit. Two different expressions may denote
+intermediate sizes overflow machine addressing. Two different expressions may denote
 the same number, and intervals alone can never establish that. Klause recognizes a set of
 identities, such as `log(exp(x)) = x` and `sin(x)^2 + cos(x)^2 = 1`, along with algebraic
 cancellation in sums and products. Outside those, a comparison can stay undecided no

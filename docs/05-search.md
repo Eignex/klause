@@ -75,7 +75,11 @@ made.
 Propagators subscribe only to the events that can matter to them. A clause watches only
 two of its literals. As long as neither becomes false the clause can neither fail nor
 force anything, however many of its other literals change. A clause with a hundred
-literals then costs little more than one with three.
+literals then costs little more than one with three. Weighted Boolean sums follow the same
+principle: unit-weight sums equivalent to a disjunction rewrite into plain clauses, while
+general base sums track their remaining slack along the trail through compact watch lists
+and wake only when a falsified literal threatens that slack. Two-variable equalities
+mirror domain holes as well as bounds across their variables.
 
 ### Global constraints
 
@@ -215,28 +219,38 @@ computation.
 
 Conflict-driven search is depth-first and trusts learning to keep it from returning to old
 mistakes. That works well when conflicts are frequent and explain a lot. In a purely
-linear optimization model the typical dead end is a branch that is feasible but too
-expensive. What matters there is a strong global bound.
+linear model the typical bottleneck is a fractional relaxation or a branch that is
+feasible but too expensive. What matters there is a strong global bound and LP-guided
+branching.
 
-For those models most of the LP-based workers use a separate branch-and-bound engine. It
-keeps the unexplored nodes explicitly, solves an LP at each, and splits on variables that
-came out fractional. Selection favors the node with the lowest bound, since the lowest
-bound among all open nodes is a bound for the whole problem. It estimates how much each
-split will raise the cost from earlier splits on the same variable, and tests candidates
-by brief trial solves while that experience is thin.
+For closed linear models — both optimization and feasibility-only — the LP-based workers
+use a branch-and-bound engine. It keeps the unexplored nodes explicitly, solves an LP at
+each, and splits on variables that came out fractional. Selection favors the node with the
+lowest bound when optimizing, since the lowest bound among all open nodes is a bound for
+the whole problem, and breaks ties depth-first on feasibility models so a first solution
+turns up quickly. It estimates how much each split will raise the cost from earlier splits
+on the same variable, and tests candidates by brief trial solves while that experience is
+thin.
 
 On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.2`. The
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the
 LP gives 23 with every choice whole. One split settles the problem.
 
-A restart here returns the current subtree to the pool of open nodes, so the global bound
-is never lost. The price of the design is memory for the open nodes and no learning from
-conflicts. The engine serves optimization models made of linear constraints, continuous
-variables included. A conditional row joins the LP once its Boolean is fixed, and an integer
-disequality is split into its two sides. Variants of the engine handle open integers and
-numerical [nonlinear problems](11-nonlinear-arithmetic.md).
-A model with scheduling or other combinatorial constraints stays with the conflict-driven
-search, which can still use LP bounds at its nodes.
+The engine still learns from dead ends. Both LP infeasibility proofs and propagation
+conflicts produce learned clauses that are flushed at the root and shared with peer
+workers alongside cuts, variable bounds and incumbents. A restart returns the current
+subtree to the pool of open nodes, re-solves the tightened root LP, prunes open nodes that
+contradict the root bounds and raises remaining node bounds without losing the global
+bound. Shared LP primal heuristics — directed rounding, diving, crossover, restricted
+sub-LP neighborhoods around the incumbent and a root feasibility pump — supply early
+solutions.
+
+The price of the design is memory for the open nodes. A conditional row joins the LP once
+its Boolean is fixed, and an integer disequality is split into its two sides. Variants of
+the engine handle open integers and numerical [nonlinear
+problems](11-nonlinear-arithmetic.md). A model with scheduling or other combinatorial
+constraints stays with the conflict-driven search, which can still use LP bounds and the
+same primal heuristics at its nodes.
 
 ## What exhaustion proves
 
