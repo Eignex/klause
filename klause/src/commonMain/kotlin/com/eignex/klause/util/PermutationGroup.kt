@@ -96,11 +96,25 @@ object PermutationGroup {
         return out
     }
 
-    // Schreier's lemma: for a transversal u of the orbit of point, u(s·γ)⁻¹ ∘ s ∘ u(γ) over every generator s and
-    // orbit point γ. Each fixes point and lies in <gens>.
-    private fun schreierGenerators(gens: List<IntArray>, point: Int, n: Int): List<IntArray> {
+    internal class StabilizerStep(
+        val orbit: IntArray,
+        val transversal: Array<IntArray>,
+        val stabilizer: List<IntArray>,
+    )
+
+    // Computes the orbit of [point], a Schreier transversal mapping [point] onto each orbit member, and a
+    // deduplicated cap-bounded generating set of the pointwise stabiliser in one pass.
+    internal fun stabilizerStep(
+        gens: List<IntArray>,
+        point: Int,
+        n: Int,
+        cap: Int = 256,
+    ): StabilizerStep {
         val transversal = MutableIntObjectMap<IntArray>()
-        transversal.put(point, IntArray(n) { it })
+        val identity = IntArray(n) { it }
+        transversal.put(point, identity)
+        val orbit = IntArrayList()
+        orbit.add(point)
         val frontier = IntArrayDeque()
         frontier.addLast(point)
         while (frontier.isNotEmpty()) {
@@ -110,24 +124,36 @@ object PermutationGroup {
                 val image = s[gamma]
                 if (!transversal.containsKey(image)) {
                     transversal.put(image, compose(s, ug))
+                    orbit.add(image)
                     frontier.addLast(image)
                 }
             }
         }
+        val orbitArray = orbit.toIntArray()
+        val transversalArray = Array(orbitArray.size) { transversal.getValue(orbitArray[it]) }
         val result = ArrayList<IntArray>()
-        val orbit = IntArrayList(transversal.size)
-        transversal.forEach { gamma, _ -> orbit.add(gamma) }
-        for (position in 0 until orbit.size) {
-            val gamma = orbit[position]
-            val ug = transversal.getValue(gamma)
+        val seen = HashSet<PermutationKey>()
+        for (position in orbitArray.indices) {
+            if (result.size >= cap) break
+            val gamma = orbitArray[position]
+            val ug = transversalArray[position]
             for (s in gens) {
+                if (result.size >= cap) break
                 val sug = compose(s, ug)
                 val usg = transversal.getValue(s[gamma])
-                result.add(compose(inverse(usg), sug))
+                val candidate = compose(inverse(usg), sug)
+                if (!isIdentity(candidate) && seen.add(PermutationKey(candidate))) {
+                    result.add(candidate)
+                }
             }
         }
-        return result
+        return StabilizerStep(orbitArray, transversalArray, result)
     }
+
+    // Schreier's lemma: for a transversal u of the orbit of point, u(s·γ)⁻¹ ∘ s ∘ u(γ) over every generator s and
+    // orbit point γ. Each fixes point and lies in <gens>.
+    private fun schreierGenerators(gens: List<IntArray>, point: Int, n: Int): List<IntArray> =
+        stabilizerStep(gens, point, n, cap = Int.MAX_VALUE).stabilizer
 
     private fun dedup(list: List<IntArray>): ArrayList<IntArray> {
         val seen = HashSet<PermutationKey>()
@@ -136,7 +162,7 @@ object PermutationGroup {
         return out
     }
 
-    private fun compose(a: IntArray, b: IntArray): IntArray = IntArray(a.size) { a[b[it]] }
+    internal fun compose(a: IntArray, b: IntArray): IntArray = IntArray(a.size) { a[b[it]] }
 
     private fun inverse(p: IntArray): IntArray {
         val out = IntArray(p.size)

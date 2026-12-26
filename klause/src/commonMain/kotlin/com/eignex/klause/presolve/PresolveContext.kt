@@ -30,6 +30,8 @@ data class PresolveContext(
     val linearObjective: LinearObjective? = null,
     /** Whether reconstruction must reach every source solution, as a score presolve cannot read requires. */
     val solutionCoverage: Boolean = false,
+    /** Minimize-sense real objective coefficients. */
+    val objectiveRealCoeffs: Map<Int, Double> = emptyMap(),
 ) {
     internal fun withObjective(objective: LinearObjective?): PresolveContext {
         if (objective == null || linearObjective == null || objective === linearObjective) return this
@@ -37,6 +39,7 @@ data class PresolveContext(
             objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
             objectiveBoolCoeffs = booleanObjectiveWeights(objective),
             linearObjective = objective,
+            objectiveRealCoeffs = objective.presolveRealCoefficients(),
         )
     }
 
@@ -45,6 +48,9 @@ data class PresolveContext(
 
     /** Boolean variables read by the objective. */
     val objectiveBoolVars: Set<Int> get() = objectiveBoolCoeffs.keys
+
+    /** Real variables read by the objective. */
+    val objectiveRealVars: Set<Int> get() = objectiveRealCoeffs.keys
 
     /** This context with [cancellation] set. */
     fun withCancellation(cancellation: ExecutionControl): PresolveContext = copy(cancellation = cancellation)
@@ -90,6 +96,7 @@ data class PresolveContext(
                 modelBreaksSymmetry,
                 linearObjective = objective.takeIf { transformObjective },
                 solutionCoverage = solutionCoverage,
+                objectiveRealCoeffs = objective.presolveRealCoefficients(),
             )
         }
     }
@@ -100,6 +107,15 @@ private fun LinearObjective.presolveIntegerCoefficients(): Map<Int, Long> {
     for (variable in intCoefficientValues.indices) {
         val coefficient = intCoefficientValues[variable]
         if (coefficient != 0L) coefficients[variable] = coefficient
+    }
+    return coefficients
+}
+
+private fun LinearObjective.presolveRealCoefficients(): Map<Int, Double> {
+    val coefficients = HashMap<Int, Double>()
+    for (variable in realCoefficientValues.indices) {
+        val coefficient = realCoefficientValues[variable]
+        if (coefficient != 0.0) coefficients[variable] = coefficient
     }
     return coefficients
 }
