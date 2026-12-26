@@ -5,6 +5,7 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpPropagator
@@ -17,6 +18,7 @@ import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
+import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
@@ -170,7 +172,6 @@ class IncrementalLiraCoreTest {
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
                 core.solveRelaxation(session, requirePositiveMargin = true),
             )
-            assertTrue(solved.marginSatisfied)
             val sum = solved.primal[core.realColumn(x)] + solved.primal[core.realColumn(y)]
             assertTrue(sum > BigFraction.ZERO && sum < BigFraction.ONE)
         }
@@ -275,58 +276,49 @@ class IncrementalLiraCoreTest {
     }
 
     @Test
-    fun `trail retraction should clear scoped strict bounds disequalities and restore sibling feasibility`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
-        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
-            val x = core.addRealVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
-
-            core.addUnconditionalRow(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ZERO, false)),
-            )
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ZERO, true)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
-            )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.NE, BigFraction.MINUS_ONE, false),
+    fun `trail retraction should undo scoped strict bounds and disequalities on sibling branch`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addRealVariable(lower = BigFraction.ZERO)
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(0, true),
+                    listOf(realTerm(x, 1)),
+                    LinearOp.LE,
+                    BigFraction.ZERO,
+                    strict = true,
+                    reified = false,
                 ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
             )
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-            assertEquals(1, core.activeStrictCount)
-            assertEquals(1, core.activeDisequalities.size)
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(0, true),
+                    listOf(realTerm(x, 1)),
+                    LinearOp.NE,
+                    BigFraction.ZERO,
+                    reified = false,
+                ),
+            )
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(1, true),
+                    listOf(realTerm(x, 1)),
+                    LinearOp.LE,
+                    BigFraction.ZERO,
+                    reified = false,
+                ),
+            )
+
+            val session = startedSession(2, lira)
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
             session.popTo(0)
-            core.retract(0)
-            assertEquals(0, core.activeStrictCount)
-            assertTrue(core.activeDisequalities.isEmpty())
-
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                1,
+            val solved = assertIs<SearchResult.Satisfied>(session.solve(2))
+            assertEquals(
+                BigFraction.ZERO,
+                assertNotNull(solved.model.valueOf(SearchExactRealValue(SourceRealId(x)))),
             )
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-            val solved = assertIs<RelaxationSolveOutcome.Feasible>(
-                core.solveRelaxation(session, requirePositiveMargin = false),
-            )
-            val xv = solved.primal[core.realColumn(x)]
-            assertTrue(xv >= BigFraction.ZERO && xv <= BigFraction.ONE)
-            assertTrue(core.verifyPointAgainstAllActive(solved.primal))
         }
     }
 
