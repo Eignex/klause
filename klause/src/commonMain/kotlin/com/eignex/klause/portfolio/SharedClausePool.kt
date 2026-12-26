@@ -346,7 +346,14 @@ internal class PoolClauseExchange(
         onRestart(session)
     }
 
-    override fun onSearchPause(session: PropagationSession) = metered { retainSession(session) }
+    override fun onSearchPause(session: PropagationSession) = metered {
+        retainSession(session)
+        if (!session.cancelRequested) {
+            // Pause has no root-fixpoint settlement path, so keep it export-and-credit-only at every level.
+            countUses(session)
+            export(session, retiring = false)
+        }
+    }
 
     override fun onSearchEnd(session: PropagationSession) = metered {
         retainSession(session)
