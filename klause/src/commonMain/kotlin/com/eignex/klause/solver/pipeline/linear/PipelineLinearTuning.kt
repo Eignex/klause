@@ -18,3 +18,11 @@ internal const val OPEN_THEORY_SHARE: Double = 0.75
 // Wall-clock ceiling on the seed LP, a small slice beside any portfolio budget (skipped in work-scheduled mode);
 // exceeding starts local-search arms without an LP seed point.
 internal val OPEN_SEED_BUDGET: Duration = 500.milliseconds
+
+// Independent open blocks: above OPEN_BLOCK_COMPACTION_MIN_GROUPS components, tiny blocks with at most
+// OPEN_BLOCK_TINY_MAX_FACTORS factors merge into one batch so trivial components do not spin up a solver
+// session each; OPEN_BLOCK_MIN_DEADLINE floors each block's deadline share so many components never shrink
+// a block below startup cost.
+internal const val OPEN_BLOCK_COMPACTION_MIN_GROUPS: Int = 8
+internal const val OPEN_BLOCK_TINY_MAX_FACTORS: Int = 4
+internal val OPEN_BLOCK_MIN_DEADLINE: Duration = 50.milliseconds

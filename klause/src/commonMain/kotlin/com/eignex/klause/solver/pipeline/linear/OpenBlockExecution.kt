@@ -2,12 +2,14 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -15,9 +17,9 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -58,8 +60,10 @@ internal fun solveOpenBlocks(
     val stop = params.cancellation.includingStop(params.timeout)
     // An unattained infimum needs a checked approach in the original source scope.
     if (values?.context?.allPremises { _, premise -> !premise.inequality.strict && !stop() } == false) return null
-    val projected = layout.selection.projectBlocks(layout.groups, stop) ?: return null
     val objective = request.minimizedObjective
+    val groups = compactOpenGroups(layout.groups, request.model, objective)
+    if (groups.size < 2) return null
+    val projected = layout.selection.projectBlocks(groups, stop) ?: return null
     fun hasObjective(block: IndependentSourceProjection): Boolean {
         if (objective == null) return false
         return block.bools.any { objective.boolWeightValues.getOrElse(it) { 0L } != 0L } ||
@@ -121,7 +125,7 @@ internal fun composeOpenBlocks(
     val started = TimeSource.Monotonic.markNow()
     val stop = params.cancellation.includingStop(params.timeout)
     val objective = request.minimizedObjective
-    val shared = params.independentShare(blocks.size)
+    val budget = SharedTheoryBudget(params)
     val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
     val outcomes = ArrayList<String>()
     val blockSignatures = ArrayList<String?>(blocks.size)
@@ -141,10 +145,13 @@ internal fun composeOpenBlocks(
     for (index in blocks.indices) {
         if (stop()) break
         val block = blocks[index]
-        val controls = shared.shortenDeadline(1.0 / (blocks.size - index))
+        val remaining = blocks.size - index
+        val controls = budget.nextShare(remaining)
+            .shortenDeadline(1.0 / remaining, OPEN_BLOCK_MIN_DEADLINE)
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
         when (val result = solve(index, controls)) {
             is OpenTheoryExecution.Satisfy -> {
+                budget.debit(controls, result.result.stats)
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 blockSignatures.add(result.result.stats.presolve?.modelSignature)
@@ -166,6 +173,7 @@ internal fun composeOpenBlocks(
                 }
             }
             is OpenTheoryExecution.Optimize -> {
+                budget.debit(controls, result.result.stats)
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 blockSignatures.add(result.result.stats.presolve?.modelSignature)
@@ -231,6 +239,63 @@ internal fun composeOpenBlocks(
         componentBound = lower.takeIf { outcomes.size == blocks.size },
         recessionDirection = direction,
     ))
+}
+
+private fun compactOpenGroups(
+    groups: List<IntArray>,
+    model: Problem,
+    objective: LinearObjective?,
+): List<IntArray> {
+    if (objective == null) return compactTinyOpenGroups(groups)
+    val satBatch = ArrayList<IntArray>()
+    val optGroups = ArrayList<IntArray>()
+    for (group in groups) {
+        if (openGroupHasObjective(group, model, objective)) optGroups.add(group) else satBatch.add(group)
+    }
+    val compacted = ArrayList<IntArray>()
+    addOpenBatch(compacted, satBatch)
+    compacted.addAll(compactTinyOpenGroups(optGroups))
+    return compacted
+}
+
+private fun compactTinyOpenGroups(groups: List<IntArray>): List<IntArray> {
+    if (groups.size <= OPEN_BLOCK_COMPACTION_MIN_GROUPS) return groups
+    val compacted = ArrayList<IntArray>()
+    val smallBatch = ArrayList<IntArray>()
+    for (group in groups) {
+        if (group.size <= OPEN_BLOCK_TINY_MAX_FACTORS) smallBatch.add(group) else compacted.add(group)
+    }
+    addOpenBatch(compacted, smallBatch)
+    return compacted
+}
+
+private fun addOpenBatch(target: MutableList<IntArray>, batch: List<IntArray>) {
+    if (batch.size > 1) target.add(mergeOpenFactorGroups(batch)) else target.addAll(batch)
+}
+
+private fun mergeOpenFactorGroups(batch: List<IntArray>): IntArray {
+    var total = 0
+    for (group in batch) total += group.size
+    val merged = IntArray(total)
+    var pos = 0
+    for (group in batch) {
+        group.copyInto(merged, pos)
+        pos += group.size
+    }
+    return merged
+}
+
+private fun openGroupHasObjective(group: IntArray, model: Problem, objective: LinearObjective): Boolean {
+    for (fi in group) {
+        val factor = model.factors[fi]
+        if (factor.boolVars.any { objective.boolWeightValues.getOrElse(it) { 0L } != 0L } ||
+            factor.intVars.any { objective.intCoefficientValues.getOrElse(it) { 0L } != 0L } ||
+            factor.variables.reals.any { objective.realCoefficientValues.getOrElse(it) { 0.0 } != 0.0 }
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): PresolveStats? = when {

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -21,6 +22,7 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -387,5 +389,53 @@ class ComparisonClauseFoldTest {
         val model = impliedPair(implying = true, claused = false)
 
         assertFalse(foldFinite(model.bake()).changed)
+    }
+
+    @Test
+    fun `incremental fold detects an indicator dropping to degree two after a tombstone`() {
+        val extra = Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true)))
+        val model = problemOf(
+            3,
+            Array(2) { IntDomain(0, 3) },
+            listOf(
+                reif(0, 0, LinearOp.GE, 1),
+                reif(1, 1, LinearOp.LE, 1),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                extra,
+            ),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+
+        assertFalse(ComparisonClauseFold.foldOnMatrix(matrix, cursor).changed)
+
+        matrix.tombstone(3)
+        val second = ComparisonClauseFold.foldOnMatrix(matrix, cursor)
+
+        assertTrue(second.changed)
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertTrue(reduced.factors.any { it is ComparisonClause })
+    }
+
+    @Test
+    fun `tombstoning an unrelated slot does not rescan the entire matrix`() {
+        val fillers = List(128) { i ->
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10 + i)
+        }
+        val model = problemOf(
+            2,
+            Array(2) { IntDomain(0, 10) },
+            fillers + listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        assertFalse(ComparisonClauseFold.foldOnMatrix(matrix, cursor).changed)
+
+        matrix.tombstone(0)
+        val budget = PresolveBudget(64L)
+        val res = ComparisonClauseFold.foldOnMatrix(matrix, cursor, control = budget.orSpent(ExecutionControl.Never))
+
+        assertFalse(res.changed)
+        assertFalse(res.interrupted)
     }
 }

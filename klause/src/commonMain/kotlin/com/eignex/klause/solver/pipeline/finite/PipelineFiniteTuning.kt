@@ -11,9 +11,13 @@ internal const val WEIGHTED_CORE_COLUMNS: Int = 16_384
 internal const val WEIGHTED_CORE_FACTORS: Int = 16_384
 internal const val WEIGHTED_CORE_ENTRIES: Long = 2_000_000L
 
-// Independent components: above MAX_INDIVIDUAL_OUTCOMES telemetry records one batch outcome string; slice caps bound
-// one round-robin turn per component, pausing unfinished components and doubling their slice up to the maximum.
+// Independent components: above MAX_INDIVIDUAL_OUTCOMES telemetry records one batch outcome string; above
+// COMPONENT_COMPACTION_MIN_GROUPS active blocks, tiny discrete blocks with at most COMPONENT_TINY_MAX_FACTORS
+// factors are merged into one batch to avoid per-component startup overhead; slice caps bound one round-robin
+// turn per component, pausing unfinished components and doubling their slice up to the maximum.
 internal const val MAX_INDIVIDUAL_OUTCOMES: Int = 64
+internal const val COMPONENT_COMPACTION_MIN_GROUPS: Int = 8
+internal const val COMPONENT_TINY_MAX_FACTORS: Int = 4
 internal const val COMPONENT_INITIAL_SLICE_NODES: Long = 64L
 internal const val COMPONENT_MIN_WORK_SLICE_NODES: Long = 512L
 internal const val COMPONENT_MAX_SLICE_NODES: Long = 150_000L

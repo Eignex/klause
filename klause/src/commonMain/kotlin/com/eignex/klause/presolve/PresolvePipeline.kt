@@ -13,6 +13,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solution.Sample
@@ -48,6 +49,7 @@ class PresolveOutcome(
 ) {
     internal var mapping: SourceMapping =
         SourceMapping(problem, problem, TransformationGuarantees.IDENTITY, lift = reconstruct)
+    internal var reusableBake: BakedProblem? = null
 }
 
 /**
@@ -154,6 +156,7 @@ object PresolvePipeline {
         numericalLp: Boolean = false,
         captureSourceSignature: Boolean = true,
         lpTuning: LpTuning = LpTuning.DEFAULT,
+        optimizationRoot: Boolean = false,
     ): PresolveOutcome {
         val problem = prepared.source
         val sourceProblem = prepared.problem
@@ -253,6 +256,7 @@ object PresolvePipeline {
         val bakeStart = TimeSource.Monotonic.markNow()
         var componentProofStats: LpStatsSink? = null
         var componentRefuted = false
+        var baseBakeComplete = false
         val bake = presolveBudget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, prebaked, cancellation,
             output = { it?.second ?: prebaked },
@@ -273,7 +277,12 @@ object PresolvePipeline {
                 observation.preparationInterrupted()
                 return@observePreparation null
             }
-            val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
+            val root = when {
+                selected == null -> prebaked.bake(token)
+                optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
+                else -> prebaked.bake(selected, token)
+            }
+            baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
                 root.admitsPresolveComponentProof(token, lpTuning.bounding)
@@ -402,7 +411,10 @@ object PresolvePipeline {
                 { it },
                 PresolveStats(bakeElapsed = bakeElapsed, lpStats = harvestStats),
                 changed = false,
-            ).also { it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY) }
+            ).also {
+                it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
+                if (onlyBaseBake && baseBakeComplete) it.reusableBake = baked
+            }
         }
 
         val passes = firedPasses.toList() +

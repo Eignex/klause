@@ -284,6 +284,21 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
+    fun `multi-round integral descent proves exact optimum while reusing opening bounds`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", -1L)
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(
+            OpenTheoryMinimizer(parsed.model, objective, PresolveConfig.NONE).minimize(),
+        )
+
+        assertEquals("-27", result.value.toString())
+        assertEquals("27", result.assignment.intValue(parsed.intVarNames.getValue("x")))
+        assertEquals("20", result.assignment.intValue(parsed.intVarNames.getValue("y")))
+        assertEquals("7", result.assignment.intValue(parsed.intVarNames.getValue("z")))
+    }
+
+    @Test
     fun `a route with no integer column should be optimal at a constant objective`() {
         val parsed = admitSmt(
             """

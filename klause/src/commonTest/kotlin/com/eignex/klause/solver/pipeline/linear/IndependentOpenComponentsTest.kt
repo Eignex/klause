@@ -24,9 +24,11 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -39,7 +41,9 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.stats.OpenTheoryWorkStats
 import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
@@ -47,6 +51,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -410,5 +415,87 @@ class IndependentOpenComponentsTest {
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals(BigFraction.ofLong(8L), optimal.value)
+    }
+
+    @Test
+    fun `shared block budget avoids zero truncation while debiting spent usage against the ceiling`() {
+        val params = TheoryParams(
+            maxLeaves = 5L,
+            openWorkLimit = 0L,
+            maxDecisions = 2L,
+            maxFlips = Long.MAX_VALUE,
+            alnsIterations = 2,
+            maxInstructions = 2L,
+            sourceLpWorkLimit = 2L,
+            sourceLpAllocationLimit = Long.MAX_VALUE,
+            sourceLpOperations = 2,
+        )
+        val budget = SharedTheoryBudget(params)
+
+        val first = budget.nextShare(100)
+        assertEquals(1L, first.maxLeaves)
+        assertEquals(0L, first.openWorkLimit)
+        assertEquals(1L, first.maxDecisions)
+        assertEquals(Long.MAX_VALUE, first.maxFlips)
+        assertEquals(1, first.alnsIterations)
+        assertEquals(1L, first.maxInstructions)
+        assertEquals(1L, first.sourceLpWorkLimit)
+        assertEquals(Long.MAX_VALUE, first.sourceLpAllocationLimit)
+        assertEquals(1, first.sourceLpOperations)
+
+        budget.debit(first, SolveStats(openTheory = OpenTheoryWorkStats(openBoolDecisions = 1L, openTheoryChecks = 1L)))
+        val second = budget.nextShare(99)
+        assertEquals(1L, second.maxLeaves)
+        assertEquals(1L, second.maxDecisions)
+        assertEquals(1, second.alnsIterations)
+        assertEquals(1L, second.maxInstructions)
+        assertEquals(1L, second.sourceLpWorkLimit)
+        assertEquals(1, second.sourceLpOperations)
+
+        budget.debit(second, SolveStats(search = SearchStats(nodes = SumResult(1.0))))
+        val third = budget.nextShare(98)
+        assertEquals(0L, third.maxDecisions)
+        assertEquals(0, third.alnsIterations)
+        assertEquals(0L, third.maxInstructions)
+        assertEquals(0L, third.sourceLpWorkLimit)
+        assertEquals(0, third.sourceLpOperations)
+    }
+
+    @Test
+    fun `deadline shortening honors the minimum slice floor for many components`() {
+        val clock = TestTimeSource()
+        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 1.seconds))
+
+        val shortened = params.shortenDeadline(1.0 / 1000.0, OPEN_BLOCK_MIN_DEADLINE)
+
+        clock += 40.milliseconds
+        assertTrue(!shortened.timeout())
+        clock += 20.milliseconds
+        assertTrue(shortened.timeout())
+    }
+
+    @Test
+    fun `many tiny independent open components batch and solve cleanly under tight finite budgets`() {
+        val count = 16
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = count,
+            intDomains = Array(count) { IntDomain(0, 1) },
+            factors = List(count) { i -> Linear(intArrayOf(1), intArrayOf(i), LinearOp.GE, i + 1) },
+            openIntHi = BooleanArray(count) { true },
+        )
+        val request = OpenTheoryRequest(source).withPresolve(PresolveConfig.NONE)
+
+        val execution = OpenTheoryPipeline.execute(
+            request,
+            TheoryParams(maxLeaves = 8L),
+            FiniteEngine.BACKTRACK,
+            cores = 1,
+        )
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+        val sample = sat.assignment.toSample(source)
+        assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, sample))
+        for (i in 0 until count) assertTrue(sample.intValue(i) >= i + 1L)
     }
 }
