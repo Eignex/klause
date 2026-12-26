@@ -1333,6 +1333,7 @@ internal class SmtLibIncrementalBackend(
     }
 
     private fun buildSessionModelParts(termModel: SmtTermModel): SessionModelParts {
+        val modelDatatypes = datatypes.snapshot(ExecutionControl.Never)
         val freeSorts = LinkedHashMap<String, Int>()
         val declaredConstants = ArrayList<DeclaredConstant>()
         val declaredFunctions = ArrayList<DeclaredFunction>()
@@ -1358,9 +1359,9 @@ internal class SmtLibIncrementalBackend(
                 SmtSort.Real -> SmtValue.Real("0.0")
                 is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
                 is SmtSort.Uninterpreted -> {
-                    val instance = datatypes.instance(sort)
+                    val instance = modelDatatypes.instance(sort)
                     if (instance != null) {
-                        minimalDatatypeValue(instance, defaultValueFor)
+                        minimalDatatypeValue(modelDatatypes, instance, defaultValueFor)
                     } else {
                         abstractValue(sort, -1)
                     }
@@ -1452,11 +1453,11 @@ internal class SmtLibIncrementalBackend(
                             is SmtTermValue.Array ->
                                 results.addLast(arrayValueFor(smtSort as SmtSort.Array, tv.representative))
                             is SmtTermValue.Datatype -> {
-                                val instance = datatypes.instance(smtSort) ?: bail()
+                                val instance = modelDatatypes.instance(smtSort) ?: bail()
                                 val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
                                 if (ctorIndex < 0) bail()
                                 val ctor = instance.constructors[ctorIndex]
-                                val renderedCtor = datatypes.constructorName(instance, ctorIndex)
+                                val renderedCtor = modelDatatypes.constructorName(instance, ctorIndex)
                                 work.addLast(ConvertWork.Build(renderedCtor, ctor.fields.size))
                                 for (f in ctor.fields.lastIndex downTo 0) {
                                     work.addLast(ConvertWork.Visit(tv.arguments[f], ctor.fields[f].sort))
@@ -1521,7 +1522,9 @@ internal class SmtLibIncrementalBackend(
         val selectorGroups = LinkedHashMap<String, Pair<SmtSort, ArrayList<Pair<List<SmtValue>, SmtValue>>>>()
         val selectorSeen = HashMap<String, IntHashSet>()
         for (sel in termModel.datatypeSelectors) {
-            if (!isActiveDatatypeSort(sel.datatypeSort) || !isActiveDatatypeSort(sel.result.sort)) continue
+            if (!isActiveDatatypeSort(sel.datatypeSort, modelDatatypes) ||
+                !isActiveDatatypeSort(sel.result.sort, modelDatatypes)
+            ) continue
             val argSmtSort = termSortToSmtSort[sel.datatypeSort] ?: continue
             val resSmtSort = toSmtSort(sel.result.sort)
             val key = smtSelectorInterpretationKey(sel.selectorName, argSmtSort, resSmtSort)
@@ -1539,7 +1542,7 @@ internal class SmtLibIncrementalBackend(
             captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
         }
 
-        return SessionModelParts(declarations, captured, freeSorts, datatypes.snapshot(ExecutionControl.Never))
+        return SessionModelParts(declarations, captured, freeSorts, modelDatatypes)
     }
 
     private fun formatExactReal(value: BigFraction): String {
@@ -1550,11 +1553,12 @@ internal class SmtLibIncrementalBackend(
     }
 
     private fun minimalDatatypeValue(
+        modelDatatypes: SmtDatatypes,
         root: SmtDatatypeInstance,
         defaultFor: (SmtSort) -> SmtValue,
     ): SmtValue.Application {
         val resolved = LinkedHashMap<SmtSort.Uninterpreted, SmtValue.Application>()
-        val groupNames = datatypes.group(root.sort)
+        val groupNames = modelDatatypes.group(root.sort)
         val pending = LinkedHashMap<SmtSort.Uninterpreted, SmtDatatypeInstance>()
         val queue = ArrayDeque<SmtDatatypeInstance>()
         pending[root.sort] = root
@@ -1565,7 +1569,7 @@ internal class SmtLibIncrementalBackend(
                 for (field in ctor.fields) {
                     val named = field.sort as? SmtSort.Uninterpreted ?: continue
                     if (smtSessionSymbol(named.name) in groupNames && named !in pending) {
-                        val dep = datatypes.instance(named) ?: continue
+                        val dep = modelDatatypes.instance(named) ?: continue
                         pending[named] = dep
                         queue.addLast(dep)
                     }
@@ -1595,7 +1599,7 @@ internal class SmtLibIncrementalBackend(
                         }
                     }
                     if (ok) {
-                        resolved[sort] = SmtValue.Application(datatypes.constructorName(inst, c), args)
+                        resolved[sort] = SmtValue.Application(modelDatatypes.constructorName(inst, c), args)
                         progress = true
                         break
                     }
@@ -1617,17 +1621,18 @@ internal class SmtLibIncrementalBackend(
         return maxDepth
     }
 
-    private fun isActiveDatatypeSort(sort: SmtTermSort): Boolean = when (sort) {
+    private fun isActiveDatatypeSort(sort: SmtTermSort, modelDatatypes: SmtDatatypes): Boolean = when (sort) {
         SmtTermSort.Bool, SmtTermSort.Int, SmtTermSort.Real -> true
-        is SmtTermSort.Uninterpreted -> sort.arguments.all(::isActiveDatatypeSort)
-        is SmtTermSort.Array -> isActiveDatatypeSort(sort.index) && isActiveDatatypeSort(sort.element)
+        is SmtTermSort.Uninterpreted -> sort.arguments.all { isActiveDatatypeSort(it, modelDatatypes) }
+        is SmtTermSort.Array -> isActiveDatatypeSort(sort.index, modelDatatypes) &&
+            isActiveDatatypeSort(sort.element, modelDatatypes)
         is SmtTermSort.Datatype -> {
             val smtSort = termSortToSmtSort[sort] ?: return false
             val key = smtSessionSymbol(smtSort.name)
             val activeEpoch = findDatatypeEpoch(key) ?: return false
             sort.name == "$key#$activeEpoch" &&
-                datatypes.instance(smtSort) != null &&
-                sort.arguments.all(::isActiveDatatypeSort)
+                modelDatatypes.instance(smtSort) != null &&
+                sort.arguments.all { isActiveDatatypeSort(it, modelDatatypes) }
         }
     }
 

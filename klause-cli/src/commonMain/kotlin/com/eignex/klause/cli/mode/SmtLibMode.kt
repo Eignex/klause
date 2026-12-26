@@ -373,8 +373,13 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
         opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))
     return !disallowed && opts.engineParams.all { entry ->
-        entry.substringBefore('=') == ExecutionOption.nodeLimit.id &&
-            entry.substringAfter('=', "").toLongOrNull()?.let { it >= 0L } == true
+        val key = entry.substringBefore('=')
+        val value = entry.substringAfter('=', "")
+        when (key) {
+            ExecutionOption.nodeLimit.id -> value.toLongOrNull()?.let { it >= 0L } == true
+            ExecutionOption.portfolioProgress.id -> value == "true" || value == "false"
+            else -> false
+        }
     }
 }
 

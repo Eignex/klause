@@ -381,13 +381,16 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should render get-model with define-fun after solve deadline expires`() {
+    fun `incremental session should render get-model with define-fun and datatypes after solve deadline expires`() {
         val script = """
             (set-option :produce-models true)
-            (set-logic QF_LIA)
+            (set-logic QF_DTLIA)
+            (declare-datatype Box ((box (val Int))))
+            (declare-const b Box)
             (declare-const x Int)
             (define-fun next ((v Int)) Int (+ v 1))
             (assert (! (= (next x) 5) :named eq5))
+            (assert (= (val b) x))
             (check-sat)
             (get-model)
         """.trimIndent()
@@ -405,6 +408,7 @@ class SmtLibIncrementalSessionTest {
         assertEquals(2, replies.size)
         assertEquals("sat", replies[0])
         assertTrue("(define-fun x () Int 4)" in replies[1], replies[1])
+        assertTrue("(define-fun b () Box (box 4))" in replies[1], replies[1])
     }
 
     private fun nativeReplies(script: String): List<String> {

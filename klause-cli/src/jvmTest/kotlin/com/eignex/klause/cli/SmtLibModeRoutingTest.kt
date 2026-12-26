@@ -29,6 +29,9 @@ class SmtLibModeRoutingTest {
         val fixedParallel = RunContext(CliOptions(engine = "fixed", parallel = 2))
         val reproducibleParallel = RunContext(CliOptions(parallel = 2, reproducible = true))
         val nodeLimitParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("node-limit=50")))
+        val progressParam = RunContext(
+            CliOptions(statistics = true, engineParams = listOf("node-limit=50", "portfolio-progress=false")),
+        )
         val otherParamParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("arms=4")))
 
         assertTrue(shouldPrescanForParallelPortfolio("query.smt2", defaultParallel))
@@ -48,6 +51,7 @@ class SmtLibModeRoutingTest {
 
         assertTrue(canUseIncrementalSession(defaultParallel))
         assertTrue(canUseIncrementalSession(statsParallel))
+        assertTrue(canUseIncrementalSession(progressParam))
         assertTrue(canUseIncrementalSession(RunContext(CliOptions(statistics = true))))
         assertFalse(canUseIncrementalSession(fixedParallel))
         assertFalse(canUseIncrementalSession(reproducibleParallel))
