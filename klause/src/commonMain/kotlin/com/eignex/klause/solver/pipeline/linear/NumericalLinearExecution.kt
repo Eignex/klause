@@ -53,7 +53,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 
 internal fun executeNumericalOpenLinear(
     invocation: PreparedSourceInvocation,
@@ -201,7 +203,7 @@ private fun numericalLinearSearch(
         val nInt = problem.numIntVars
         if (direction.size != nReal + nInt) return null
         val shiftedReals = List(nReal) { reals[it] + direction[it] }
-        val shiftedInts = Array(nInt) { i ->
+        val shiftedInts = Array<BigInt>(nInt) { i ->
             val d = direction[nReal + i]
             if (!d.isInteger) return null
             sample.exactIntValue(i) + d.floorInteger()
