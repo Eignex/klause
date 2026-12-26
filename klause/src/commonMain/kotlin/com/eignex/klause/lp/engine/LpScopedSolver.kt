@@ -395,11 +395,8 @@ internal class LpScopedSolver(
     fun solvePartialConflict(
         token: ExecutionControl = cancellation,
         strictMarginColumn: Int = -1,
-        counterResults: LpCounterResults? = null,
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
-        fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -447,14 +444,13 @@ internal class LpScopedSolver(
             floatRes,
             token,
             policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
+            counterResults = checkedResults,
             continuationCache = continuationCache,
             continuationLimits = continuationLimits,
-            fullContinuation = fullContinuation,
             observer = observer,
             sparsePointRecovery = false,
             claim = claim,
-            refinement = refinementRequest(refinementLimits ?: context.refinementLimits(certWork)),
+            refinement = refinementRequest(context.refinementLimits(certWork)),
             reconstructionLimits = limits,
             basisLimits = context.basisLimits,
             boundTarget = BigFraction.ZERO,
@@ -485,7 +481,6 @@ internal class LpScopedSolver(
 
     private fun refinementRequest(limits: LpRefinementLimits): LpRefinementRequest = LpRefinementRequest(
         this, refinementCache, limits, workLimit, iterationLimit, preparationWork, lastMetrics,
-        onBasisVerification = context.onRefinementBasisVerification,
     )
 
     private fun reusedPartialResult(strictMarginColumn: Int): CertifiedLpResult? {

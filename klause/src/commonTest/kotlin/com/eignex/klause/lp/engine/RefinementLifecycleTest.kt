@@ -144,7 +144,6 @@ class RefinementLifecycleTest {
     @Test
     fun `work exhaustion during source basis verification should stay a resource decline`() {
         val state = singularState()
-        var basisDecline: ExactBasisDecline? = null
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
                 assertNotNull(state.toWorkingModel()),
@@ -152,13 +151,11 @@ class RefinementLifecycleTest {
                     owner,
                     owner.refinementCache,
                     LpRefinementLimits(maxWork = 54),
-                    onBasisVerification = { basisDecline = it.decline },
                 ),
                 basis = singularBasis,
                 preferBasis = true,
             )
 
-            assertEquals(ExactBasisDecline.WORK, basisDecline)
             assertEquals(LpRefinementDecline.WORK, result.metrics.decline)
             assertNull(result.sourceSingularBasis)
         }

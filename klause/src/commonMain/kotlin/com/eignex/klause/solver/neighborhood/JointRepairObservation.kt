@@ -1,16 +1,9 @@
 package com.eignex.klause.solver.neighborhood
 
-import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
-
-internal data class JointRepairObservedBound(
-    val coordinate: SourceCoordinate,
-    val upper: Boolean,
-    val value: BigFraction?,
-)
 
 internal data class JointRepairObservation(
     val proposal: Long,
@@ -28,7 +21,6 @@ internal data class JointRepairObservation(
     val lower: Map<Int, BigFraction> = emptyMap(),
     val upper: Map<Int, BigFraction> = emptyMap(),
     val freed: List<Int> = emptyList(),
-    val support: List<JointRepairObservedBound> = emptyList(),
     val cutoff: BigFraction? = null,
     val integerCount: Int? = null,
     val realCount: Int? = null,

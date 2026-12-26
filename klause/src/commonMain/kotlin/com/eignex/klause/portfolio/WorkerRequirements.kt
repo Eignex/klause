@@ -4,7 +4,6 @@ internal enum class WorkerFragment { FINITE, AFFINE_BINARY_MIXED, AFFINE_MIXED }
 internal enum class WorkerObjectiveView { CANONICAL, CANONICAL_WITH_GUIDANCE }
 internal enum class WorkerProofAuthority { CHECKED_TERMINALS, CONDITIONED_TERMINALS, WITNESS_ONLY }
 internal enum class WorkerSourceMapping { WORKING_COORDINATES, CHECKED_RECONSTRUCTION }
-internal enum class WorkerRetainedState { PRIVATE_RESUMABLE }
 
 internal data class WorkerConstructionCost(
     val columns: Long,
@@ -25,7 +24,6 @@ internal data class WorkerRequirements(
     val construction: WorkerConstructionCost,
     val needs: Set<ArmNeed> = emptySet(),
     val sourceMapping: WorkerSourceMapping = WorkerSourceMapping.WORKING_COORDINATES,
-    val retainedState: WorkerRetainedState = WorkerRetainedState.PRIVATE_RESUMABLE,
 )
 
 internal data class WorkerEligibility(val requirements: WorkerRequirements, val declines: List<String>) {

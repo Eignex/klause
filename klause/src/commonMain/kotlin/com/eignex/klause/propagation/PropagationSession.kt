@@ -786,9 +786,7 @@ class PropagationSession private constructor(
      * Cancellation stops before the next pin and sets [fixpointCancelled]; the applied prefix then cannot
      * certify the full assumption set.
      */
-    fun seed(assumptions: Assumptions): PropagationResult = seed(assumptions, reportImplied = true)
-
-    private fun seed(assumptions: Assumptions, reportImplied: Boolean): PropagationResult {
+    fun seed(assumptions: Assumptions): PropagationResult {
         bakedUnsat?.let { return it }
         if (state.selectedRetirements.hasRequests) {
             state.work += 8L
@@ -807,9 +805,9 @@ class PropagationSession private constructor(
         for (i in bk.indices) {
             if (state.runCancelled || cancellation()) {
                 state.runCancelled = true
-                return seedImplied(reportImplied)
+                return computeImplied()
             }
-            val r = pushBool(bk[i], bv[i], reportImplied = reportImplied)
+            val r = pushBool(bk[i], bv[i])
             if (r is PropagationResult.Unsat) return r.copy(conflictLevels = IntArray(i + 1) { it + 1 })
         }
         val ik = assumptions.intKeys
@@ -817,7 +815,7 @@ class PropagationSession private constructor(
         for (i in ik.indices) {
             if (state.runCancelled || cancellation()) {
                 state.runCancelled = true
-                return seedImplied(reportImplied)
+                return computeImplied()
             }
             val r = pushInt(ik[i], iv[i])
             if (r is PropagationResult.Unsat) {
@@ -827,7 +825,7 @@ class PropagationSession private constructor(
         for (result in seedRestrictions(assumptions.deductions)) {
             if (result is PropagationResult.Unsat) return result
         }
-        return seedImplied(reportImplied)
+        return computeImplied()
     }
 
     private fun seedRestrictions(restrictions: DeducedRestrictions): Sequence<PropagationResult> = sequence {
@@ -886,7 +884,6 @@ class PropagationSession private constructor(
     internal fun reseedFrom(
         desired: Assumptions,
         pauseBetweenPins: (() -> Boolean)? = null,
-        reportImplied: Boolean = true,
     ): PropagationResult {
         bakedUnsat?.let { return it }
         if (interruptedReseed) {
@@ -894,7 +891,7 @@ class PropagationSession private constructor(
             interruptedReseed = false
         }
         if (!seededRestrictions.isEmpty || !desired.deductions.isEmpty) {
-            return seed(desired, reportImplied).also { if (state.runCancelled) interruptedReseed = true }
+            return seed(desired).also { if (state.runCancelled) interruptedReseed = true }
         }
         var keep = 0
         while (keep < trail.size) {
@@ -917,7 +914,7 @@ class PropagationSession private constructor(
         for (i in bk.indices) {
             if (decisionBoolPin(bk[i]) != -1) continue
             if (stopReseeding(pauseBetweenPins)) return PropagationResult.Implied.EMPTY
-            val r = pushBool(bk[i], bv[i], reportImplied = reportImplied)
+            val r = pushBool(bk[i], bv[i])
             if (r is PropagationResult.Unsat) return r
             if (state.runCancelled) return retractInterruptedSeed()
         }
@@ -930,11 +927,8 @@ class PropagationSession private constructor(
             if (r is PropagationResult.Unsat) return r
             if (state.runCancelled) return retractInterruptedSeed()
         }
-        return seedImplied(reportImplied)
+        return computeImplied()
     }
-
-    private fun seedImplied(reportImplied: Boolean): PropagationResult.Implied =
-        if (reportImplied) computeImplied() else PropagationResult.Implied.EMPTY
 
     private fun stopReseeding(pauseBetweenPins: (() -> Boolean)?): Boolean {
         if (state.runCancelled) return true

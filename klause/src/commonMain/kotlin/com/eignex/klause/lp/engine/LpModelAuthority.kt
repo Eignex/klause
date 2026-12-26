@@ -7,10 +7,7 @@ import com.eignex.klause.util.PollStride
 internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(ExecutionControl.Never)
 
 // Stored normalized Long/IEEE data is authoritative; probe sides are absent, origins stay finite.
-internal fun LpModel.authoritativeModel(
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    structuralColumn: ((Int) -> ExactLpColumn?)? = null,
-): ExactLpModel? {
+internal fun LpModel.authoritativeModel(cancellation: ExecutionControl): ExactLpModel? {
     if (cancellation()) return null
     exactState?.let { return it.model }
     if (!finiteExactInput(cancellation)) return null
@@ -41,8 +38,7 @@ internal fun LpModel.authoritativeModel(
         } ?: List(m) { requireNotNull(compactScalars).value(rhs[it]) },
         List(numVars) { column ->
             if (stride?.due() == true && cancellation()) return null
-            // The adapter validates prepared columns against this normalized layout before import.
-            (if (column < n && dv == null) structuralColumn?.invoke(column) else null) ?: ExactLpColumn(
+            ExactLpColumn(
                 authoritativeBounds(column),
                 origin = if (column >= n) {
                     ExactLpNumber.of(0L)

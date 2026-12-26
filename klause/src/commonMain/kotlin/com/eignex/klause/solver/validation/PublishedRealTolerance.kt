@@ -1,9 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.VarList
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
@@ -21,19 +19,14 @@ internal fun RealToleranceScope.acceptsPublished(
     sample: Sample,
     policy: SourceTolerance,
     control: ExecutionControl,
-    onRejected: ((VarList) -> Unit)? = null,
 ): Boolean {
     fun accepts(reals: List<BigFraction>): Boolean {
         val point = sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-        val verdict = verify(source, point, policy, control, integerRows = false, onRejected = onRejected)
-        return verdict is Verification.Accepted
+        return verify(source, point, policy, control, integerRows = false) is Verification.Accepted
     }
     val binary = List(sample.numRealVars) { id ->
         if (control.stoppedAfter()) return false
-        BigFraction.ofDouble(sample.approximateRealValue(id)) ?: run {
-            onRejected?.invoke(RealVars(intArrayOf(id)))
-            return false
-        }
+        BigFraction.ofDouble(sample.approximateRealValue(id)) ?: return false
     }
     if (!accepts(binary)) return false
     val decimals = List(sample.numRealVars) {

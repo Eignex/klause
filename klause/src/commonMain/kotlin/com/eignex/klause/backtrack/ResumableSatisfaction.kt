@@ -33,7 +33,6 @@ internal class ResumableSatisfaction(
     preparedSession: PropagationSession? = null,
     preparedSeed: PropagationResult? = null,
     private val rebindable: Boolean = false,
-    onPropagationWork: ((() -> Long) -> Unit)? = null,
     private val containingSlice: ExecutionControl = ExecutionControl.Never,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
@@ -77,7 +76,6 @@ internal class ResumableSatisfaction(
         preparedSession = preparedSession,
         preparedSeed = preparedSeed,
         rebindable = rebindable,
-        onPropagationWork = onPropagationWork,
         retainedRootClauses = retainedRootClauses,
         onCompletedQuery = onCompletedQuery,
         slice = TraversalSlice(pauses = { !globalToken() }, beforeBranch = {

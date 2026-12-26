@@ -9,10 +9,7 @@ internal const val CLIQUE_MERGE_CANCEL_POLL_MASK: Int = 0x3F
 // Charge clique-extension work in simplex-operation units.
 internal const val CLIQUE_MERGE_WORK_WEIGHT: Long = 5L
 
-// Work charged for collecting the base cliques, building their conflict graph, and extending and pruning them
-// under source funding.
-internal const val CLIQUE_COLLECTION_WORK_PER_FACTOR: Long = 96L
-internal const val CLIQUE_COLLECTION_WORK_PER_LITERAL: Long = 32L
+// Work charged for building the base cliques' conflict graph, and extending and pruning them under source funding.
 internal const val CLIQUE_GRAPH_WORK_PER_MEMBERSHIP: Long = 32L
 internal const val CLIQUE_SOURCE_NEIGHBOUR_WORK_WEIGHT: Long = 16L
 internal const val CLIQUE_SOURCE_PRUNE_WORK_PER_MEMBERSHIP: Long = 24L

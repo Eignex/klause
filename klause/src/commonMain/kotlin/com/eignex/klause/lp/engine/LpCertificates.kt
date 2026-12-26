@@ -192,8 +192,6 @@ internal fun exactLagrangian(
 internal fun certifyLpFarkas(
     model: LpModel,
     candidate: DoubleArray,
-    basis: Basis? = null,
-    basisRow: Int = -1,
     onRoute: ((FarkasRoute) -> Unit)? = null,
     observer: LpCertificationObserver? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -212,8 +210,6 @@ internal fun certifyLpFarkas(
             model,
             candidate,
             scaleBits = tuning.defaultDualScaleBits,
-            basis = basis,
-            basisRow = basisRow,
             onRoute = { route = it },
             observer = mechanismObserver,
             scans = scans,
