@@ -401,8 +401,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     val fallback = runResolution(clauseResolvent, clauseSeed, currentLevel) as? AnalysisResult.Learned
                     fallback?.let { state.arithmeticLearningTrace?.clause("pb.fallback", it.literals, state) }
                     r.copy(fallbackClause = fallback)
-                } else if (r is AnalysisResult.Learned) {
-                    clauseResolvent.finishDerived(r.literals, currentLevel) ?: r
+                } else if (r is AnalysisResult.Learned && r.literals.isNotEmpty()) {
+                    clauseResolvent.finishDerived(r.literals, currentLevel)?.takeIf { it.asserting } ?: r
                 } else {
                     r
                 }
@@ -500,6 +500,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         pb.reset(universe)
         if (directSeed) pb.resolveDirectSeed(currentLevel) else pb.resolve(checkNotNull(seedReason), currentLevel)
         if (pb.failed) return AnalysisResult.NotApplicable
+        if (pb.isAsserting(currentLevel)) return pb.finalizeResult(currentLevel)
         rescanFromTop = true
         while (true) {
             val pivot = nextPivot(pb, currentLevel, buildReasons = false)
@@ -523,6 +524,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 pb.resolve(antecedents, currentLevel)
             }
             if (pb.failed) return AnalysisResult.NotApplicable
+            if (pb.isAsserting(currentLevel)) return pb.finalizeResult(currentLevel)
         }
         pb.drainFrontier()
         return pb.finalizeResult(currentLevel)

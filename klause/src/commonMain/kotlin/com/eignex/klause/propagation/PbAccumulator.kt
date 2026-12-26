@@ -44,6 +44,12 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     val isWide: Boolean get() = wideMode
 
+    fun maxAbsCompact(): Long = compactMaxAbs
+
+    fun tightenCompactMaxAbs(peak: Long) {
+        if (!wideMode) compactMaxAbs = peak
+    }
+
     private fun ensureCompactCapacity(variable: Int) {
         if (variable < compactCoef.size) return
         val next = maxOf(variable + 1, compactCoef.size * 2, 16)
@@ -566,7 +572,11 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 if (c == 0L) continue
                 val absC = if (c < 0L) -c else c
                 val w = if (absC > degree) degree else absC
-                compactCoef[v] = if (c > 0L) w else -w
+                val next = if (c > 0L) w else -w
+                if (next != c) {
+                    compactCoef[v] = next
+                    onCompactCoefChanged?.invoke(v, c, next)
+                }
                 if (c < 0L) negatives += w
             }
             compactNegativeSum = negatives

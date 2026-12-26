@@ -514,6 +514,9 @@ internal class NativeSatState(
 
     val count: Int get() = learnedCount
     val activeCount: Int get() = learnedCount - retiredCount
+    internal val isQuiescentAtRoot: Boolean
+        get() = !pendingConflict && recheckHead == rechecks.size && bcpHead == state.boolPinOrder.size &&
+            !state.runCancelled
     fun pbOverCap(cap: Int): Boolean = pbRows?.overCap(cap) == true
     fun reducePb(cap: Int, tiered: Boolean, glue: Int, mid: Int, retiredPerMille: Int = 0): Int =
         pbRows?.reduce(cap, tiered, glue, mid, retiredPerMille) ?: 0

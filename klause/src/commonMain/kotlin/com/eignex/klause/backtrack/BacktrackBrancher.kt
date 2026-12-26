@@ -173,7 +173,7 @@ internal class BacktrackBrancher(
     override fun onConflict(decision: SearchDecision?) {
         sink?.search?.observeFail()
         // Snapshot the deepest conflict-free prefix once at the peak of a descent rather than on every commit.
-        phase.captureTargetIfDeeper(session, session.decisionLevel)
+        phase.captureTargetIfDeeper(session, session.assignedBoolCount)
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision() ?: return
@@ -185,7 +185,7 @@ internal class BacktrackBrancher(
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
         sink?.search?.observeFail()
-        phase.captureTargetIfDeeper(session, session.decisionLevel)
+        phase.captureTargetIfDeeper(session, session.assignedBoolCount)
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
         phase.onConflictTick()

@@ -24,4 +24,25 @@ class EmaRestartTest {
         assertTrue(warmed().recordConflict(lbd = 40, trailSize = 10))
         assertFalse(warmed().recordConflict(lbd = 40, trailSize = 100))
     }
+
+    @Test
+    fun `ema should respect minimum interval and reset recent LBD after restarting`() {
+        val ema = detector(warmup = 8)
+        repeat(30) { assertFalse(ema.recordConflict(lbd = 2, trailSize = 10)) }
+        assertTrue(ema.recordConflict(lbd = 40, trailSize = 10))
+
+        repeat(7) { assertFalse(ema.recordConflict(lbd = 40, trailSize = 10)) }
+
+        val zeroInterval = EmaRestart(
+            fastAlpha = 0.5,
+            slowAlpha = 1.0 / 1024,
+            restartMargin = 0.8,
+            blockingFactor = 1.4,
+            warmup = 8,
+            minInterval = 0,
+        )
+        repeat(30) { assertFalse(zeroInterval.recordConflict(lbd = 2, trailSize = 10)) }
+        assertTrue(zeroInterval.recordConflict(lbd = 40, trailSize = 10))
+        assertFalse(zeroInterval.recordConflict(lbd = 2, trailSize = 10))
+    }
 }

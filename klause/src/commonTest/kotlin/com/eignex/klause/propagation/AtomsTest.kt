@@ -16,6 +16,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -479,6 +480,30 @@ class AtomsTest {
         assertTrue(state.tightenIntMin(0, 3))
 
         assertEquals(before, state.atoms.intVar.size)
+    }
+
+    @Test
+    fun `dual bound atoms should resolve to the decided order literal on conflict`() {
+        for (lower in listOf(false, true)) {
+            for (lazy in listOf(false, true)) {
+                val state = freshState(numVars = 1, hi = 10)
+                if (!lazy) {
+                    if (lower) state.atomVarLe(0, 4) else state.atomVarGe(0, 6)
+                }
+                assertTrue(if (lower) state.setIntMinAsDecision(0, 5) else state.setIntMaxAsDecision(0, 5))
+                val decidedAtom = if (lower) state.atomVarGe(0, 5) else state.atomVarLe(0, 5)
+                val dualAtom = if (lower) state.atomVarLe(0, 4) else state.atomVarGe(0, 6)
+
+                val result = state.conflictAnalyzer.analyzeConflictClause(
+                    intArrayOf(Lit.make(decidedAtom, false), Lit.make(dualAtom, true)),
+                )
+
+                val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(result)
+                assertTrue(learned.asserting, "lower=$lower lazy=$lazy")
+                assertEquals(0, learned.backjumpLevel, "lower=$lower lazy=$lazy")
+                assertEquals(listOf(Lit.make(decidedAtom, false)), learned.literals.toList(), "lower=$lower lazy=$lazy")
+            }
+        }
     }
 
     private fun PropagationState.queuesWake(factor: Int): Boolean =

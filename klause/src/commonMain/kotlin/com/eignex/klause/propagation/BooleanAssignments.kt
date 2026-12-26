@@ -15,6 +15,9 @@ internal class BooleanAssignments private constructor(
         if (mirror) PagedByteColumn(size, promotion) else null,
     )
 
+    var assignedCount: Int = 0
+        private set
+
     fun assignedAt(v: Int): Boolean = assigned.get(v)
 
     fun valueAt(v: Int): Boolean = values.get(v)
@@ -27,12 +30,18 @@ internal class BooleanAssignments private constructor(
 
     fun assign(v: Int, value: Boolean) {
         if (value) values.set(v) else values.clear(v)
-        assigned.set(v)
+        if (!assigned.get(v)) {
+            assigned.set(v)
+            assignedCount++
+        }
         nativeTruth?.set(v, (if (value) 2 else 1).toByte())
     }
 
     fun clear(v: Int) {
-        assigned.clear(v)
+        if (assigned.get(v)) {
+            assigned.clear(v)
+            assignedCount--
+        }
         nativeTruth?.set(v, 0)
     }
 

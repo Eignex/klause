@@ -32,7 +32,7 @@ internal class ReclamationPreparation(
             scratchBytes <= maxScratchBytes
 
     fun visit(units: Long = 1L, scratchBytes: Long = 0L) {
-        if (!tryVisit(units, scratchBytes)) throw Deferred()
+        if (!tryVisit(units, scratchBytes)) throw Deferred
     }
 
     fun tryVisit(units: Long, scratchBytes: Long = 0L): Boolean {
@@ -46,7 +46,7 @@ internal class ReclamationPreparation(
     fun atomic(units: Long, scratchBytes: Long = 0L) {
         visit()
         if (units > (maxWork - work - atomicUnits) / RECLAMATION_ATOMIC_PRICE ||
-            scratchBytes > maxScratchBytes - scratch) throw Deferred()
+            scratchBytes > maxScratchBytes - scratch) throw Deferred
         atomicUnits += units * RECLAMATION_ATOMIC_PRICE
         scratch += scratchBytes
     }
@@ -57,10 +57,10 @@ internal class ReclamationPreparation(
     }
 
     fun ready() {
-        if (cancelled() || atomicUnits > maxWork - work) throw Deferred()
+        if (cancelled() || atomicUnits > maxWork - work) throw Deferred
     }
 
-    class Deferred : RuntimeException()
+    object Deferred : RuntimeException()
 }
 
 // Cleanup polls before every bounded mutation, a few work units apart. A short window keeps every poll; a long
