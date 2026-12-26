@@ -807,29 +807,6 @@ class QfLiraSolverLpTest {
         realUpper = DoubleArray(4) { 8.0 },
     )
 
-    // The float optimum survives while every exact reconstruction, refinement and continuation declines.
-    private fun declinedReconstruction(column: Int = 0, error: Double = 1e-6) = LpSolveContext(
-        engineFactory = TrackingLpFactory { solver, allowance ->
-            solver.resolveBounds(allowance)?.let { res ->
-                FloatLpResult(
-                    res.basis,
-                    res.objective,
-                    res.duals,
-                    res.primal.copyOf().also { it[column] += error },
-                    optimal = true,
-                    exactState = res.exactState,
-                )
-            }
-        },
-        refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
-        exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
-        reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
-        basisLimits = ExactBasisLimits(
-            factor = RationalBasisLimits(dimension = 0),
-            verification = ReconstructionLimits(maxCoordinates = 0),
-        ),
-    )
-
     private fun evenDifferenceSource() = intProblem(
         openBounds(2),
         Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
@@ -842,45 +819,68 @@ class QfLiraSolverLpTest {
         IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
         Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 1),
     )
+}
 
-    private class TrackingLpFactory(
-        private val resolve: (PersistentLpSolver, LpFloatAllowance?) -> FloatLpResult? = { solver, allowance ->
-            solver.resolveBounds(allowance)
-        },
-    ) : LpEngineFactory by ProductionLpEngineFactory {
-        var created = 0
-        var closed = 0
-        lateinit var lastCancellation: ExecutionControl
+private class TrackingLpFactory(
+    private val resolve: (PersistentLpSolver, LpFloatAllowance?) -> FloatLpResult? = { solver, allowance ->
+        solver.resolveBounds(allowance)
+    },
+) : LpEngineFactory by ProductionLpEngineFactory {
+    var created = 0
+    var closed = 0
+    lateinit var lastCancellation: ExecutionControl
 
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-            feasibilityTolerance: Double,
-        ): PersistentLpSolver {
-            created++
-            lastCancellation = cancellation
-            val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                model,
-                cancellation,
-                refactorUpdateLimit,
-                iterationLimit,
-                workLimit,
-                trackDegeneracy,
-                pricing,
-            )
-            return object : PersistentLpSolver by delegate {
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = resolve(delegate, allowance)
+    override fun newPersistentSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        refactorUpdateLimit: Int,
+        iterationLimit: Int,
+        workLimit: Long,
+        trackDegeneracy: Boolean,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): PersistentLpSolver {
+        created++
+        lastCancellation = cancellation
+        val delegate = ProductionLpEngineFactory.newPersistentSolver(
+            model,
+            cancellation,
+            refactorUpdateLimit,
+            iterationLimit,
+            workLimit,
+            trackDegeneracy,
+            pricing,
+        )
+        return object : PersistentLpSolver by delegate {
+            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = resolve(delegate, allowance)
 
-                override fun close() {
-                    closed++
-                    delegate.close()
-                }
+            override fun close() {
+                closed++
+                delegate.close()
             }
         }
     }
 }
+
+// The float optimum survives while every exact reconstruction, refinement and continuation declines.
+internal fun declinedReconstruction(column: Int = 0, error: Double = 1e-6) = LpSolveContext(
+    engineFactory = TrackingLpFactory { solver, allowance ->
+        solver.resolveBounds(allowance)?.let { res ->
+            FloatLpResult(
+                res.basis,
+                res.objective,
+                res.duals,
+                res.primal.copyOf().also { it[column] += error },
+                optimal = true,
+                exactState = res.exactState,
+            )
+        }
+    },
+    refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+    exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
+    reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
+    basisLimits = ExactBasisLimits(
+        factor = RationalBasisLimits(dimension = 0),
+        verification = ReconstructionLimits(maxCoordinates = 0),
+    ),
+)

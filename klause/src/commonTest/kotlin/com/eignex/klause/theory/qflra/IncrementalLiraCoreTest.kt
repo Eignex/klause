@@ -14,6 +14,7 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
@@ -22,6 +23,7 @@ import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
@@ -38,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IncrementalLiraCoreTest {
@@ -444,6 +447,153 @@ class IncrementalLiraCoreTest {
             val xv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(x))))
             val yv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(y))))
             assertEquals(BIG_ONE, xv + yv)
+        }
+    }
+
+    @Test
+    fun `incremental component tableau GMI cut should refute guarded fractional leaf and solve sibling`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable()
+            val y = lira.addIntVariable()
+            val z = lira.addIntVariable()
+            val firstTerms = listOf(
+                SourceBoundTerm(SearchIntValue(x), BigFraction.ofLong(4)),
+                SourceBoundTerm(SearchIntValue(y), BigFraction.ONE),
+                SourceBoundTerm(SearchIntValue(z), BigFraction.ofLong(-5)),
+            )
+            val secondTerms = listOf(
+                SourceBoundTerm(SearchIntValue(x), BigFraction.ofLong(4)),
+                SourceBoundTerm(SearchIntValue(y), BigFraction.MINUS_ONE),
+                SourceBoundTerm(SearchIntValue(z), BigFraction.ofLong(-3)),
+            )
+            assertTrue(lira.addGuardedRow(Lit.make(0, true), firstTerms, LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(firstTerms, LinearOp.LE, BigFraction.ofLong(2)))
+            assertTrue(lira.addRow(secondTerms, LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(secondTerms, LinearOp.LE, BigFraction.ofLong(2)))
+
+            val session = startedSession(1, lira)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertNull(lira.nextBranch(session))
+            val conflict = assertIs<ComponentCheck.Infeasible>(lira.check(session))
+            assertEquals(setOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toSet())
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            val solved = assertIs<SearchResult.Satisfied>(session.solve(1))
+            val xv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(x))))
+            val yv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(y))))
+            val zv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(z))))
+            val first = bigIntOf(4) * xv + yv - bigIntOf(5) * zv
+            val second = bigIntOf(4) * xv - yv - bigIntOf(3) * zv
+            assertTrue(first <= BIG_ZERO)
+            assertTrue(second >= BIG_ONE && second <= bigIntOf(2))
+        }
+    }
+
+    @Test
+    fun `incremental component should recover an exact witness when exact LP reconstruction declines`() {
+        IncrementalLiraComponent(declinedReconstruction(column = 1)).use { lira ->
+            val x = lira.addIntVariable()
+            val y = lira.addIntVariable()
+            val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ONE)
+            val yTerm = SourceBoundTerm(SearchIntValue(y), BigFraction.ONE)
+            assertTrue(lira.addGuardedRow(Lit.make(0, true), listOf(xTerm, yTerm), LinearOp.EQ, BigFraction.ofLong(3)))
+            assertTrue(lira.addRow(listOf(xTerm), LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(listOf(yTerm), LinearOp.GE, BigFraction.ofLong(2)))
+
+            val session = startedSession(1, lira, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+            assertEquals(BIG_ONE, assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x)))))
+            assertEquals(bigIntOf(2), assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(y)))))
+        }
+    }
+
+    @Test
+    fun `incremental component should recover a fractional relaxation point when exact LP reconstruction declines`() {
+        IncrementalLiraComponent(declinedReconstruction(column = 1, error = 1e-8)).use { lira ->
+            val x = lira.addIntVariable()
+            val y = lira.addIntVariable()
+            val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ofLong(2))
+            val yTerm = SourceBoundTerm(SearchIntValue(y), BigFraction.ONE)
+            val negYTerm = SourceBoundTerm(SearchIntValue(y), BigFraction.MINUS_ONE)
+            assertTrue(lira.addGuardedRow(Lit.make(0, true), listOf(xTerm, negYTerm), LinearOp.EQ, BigFraction.ZERO))
+            assertTrue(lira.addRow(listOf(yTerm), LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(listOf(yTerm), LinearOp.LE, BigFraction.ofLong(3)))
+
+            val session = startedSession(1, lira, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+            assertEquals(BIG_ONE, assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x)))))
+            assertEquals(bigIntOf(2), assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(y)))))
+        }
+    }
+
+    @Test
+    fun `incremental component should refute a strict mixed residual citing only active guards`() {
+        IncrementalLiraComponent(declinedReconstruction(column = 1)).use { lira ->
+            val r0 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r1 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r2 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r3 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val x = lira.addIntVariable()
+            val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ONE)
+            val sumReals = listOf(realTerm(r0, 1), realTerm(r1, 1), realTerm(r2, -1))
+            assertTrue(
+                lira.addRow(
+                    sumReals + SourceBoundTerm(SearchIntValue(x), BigFraction.MINUS_ONE),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                ),
+            )
+            assertTrue(lira.addGuardedRow(Lit.make(0, true), sumReals, LinearOp.LE, BigFraction.ONE, strict = true))
+            assertTrue(lira.addGuardedRow(Lit.make(1, true), listOf(xTerm), LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addGuardedRow(Lit.make(2, true), listOf(realTerm(r3, 1)), LinearOp.GE, BigFraction.ONE))
+
+            val session = startedSession(3, lira)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, false)),
+                assertNotNull(conflict.explanation).literals.toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun `incremental component mixed completion should split to exclude a refuted integer guess`() {
+        IncrementalLiraComponent(declinedReconstruction(column = 5, error = 1.0)).use { lira ->
+            val r0 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r1 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r2 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val r3 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
+            val x = lira.addIntVariable()
+            val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ONE)
+            val sumReals = listOf(realTerm(r0, 1), realTerm(r1, 1), realTerm(r2, -1))
+            assertTrue(
+                lira.addRow(
+                    sumReals + SourceBoundTerm(SearchIntValue(x), BigFraction.MINUS_ONE),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                ),
+            )
+            assertTrue(lira.addGuardedRow(Lit.make(0, true), sumReals, LinearOp.LE, BigFraction.ONE, strict = true))
+            assertTrue(lira.addGuardedRow(Lit.make(1, true), listOf(xTerm), LinearOp.LE, BigFraction.ONE))
+            assertTrue(lira.addGuardedRow(Lit.make(2, true), listOf(realTerm(r3, 1)), LinearOp.GE, BigFraction.ONE))
+
+            val session = startedSession(3, lira)
+            for (variable in listOf(2, 0, 1)) {
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
+            }
+
+            val split = assertNotNull(lira.nextBranch(session)).map {
+                val decision = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(it).decision)
+                assertIs<SourceBoundAtom>(decision.payload)
+            }
+            assertEquals(
+                setOf(true to BigFraction.ZERO, false to BigFraction.ONE),
+                split.map { it.upper to it.threshold }.toSet(),
+            )
         }
     }
 }

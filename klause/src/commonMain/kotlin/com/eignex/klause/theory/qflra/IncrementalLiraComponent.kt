@@ -51,11 +51,14 @@ import com.eignex.util.numbers.BigInt
  * persistent sessions) to introduce fresh real/integer coordinates and linear constraints at any
  * decision level while sharing one exact LP state.
  */
-class IncrementalLiraComponent :
-    SearchComponent,
+class IncrementalLiraComponent internal constructor(
+    private val solveContext: LpSolveContext,
+) : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
     AutoCloseable {
+    constructor() : this(LpSolveContext.Production)
+
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private var context: SearchContext? = null
@@ -71,7 +74,7 @@ class IncrementalLiraComponent :
                 continuation = ExactContinuationLimits(maxRows = Int.MAX_VALUE),
             )
         },
-        solveContext = LpSolveContext.Production,
+        solveContext = solveContext,
         cancellation = lpStop,
         certificationObserver = object : LpCertificationObserver {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
@@ -99,11 +102,14 @@ class IncrementalLiraComponent :
         lp = lp,
         modelKey = Any(),
         marginPosition = MarginPosition.Leading,
-        solveContext = { LpSolveContext.Production },
+        solveContext = { solveContext },
         onWork = { stats ->
             lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork)
         },
-    )
+    ).apply {
+        enableTableauGmi()
+        enableMixedPointCompletion()
+    }
 
     /** Number of real variables currently registered with this component. */
     val realVarCount: Int get() = core.realVarCount
@@ -115,7 +121,8 @@ class IncrementalLiraComponent :
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val equalityLiterals = HashMap<EqualityKey, Int>()
     private var pendingLateRecheck = false
-    private var latticeConflictExplanation: SearchExplanation? = null
+    private var pendingLeafConflict: SearchExplanation? = null
+    private var hasPendingLeafConflict = false
 
     /**
      * Allocate a new real variable with optional exact rational bounds and return its variable id.
@@ -131,6 +138,7 @@ class IncrementalLiraComponent :
             upper,
             runAppend = activeContext?.let { ctx -> { action -> withinOperation(ctx, action) } },
         )
+        clearLeafConflict()
         activeContext?.requestPropagation()
         return realId
     }
@@ -149,6 +157,7 @@ class IncrementalLiraComponent :
             upper,
             runAppend = activeContext?.let { ctx -> { action -> withinOperation(ctx, action) } },
         )
+        clearLeafConflict()
         activeContext?.requestPropagation()
         return intId
     }
@@ -167,6 +176,7 @@ class IncrementalLiraComponent :
         check(!core.closed) { "incremental linear component is closed" }
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
         core.addUnconditionalRow(normalized)
+        clearLeafConflict()
         context?.requestPropagation()
         return true
     }
@@ -245,6 +255,7 @@ class IncrementalLiraComponent :
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
+        clearLeafConflict()
         when (decision) {
             is SearchDecision.Bool -> {
                 val bucket = guardedByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
@@ -332,7 +343,7 @@ class IncrementalLiraComponent :
     override fun retract(decisionLevel: Int) {
         if (core.closed) return
         core.retract(decisionLevel)
-        latticeConflictExplanation = null
+        clearLeafConflict()
         lateGuardedRows.retractLate(decisionLevel) { pendingLateRecheck = true }
     }
 
@@ -348,7 +359,9 @@ class IncrementalLiraComponent :
             }
             val flushResult = core.flushPending(context)
             if (flushResult !is ComponentResult.Consistent) return@withinOperation flushResult
-            if (!core.dirty && core.candidatePoint != null) return@withinOperation ComponentResult.Consistent
+            if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate)) {
+                return@withinOperation ComponentResult.Consistent
+            }
             solveCurrentRelaxation(context)
         }
     }
@@ -356,17 +369,53 @@ class IncrementalLiraComponent :
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         if (core.closed || core.declined || context.cancelled()) return null
         this.context = context
-        if (core.latticeInfeasible) return null
+        if (core.latticeInfeasible || hasPendingLeafConflict) return null
+        if (core.candidatePoint == null && core.hasFloatCandidate) {
+            val recovered = withinOperation(context) {
+                val rows = core.collectActiveCompactInequalities()
+                core.recoverFromFloatCandidate(rows, context, lpStop)
+            }
+            when (recovered) {
+                is MixedRecoveryOutcome.Conflict -> {
+                    recordLeafConflict(recovered.explanation)
+                    return null
+                }
+
+                is MixedRecoveryOutcome.Split -> return recovered.alternatives
+                is MixedRecoveryOutcome.FoundPoint -> core.candidatePoint = recovered.point
+                MixedRecoveryOutcome.Unavailable -> return null
+            }
+        }
         val point = core.candidatePoint ?: return null
         if (core.intVarCount == 0) return null
         val fractional = core.mostFractionalInteger(point)
         if (fractional < 0) return null
+        val gmi = withinOperation(context) { core.tryTableauGmi(context, point, lpStop) }
+        when (gmi) {
+            is SmtGmiFeasibility.Conflict -> {
+                recordLeafConflict(gmi.explanation)
+                return null
+            }
+
+            is SmtGmiFeasibility.Point -> {
+                val structural = gmi.values.take(core.structuralCount)
+                val strictOk = core.activeStrictCount == 0 ||
+                    core.hasPositiveMargin(structural) ||
+                    core.satisfiesActiveStrict(structural)
+                if (strictOk && core.verifyPointAgainstAllActive(structural)) {
+                    core.candidatePoint = structural
+                    return null
+                }
+            }
+
+            null -> Unit
+        }
         if (core.intBranchDepth >= LATTICE_REDUCTION_THRESHOLD) {
             val reduced = withinOperation(context) { core.tryLatticeReduction(context, lpStop) }
             when (reduced) {
                 is LatticeReductionOutcome.Infeasible -> {
                     core.latticeInfeasible = true
-                    latticeConflictExplanation = reduced.explanation
+                    recordLeafConflict(reduced.explanation)
                     return null
                 }
 
@@ -391,10 +440,13 @@ class IncrementalLiraComponent :
     override fun check(context: SearchContext): ComponentCheck {
         if (core.closed || core.declined || context.cancelled()) return ComponentCheck.Indeterminate
         this.context = context
-        if (core.latticeInfeasible) {
-            return ComponentCheck.Infeasible(latticeConflictExplanation ?: core.explainAllActivePremises(context))
+        if (hasPendingLeafConflict) {
+            return ComponentCheck.Infeasible(pendingLeafConflict)
         }
-        if (core.dirty || core.candidatePoint == null) {
+        if (core.latticeInfeasible) {
+            return ComponentCheck.Infeasible(core.explainAllActivePremises(context))
+        }
+        if (core.dirty || (core.candidatePoint == null && !core.hasFloatCandidate)) {
             when (val propagated = propagate(context)) {
                 ComponentResult.Consistent -> Unit
                 is ComponentResult.Conflict -> return ComponentCheck.Infeasible(propagated.explanation)
@@ -416,7 +468,7 @@ class IncrementalLiraComponent :
     }
 
     override fun onRestart(context: SearchContext) {
-        latticeConflictExplanation = null
+        clearLeafConflict()
         core.onRestart()
     }
 
@@ -436,6 +488,16 @@ class IncrementalLiraComponent :
 
     override fun close() {
         core.close()
+    }
+
+    private fun clearLeafConflict() {
+        hasPendingLeafConflict = false
+        pendingLeafConflict = null
+    }
+
+    private fun recordLeafConflict(explanation: SearchExplanation?) {
+        hasPendingLeafConflict = true
+        pendingLeafConflict = explanation
     }
 
     private fun chargeRelaxation(work: Long) {
@@ -523,11 +585,27 @@ class IncrementalLiraComponent :
         )
         return when (solved) {
             is RelaxationSolveOutcome.Conflict -> ComponentResult.Conflict(solved.explanation)
-            is RelaxationSolveOutcome.Indeterminate -> ComponentResult.Indeterminate
+            is RelaxationSolveOutcome.Indeterminate -> {
+                if (core.captureFloatCandidate(solved.certified?.float, lpStop)) {
+                    core.candidatePoint = null
+                    core.dirty = false
+                    ComponentResult.Consistent
+                } else {
+                    ComponentResult.Indeterminate
+                }
+            }
+
             is RelaxationSolveOutcome.Feasible -> {
                 if (hasStrict && !solved.marginSatisfied && !core.satisfiesActiveStrict(solved.primal)) {
-                    ComponentResult.Indeterminate
+                    if (core.captureFloatCandidate(solved.certified.float, lpStop)) {
+                        core.candidatePoint = null
+                        core.dirty = false
+                        ComponentResult.Consistent
+                    } else {
+                        ComponentResult.Indeterminate
+                    }
                 } else {
+                    core.clearFloatCandidate()
                     core.candidatePoint = solved.primal
                     core.dirty = false
                     ComponentResult.Consistent

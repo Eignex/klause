@@ -11,12 +11,15 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowForm
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.engine.ExactLpWitness
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SourceBoundAtom
+import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
@@ -39,11 +42,17 @@ internal class LiveQfLraSystem(
     },
     strictMargin: Boolean = false,
     private val preparationStop: ExecutionControl = ExecutionControl.Never,
+    solveContext: () -> LpSolveContext = { LpSolveContext.Production },
+    lpTuning: LpTuning = LpTuning.DEFAULT,
+    onWork: (SourceLpWorkStats) -> Unit = {},
 ) {
     internal val core: IncrementalLiraCore = IncrementalLiraCore(
         lp = lp,
         modelKey = source,
         marginPosition = if (strictMargin) MarginPosition.Trailing else MarginPosition.None,
+        solveContext = solveContext,
+        lpTuning = lpTuning,
+        onWork = onWork,
     ).also { it.registerStaticProblemColumns(source) }
 
     val marginColumnIndex: Int get() = core.marginColumnIndex
