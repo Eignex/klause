@@ -1366,7 +1366,7 @@ internal class ResumableMinimize(
     private fun revalidateInitialCandidate(): MinimizeResult.WithSample? {
         val sample = initialCandidate ?: return null
         initialCandidate = null
-        val budget = lpEngine.rootWorkAllowance().takeIf { it > 0L }?.let {
+        val budget = lpEngine.effectiveRootWorkLimit().takeIf { it > 0L }?.let {
             (it / solver.tuning.lpVerifyWorkDivisor).coerceAtLeast(1L)
         }
         var spent = 0L
