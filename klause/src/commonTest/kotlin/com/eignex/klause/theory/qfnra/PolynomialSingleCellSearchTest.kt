@@ -307,7 +307,7 @@ class PolynomialSingleCellSearchTest {
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
             controls,
-            FiniteEngine.CP,
+            FiniteEngine.BACKTRACK,
             cores = 1,
         )
 
