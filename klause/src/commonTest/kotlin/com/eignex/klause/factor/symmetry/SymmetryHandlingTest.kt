@@ -227,6 +227,28 @@ class SymmetryHandlingTest {
         assertEquals(2L, state.intDomains[5].min)
     }
 
+    @Test
+    fun `dynamic orbital fixing should prune value invariant fixed suffixes without exponential cosets`() {
+        val n = 12
+        val generators = (0 until n - 1).map { i ->
+            intArrayOf() to IntArray(n) { v ->
+                when (v) {
+                    i -> i + 1
+                    i + 1 -> i
+                    else -> v
+                }
+            }
+        }
+        val problem = Problem(n, 0, emptyArray(), listOf(SymmetryHandling(generators)))
+        for (fixedCount in listOf(n, n - 2)) {
+            val state = recordingState(problem, level = 1)
+            for (b in 0 until fixedCount) assertTrue(state.pinBool(b, false))
+            state.currentFactor = 0
+            state.workLimit = state.work + 2_000L
+            assertTrue(state.factorAt(0).propagate(state, 0))
+        }
+    }
+
     private fun cycleSymmetryProblem(): Problem = Problem(
         0,
         3,

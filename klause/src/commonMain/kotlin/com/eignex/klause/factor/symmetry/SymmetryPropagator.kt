@@ -55,13 +55,13 @@ internal class SymmetryPropagator(
         var cachedPrefix: IntArray? = null,
     )
 
-    // Suffix restriction of a coset representative over `supportOrder[depth .. m-1]`; two cosets with identical
-    // suffix action generate identical targets and extensions for all deeper positions.
-    private class SuffixKey(private val images: IntArray) {
-        override fun hashCode(): Int = images.contentHashCode()
+    // Value-aware suffix signature over `supportOrder[depth .. m-1]`: unfixed targets keep their variable id while
+    // fixed targets collapse to their fixed value, so cosets that only permute equal-value fixed variables collide.
+    private class SuffixKey(private val words: LongArray) {
+        override fun hashCode(): Int = words.contentHashCode()
 
         override fun equals(other: Any?): Boolean =
-            this === other || (other is SuffixKey && images.contentEquals(other.images))
+            this === other || (other is SuffixKey && words.contentEquals(other.words))
     }
 
     private class OrbitCache(state: PropagationState, size: Int, initialGenerators: List<IntArray>) {
@@ -118,6 +118,7 @@ internal class SymmetryPropagator(
             ?: OrbitCache(state, supportOrder.size, unified).also { state.refPayload[factorId] = it }
         if (!resuming) {
             cache.resetTraversal()
+            if (isMonotoneFixed(state)) return true
             cache.stack.add(CosetFrame(depth = 0, coset = null))
         }
         return try {
@@ -138,6 +139,10 @@ internal class SymmetryPropagator(
             val depth = frame.depth
             val coset = frame.coset
             if (coset == null && depth >= cache.emptyFrom) {
+                stack.removeAt(stack.size - 1)
+                continue
+            }
+            if (isValueInvariantFixedSuffix(state, depth, coset)) {
                 stack.removeAt(stack.size - 1)
                 continue
             }
@@ -280,29 +285,109 @@ internal class SymmetryPropagator(
                 }
             }
             frame.childIdx = r + 1
-            if (!admitSuffixAction(cache, nextDepth, extended)) continue
+            if (!admitSuffixAction(state, cache, nextDepth, extended)) continue
             cache.stack.add(CosetFrame(depth = nextDepth, coset = extended))
             return true
         }
         return false
     }
 
-    // Skips any coset acting as the identity on `supportOrder[depth..m-1]` (already covered by the identity spine)
-    // and any coset whose action on `supportOrder[depth..m-1]` was already explored at `depth`.
-    private fun admitSuffixAction(cache: OrbitCache, depth: Int, perm: IntArray): Boolean {
-        val suffixLen = supportOrder.size - depth
-        var movesSuffix = false
-        for (i in 0 until suffixLen) {
-            val v = supportOrder[depth + i]
-            if (perm[v] != v) {
-                movesSuffix = true
-                break
+    // When every variable in `supportOrder` is fixed in non-decreasing order per kind, the assignment is already
+    // the global lex-minimum of every kind-preserving permutation, so no tightening or conflict is possible.
+    private fun isMonotoneFixed(state: PropagationState): Boolean {
+        var hasInt = false
+        var prevInt = 0L
+        var hasBool = false
+        var prevBool = 0L
+        for (k in supportOrder) {
+            val isBool = k >= nInt
+            val v = if (isBool) k - nInt else k
+            val vLo = lo(state, v, isBool)
+            if (vLo != hi(state, v, isBool)) return false
+            if (isBool) {
+                if (hasBool && vLo < prevBool) return false
+                prevBool = vLo
+                hasBool = true
+            } else {
+                if (hasInt && vLo < prevInt) return false
+                prevInt = vLo
+                hasInt = true
             }
         }
-        if (!movesSuffix) return false
-        val images = IntArray(suffixLen) { perm[supportOrder[depth + it]] }
+        return true
+    }
+
+    // True when every variable in the remaining suffix `R = supportOrder[depth..m-1]` and its image `coset(R)` is
+    // fixed to a single value per kind; every deeper comparison is `c <= c`, so the entire subtree is vacuous.
+    @Suppress("ReturnCount")
+    private fun isValueInvariantFixedSuffix(state: PropagationState, depth: Int, coset: IntArray?): Boolean {
+        var hasInt = false
+        var intVal = 0L
+        var hasBool = false
+        var boolVal = 0L
+        fun fixedMatches(idx: Int): Boolean {
+            val isBool = idx >= nInt
+            val v = if (isBool) idx - nInt else idx
+            val vLo = lo(state, v, isBool)
+            if (vLo != hi(state, v, isBool)) return false
+            if (isBool) {
+                if (!hasBool) {
+                    boolVal = vLo
+                    hasBool = true
+                }
+                return vLo == boolVal
+            }
+            if (!hasInt) {
+                intVal = vLo
+                hasInt = true
+            }
+            return vLo == intVal
+        }
+        for (r in depth until supportOrder.size) {
+            val v = supportOrder[r]
+            if (!fixedMatches(v)) return false
+            if (coset != null) {
+                val img = coset[v]
+                if (img != v && !fixedMatches(img)) return false
+            }
+        }
+        return true
+    }
+
+    // Skips value-invariant fixed suffixes, cosets indistinguishable from the identity on `supportOrder[depth..m-1]`
+    // (mapping every fixed position to a variable fixed to the same value and fixing every unfixed position), and
+    // cosets whose value-aware suffix signature was already explored at `depth`.
+    @Suppress("ReturnCount")
+    private fun admitSuffixAction(state: PropagationState, cache: OrbitCache, depth: Int, perm: IntArray): Boolean {
+        if (isValueInvariantFixedSuffix(state, depth, perm)) return false
+        val suffixLen = supportOrder.size - depth
+        val words = LongArray(2 * suffixLen)
+        var differsFromIdentity = false
+        for (i in 0 until suffixLen) {
+            val v = supportOrder[depth + i]
+            val img = perm[v]
+            val imgBool = img >= nInt
+            val imgVar = if (imgBool) img - nInt else img
+            val imgLo = lo(state, imgVar, imgBool)
+            if (imgLo == hi(state, imgVar, imgBool)) {
+                words[2 * i] = 1L
+                words[2 * i + 1] = imgLo
+                if (!differsFromIdentity && img != v) {
+                    val vBool = v >= nInt
+                    val vVar = if (vBool) v - nInt else v
+                    if (lo(state, vVar, vBool) != imgLo || hi(state, vVar, vBool) != imgLo) {
+                        differsFromIdentity = true
+                    }
+                }
+            } else {
+                words[2 * i] = 0L
+                words[2 * i + 1] = img.toLong()
+                if (img != v) differsFromIdentity = true
+            }
+        }
+        if (!differsFromIdentity) return false
         val seen = cache.seenSuffix[depth] ?: HashSet<SuffixKey>().also { cache.seenSuffix[depth] = it }
-        return seen.add(SuffixKey(images))
+        return seen.add(SuffixKey(words))
     }
 
     private fun recomputeTransversal(state: PropagationState, level: StabilizerLevel, point: Int): Array<IntArray> {

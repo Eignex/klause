@@ -660,12 +660,15 @@ class SymmetryBreakingTest {
     @Test
     fun `mixed integer protection mode should keep real objective columns fixed`() {
         val problem = twoPumpMilp().bake()
-        val context = PresolveContext.of(
+        val base = PresolveContext.of(
             LinearObjective(realCoefficients = doubleArrayOf(2.5, 5.0)),
             transformObjective = false,
         )
+        val copied = base.copy(modelBreaksSymmetry = false)
 
-        assertTrue(Presolver.run(problem, symConfig, context).passesFired.isEmpty())
+        for (context in listOf(base, copied)) {
+            assertTrue(Presolver.run(problem, symConfig, context).passesFired.isEmpty())
+        }
     }
 
     @Test
