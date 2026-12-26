@@ -141,7 +141,7 @@ class SourceExecutionPolicyTest {
 
         val request = SourceExecutionRequest(
             invocation, SourceExecutionPolicy(),
-            ExecutionOptions(ExecutionOption.presolveMaxRounds(2)),
+            ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=2")),
         )
 
         val preparation = assertNotNull(request.presolveConfig)
@@ -156,17 +156,15 @@ class SourceExecutionPolicyTest {
         )
         val request = SourceExecutionRequest(
             invocation, SourceExecutionPolicy(),
-            ExecutionOptions(
-                ExecutionOption.presolveMaxRounds(2),
-            ),
-            presolveConfig = PresolveConfig.DEFAULT
+            ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=2")),
+            presolveConfig = PresolveConfig.DEFAULT,
         )
 
         val finite = request.finite()
 
         assertEquals(2, finite.presolveConfig.maxRounds)
         assertFalse(finite.explicitPresolveConfig)
-        assertEquals(null, finite.executionOptions.reader()[ExecutionOption.presolveMaxRounds])
+        assertEquals(2, finite.executionOptions.tuning.presolve.maxPresolveRounds)
     }
 
     @Test

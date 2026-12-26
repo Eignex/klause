@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.backtrack.BacktrackParamOverrides
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
@@ -9,6 +10,7 @@ import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
+import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.presolve.PresolveTuning
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,10 +90,13 @@ class EngineTuningTest {
         val parsed = EngineTuning.parse(
             listOf(
                 "presolve.max-presolve-rounds=12",
+                "presolve.abort-fraction=0.01",
                 "presolve.rerun-change-fraction=0.05",
                 "presolve.max-non-shrinking-rounds=3",
                 "presolve.fast-pass-cooldown-divisor=4",
                 "presolve.domain-carve-span-cap=32",
+                "presolve.probe-per-var=16",
+                "presolve.probe-total=200",
                 "presolve.pre-probing-lp-budget-divisor=8",
                 "presolve.integer-probe-budget-divisor=4",
                 "presolve.compact-expansion-table-cap=1024",
@@ -100,15 +105,19 @@ class EngineTuningTest {
 
         val expected = PresolveTuning.DEFAULT.copy(
             maxPresolveRounds = 12,
+            abortFraction = 0.01,
             rerunChangeFraction = 0.05,
             maxNonShrinkingRounds = 3,
             fastPassCooldownDivisor = 4,
             domainCarveSpanCap = 32L,
+            probeBudgetPerVar = 16,
+            probeTotalBudget = 200,
             preProbingLpBudgetDivisor = 8L,
             integerProbeBudgetDivisor = 4L,
             compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
+        assertEquals(23, PRESOLVE_TUNING_SCHEMA.keys.size)
         assertEquals(8L, parsed.presolve.residueDomainSpanCap)
         assertEquals(1024L, PresolveTuning.DEFAULT.residueDomainSpanCap)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -159,6 +168,10 @@ class EngineTuningTest {
                 "backtrack.pump-rounds=10",
                 "backtrack.regression-prop-squash=8.0",
                 "backtrack.regression-activity-decay=0.9",
+                "backtrack.learned-memory-work=1024",
+                "backtrack.vivify-batch=64",
+                "backtrack.inprocessing-work=5000",
+                "backtrack.arithmetic-learning-work=16384",
             ),
         )
 
@@ -174,13 +187,47 @@ class EngineTuningTest {
             pumpRounds = 10,
             regressionPropSquash = 8.0,
             regressionActivityDecay = 0.9,
+            paramOverrides = BacktrackParamOverrides(
+                learnedMemoryWork = 1024L,
+                vivifyBatch = 64,
+                inprocessingWork = 5000L,
+                arithmeticLearningWork = 16_384L,
+            ),
         )
         assertEquals(expected, parsed.backtrack)
-        assertEquals(27, BACKTRACK_TUNING_SCHEMA.keys.size)
+        assertEquals(50, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
+        assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `parsing portfolio tuning keys should update only the overridden fields`() {
+        val parsed = EngineTuning.parse(
+            listOf(
+                "portfolio.slice-work=2000",
+                "portfolio.slice-max-work=20000",
+                "portfolio.slice-growth=2.0",
+                "portfolio.phase-retention=0.5",
+                "portfolio.reseed-stale-threshold=5",
+                "portfolio.companion-active-ms=7000",
+            ),
+        )
+
+        assertEquals(
+            PortfolioTuning(
+                sliceWork = 2_000L,
+                maxSliceWork = 20_000L,
+                sliceGrowth = 2.0,
+                phaseRetention = 0.5,
+                reseedStaleThreshold = 5,
+                companionActiveMillis = 7_000L,
+            ),
+            parsed.portfolio,
+        )
+        assertEquals(6, PORTFOLIO_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -240,6 +287,7 @@ class EngineTuningTest {
                 "lp.fbbt-max-passes=8",
                 "lp.max-refutation-rounds=32",
                 "lp.source-lp-work-quantum=10000000",
+                "lp.source-lp-operations=12",
                 "lp.ladder-warmup=32",
                 "lp.ladder-reprobe-base=16",
                 "lp.ladder-reprobe-max=1024",
@@ -271,6 +319,7 @@ class EngineTuningTest {
             fbbtMaxPasses = 8,
             maxRefutationRounds = 32,
             sourceLpWorkQuantum = 10_000_000L,
+            sourceLpMaxOperations = 12,
             bounding = LpBoundingTuning.DEFAULT.copy(
                 ladderWarmup = 32,
                 ladderReprobeBase = 16,
@@ -308,7 +357,7 @@ class EngineTuningTest {
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(120, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(121, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -321,6 +370,7 @@ class EngineTuningTest {
             listOf("lp.max-node-work-ops=500000", "lp.initial-node-work-ops=1000000"),
             listOf("lp.ladder-reprobe-base=128", "lp.ladder-reprobe-max=64"),
             listOf("lp.max-root-cuts=16", "lp.max-root-cuts-per-round=32"),
+            listOf("portfolio.slice-work=10000", "portfolio.slice-max-work=5000"),
         )
         for (pair in invalidPairs) {
             assertFailsWith<PipelineConfigException>("expected failure for $pair") {
@@ -563,6 +613,7 @@ class EngineTuningTest {
                     it.id.startsWith("localsearch.") ||
                     it.id.startsWith("backtrack.") ||
                     it.id.startsWith("lp.") ||
+                    it.id.startsWith("portfolio.") ||
                     it.id == "tune"
             },
         )

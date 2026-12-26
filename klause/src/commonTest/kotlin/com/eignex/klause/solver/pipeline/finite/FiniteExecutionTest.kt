@@ -764,7 +764,7 @@ class FiniteExecutionTest {
     } + Clause(IntArray(8) { Lit.make(18 * it, true) })
 
     private fun clausalParityPortfolios(): List<Pair<FiniteEngine, ExecutionOptions>> = listOf(
-        FiniteEngine.MIXED to ExecutionOptions(ExecutionOption.sliceWork(1_000L)),
+        FiniteEngine.MIXED to ExecutionOptions().withTuning(listOf("portfolio.slice-work=1000")),
         FiniteEngine.BACKTRACK to ExecutionOptions(
             ExecutionOption.arms(2),
             ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),

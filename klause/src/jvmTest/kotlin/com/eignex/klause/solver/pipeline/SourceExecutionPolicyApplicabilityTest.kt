@@ -45,7 +45,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
     @Test
     fun `native presolve tuning should require canonical source preparation`() {
         val invocation = nativeInvocation()
-        val options = ExecutionOptions(ExecutionOption.presolveMaxRounds(2))
+        val options = ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=2"))
 
         if (invocation.executionKind == SourceExecutionKind.LINEAR || invocation.canonicalPolynomial) {
             assertEquals(2, SourceExecutionRequest(invocation, options).presolveConfig?.maxRounds)

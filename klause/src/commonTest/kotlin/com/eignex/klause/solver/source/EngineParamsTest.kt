@@ -35,10 +35,12 @@ class EngineParamsTest {
     @Test
     fun `learned cleanup controls should reach fixed and portfolio workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
-        val settings = listOf("learned-memory-work=1234", "learned-memory-scratch-bytes=789")
+        val options = ExecutionOptions().withTuning(
+            listOf("backtrack.learned-memory-work=1234", "backtrack.learned-memory-scratch-bytes=789"),
+        )
 
-        val fixed = applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = true)
-        val worker = applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = false)
+        val fixed = applyFixedBacktrackParams(base, options.reader(), allowSelectors = true, options.tuning.backtrack)
+        val worker = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false, options.tuning.backtrack)
 
         for (configured in listOf(fixed, worker)) {
             assertEquals(1234L, configured.learnedMemoryWork)
@@ -48,7 +50,7 @@ class EngineParamsTest {
 
     @Test
     fun `companion timing controls should remain separate from admission`() {
-        val selected = scenario(1, listOf("companion-active-ms=7000", "portfolio-progress=true"))
+        val selected = scenario(1, listOf("portfolio-progress=true"), listOf("portfolio.companion-active-ms=7000"))
 
         assertEquals(7_000L, selected.companionActiveMillis)
         assertTrue(selected.reportPortfolioProgress)
@@ -57,7 +59,9 @@ class EngineParamsTest {
     @Test
     fun `companion lifetime should require a bounded positive value`() {
         for (value in listOf("0", "-1", "60001")) {
-            assertFailsWith<PipelineConfigException> { scenario(1, listOf("companion-active-ms=$value")) }
+            assertFailsWith<PipelineConfigException> {
+                scenario(1, tuning = listOf("portfolio.companion-active-ms=$value"))
+            }
         }
     }
 
@@ -76,12 +80,18 @@ class EngineParamsTest {
         assertEquals(0, base.rootProbeBatch)
         assertEquals(false, base.rootProbeBinaryGate)
         assertEquals(false, base.rootProbeGeneralGate)
-        val configured = applyFixedBacktrackParams(base, ExecutionOptions.parse(listOf(
-            "root-simplification=true", "root-simplify-batch=7", "root-probe-batch=3", "root-probe-work=256",
-            "root-probe-implications=false",
-            "root-probe-binary-gate=true",
-            "root-probe-general-gate=true",
-        )).reader(), allowSelectors = false)
+        val options = ExecutionOptions.parse(listOf("root-simplification=true")).withTuning(
+            listOf(
+                "backtrack.root-simplify-batch=7",
+                "backtrack.root-probe-batch=3",
+                "backtrack.root-probe-work=256",
+                "backtrack.root-probe-implications=false",
+                "backtrack.root-probe-binary-gate=true",
+                "backtrack.root-probe-general-gate=true",
+            ),
+        )
+        val configured = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false,
+            options.tuning.backtrack)
         assertEquals(true, configured.rootSimplification)
         assertEquals(7, configured.rootSimplifyBatch)
         assertEquals(3, configured.rootProbeBatch)
@@ -94,12 +104,22 @@ class EngineParamsTest {
     @Test
     fun `inprocessing spending and trigger controls should reach backtrack workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
-        val configured = applyFixedBacktrackParams(base, ExecutionOptions.parse(listOf(
-            "inprocessing-work=100", "inprocessing-root-work=11", "inprocessing-probe-work=12",
-            "inprocessing-subsume-work=13", "inprocessing-vivify-work=14", "inprocessing-interval=15",
-            "inprocessing-growth=16", "inprocessing-cooldown=17", "inprocessing-warmup-work=18",
-            "inprocessing-probe-interval=20",
-        )).reader(), allowSelectors = false)
+        val options = ExecutionOptions().withTuning(
+            listOf(
+                "backtrack.inprocessing-work=100",
+                "backtrack.inprocessing-root-work=11",
+                "backtrack.inprocessing-probe-work=12",
+                "backtrack.inprocessing-subsume-work=13",
+                "backtrack.inprocessing-vivify-work=14",
+                "backtrack.inprocessing-interval=15",
+                "backtrack.inprocessing-growth=16",
+                "backtrack.inprocessing-cooldown=17",
+                "backtrack.inprocessing-warmup-work=18",
+                "backtrack.inprocessing-probe-interval=20",
+            ),
+        )
+        val configured = applyFixedBacktrackParams(base, options.reader(), allowSelectors = false,
+            options.tuning.backtrack)
 
         assertEquals(listOf(100L, 11L, 12L, 13L, 14L, 15L, 17L, 18L), listOf(configured.inprocessingWork,
             configured.inprocessingRootWork, configured.inprocessingProbeWork, configured.inprocessingSubsumeWork,
@@ -114,15 +134,23 @@ class EngineParamsTest {
         assertFailsWith<PipelineConfigException> { scenario(2, listOf("core-early=true")) }
     }
 
-    private fun scenario(cores: Int, params: List<String> = emptyList(), mix: EngineMix = EngineMix.MIXED) =
-        buildPortfolioScenario(
-            ExecutionOptions.parse(params).reader(),
+    private fun scenario(
+        cores: Int,
+        params: List<String> = emptyList(),
+        tuning: List<String> = emptyList(),
+        mix: EngineMix = EngineMix.MIXED,
+    ): PortfolioScenario {
+        val options = ExecutionOptions.parse(params).withTuning(tuning)
+        return buildPortfolioScenario(
+            options.reader(),
             fallbackSeed = null,
             cores = cores,
             kind = Kind.COP,
             defaultEngine = mix,
             defaultArms = autoArms(cores),
+            portfolioTuning = options.tuning.portfolio,
         )
+    }
 
     private fun pool(vararg params: String) =
         resolveBtRecipes(ExecutionOptions.parse(params.toList()).reader(), Kind.COP)

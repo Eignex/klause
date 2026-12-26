@@ -2,7 +2,6 @@ package com.eignex.klause.solver.source
 
 // The uses an option declares, which can overlap. `keys` follows option declaration order in key lists and diagnostics.
 internal enum class ExecutionOptionScope {
-    PRESOLVE,
     SOURCE_BOUNDARY,
     SOURCE_LP,
 

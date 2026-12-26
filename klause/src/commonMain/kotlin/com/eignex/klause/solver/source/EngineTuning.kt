@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.MAX_DUAL_SCALE_BITS
+import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.presolve.PresolveTuning
 
 // Reflection-free KMP parser and registry for internal `--tune <engine>.<key>=<value>` overrides.
@@ -145,6 +146,7 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
     default = PresolveTuning.DEFAULT,
     fields = listOf(
         intTuningField("max-presolve-rounds", min = 0) { t, v -> t.copy(maxPresolveRounds = v) },
+        doubleTuningField("abort-fraction", min = 0.0, max = 1.0) { t, v -> t.copy(abortFraction = v) },
         doubleTuningField("rerun-change-fraction", min = 0.0, max = 1.0) { t, v ->
             t.copy(rerunChangeFraction = v)
         },
@@ -157,6 +159,8 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         intTuningField("underdetermined-ratio", min = 1) { t, v -> t.copy(underdeterminedRatio = v) },
         intTuningField("occurrence-eager-remove-limit", min = 0) { t, v -> t.copy(occurrenceEagerRemoveLimit = v) },
         longTuningField("domain-carve-span-cap", min = 0L) { t, v -> t.copy(domainCarveSpanCap = v) },
+        intTuningField("probe-per-var", min = 0) { t, v -> t.copy(probeBudgetPerVar = v) },
+        intTuningField("probe-total", min = 0) { t, v -> t.copy(probeTotalBudget = v) },
         intTuningField("integer-probe-initial-credit", min = 0) { t, v -> t.copy(integerProbeInitialCredit = v) },
         intTuningField("integer-probe-credit-per-refutation", min = 0) { t, v ->
             t.copy(integerProbeCreditPerRefutation = v)
@@ -251,6 +255,88 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(regressionActivityDecay = v)
         },
+        longTuningField("learned-memory-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(learnedMemoryWork = v))
+        },
+        longTuningField("learned-memory-scratch-bytes", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(learnedMemoryScratchBytes = v))
+        },
+        intTuningField("vivify-batch", min = 1) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(vivifyBatch = v))
+        },
+        intTuningField("subsume-batch", min = 1) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(subsumeBatch = v))
+        },
+        intTuningField("inprocessing-cadence", min = 1) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingCadence = v))
+        },
+        intTuningField("root-simplify-batch", min = 1) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootSimplifyBatch = v))
+        },
+        intTuningField("root-probe-batch", min = 0) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeBatch = v))
+        },
+        booleanTuningField("root-probe-implications") { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeImplications = v))
+        },
+        booleanTuningField("root-probe-binary-gate") { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeBinaryGate = v))
+        },
+        booleanTuningField("root-probe-general-gate") { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeGeneralGate = v))
+        },
+        longTuningField("root-probe-work", min = 1L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeWork = v))
+        },
+        longTuningField("inprocessing-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingWork = v))
+        },
+        longTuningField("inprocessing-root-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingRootWork = v))
+        },
+        longTuningField("inprocessing-probe-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingProbeWork = v))
+        },
+        longTuningField("inprocessing-probe-interval", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingProbeInterval = v))
+        },
+        longTuningField("inprocessing-subsume-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingSubsumeWork = v))
+        },
+        longTuningField("inprocessing-vivify-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingVivifyWork = v))
+        },
+        longTuningField("inprocessing-interval", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingInterval = v))
+        },
+        intTuningField("inprocessing-growth", min = 0) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingGrowth = v))
+        },
+        longTuningField("inprocessing-cooldown", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingCooldown = v))
+        },
+        longTuningField("inprocessing-warmup-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingWarmupWork = v))
+        },
+        longTuningField("arithmetic-learning-work", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(arithmeticLearningWork = v))
+        },
+        longTuningField("arithmetic-learning-allocation-bytes", min = 0L) { t, v ->
+            t.copy(paramOverrides = t.paramOverrides.copy(arithmeticLearningAllocationBytes = v))
+        },
+    ),
+)
+
+internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSchema(
+    engine = "portfolio",
+    default = PortfolioTuning.DEFAULT,
+    fields = listOf(
+        longTuningField("slice-work", min = 1L) { t, v -> t.copy(sliceWork = v) },
+        longTuningField("slice-max-work", min = 1L) { t, v -> t.copy(maxSliceWork = v) },
+        doubleTuningField("slice-growth", min = 1.0) { t, v -> t.copy(sliceGrowth = v) },
+        doubleTuningField("phase-retention", min = 0.0, max = 1.0) { t, v -> t.copy(phaseRetention = v) },
+        intTuningField("reseed-stale-threshold", min = 0) { t, v -> t.copy(reseedStaleThreshold = v) },
+        longTuningField("companion-active-ms", min = 1L, max = 60_000L) { t, v -> t.copy(companionActiveMillis = v) },
     ),
 )
 
@@ -373,7 +459,7 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("max-unadmitted-component-owners", min = 1) { t, v ->
             t.copy(engine = t.engine.copy(maxUnadmittedComponentOwners = v))
         },
-        // lp (7 keys)
+        // lp (8 keys)
         intTuningField("obbt-max-lp-rows", min = 0) { t, v -> t.copy(obbtMaxLpRows = v) },
         intTuningField("obbt-neighborhood-rows", min = 1) { t, v -> t.copy(obbtNeighborhoodRows = v) },
         intTuningField("fbbt-max-passes", min = 0) { t, v -> t.copy(fbbtMaxPasses = v) },
@@ -381,6 +467,7 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("max-refutation-eliminations", min = 0) { t, v -> t.copy(maxRefutationEliminations = v) },
         intTuningField("max-refutation-row-terms", min = 1) { t, v -> t.copy(maxRefutationRowTerms = v) },
         longTuningField("source-lp-work-quantum", min = 1L) { t, v -> t.copy(sourceLpWorkQuantum = v) },
+        intTuningField("source-lp-operations", min = 0) { t, v -> t.copy(sourceLpMaxOperations = v) },
         // lp.bounding (37 keys)
         intTuningField("ladder-warmup", min = 1) { t, v ->
             t.copy(bounding = t.bounding.copy(ladderWarmup = v))
@@ -625,6 +712,7 @@ internal data class EngineTuning(
     val localSearch: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     val backtrack: BacktrackTuning = BacktrackTuning.DEFAULT,
     val lp: LpTuning = LpTuning.DEFAULT,
+    val portfolio: PortfolioTuning = PortfolioTuning.DEFAULT,
 ) {
     val lpEngine: LpEngineTuning get() = lp.engine
 
@@ -639,6 +727,7 @@ internal data class EngineTuning(
             LOCALSEARCH_TUNING_SCHEMA.engine,
             BACKTRACK_TUNING_SCHEMA.engine,
             LP_TUNING_SCHEMA.engine,
+            PORTFOLIO_TUNING_SCHEMA.engine,
         )
 
         fun parse(overrides: List<String>): EngineTuning {
@@ -649,6 +738,7 @@ internal data class EngineTuning(
             var localSearch = LocalSearchTuning.DEFAULT
             var backtrack = BacktrackTuning.DEFAULT
             var lp = LpTuning.DEFAULT
+            var portfolio = PortfolioTuning.DEFAULT
             for (raw in overrides) {
                 val eq = raw.indexOf('=')
                 if (eq <= 0 || eq == raw.lastIndex) {
@@ -676,19 +766,32 @@ internal data class EngineTuning(
                     BACKTRACK_TUNING_SCHEMA.engine ->
                         backtrack = BACKTRACK_TUNING_SCHEMA.apply(backtrack, key, value)
                     LP_TUNING_SCHEMA.engine -> lp = LP_TUNING_SCHEMA.apply(lp, key, value)
+                    PORTFOLIO_TUNING_SCHEMA.engine ->
+                        portfolio = PORTFOLIO_TUNING_SCHEMA.apply(portfolio, key, value)
                     else -> pipelineConfigError(
                         "unknown tuning engine `$engine`; valid engines: ${engines.sorted().joinToString()}",
                     )
                 }
             }
             validateLp(lp)
+            validatePortfolio(portfolio)
             return EngineTuning(
                 bnb = bnb,
                 presolve = presolve,
                 localSearch = localSearch,
                 backtrack = backtrack,
                 lp = lp,
+                portfolio = portfolio,
             )
+        }
+
+        private fun validatePortfolio(portfolio: PortfolioTuning) {
+            if (portfolio.maxSliceWork < portfolio.sliceWork) {
+                pipelineConfigError(
+                    "tuning `portfolio.slice-max-work` (${portfolio.maxSliceWork}) must be >= " +
+                        "`portfolio.slice-work` (${portfolio.sliceWork})",
+                )
+            }
         }
 
         private fun validateLp(lp: LpTuning) {

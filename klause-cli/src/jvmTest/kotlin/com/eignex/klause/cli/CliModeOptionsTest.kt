@@ -30,7 +30,8 @@ class CliModeOptionsTest {
     fun `finite source CLI should accept inprocessing warmup`() {
         val source = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
         for (work in listOf(0L, 4096L)) {
-            val output = acceptedCli("-e", "cp", "--param", "inprocessing-warmup-work=$work", source.absolutePath)
+            val output = acceptedCli("-e", "cp", "--tune", "backtrack.inprocessing-warmup-work=$work",
+                source.absolutePath)
 
             assertTrue("s SATISFIABLE" in output.lines(), output)
         }

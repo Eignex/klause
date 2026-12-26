@@ -151,6 +151,7 @@ internal fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanReques
         ),
         engineParams,
         allowSelectors = annotation == null,
+        tuning = request.executionOptions.tuning.backtrack,
     )
     // A model that states its own search owns the branch order, so the LP may bound it but never steer
     // it: LP-guided branching picks the variable before the configured selector is asked, which is the
@@ -171,7 +172,11 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
     if (lsResolution.dryRunSolver) return PortfolioPlan.LocalSearchDryRun(lsResolution.pool)
 
     val kind = if (request.optimize) Kind.COP else Kind.CSP
-    val bt = if (mix != EngineMix.LOCAL_SEARCH) resolveBtRecipes(params, kind) else BtResolution(null, null)
+    val bt = if (mix != EngineMix.LOCAL_SEARCH) {
+        resolveBtRecipes(params, kind, request.executionOptions.tuning.backtrack)
+    } else {
+        BtResolution(null, null)
+    }
     if (mix == EngineMix.BACKTRACK && params[ExecutionOption.dryRunSolver] == true) {
         // The listing renders each arm as it would be built: the pinned or curated recipes, edited and budgeted.
         val rebuilt = bt.edit != null || request.nodeBudget != null
@@ -194,6 +199,7 @@ internal fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): Portfo
             btEdit = bt.edit,
             nodeBudget = request.nodeBudget,
             annotationArm = request.annotationArm?.copy(nodeBudget = request.nodeBudget),
+            portfolioTuning = request.executionOptions.tuning.portfolio,
         ).copy(toleranceCheck = request.toleranceCheck),
     )
 }

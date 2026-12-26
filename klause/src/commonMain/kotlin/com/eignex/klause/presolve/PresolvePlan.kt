@@ -97,6 +97,7 @@ class PresolveConfig(
 ) {
     private var tuningValue: PresolveTuning = PresolveTuning.DEFAULT
     private var maxRoundsExplicit: Boolean = maxRounds != Int.MIN_VALUE
+    private var abortFractionExplicit: Boolean = abortFraction != PresolveTuning.DEFAULT.abortFraction
 
     /** Maximum rounds per source or finite pass schedule. */
     val maxRounds: Int = if (maxRounds == Int.MIN_VALUE) {
@@ -115,15 +116,24 @@ class PresolveConfig(
     }
 
     /** Per-variable cap on bake-time SAC `propagate` calls. */
-    fun probeBudgetPerVar(): Int = probeBudgetPerVarOverride ?: emphasis.probeBudgetPerVar
+    fun probeBudgetPerVar(): Int =
+        probeBudgetPerVarOverride ?: tuningValue.probeBudgetPerVar ?: emphasis.probeBudgetPerVar
 
     /** Total cap on bake-time SAC `propagate` calls. */
-    fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: emphasis.probeTotalBudget
+    fun probeTotalBudget(): Int =
+        probeTotalBudgetOverride ?: tuningValue.probeTotalBudget ?: emphasis.probeTotalBudget
 
     internal fun withTuning(tuning: PresolveTuning): PresolveConfig {
         if (tuning == tuningValue) return this
         val resolvedMaxRounds = if (maxRoundsExplicit) maxRounds else defaultMaxRounds(emphasis, overrides, tuning)
-        return copyWith(maxRounds = resolvedMaxRounds, maxRoundsExplicit = maxRoundsExplicit, tuning = tuning)
+        val resolvedAbort = if (abortFractionExplicit) abortFraction else tuning.abortFraction
+        return copyWith(
+            abortFraction = resolvedAbort,
+            abortFractionExplicit = abortFractionExplicit,
+            maxRounds = resolvedMaxRounds,
+            maxRoundsExplicit = maxRoundsExplicit,
+            tuning = tuning,
+        )
     }
 
     /** Return a request-local effort plan, keeping unspecified limits. */
@@ -136,6 +146,7 @@ class PresolveConfig(
         probeBudgetPerVarOverride = probeBudgetPerVar,
         probeTotalBudgetOverride = probeTotalBudget,
         abortFraction = abortFraction,
+        abortFractionExplicit = abortFractionExplicit || abortFraction != this.abortFraction,
         maxRounds = if (maxRounds == Int.MIN_VALUE) this.maxRounds else maxRounds,
         maxRoundsExplicit = maxRoundsExplicit || maxRounds != Int.MIN_VALUE,
     )
@@ -145,6 +156,7 @@ class PresolveConfig(
         probeBudgetPerVarOverride: Int? = this.probeBudgetPerVarOverride,
         probeTotalBudgetOverride: Int? = this.probeTotalBudgetOverride,
         abortFraction: Double = this.abortFraction,
+        abortFractionExplicit: Boolean = this.abortFractionExplicit,
         maxRounds: Int = this.maxRounds,
         maxRoundsExplicit: Boolean = this.maxRoundsExplicit,
         tuning: PresolveTuning = this.tuningValue,
@@ -158,6 +170,7 @@ class PresolveConfig(
     ).also {
         it.tuningValue = tuning
         it.maxRoundsExplicit = maxRoundsExplicit
+        it.abortFractionExplicit = abortFractionExplicit
     }
 
     /** Whether [pass] runs under [context]. */

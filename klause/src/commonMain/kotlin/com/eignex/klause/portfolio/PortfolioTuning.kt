@@ -63,3 +63,26 @@ internal const val BOOLEAN_PROOF_MAX_VARS: Int = 4096
 
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000
+
+// Internal portfolio scheduling and companion tuning overrides parsed from `--tune portfolio.<key>=<value>`.
+internal data class PortfolioTuning(
+    val sliceWork: Long = PortfolioScenario.DEFAULT_SLICE_WORK,
+    val maxSliceWork: Long = DEFAULT_MAX_SLICE_WORK,
+    val sliceGrowth: Double = DEFAULT_SLICE_GROWTH,
+    val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
+    val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
+    val companionActiveMillis: Long = DEFAULT_COMPANION_ACTIVE_MILLIS,
+) {
+    init {
+        require(sliceWork > 0L) { "sliceWork must be > 0" }
+        require(maxSliceWork > 0L) { "maxSliceWork must be > 0" }
+        require(sliceGrowth.isFinite() && sliceGrowth >= 1.0) { "sliceGrowth must be finite and >= 1" }
+        require(phaseRetention.isFinite() && phaseRetention in 0.0..1.0) { "phaseRetention must be in [0, 1]" }
+        require(reseedStaleThreshold >= 0) { "reseedStaleThreshold must be >= 0" }
+        require(companionActiveMillis in 1L..60_000L) { "companionActiveMillis must be in [1, 60000]" }
+    }
+
+    companion object {
+        val DEFAULT: PortfolioTuning = PortfolioTuning()
+    }
+}

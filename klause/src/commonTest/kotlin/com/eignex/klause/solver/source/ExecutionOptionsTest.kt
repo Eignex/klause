@@ -131,10 +131,8 @@ class ExecutionOptionsTest {
             ExecutionOption.seed(7L),
             ExecutionOption.arms(3),
             ExecutionOption.lambda(0.75),
-            ExecutionOption.sliceWork(1_000L),
-            ExecutionOption.sliceMaxWork(2_000L),
-            ExecutionOption.sliceGrowth(1.25),
-            ExecutionOption.phaseRetention(0.5),
+            ExecutionOption.clauseShareLbd(4),
+            ExecutionOption.clauseShareLen(8),
         )
         val parsed = ExecutionOptions.parse(
             listOf(
@@ -142,10 +140,8 @@ class ExecutionOptionsTest {
                 "seed=7",
                 "arms=3",
                 "lambda=0.75",
-                "slice-work=1000",
-                "slice-max-work=2000",
-                "slice-growth=1.25",
-                "phase-retention=0.5",
+                "clause-share-lbd=4",
+                "clause-share-len=8",
             ),
         )
         val controls = listOf(typed, parsed)
@@ -158,6 +154,8 @@ class ExecutionOptionsTest {
         assertEquals(7L, scenarios.first().seed)
         assertEquals(4, scenarios.first().cores)
         assertEquals(4, scenarios.first().arms)
+        assertEquals(4, scenarios.first().clauseShareMaxLbd)
+        assertEquals(8, scenarios.first().clauseShareMaxLen)
     }
 
     @Test
@@ -218,7 +216,7 @@ class ExecutionOptionsTest {
         for ((pairs, reported, masked) in listOf(
             Triple(listOf("seed=bad", "malformed"), "malformed", "seed"),
             Triple(listOf("arms=bad", "seed=bad"), "seed", "arms"),
-            Triple(listOf("unrecognized=1", "slice-work=0"), "slice-work", "unrecognized"),
+            Triple(listOf("unrecognized=1", "portfolio-work=0"), "portfolio-work", "unrecognized"),
         )) {
             val failure = assertFailsWith<PipelineConfigException> {
                 buildPortfolioScenario(

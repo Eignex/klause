@@ -129,14 +129,13 @@ internal object FinitePortfolioLpCapture {
                     "capture-guidance")
             })
             if (captureJoint) require((options["captures"]?.toInt() ?: 0) == 0)
-            return listOf("companion-active-ms=4000", "portfolio-progress=false")
+            return listOf("portfolio-progress=false")
         }
         if (preset == "ordinary") {
             require(!handoff) { "ordinary portfolio policy requires handoff=false" }
             return listOf("portfolio-progress=$progress")
         }
-        return listOf("companion-active-ms=4000", "portfolio-progress=$progress",
-            "phase-retention=0.25", "reseed-stale-threshold=3")
+        return listOf("portfolio-progress=$progress")
     }
 
     internal fun sourcePolicy(options: Map<String, String>): SourceExecutionPolicy =

@@ -568,8 +568,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=true",
-            "phase-retention=0.25", "reseed-stale-threshold=3"), parameters)
+        assertEquals(listOf("portfolio-progress=true"), parameters)
     }
 
     @Test
@@ -611,7 +610,6 @@ class FinitePortfolioLpCaptureTest {
 
         assertEquals(FinitePortfolioLpCapture.parameters(options + ("capture-mode" to "joint-before")), parameters)
         assertTrue("portfolio-progress=false" in parameters)
-        assertTrue("companion-active-ms=4000" in parameters)
         assertTrue(parameters.none { it.startsWith("source-refutation-center-step=") })
     }
 
@@ -621,7 +619,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=false"), parameters)
+        assertEquals(listOf("portfolio-progress=false"), parameters)
     }
 
     @ParameterizedTest
@@ -690,7 +688,7 @@ class FinitePortfolioLpCaptureTest {
             it.substringBefore('=') to it.substringAfter('=')
         }
 
-        assertEquals("4000", parameters["companion-active-ms"])
+        assertEquals("false", parameters["portfolio-progress"])
     }
 
     @ParameterizedTest
