@@ -22,7 +22,7 @@ internal fun sourceLpPoint(
     cancellation: ExecutionControl,
 ): List<BigFraction>? {
     if (variables < 0 || cancellation()) return null
-    val policy = SparseSourceLpPolicy()
+    val policy = SparseSourceLpPolicy(quantum = budget.lpTuning.sourceLpWorkQuantum)
     return budget.runSparse(cancellation, { token ->
         SparseSourceLp.prepare(rows, ConstantList(variables, ExactLpColumn(ExactLpBounds(), integral = false)),
             ConstantList(variables, BigFraction.ZERO), BigFraction.ZERO, policy, token,

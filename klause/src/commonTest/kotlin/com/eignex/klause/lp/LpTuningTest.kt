@@ -15,6 +15,7 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpWorkBudget
 import com.eignex.klause.lp.bounding.harvestRootCuts
+import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutTuning
@@ -408,9 +409,9 @@ class LpTuningTest {
     @Test
     fun `exact lira reduction cache should honor overridden source lp work quantum`() {
         val model = intProblem(
-            arrayOf(IntDomain(0, 10)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            arrayOf(IntDomain(0, 5)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
         )
         val prepared = legacyExactLiraSource(model)
 
@@ -429,8 +430,31 @@ class LpTuningTest {
             lpTuning = LpTuning.DEFAULT.copy(sourceLpWorkQuantum = 1L),
         ) {}.use { it.reduce(IntArray(0), SearchNode(), ExecutionControl.Never) }
 
-        assertEquals(ExactLiraReduction.Infeasible, defaultResult)
+        assertIs<ExactLiraReduction.Bounded>(defaultResult)
         assertEquals(ExactLiraReduction.Interrupted, cappedResult)
+    }
+
+    @Test
+    fun `aggregation mir separator should skip separation when max aggregation rows is zero`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 5) },
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3),
+        ).bake()
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, objective = null).build(session)
+        val primal = DoubleArray(relaxation.model.n)
+        primal[relaxation.intColOf[0]] = 0.75
+        primal[relaxation.intColOf[1]] = 0.75
+
+        val defaultCuts = AggregationMirSeparator().separate(
+            CutContext(problem, relaxation, primal, session, tuning = CutTuning.DEFAULT),
+        )
+        val zeroCuts = AggregationMirSeparator().separate(
+            CutContext(problem, relaxation, primal, session, tuning = CutTuning.DEFAULT.copy(maxAggregationRows = 0)),
+        )
+
+        assertTrue(defaultCuts.isNotEmpty())
+        assertTrue(zeroCuts.isEmpty())
     }
 
     @Test

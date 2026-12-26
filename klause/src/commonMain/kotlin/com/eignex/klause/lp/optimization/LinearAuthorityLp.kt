@@ -70,7 +70,9 @@ internal class LinearAuthorityLp(
     private val budget: SourceLpBudget,
     private val onShape: (LinearAuthorityLpShape) -> Unit = {},
     retain: Boolean = false,
-    private val guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+    private val guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(
+        quantum = budget.lpTuning.sourceLpWorkQuantum,
+    ),
     private val onCutMetric: (String, Long) -> Unit = { _, _ -> },
     private val onPhase: (LpPhaseMetrics) -> Unit = {},
 ) : AutoCloseable {
