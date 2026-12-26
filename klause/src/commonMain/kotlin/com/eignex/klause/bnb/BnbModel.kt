@@ -205,6 +205,7 @@ internal sealed interface BnbIncumbentCheck {
         val exactObjective: BigFraction?,
         val witness: Any,
         val canCloseLeaf: Boolean = false,
+        val followUp: BnbIncumbentCheck? = null,
     ) : BnbIncumbentCheck
 
     data object Infeasible : BnbIncumbentCheck
@@ -375,6 +376,13 @@ internal interface BnbNodeAdapter {
 
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult = initial
+
+    // Separate node-local cuts (e.g. spatial tangent cuts) and re-solve warm-started.
+    fun separateNodeCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,

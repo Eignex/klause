@@ -41,6 +41,8 @@ internal class BnbEngine(
     private var appliedGapPrune: Boolean = false
     private var gapFloor: Double = Double.POSITIVE_INFINITY
     private var gapExactFloor: BigFraction? = null
+    private var boundPruneFloor: Double = Double.POSITIVE_INFINITY
+    private var boundPruneExactFloor: BigFraction? = null
     private var prunedByExternalCutoff: Boolean = false
     private var minExternalCutoffApplied: Double = Double.POSITIVE_INFINITY
     private var lastPrunedCutoff: Double = Double.POSITIVE_INFINITY
@@ -204,7 +206,7 @@ internal class BnbEngine(
             if (adapter.isRootInfeasible()) {
                 val cutoffInfo = effectiveCutoffInfo()
                 if (cutoffInfo.externalTighter) {
-                    recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+                    recordExternalPrune(cutoffInfo)
                 }
                 plungeNode = null
                 tree.clear()
@@ -223,15 +225,17 @@ internal class BnbEngine(
             }
 
             val cutoffInfo = effectiveCutoffInfo()
-            if (isBoundPruned(
-                    node.dualBound,
-                    node.exactDualBound,
-                    cutoffInfo.cutoff,
-                    cutoffInfo.exactCutoff,
-                    config.boundPruningTolerance,
-                )
-            ) {
-                recordPrune(cutoffInfo, node.dualBound, node.exactDualBound, viaGapOnly = false)
+            val boundPruned = isBoundPruned(
+                node.dualBound,
+                node.exactDualBound,
+                cutoffInfo.cutoff,
+                cutoffInfo.exactCutoff,
+                config.boundPruningTolerance,
+            )
+            val gapPruned = !boundPruned && (cutoffInfo.cutoff.isFinite() || cutoffInfo.exactCutoff != null) &&
+                adapter.closesGap(cutoffInfo.cutoff, cutoffInfo.exactCutoff, node.dualBound, node.exactDualBound)
+            if (boundPruned || gapPruned) {
+                recordPrune(cutoffInfo, node.dualBound, node.exactDualBound, viaGapOnly = gapPruned)
                 stats.prunedByCutoffBeforeSolve++
                 adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
                 refreshDualBound()
@@ -399,8 +403,8 @@ internal class BnbEngine(
                     ),
                 )
                 val cappedByRc = node.dualBoundCap.isFinite() && rawBound > node.dualBoundCap
-                val nodeBound = if (cappedByRc) node.dualBoundCap else rawBound
-                val nodeExactBound = if (cappedByRc) {
+                var nodeBound = if (cappedByRc) node.dualBoundCap else rawBound
+                var nodeExactBound = if (cappedByRc) {
                     null
                 } else {
                     strongerExactBound(node.exactDualBound, lpResult.exactBound)
@@ -422,7 +426,7 @@ internal class BnbEngine(
                     when (val imported = adapter.importRootClauses(sliceStop)) {
                         is BnbPropagationOutcome.Infeasible -> {
                             if (adapter.mayDependOnExternalCutoff() && cutoffInfo.externalTighter) {
-                                recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                                recordExternalPrune(cutoffInfo)
                                 stats.prunedByBound++
                                 adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = imported.evidence)
                             } else {
@@ -443,7 +447,7 @@ internal class BnbEngine(
                 if (!lpResult.isFallback && cutoffInfo.cutoff.isFinite()) {
                     when (val fix = adapter.applyReducedCostFixing(node, lpResult, cutoffInfo.cutoff, sliceStop)) {
                         is BnbPropagationOutcome.Infeasible -> {
-                            recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                            recordExternalPrune(cutoffInfo)
                             stats.prunedByBound++
                             adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = fix.evidence)
                             return NodeOutcome.Continue
@@ -453,7 +457,7 @@ internal class BnbEngine(
                         BnbPropagationOutcome.Paused -> return pauseNode(node)
                         is BnbPropagationOutcome.Consistent -> {
                             if (fix.boundChanges.isNotEmpty() && cutoffInfo.externalTighter) {
-                                recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                                recordExternalPrune(cutoffInfo)
                             }
                             if (fix.dualBoundCap.isFinite()) {
                                 nodeDualBoundCap = minOf(nodeDualBoundCap, fix.dualBoundCap)
@@ -462,32 +466,102 @@ internal class BnbEngine(
                     }
                 }
 
-                // 7. Primal check / rounding heuristic / adapter-specific branching (spatial, indicators, etc.).
-                when (val check = adapter.checkPrimalPoint(node, lpResult, sliceStop)) {
-                    is BnbIncumbentCheck.Feasible -> {
-                        acceptIncumbent(check.objective, check.exactObjective, check.witness)
-                        if (adapter.isSatisfactionComplete()) {
-                            return NodeOutcome.Done(
-                                BnbTerminal.Optimal(
-                                    objective = check.objective,
-                                    exactObjective = check.exactObjective,
-                                    witness = check.witness,
-                                    dualBound = check.objective,
-                                    exactDualBound = check.exactObjective,
-                                    gapClosed = false,
-                                ).also { terminal = it },
-                            )
+                // 6b. Node-local cut separation (e.g. spatial tangent cuts) with bound refresh and cutoff prune.
+                var activeLp: BnbNodeLpResult.Optimal = lpResult
+                if (!activeLp.isFallback && !stop()) {
+                    val separated = adapter.separateNodeCuts(node, activeLp, sliceStop)
+                    if (separated !== activeLp) {
+                        stats.totalLpIterations += separated.iterations
+                        when (separated) {
+                            is BnbNodeLpResult.Infeasible -> {
+                                stats.prunedByInfeasibility++
+                                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = separated.evidence)
+                                return NodeOutcome.Continue
+                            }
+                            is BnbNodeLpResult.Unbounded -> {
+                                val confirmed = adapter.checkUnbounded(node, separated, sliceStop)
+                                if (confirmed != null) {
+                                    return NodeOutcome.Done(BnbTerminal.Unbounded(confirmed).also { terminal = it })
+                                }
+                                adapter.unboundedIncumbent(node, separated, sliceStop)?.let {
+                                    acceptIncumbent(it.objective, it.exactObjective, it.witness)
+                                }
+                                val relaxationBranch = adapter.onUnboundedRelaxation(node, separated, sliceStop)
+                                if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
+                                    return branchUnsolved(node, relaxationBranch, warmBasis = null)
+                                }
+                                if (sliceStop() && !stop()) return pauseNode(node)
+                                return leaveUnresolved(node, nodeBound, nodeExactBound, TerminationReason.Unsupported)
+                            }
+                            is BnbNodeLpResult.Indeterminate -> {
+                                if (!stop() && (separated.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
+                                    return pauseNode(node)
+                                }
+                                stats.unresolvedLeaves++
+                                return NodeOutcome.Done(finishStopped(separated.reason))
+                            }
+                            is BnbNodeLpResult.Optimal -> {
+                                activeLp = separated
+                                val sepRawBound = maxOf(
+                                    nodeBound,
+                                    effectiveDualBound(
+                                        activeLp.certifiedBound,
+                                        adapter.integralObjective,
+                                        config.boundPruningTolerance,
+                                    ),
+                                )
+                                val sepCapped = nodeDualBoundCap.isFinite() && sepRawBound > nodeDualBoundCap
+                                nodeBound = if (sepCapped) nodeDualBoundCap else sepRawBound
+                                nodeExactBound = if (sepCapped) {
+                                    null
+                                } else {
+                                    strongerExactBound(nodeExactBound, activeLp.exactBound)
+                                }
+                                activeNodeDualBound = nodeBound
+                                activeNodeExactDualBound = nodeExactBound
+                                refreshDualBound()
+                                if (pruneByBound(node, activeLp, nodeBound, nodeExactBound, effectiveCutoffInfo())) {
+                                    return NodeOutcome.Continue
+                                }
+                                if (checkGapClosed()) {
+                                    adapter.onNodeClosed(
+                                        node, prunedByBound = true, exactEvidence = activeLp.exactEvidence,
+                                    )
+                                    return NodeOutcome.Done(requireNotNull(terminal))
+                                }
+                            }
                         }
-                        if (pruneByBound(node, lpResult, nodeBound, nodeExactBound, effectiveCutoffInfo())) {
-                            return NodeOutcome.Continue
-                        }
-                        if (check.canCloseLeaf) {
-                            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
-                            return NodeOutcome.Continue
-                        }
-                        // Even when a primal heuristic found an incumbent from a fractional LP point,
-                        // fall through to check whether LP point itself is integral or needs branching.
                     }
+                }
+
+                // 7. Primal check / rounding heuristic / adapter-specific branching (spatial, indicators, etc.).
+                var check = adapter.checkPrimalPoint(node, activeLp, sliceStop)
+                while (check is BnbIncumbentCheck.Feasible) {
+                    acceptIncumbent(check.objective, check.exactObjective, check.witness)
+                    if (adapter.isSatisfactionComplete()) {
+                        return NodeOutcome.Done(
+                            BnbTerminal.Optimal(
+                                objective = check.objective,
+                                exactObjective = check.exactObjective,
+                                witness = check.witness,
+                                dualBound = check.objective,
+                                exactDualBound = check.exactObjective,
+                                gapClosed = false,
+                            ).also { terminal = it },
+                        )
+                    }
+                    if (pruneByBound(node, activeLp, nodeBound, nodeExactBound, effectiveCutoffInfo())) {
+                        return NodeOutcome.Continue
+                    }
+                    if (check.canCloseLeaf) {
+                        adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = activeLp.exactEvidence)
+                        return NodeOutcome.Continue
+                    }
+                    val followUp = check.followUp ?: break
+                    check = followUp
+                }
+                when (check) {
+                    is BnbIncumbentCheck.Feasible -> Unit
 
                     BnbIncumbentCheck.Infeasible -> {
                         stats.prunedByInfeasibility++
@@ -518,21 +592,21 @@ internal class BnbEngine(
                                 check.branch,
                                 nodeBound,
                                 nodeExactBound,
-                                lpResult.basis,
-                                lpResult.objective,
+                                activeLp.basis,
+                                activeLp.objective,
                                 nodeDualBoundCap,
                             )
                             return NodeOutcome.Continue
                         }
                     }
                 }
-                val selection = if (lpResult.isFallback) {
+                val selection = if (activeLp.isFallback) {
                     BranchSelection.None
                 } else {
-                    brancher.select(node, lpResult, adapter, stats, sliceStop)
+                    brancher.select(node, activeLp, adapter, stats, sliceStop)
                 }
                 return applySelection(
-                    node, lpResult, nodeBound, nodeExactBound, nodeDualBoundCap, selection, stop, sliceStop,
+                    node, activeLp, nodeBound, nodeExactBound, nodeDualBoundCap, selection, stop, sliceStop,
                 )
             }
         }
@@ -789,10 +863,35 @@ internal class BnbEngine(
             val prev = lastPrunedExactCutoff
             if (prev == null || ex < prev) lastPrunedExactCutoff = ex
         }
-        return tree.pruneByCutoff(info.cutoff, config.boundPruningTolerance, info.exactCutoff) { node ->
-            recordPrune(info, node.dualBound, node.exactDualBound, viaGapOnly = false)
-            stats.prunedByCutoffBeforeSolve++
-            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
+        return tree.pruneWhere(
+            predicate = { node ->
+                isBoundPruned(
+                    node.dualBound,
+                    node.exactDualBound,
+                    info.cutoff,
+                    info.exactCutoff,
+                    config.boundPruningTolerance,
+                ) || adapter.closesGap(info.cutoff, info.exactCutoff, node.dualBound, node.exactDualBound)
+            },
+            onPruned = { node ->
+                val exactOrBound = isBoundPruned(
+                    node.dualBound,
+                    node.exactDualBound,
+                    info.cutoff,
+                    info.exactCutoff,
+                    config.boundPruningTolerance,
+                )
+                recordPrune(info, node.dualBound, node.exactDualBound, viaGapOnly = !exactOrBound)
+                stats.prunedByCutoffBeforeSolve++
+                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
+            },
+        )
+    }
+
+    private fun recordExternalPrune(info: CutoffInfo) {
+        if (info.externalTighter) {
+            prunedByExternalCutoff = true
+            minExternalCutoffApplied = minOf(minExternalCutoffApplied, info.cutoff)
         }
     }
 
@@ -802,18 +901,25 @@ internal class BnbEngine(
         nodeExactBound: BigFraction?,
         viaGapOnly: Boolean,
     ) {
-        if (info.externalTighter) {
-            prunedByExternalCutoff = true
-            minExternalCutoffApplied = minOf(minExternalCutoffApplied, info.cutoff)
-        }
+        recordExternalPrune(info)
         if (viaGapOnly) {
             appliedGapPrune = true
-            gapFloor = minOf(gapFloor, nodeBound)
-            gapExactFloor = if (nodeExactBound == null) {
-                null
-            } else {
-                val prev = gapExactFloor
-                if (prev == null) nodeExactBound else if (nodeExactBound < prev) nodeExactBound else prev
+            if (nodeBound < gapFloor) {
+                gapFloor = nodeBound
+                gapExactFloor = nodeExactBound
+            } else if (nodeBound == gapFloor) {
+                gapExactFloor = weakerExactBound(gapExactFloor, nodeExactBound)
+            }
+        } else {
+            val exactDominated = info.exactCutoff != null && nodeExactBound != null &&
+                nodeExactBound >= info.exactCutoff
+            if (!exactDominated && nodeBound.isFinite() && info.cutoff.isFinite() && nodeBound < info.cutoff) {
+                if (nodeBound < boundPruneFloor) {
+                    boundPruneFloor = nodeBound
+                    boundPruneExactFloor = nodeExactBound
+                } else if (nodeBound == boundPruneFloor) {
+                    boundPruneExactFloor = weakerExactBound(boundPruneExactFloor, nodeExactBound)
+                }
             }
         }
     }
@@ -882,12 +988,13 @@ internal class BnbEngine(
         val gapClosedNow = !boundClosed &&
             adapter.closesGap(incumbentObjective, exactIncumbentObjective, bound, exactBound)
         if (!boundClosed && !gapClosedNow) return false
-        val isGapClosed = appliedGapPrune || gapClosedNow
-        val effBound = if (appliedGapPrune) minOf(bound, gapFloor) else bound
-        val effExact = if (appliedGapPrune) {
-            if (effBound < bound) gapExactFloor else exactBound
-        } else {
-            exactBound
+        val isGapClosed = (appliedGapPrune && gapFloor < incumbentObjective) || gapClosedNow
+        val effBound = minOf(bound, gapFloor, boundPruneFloor)
+        val effExact = when {
+            effBound == bound && bound < gapFloor && bound < boundPruneFloor -> exactBound
+            effBound == gapFloor && gapFloor <= boundPruneFloor -> gapExactFloor
+            effBound == boundPruneFloor -> boundPruneExactFloor
+            else -> exactBound
         }
         terminal = BnbTerminal.Optimal(
             objective = incumbentObjective,
@@ -900,11 +1007,12 @@ internal class BnbEngine(
         return true
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private fun finishExhausted(): BnbTerminal {
         if (adapter.mayDependOnExternalCutoff()) {
             val cutoffInfo = effectiveCutoffInfo()
             if (cutoffInfo.externalTighter) {
-                recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+                recordExternalPrune(cutoffInfo)
             }
         }
         val witness = incumbentWitness
@@ -942,63 +1050,61 @@ internal class BnbEngine(
             )
             stats.unresolvedLeaves > 0L && unresolvedClosedByIncumbent -> {
                 val bestWitness = requireNotNull(witness)
-                val effDual = minOf(
-                    unresolvedBound,
-                    if (appliedGapPrune) gapFloor else incumbentObjective,
-                    incumbentObjective,
-                )
-                val viaGap = appliedGapPrune || !isBoundPruned(
+                val effDual = minOf(unresolvedBound, gapFloor, boundPruneFloor, incumbentObjective)
+                val viaGap = (appliedGapPrune && gapFloor < incumbentObjective) || !isBoundPruned(
                     unresolvedBound,
                     unresolvedExactBound,
                     incumbentObjective,
                     exactIncumbentObjective,
                     config.boundPruningTolerance,
                 )
+                val effExact = when {
+                    effDual >= incumbentObjective -> exactIncumbentObjective
+                    effDual == unresolvedBound -> unresolvedExactBound
+                    effDual == gapFloor -> gapExactFloor
+                    else -> boundPruneExactFloor
+                }
                 BnbTerminal.Optimal(
                     objective = incumbentObjective,
                     exactObjective = exactIncumbentObjective,
                     witness = bestWitness,
                     dualBound = effDual,
-                    exactDualBound = if (effDual <
-                        incumbentObjective) unresolvedExactBound else exactIncumbentObjective,
+                    exactDualBound = effExact,
                     gapClosed = viaGap,
                 )
             }
-            externalDominates -> BnbTerminal.ExhaustedByCutoff(
-                cutoff = minExternalCutoffApplied,
-                dualBound = if (appliedGapPrune) {
-                    minOf(gapFloor, minExternalCutoffApplied)
-                } else {
-                    minExternalCutoffApplied
-                },
-                exactDualBound = if (appliedGapPrune) gapExactFloor else null,
-                gapClosed = appliedGapPrune,
-                incumbentObjective = incumbentObjective.takeIf { it.isFinite() },
-                exactIncumbentObjective = exactIncumbentObjective,
-                incumbentWitness = witness,
-            )
-            witness != null && incumbentObjective.isFinite() -> if (appliedGapPrune) {
-                val effDual = minOf(gapFloor, incumbentObjective)
+            externalDominates -> {
+                val effDual = minOf(gapFloor, boundPruneFloor, minExternalCutoffApplied)
+                val usedGap = appliedGapPrune && gapFloor < minExternalCutoffApplied
+                BnbTerminal.ExhaustedByCutoff(
+                    cutoff = minExternalCutoffApplied,
+                    dualBound = effDual,
+                    exactDualBound = when {
+                        effDual >= minExternalCutoffApplied -> null
+                        effDual == gapFloor -> gapExactFloor
+                        else -> boundPruneExactFloor
+                    },
+                    gapClosed = usedGap,
+                    incumbentObjective = incumbentObjective.takeIf { it.isFinite() },
+                    exactIncumbentObjective = exactIncumbentObjective,
+                    incumbentWitness = witness,
+                )
+            }
+            witness != null && incumbentObjective.isFinite() -> {
+                val effDual = minOf(gapFloor, boundPruneFloor, incumbentObjective)
+                val usedGap = appliedGapPrune && gapFloor < incumbentObjective
+                val effExact = when {
+                    effDual >= incumbentObjective -> exactIncumbentObjective
+                    effDual == gapFloor -> gapExactFloor
+                    else -> boundPruneExactFloor
+                }
                 BnbTerminal.Optimal(
                     objective = incumbentObjective,
                     exactObjective = exactIncumbentObjective,
                     witness = witness,
                     dualBound = effDual,
-                    exactDualBound = if (effDual < incumbentObjective) gapExactFloor else exactIncumbentObjective,
-                    gapClosed = true,
-                )
-            } else {
-                BnbTerminal.Optimal(
-                    objective = incumbentObjective,
-                    exactObjective = exactIncumbentObjective,
-                    witness = witness,
-                    dualBound = if (tree.globalDualBound.isFinite()) {
-                        minOf(tree.globalDualBound, incumbentObjective)
-                    } else {
-                        incumbentObjective
-                    },
-                    exactDualBound = exactIncumbentObjective ?: tree.globalExactDualBound,
-                    gapClosed = false,
+                    exactDualBound = effExact,
+                    gapClosed = usedGap,
                 )
             }
             else -> BnbTerminal.Infeasible

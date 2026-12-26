@@ -59,8 +59,14 @@ internal fun runNumericalSpatialBnb(
         return null
     }
     return adapter.use {
+        val boundPruningTolerance = when {
+            // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
+            config.optimalityTolerance != null -> 0.0
+            config.absoluteGap > 0.0 -> minOf(bnbBoundPruningTolerance(simplexTolerance), config.absoluteGap)
+            else -> 0.0
+        }
         val bnbConfig = BnbConfig(
-            boundPruningTolerance = bnbBoundPruningTolerance(simplexTolerance),
+            boundPruningTolerance = boundPruningTolerance,
             integralityTolerance = config.integralityTolerance,
             tuning = config.tuning,
         )

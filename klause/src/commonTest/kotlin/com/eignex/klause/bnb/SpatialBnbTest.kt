@@ -8,7 +8,10 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
@@ -19,6 +22,7 @@ import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
@@ -37,10 +41,13 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.nextUp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -119,14 +126,12 @@ class SpatialBnbTest {
         val singleRound = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1)
         openAdapter(graph, singleRound, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val outcome = adapter.checkPrimalPoint(
-                root,
-                relaxed,
-                ExecutionControl {
-                    singleRoundPolls++
-                    false
-                },
-            )
+            val counting = ExecutionControl {
+                singleRoundPolls++
+                false
+            }
+            val refined = assertIs<BnbNodeLpResult.Optimal>(adapter.separateNodeCuts(root, relaxed, counting))
+            val outcome = adapter.checkPrimalPoint(root, refined, counting)
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
 
@@ -134,7 +139,9 @@ class SpatialBnbTest {
         val threeRounds = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3)
         openAdapter(graph, threeRounds, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val outcome = adapter.checkPrimalPoint(root, relaxed, ExecutionControl { ++polls > singleRoundPolls })
+            val limited = ExecutionControl { ++polls > singleRoundPolls }
+            val refined = assertIs<BnbNodeLpResult.Optimal>(adapter.separateNodeCuts(root, relaxed, limited))
+            val outcome = adapter.checkPrimalPoint(root, refined, limited)
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
     }
@@ -963,6 +970,306 @@ class SpatialBnbTest {
             val terminal = BnbEngine(adapter, tightPruning).run(ExecutionControl.Never)
             val unbounded = assertIs<BnbTerminal.Unbounded>(terminal)
             assertEquals(rayConfirmed, unbounded.witness)
+        }
+    }
+
+    @Test
+    fun `closesGap checks exact BigFraction optimality tolerance instead of binary64`() {
+        val tol = OptimalityTolerance(
+            absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
+            relative = SemanticRational.of(BIG_ONE, bigIntOf(10_000L)),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 1.0)),
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-7,
+            absoluteGap = 1e-7,
+            relativeGap = 1e-4,
+            optimalityTolerance = tol,
+        )
+        openAdapter(graph, config, rejecting).use { adapter ->
+            // In binary64, 1e-7 rounds upward past 1/10_000_000, so -1e-7 must not close an incumbent of 0.
+            assertFalse(adapter.closesGap(0.0, BigFraction.ZERO, -1e-7, null))
+            assertTrue(adapter.closesGap(0.0, BigFraction.ZERO, (-1e-7).nextUp(), null))
+        }
+    }
+
+    @Test
+    fun `float OBBT compensates for row tolerance slack on open columns`() {
+        // 10 * x >= 0 with rowAbsTol = 1.0 allows tolerance-feasible points down to x = -0.1.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(10.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    readsSlack = true,
+                    exactRowAbsTol = BigFraction.ONE,
+                ),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val root = rootNode(id = 0L)
+        openAdapter(graph, config, rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val branch = adapter.onUnboundedRelaxation(
+                root,
+                BnbNodeLpResult.Unbounded(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.0, -1.0)),
+                ExecutionControl.Never,
+            )
+            val tightened = assertIs<BnbBranch>(branch)
+            val lowerChange = tightened.children.single().boundChanges.first { it.column == 0 && !it.upper }
+            assertTrue(
+                lowerChange.bound.approximation <= -0.1,
+                "OBBT tightened x lower bound to ${lowerChange.bound.approximation}, cutting off -0.1",
+            )
+        }
+    }
+
+    @Test
+    fun `integer operand split guards huge bounds without Long wraparound`() {
+        val openHuge = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("n", BnbColumnKind.INTEGER, 1e19, Double.POSITIVE_INFINITY),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val root = rootNode(id = 0L)
+        openAdapter(openHuge, config, rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                relaxationOptimum(objective = 0.0, primal = doubleArrayOf(2e19, 0.0)),
+                ExecutionControl.Never,
+            )
+            assertIs<BnbIncumbentCheck.UnresolvedLeaf>(outcome)
+        }
+
+        val boundedHuge = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("n", BnbColumnKind.INTEGER, -4.0e18, 4.0e18),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        openAdapter(boundedHuge, config, rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                relaxationOptimum(objective = 0.0, primal = doubleArrayOf(Double.NaN, 0.0)),
+                ExecutionControl.Never,
+            )
+            val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
+            val children = requireNotNull(branch).children
+            assertEquals(2, children.size)
+            val downBound = children[0].boundChanges.single().bound.value
+            val upBound = children[1].boundChanges.single().bound.value
+            assertTrue(downBound < upBound, "expected downBound < upBound, got $downBound and $upBound")
+        }
+    }
+
+    @Test
+    fun `infeasible OBBT on huge lower bound produces contradictory child`() {
+        val huge = 1e16
+        // Pairwise rows 2*(w1+w2+w3) <= 3 contradict w1+w2+w3 >= 2; FBBT cannot refute [0, 1]^3 so OBBT proves it.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", huge, Double.POSITIVE_INFINITY),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+                real("w1", 0.0, 1.0),
+                real("w2", 0.0, 1.0),
+                real("w3", 0.0, 1.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(2, 3), doubleArrayOf(1.0, 1.0), upper = 1.0),
+                SpatialLinearRow(intArrayOf(2, 4), doubleArrayOf(1.0, 1.0), upper = 1.0),
+                SpatialLinearRow(intArrayOf(3, 4), doubleArrayOf(1.0, 1.0), upper = 1.0),
+                SpatialLinearRow(intArrayOf(2, 3, 4), doubleArrayOf(1.0, 1.0, 1.0), lower = 2.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 0.0, 0.0, 0.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val root = rootNode(id = 0L)
+        openAdapter(graph, config, rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val branch = adapter.onUnboundedRelaxation(
+                root,
+                BnbNodeLpResult.Unbounded(
+                    doubleArrayOf(huge, 0.0, 0.5, 0.5, 0.5),
+                    doubleArrayOf(0.0, -1.0, 0.0, 0.0, 0.0),
+                ),
+                ExecutionControl.Never,
+            )
+            val spec = requireNotNull(branch).children.single()
+            val child = BnbNode(
+                id = 1L, parent = root, depth = 1,
+                boundChanges = spec.boundChanges, localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+                branchColumn = 0, branchUpper = false, branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+            )
+            assertIs<BnbPropagationOutcome.Infeasible>(adapter.syncToNode(child, ExecutionControl.Never))
+        }
+    }
+
+    @Test
+    fun `tryIntegralPrimalCandidates tries zero slack projection before widened slack`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 10.0), real("y", 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0, 1),
+                    coefficients = doubleArrayOf(1.0, 1.0),
+                    upper = 2.0,
+                    readsSlack = true,
+                    exactRowAbsTol = BigFraction.ONE,
+                ),
+            ),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        var acceptedSum = Double.NaN
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val sum = pt[0] + pt[1]
+            if (sum <= 3.0) {
+                acceptedSum = sum
+                SpatialWitnessOutcome.Accepted(sum, BigFraction.ofDouble(sum), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val root = rootNode(id = 0L)
+        openAdapter(graph, config, checker).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                relaxationOptimum(objective = 2.0, primal = doubleArrayOf(2.0, 2.0)),
+                ExecutionControl.Never,
+            )
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
+            assertEquals(2.0, acceptedSum, 1e-9)
+        }
+    }
+
+    @Test
+    fun `tangent cut bound improvement propagates through BnbEngine and prunes dominated node`() {
+        // x in [-2, 2], y in [0, 4], y = x^2, x + 0.1*y >= 1.028, minimize y.
+        // FBBT narrows x to [0.628, 2.0]; initial tangents at endpoints/midpoint give LP bound ~0.78 (< 0.85),
+        // while a tangent cut at the LP solution raises the certified dual bound past 0.85 and prunes at the root.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", -2.0, 2.0), real("y", 0.0, 4.0)),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 0.1), lower = 1.028),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 3)
+        requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = config,
+                witnessChecker = rejecting,
+                externalCutoff = { 0.85 },
+            ),
+        ).use { adapter ->
+            val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
+            val terminal = engine.run(ExecutionControl.Never)
+            assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
+            assertEquals(1L, engine.stats.nodesProcessed)
+            assertTrue(adapter.tangentCutsAdded > 0L)
+        }
+    }
+
+    @Test
+    fun `non-closing incumbent runs worst-violation spatial branch instead of fallback`() {
+        // x1 in [0, 100] (wide, zero violation: y1 = x1^2 at 0 = 0),
+        // x2 in [0, 2] (narrow, violated: y2 = 0 != x2^2 = 1 at x2 = 1).
+        // Forward repair gives a feasible incumbent at (0, 0, 1, 1) with objective 1.0, which does not close bound 0.0.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x1", 0.0, 100.0),
+                real("y1", 0.0, 10_000.0),
+                real("x2", 0.0, 2.0),
+                real("y2", 0.0, 4.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1),
+                SpatialOpNode(1, NonlinearOperator.Square, intArrayOf(2), 3),
+            ),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val checker = accepting { pt ->
+            val ok = abs(pt[1] - pt[0] * pt[0]) <= 1e-6 && abs(pt[3] - pt[2] * pt[2]) <= 1e-6
+            if (ok) pt[3] else null
+        }
+        val root = rootNode(id = 0L)
+        openAdapter(graph, config, checker).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val check = adapter.checkPrimalPoint(
+                root,
+                relaxationOptimum(objective = 0.0, primal = doubleArrayOf(0.0, 0.0, 1.0, 0.0)),
+                ExecutionControl.Never,
+            )
+            val feasible = assertIs<BnbIncumbentCheck.Feasible>(check)
+            assertFalse(feasible.canCloseLeaf)
+            val followUp = assertIs<BnbIncumbentCheck.NeedsBranching>(feasible.followUp)
+            assertEquals(2, requireNotNull(followUp.branch).column)
+        }
+    }
+
+    @Test
+    fun `syncToNode retains FBBT discrete pins on PropagationSession for child nodes`() {
+        val problem = intProblem(arrayOf(IntDomain.range(0, 10), IntDomain.range(0, 10)))
+        val session = PropagationSession(problem.bake(), ExecutionControl.Never)
+        // x0 in [0, 10] (intVar 0), x1 in [0, 10] (intVar 1), real y in [0, 4] with y = x0^2 -> FBBT tightens x0 <= 2.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x0", BnbColumnKind.INTEGER, 0.0, 10.0, intVarId = 0),
+                SpatialColumnSpec("x1", BnbColumnKind.INTEGER, 0.0, 10.0, intVarId = 1),
+                real("y", 0.0, 4.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2)),
+            objective = null,
+        )
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val root = rootNode(id = 0L)
+        val child = BnbNode(
+            id = 1L, parent = root, depth = 1,
+            boundChanges = listOf(BnbBoundChange(1, upper = true, ExactLpNumber.of(5L))),
+            localRows = emptyList(),
+            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+            branchColumn = 1, branchUpper = true, branchFraction = 0.5,
+            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+        )
+        openAdapter(graph, config, rejecting, session = session).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            assertEquals(2L, session.intDomain(0).max)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
+            assertEquals(2L, session.intDomain(0).max)
         }
     }
 }

@@ -104,7 +104,8 @@ internal fun optimizeNumericalNonlinearInteger(
             search.complete && point == null -> OpenTheoryOptimum.Infeasible(search.stats, semantics = semantics)
             search.complete && point != null && value != null -> OpenTheoryOptimum.Optimal(
                 point, value, search.stats, semantics = semantics,
-                gapBound = search.dualBound.takeIf { it < goal.value }?.let { BigFraction.ofDouble(it) },
+                gapBound = search.dualBound.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
+                    ?.takeIf { it < value },
             )
             else -> OpenTheoryOptimum.Bounded(point, value, search.reason, search.stats, semantics = semantics)
         }
@@ -116,12 +117,14 @@ internal fun optimizeNumericalNonlinearInteger(
 private class NumericalIntegerGoal(
     val objective: LinearObjective,
     val maximize: Boolean,
-    tolerance: OptimalityTolerance?,
+    val optimalityTolerance: OptimalityTolerance?,
     private val publication: SourcePublicationObserver,
     private val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
-    val absoluteGap = tolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
-    val relativeGap = tolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
+    val absoluteGap = optimalityTolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator).toDouble() }
+        ?: 0.0
+    val relativeGap = optimalityTolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator).toDouble() }
+        ?: 0.0
     var exactValue: BigFraction? = null
         private set
     var value = Double.POSITIVE_INFINITY
@@ -291,6 +294,7 @@ private fun searchNumericalNonlinearInteger(
                 operatorResidualRelTol = relTol,
                 absoluteGap = goal?.absoluteGap ?: 0.0,
                 relativeGap = goal?.relativeGap ?: 0.0,
+                optimalityTolerance = goal?.optimalityTolerance,
                 satisfactionOnly = goal == null,
                 discreteSource = source.numRealVars == 0,
                 tuning = bnbTuning,
@@ -350,7 +354,13 @@ private fun searchNumericalNonlinearInteger(
         else -> false
     }
     val dualBound = when (terminal) {
-        is BnbTerminal.Optimal -> terminal.dualBound
+        is BnbTerminal.Optimal -> if (terminal.gapClosed && terminal.dualBound.isFinite()) {
+            terminal.dualBound
+        } else if (terminal.dualBound.isFinite() && terminal.dualBound < terminal.objective) {
+            terminal.dualBound
+        } else {
+            terminal.objective
+        }
         is BnbTerminal.ExhaustedByCutoff -> terminal.dualBound
         else -> Double.NEGATIVE_INFINITY
     }
