@@ -4,6 +4,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -39,6 +40,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -437,6 +439,29 @@ class LpTuningTest {
 
         assertTrue(defaultCuts.isNotEmpty())
         assertTrue(zeroCuts.isEmpty())
+    }
+
+    @Test
+    fun `cumulative relaxation should handle int max makespan vars without preallocation overflow`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 20)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.LE, -2),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, -2),
+            Cumulative(intArrayOf(0, 1), longArrayOf(2L, 2L), longArrayOf(1L, 1L), capacity = 1L),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L))
+        val session = PropagationSession(problem)
+
+        val relaxation = CpToLpRelaxation(
+            problem,
+            objective,
+            cumulative = true,
+            lpTuning = LpTuning.DEFAULT.copy(
+                relaxation = LpRelaxationTuning.DEFAULT.copy(maxMakespanVars = Int.MAX_VALUE),
+            ),
+        ).build(session)
+
+        assertTrue(relaxation.model.m >= 3)
     }
 
     @Test
