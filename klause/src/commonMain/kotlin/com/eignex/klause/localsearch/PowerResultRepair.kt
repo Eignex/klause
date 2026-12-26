@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.powerPreimage
 
 internal class PowerResultRepair(private val state: LocalSearchState, private val sink: MoveSink) {
     fun propose(output: Int, target: Long) {
-        val maxDepth = state.tuning.powerRepairMaxDepth
+        val maxDepth = state.tuning.repairMaxDepth
         fun solve(variable: Int, value: Long, depth: Int) {
             if (value !in state.rootDomains[variable] || depth > maxDepth) return
             val definition = state.invariants?.intDefinition(variable) as? FunctionalObjective.Power

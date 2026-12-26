@@ -54,8 +54,7 @@ internal class ConditionalProductRepair(
 
     private fun choices(channel: Int, indicator: Int, desired: Boolean) {
         val tuning = state.tuning
-        val maxPerPredicate = tuning.productRepairMaxPerPredicate
-        if (maxPerPredicate <= 0) return
+        val maxPerPredicate = tuning.repairMaxAlternatives
         for (fid in state.projection.boolOccurrences[indicator]) {
             val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
