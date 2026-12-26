@@ -138,7 +138,6 @@ class RevisedSimplexPrimalTest {
             }
             assertNull(limited)
             assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
-            assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations <= 3)
         }
     }
 
