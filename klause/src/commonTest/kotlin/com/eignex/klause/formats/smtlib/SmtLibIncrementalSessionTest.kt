@@ -375,6 +375,33 @@ class SmtLibIncrementalSessionTest {
         assertTrue(interrupted || replies.firstOrNull() == "unknown")
     }
 
+    @Test
+    fun `incremental session should render get-model with define-fun after solve deadline expires`() {
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (define-fun next ((v Int)) Int (+ v 1))
+            (assert (! (= (next x) 5) :named eq5))
+            (check-sat)
+            (get-model)
+        """.trimIndent()
+        var expired = false
+        val replies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("snapshot fallback must not run") },
+            respond = { line ->
+                replies.add(line)
+                if (line == "sat") expired = true
+            },
+            cancellation = ExecutionControl(Cancellation { expired }),
+        ).use { it.execute(SExprReader(script)) }
+
+        assertEquals(2, replies.size)
+        assertEquals("sat", replies[0])
+        assertTrue("(define-fun x () Int 4)" in replies[1], replies[1])
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

@@ -1300,23 +1300,39 @@ internal class SmtLibIncrementalBackend(
         return terms.map { if (it.sort == SmtTermSort.Int) termSession.toReal(it) else it }
     }
 
-    // Defer model materialization until the caller actually queries get-model or get-value.
+    private class SessionModelParts(
+        val declarations: List<Pair<SmtSourceDeclaration, SmtValue>>,
+        val captured: Map<String, SmtValue>,
+        val freeSorts: Map<String, Int>,
+        val datatypesSnapshot: SmtDatatypes,
+    )
+
+    // Defer model materialization until get-model or get-value; render() avoids scope normalization
+    // and ignores the solve deadline so get-model remains available after check-sat emits sat.
     private fun lazySessionModel(
         termModel: SmtTermModel,
         modelCommands: () -> List<SExpr.SList>,
     ): SmtSessionModel = object : SmtSessionModel {
-        private val delegate by lazy { buildSessionModel(termModel, modelCommands()) }
-        override fun render(): String = delegate.render()
-        override fun evaluate(term: SExpr): String = delegate.evaluate(term)
-        override fun abstractValues(): Map<String, SmtSort> = delegate.abstractValues()
-        override fun withRecursiveDefinitions(source: List<SExpr>): SmtSessionModel =
-            delegate.withRecursiveDefinitions(source)
+        private val parts by lazy { buildSessionModelParts(termModel) }
+        private val sourceModel by lazy { SmtSourceModel(parts.declarations) }
+        private val fixed by lazy {
+            val retained = SmtRetainedValues(
+                parts.captured,
+                parts.freeSorts,
+                parts.datatypesSnapshot,
+                cancellation,
+            )
+            SmtFixedModel(modelCommands(), sourceModel, retained, cancellation)
+        }
+
+        override fun render(): String = SExprReader(sourceModel.toSmtLib()).readAll().single().smtText()
+        override fun evaluate(term: SExpr): String = fixed.evaluate(term)
+        override fun abstractValues(): Map<String, SmtSort> = fixed.abstractValues()
+        override fun withRecursiveDefinitions(source: List<SExpr>): SmtSessionModel? =
+            fixed.withRecursiveDefinitions(source)
     }
 
-    private fun buildSessionModel(
-        termModel: SmtTermModel,
-        modelCommands: List<SExpr.SList>,
-    ): SmtSessionModel {
+    private fun buildSessionModelParts(termModel: SmtTermModel): SessionModelParts {
         val freeSorts = LinkedHashMap<String, Int>()
         val declaredConstants = ArrayList<DeclaredConstant>()
         val declaredFunctions = ArrayList<DeclaredFunction>()
@@ -1523,8 +1539,7 @@ internal class SmtLibIncrementalBackend(
             captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
         }
 
-        val retained = SmtRetainedValues(captured, freeSorts, datatypes.snapshot(ExecutionControl.Never), cancellation)
-        return SmtFixedModel(modelCommands, SmtSourceModel(declarations), retained, cancellation)
+        return SessionModelParts(declarations, captured, freeSorts, datatypes.snapshot(ExecutionControl.Never))
     }
 
     private fun formatExactReal(value: BigFraction): String {
