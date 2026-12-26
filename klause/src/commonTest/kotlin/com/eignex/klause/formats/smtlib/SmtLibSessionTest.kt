@@ -341,6 +341,22 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `sexpression rendering should avoid shadowing qualified application heads when sharing dag nodes`() {
+        val shared = SExpr.SList(listOf(SExpr.Atom("="), SExpr.Atom("x"), SExpr.Atom("1")))
+        val qualifiedHead = SExpr.SList(listOf(SExpr.Atom("as"), SExpr.Atom("klause_let_0"), SExpr.Atom("Bool")))
+        val app = SExpr.SList(listOf(qualifiedHead, SExpr.Atom("x")))
+        val command = SExpr.SList(
+            listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("and"), shared, shared, app))),
+        )
+
+        val rendered = command.smtText()
+
+        val reparsed = SExprReader("(declare-const x Int) (declare-fun klause_let_0 (Int) Bool) $rendered").readAll()
+        val captured = captureSmtSource(reparsed, ExecutionControl.Never)
+        assertTrue(captured.commands.isNotEmpty())
+    }
+
+    @Test
     fun `print success defaults to false and applies to its own command`() {
         val replies = sessionReplies("(declare-const p Bool) (set-option :print-success true) " +
             "(push 0) (set-option :print-success false)") { SmtSessionResult("sat") }

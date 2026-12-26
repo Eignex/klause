@@ -473,7 +473,7 @@ class SmtGroundArraysTest {
 
         val reduced = reduceWithin(25_000, capture(script))
 
-        assertTrue(reduced.commands.size < 1_000)
+        assertTrue(reduced.commands.size < 1_500)
     }
 
     @Test

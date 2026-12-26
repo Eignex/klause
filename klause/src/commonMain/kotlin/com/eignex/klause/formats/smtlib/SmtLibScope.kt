@@ -305,7 +305,7 @@ internal class SmtLibScope(
                 val result = sort(command.items[1], null) ?: return false
                 if (retainTerms) sourceObligations += head to result
                 if (head == "assert") {
-                    if (retainTerms) assertionNodes += result
+                    if (retainDeclarations || retainTerms) assertionNodes += result
                     nodeSort(result) == SmtSort.Bool
                 } else {
                     if (!numeric(nodeSort(result))) return false
@@ -329,9 +329,9 @@ internal class SmtLibScope(
                 for (assumption in assumptions.items) {
                     val node = sort(assumption, null) ?: return false
                     if (nodeSort(node) != SmtSort.Bool) return false
-                    if (retainTerms) {
+                    if (retainDeclarations || retainTerms) {
                         assertionNodes += node
-                        sourceObligations += "assert" to node
+                        if (retainTerms) sourceObligations += "assert" to node
                     }
                 }
                 querySeen = true

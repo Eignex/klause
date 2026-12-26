@@ -887,6 +887,20 @@ private fun shareTermDag(root: SExpr): SExpr {
     var hasNamedAnnotation = false
 
     // Count unique term-position occurrences; do not descend into shared subgraphs more than once.
+    val seenOpaque = HashSet<SmtExpressionIdentity>()
+    fun collectOpaqueSymbols(opaqueRoot: SExpr) {
+        val opaque = ArrayDeque<SExpr>()
+        opaque.addLast(opaqueRoot)
+        while (opaque.isNotEmpty()) {
+            when (val cur = opaque.removeLast()) {
+                is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(cur.text))
+                is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
+                    for (item in cur.items) opaque.addLast(item)
+                }
+            }
+        }
+    }
+
     val stack = ArrayDeque<SExpr>()
     stack.addLast(root)
     while (stack.isNotEmpty()) {
@@ -907,17 +921,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                         if (head == "!") hasNamedAnnotation = true
                         // Collect symbols inside opaque forms to avoid fresh binder collisions,
                         // without lifting shared subterms across local binders or `:named` closedness boundaries.
-                        val opaque = ArrayDeque<SExpr>()
-                        val seenOpaque = HashSet<SmtExpressionIdentity>()
-                        opaque.addLast(node)
-                        while (opaque.isNotEmpty()) {
-                            when (val cur = opaque.removeLast()) {
-                                is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(cur.text))
-                                is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
-                                    for (item in cur.items) opaque.addLast(item)
-                                }
-                            }
-                        }
+                        collectOpaqueSymbols(node)
                     }
                     head == "!" -> if (node.items.size >= 2) {
                         stack.addLast(node.items[1])
@@ -926,8 +930,8 @@ private fun shareTermDag(root: SExpr): SExpr {
                         for (index in node.items.lastIndex downTo 1) {
                             stack.addLast(node.items[index])
                         }
-                        if (node.items.isNotEmpty() && node.items[0] is SExpr.Atom) {
-                            usedSymbols.add(smtSessionSymbol((node.items[0] as SExpr.Atom).text))
+                        if (node.items.isNotEmpty()) {
+                            collectOpaqueSymbols(node.items[0])
                         }
                     }
                 }
