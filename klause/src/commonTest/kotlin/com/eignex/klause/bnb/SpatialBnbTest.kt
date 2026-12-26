@@ -1215,7 +1215,10 @@ class SpatialBnbTest {
             val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
             // First slice processes the root and applies tangent cuts; the second finishes empty-tree exhaustion.
             engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
-            assertTrue(engine.globalDualBound >= 0.85, "expected globalDualBound >= 0.85, got ${engine.globalDualBound}")
+            assertTrue(
+                engine.globalDualBound >= 0.85,
+                "expected globalDualBound >= 0.85, got ${engine.globalDualBound}",
+            )
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             val exhausted = assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
             assertEquals(0.85, exhausted.cutoff, 1e-12)
