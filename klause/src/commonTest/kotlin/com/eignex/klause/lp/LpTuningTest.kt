@@ -30,9 +30,12 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -51,6 +54,10 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.theory.qflra.ExactLiraReduction
+import com.eignex.klause.theory.qflra.ExactLiraReductionCache
+import com.eignex.klause.theory.qflra.SearchNode
+import com.eignex.klause.theory.qflra.legacyExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
@@ -333,6 +340,97 @@ class LpTuningTest {
 
         assertTrue(defaultResolved)
         assertFalse(zeroResolved)
+    }
+
+    @Test
+    fun `root cut rounds should cap each round to remaining total root cut allowance`() {
+        val model = ExactLpModel(
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
+            ),
+            rhs = listOf(ExactLpNumber.of(5L)),
+            columns = listOf(
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(5L)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(5L)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+            ),
+            rows = listOf(ExactLpRow(global = true)),
+            objective = ExactLpObjective(
+                listOf(ExactLpNumber.of(1L), ExactLpNumber.of(1L), ExactLpNumber.of(0L)),
+            ),
+        )
+        fun dummyRow(id: Long) = LpScopedRow(
+            id = id,
+            terms = ExactLpRowTerms.fromColumns(intArrayOf(0)) { ExactLpNumber.of(1L) },
+            rhs = ExactLpNumber.of(5L),
+            logical = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+            metadata = ExactLpRow(global = true),
+        )
+        val initial = RootCutPoint("initial", 2.5, doubleArrayOf(2.5, 0.0, 0.0), basis = null)
+        val roundSizes = ArrayList<Int>()
+        var nextId = 1L
+
+        LpScopedSolver(LpExactState(model)).use { solver ->
+            solver.separateRootCuts(
+                initial = initial,
+                maxRounds = 3,
+                numericalMode = true,
+                feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE,
+                stop = ExecutionControl.Never,
+                nextRowId = { nextId++ },
+                separateStructure = { round, _ ->
+                    round.rows.add(dummyRow(nextId++))
+                    round.rows.add(dummyRow(nextId++))
+                },
+                tuning = CutTuning.DEFAULT.copy(maxRootCuts = 3, maxRootCutsPerRound = 2),
+            ) { round, point ->
+                roundSizes.add(round.rows.size)
+                RootCutPoint("next", point.objective + 1.0, point.primal, point.basis)
+            }
+        }
+
+        assertEquals(listOf(2, 1), roundSizes)
+    }
+
+    @Test
+    fun `exact lira reduction cache should honor overridden source lp work quantum`() {
+        val model = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+        )
+        val prepared = legacyExactLiraSource(model)
+
+        val defaultResult = ExactLiraReductionCache(
+            model,
+            prepared.exactForms,
+            emptyMap(),
+            solveContext = { LpSolveContext.Production },
+            lpTuning = LpTuning.DEFAULT,
+        ) {}.use { it.reduce(IntArray(0), SearchNode(), ExecutionControl.Never) }
+        val cappedResult = ExactLiraReductionCache(
+            model,
+            prepared.exactForms,
+            emptyMap(),
+            solveContext = { LpSolveContext.Production },
+            lpTuning = LpTuning.DEFAULT.copy(sourceLpWorkQuantum = 1L),
+        ) {}.use { it.reduce(IntArray(0), SearchNode(), ExecutionControl.Never) }
+
+        assertEquals(ExactLiraReduction.Infeasible, defaultResult)
+        assertEquals(ExactLiraReduction.Interrupted, cappedResult)
     }
 
     @Test

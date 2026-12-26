@@ -122,7 +122,7 @@ internal class ExactLiraReductionCache(
         boundedInput = false,
         lpTuning = lpTuning,
     )
-    private val funding = LatticeReductionFunding(solveContext, onWork = onWork)
+    private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
 
     override fun close() {
         val owners = results.values.filterIsInstance<ExactLiraReduction.Bounded>()
