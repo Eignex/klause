@@ -63,6 +63,24 @@ internal object CorpusFetcher {
     // Set during the lab's MissingInputs fallback so committed collections fetch and materialize missing bytes.
     val materializeInputs: Boolean get() = System.getProperty("klause.bench.materializeInputs") == "true"
 
+    @Volatile
+    private var cachedMissingInputs: Triple<String, Long, Set<String>>? = null
+
+    // Optional path to a newline-delimited list of declared corpus paths missing from the lab store, so the
+    // MissingInputs fallback materializes only those cases without fetching already-stored collections.
+    val materializeInputPaths: Set<String>?
+        get() {
+            val raw = System.getProperty("klause.bench.materializeInputsFile")?.takeIf { it.isNotBlank() }
+                ?: return null
+            val file = File(raw).takeIf { it.isFile } ?: return null
+            val mtime = file.lastModified()
+            val cached = cachedMissingInputs
+            if (cached != null && cached.first == raw && cached.second == mtime) return cached.third
+            val paths = file.readLines().mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet()
+            cachedMissingInputs = Triple(raw, mtime, paths)
+            return paths
+        }
+
     private val indexes: CorpusIndexes get() = CorpusIndexes(storageRoot)
 
     fun knownIndex(collection: ExternalCollection): CorpusIndex? =

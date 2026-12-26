@@ -100,6 +100,9 @@ internal fun configureLabPaths() {
     System.getenv("LAB_DECLARED_INPUTS")?.let { System.setProperty("klause.bench.declaredInputs", it) }
     System.getenv("LAB_DECLARED_TREES")?.let { System.setProperty("klause.bench.declaredTrees", it) }
     System.getenv("LAB_MATERIALIZE_INPUTS")?.let { System.setProperty("klause.bench.materializeInputs", it) }
+    System.getenv("LAB_MATERIALIZE_INPUTS_FILE")?.let {
+        System.setProperty("klause.bench.materializeInputsFile", it)
+    }
     System.setProperty("klause.bench.cache", "false")
 }
 
