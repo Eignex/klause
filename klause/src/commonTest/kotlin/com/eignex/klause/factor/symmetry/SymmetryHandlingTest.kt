@@ -21,6 +21,9 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SymmetryHandlingTest {
@@ -247,6 +250,122 @@ class SymmetryHandlingTest {
             state.workLimit = state.work + 2_000L
             assertTrue(state.factorAt(0).propagate(state, 0))
         }
+    }
+
+    @Test
+    fun `parked orbital traversal should revalidate bounds tightened before resumption`() {
+        val problem = Problem(
+            2,
+            0,
+            emptyArray(),
+            listOf(SymmetryHandling(listOf(intArrayOf() to intArrayOf(1, 0)))),
+        )
+        for (undoLogging in listOf(true, false)) {
+            var interruptedCount = 0
+            for (budget in 1L..20L) {
+                val state = recordingState(problem, level = if (undoLogging) 1 else 0)
+                state.undoLogging = undoLogging
+                state.currentFactor = 0
+                state.workLimit = state.work + budget
+                val interrupted = try {
+                    state.factorAt(0).propagate(state, 0)
+                    false
+                } catch (_: FinitePropagationInterrupted) {
+                    true
+                }
+                if (!interrupted) continue
+                interruptedCount++
+                assertTrue(state.pinBool(0, true) && state.pinBool(1, false))
+                state.workLimit = Long.MAX_VALUE
+                assertFalse(state.factorAt(0).propagate(state, 0))
+                assertNotNull(state.factorAt(0).conflictReason(state, 0))
+            }
+            assertTrue(interruptedCount > 0)
+        }
+    }
+
+    @Test
+    fun `stabilizer construction should interrupt and resume under a tight work budget`() {
+        val problem = threeByThreeRowColProblem()
+        val state = recordingState(problem, level = 1)
+        assertTrue(
+            state.setInt(1, 1L) && state.setInt(2, 1L) &&
+                state.setInt(3, 1L) && state.setInt(6, 1L) &&
+                state.tightenIntMin(4, 2L),
+        )
+        state.currentFactor = 0
+        var interrupts = 0
+        while (true) {
+            state.workLimit = state.work + 17L
+            try {
+                assertTrue(state.factorAt(0).propagate(state, 0))
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                interrupts++
+            }
+        }
+        assertTrue(interrupts > 20)
+        assertEquals(2L, state.intDomains[5].min)
+        assertEquals(2L, state.intDomains[7].min)
+        assertEquals(2L, state.intDomains[8].min)
+    }
+
+    @Test
+    fun `large root orbit with many generators should respect finite work budget`() {
+        val n = 20
+        val generators = ArrayList<Pair<IntArray, IntArray>>(64)
+        for (i in 1 until n) {
+            for (j in i + 1 until n) {
+                if (generators.size >= 63) break
+                val perm = IntArray(n) { it }
+                perm[i] = j
+                perm[j] = i
+                generators.add(perm to intArrayOf())
+            }
+            if (generators.size >= 63) break
+        }
+        val leadSwap = IntArray(n) { it }.apply {
+            this[0] = 1
+            this[1] = 0
+        }
+        generators.add(leadSwap to intArrayOf())
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) }, listOf(SymmetryHandling(generators)))
+        val state = recordingState(problem, level = 1)
+        assertTrue(state.setInt(0, 1L))
+        state.currentFactor = 0
+        val before = state.work
+        state.workLimit = before + 10L
+        assertFailsWith<FinitePropagationInterrupted> {
+            state.factorAt(0).propagate(state, 0)
+        }
+        assertTrue(state.work <= before + 12L)
+
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        for (v in 1 until n) assertEquals(1L, state.intDomains[v].min)
+    }
+
+    // 3x3 row-and-column symmetry generated solely by swaps moving cell 0 so Stab(0) must be built via Schreier.
+    private fun threeByThreeRowColProblem(): Problem {
+        val r01 = intArrayOf(3, 4, 5, 0, 1, 2, 6, 7, 8)
+        val r02 = intArrayOf(6, 7, 8, 3, 4, 5, 0, 1, 2)
+        val c01 = intArrayOf(1, 0, 2, 4, 3, 5, 7, 6, 8)
+        val c02 = intArrayOf(2, 1, 0, 5, 4, 3, 8, 7, 6)
+        return Problem(
+            0,
+            9,
+            Array(9) { IntDomain(0, 2) },
+            listOf(
+                SymmetryHandling(
+                    listOf(
+                        r01 to intArrayOf(),
+                        r02 to intArrayOf(),
+                        c01 to intArrayOf(),
+                        c02 to intArrayOf(),
+                    ),
+                ),
+            ),
+        )
     }
 
     private fun cycleSymmetryProblem(): Problem = Problem(
