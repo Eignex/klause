@@ -467,12 +467,15 @@ internal class Alns(
                 telemetry.outerAllowance = saturatedAdd(telemetry.outerAllowance, iterCharge)
                 if (nodeBudget != null) {
                     val cpAlreadyCharged = repairOp is BacktrackRepair && backtrackParams?.nodeBudget === nodeBudget
+                    // Global node budgets price CP search decisions consistently across engines; scaled
+                    // propagation work is billed to nodeBudget only under deterministic work scheduling.
+                    val budgetCpWork = if (params.cancellation.workScheduled) totalCpWork else iterNodes.coerceAtLeast(1L)
                     if (cpAlreadyCharged) {
-                        val extra = (totalCpWork - iterNodes).coerceAtLeast(0L)
+                        val extra = (budgetCpWork - iterNodes).coerceAtLeast(0L)
                         if (extra > 0L) nodeBudget.allowance.spendWork(extra)
                         if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
                     } else if (cpRepair) {
-                        nodeBudget.allowance.spendWork(totalCpWork)
+                        nodeBudget.allowance.spendWork(budgetCpWork)
                         if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
                     } else {
                         nodeBudget.allowance.spendMoves(iterCharge)
