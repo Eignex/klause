@@ -32,4 +32,5 @@ internal class LagrangianResult(
     val boundNumerator: Long,
     val denominator: Long,
     val multipliers: LongArray,
+    val infeasible: Boolean = false,
 )
