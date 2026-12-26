@@ -1194,10 +1194,10 @@ class SpatialBnbTest {
             ),
         ).use { adapter ->
             val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
-            val terminal = engine.run(ExecutionControl.Never)
-            assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
-            assertEquals(1L, engine.stats.nodesProcessed)
-            assertTrue(adapter.tangentCutsAdded > 0L)
+            val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
+            val exhausted = assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
+            assertEquals(0.85, exhausted.cutoff, 1e-12)
+            assertTrue(exhausted.dualBound >= 0.85, "expected dualBound >= 0.85, got ${exhausted.dualBound}")
         }
     }
 

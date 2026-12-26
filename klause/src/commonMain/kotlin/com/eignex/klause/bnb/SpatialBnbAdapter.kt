@@ -985,11 +985,13 @@ internal class SpatialBnbAdapter(
         isExactPoint: Boolean,
     ): BnbIncumbentCheck.Feasible {
         val effectiveBound = maxOf(node.dualBound, res.certifiedBound)
+        val nodeExact = node.exactDualBound
+        val resExact = res.exactBound
         val effectiveExact = when {
-            res.exactBound == null -> node.exactDualBound
-            node.exactDualBound == null -> res.exactBound
-            res.exactBound > node.exactDualBound -> res.exactBound
-            else -> node.exactDualBound
+            resExact == null -> nodeExact
+            nodeExact == null -> resExact
+            resExact > nodeExact -> resExact
+            else -> nodeExact
         }
         val canClose = config.satisfactionOnly || (
             isExactPoint && effectiveExact != null && accepted.exactObjective != null &&
