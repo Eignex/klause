@@ -890,18 +890,18 @@ internal class PresolveMatrix internal constructor(
         columns.restoreInfeasibleFlag(false)
     }
 
-    // Runs block inside a transaction, committing only when block completes and control has not stopped.
-    // On interruption or exception, rolls back all matrix mutations while retaining charged work.
-    inline fun <T> runTransaction(
+    // Runs block inside a transaction, committing only when block returns non-null and control has not stopped.
+    // On null return, interruption or exception, rolls back all matrix mutations while retaining charged work.
+    inline fun <T : Any> runTransaction(
         control: ExecutionControl = ExecutionControl.Never,
-        block: () -> T,
+        block: () -> T?,
     ): T? {
-        if (control.presolveStopped()) return null
+        if (control.presolveStoppedImmediately()) return null
         beginTransaction()
         var succeeded = false
         try {
-            val result = block()
-            if (control.presolveStopped()) return null
+            val result = block() ?: return null
+            if (control.presolveStoppedImmediately()) return null
             commitTransaction()
             succeeded = true
             return result
