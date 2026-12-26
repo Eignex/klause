@@ -493,13 +493,13 @@ internal fun LpEngine.harvestRootCuts(
             var beforeScheduling = true
             var installedCutRows: List<CutRowKey<Int>>? = null
             var round = 0
-            while (round++ < boundingTuning.cutPoolRounds && !cancellation.pollStop()) {
+            while (round++ < cutTuning.defaultRootCutRounds && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
                 val ctx = CutContext(
                     problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead,
-                    solveContext.feasibilityTolerance, cutTuning,
+                    solveContext.feasibilityTolerance, cutTuning, rootSeparatorWorkLimit(),
                 )
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
                 val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {

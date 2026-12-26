@@ -478,9 +478,6 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("gomory-cuts-per-round", min = 0) { t, v ->
             t.copy(bounding = t.bounding.copy(gomoryCutsPerRound = v))
         },
-        intTuningField("cut-pool-rounds", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(cutPoolRounds = v))
-        },
         intTuningField("search-cut-rounds", min = 0) { t, v ->
             t.copy(bounding = t.bounding.copy(searchCutRounds = v))
         },
@@ -572,9 +569,6 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         longTuningField("max-cover-lift-capacity", min = 0L) { t, v ->
             t.copy(cut = t.cut.copy(maxCoverLiftCapacity = v))
         },
-        longTuningField("separator-work-limit", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(separatorWorkLimit = v))
-        },
         intTuningField("model-cut-max-mir-rows", min = 0) { t, v ->
             t.copy(cut = t.cut.copy(modelCutMaxMirRows = v))
         },
@@ -592,9 +586,6 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         },
         intTuningField("model-cut-max-cuts", min = 0) { t, v ->
             t.copy(cut = t.cut.copy(modelCutMaxCuts = v))
-        },
-        longTuningField("model-cut-work-limit", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutWorkLimit = v))
         },
         longTuningField("model-cut-max-int-coeff", min = 1L) { t, v ->
             t.copy(cut = t.cut.copy(modelCutMaxIntCoeff = v))
@@ -616,9 +607,6 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         },
         longTuningField("root-cut-work-limit", min = 0L) { t, v ->
             t.copy(cut = t.cut.copy(rootCutWorkLimit = v))
-        },
-        longTuningField("root-cut-round-work-limit", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(rootCutRoundWorkLimit = v))
         },
         doubleTuningField("min-cut-efficacy", min = 0.0) { t, v ->
             t.copy(cut = t.cut.copy(minCutEfficacy = v))
@@ -771,12 +759,6 @@ internal data class EngineTuning(
                 pipelineConfigError(
                     "tuning `lp.max-root-cuts-per-round` (${lp.cut.maxRootCutsPerRound}) must be <= " +
                         "`lp.max-root-cuts` (${lp.cut.maxRootCuts})",
-                )
-            }
-            if (lp.cut.rootCutRoundWorkLimit > lp.cut.rootCutWorkLimit) {
-                pipelineConfigError(
-                    "tuning `lp.root-cut-round-work-limit` (${lp.cut.rootCutRoundWorkLimit}) must be <= " +
-                        "`lp.root-cut-work-limit` (${lp.cut.rootCutWorkLimit})",
                 )
             }
         }

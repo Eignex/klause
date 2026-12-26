@@ -3,6 +3,8 @@ package com.eignex.klause.lp
 import com.eignex.klause.boolProblem
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
@@ -16,6 +18,7 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.harvestRootCuts
 import com.eignex.klause.lp.cut.AggregationMirSeparator
+import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutTuning
@@ -153,7 +156,7 @@ class LpTuningTest {
             .withComponentReuseWorkHorizon(50_000L)
             .copy(lpPlan = LpPlan(bounding = true, cuts = true))
         val zeroRoundParams = LpParams(lpPlan = LpPlan(bounding = true))
-            .withTuning(LpTuning.DEFAULT.copy(bounding = LpBoundingTuning.DEFAULT.copy(cutPoolRounds = 0)))
+            .withTuning(LpTuning.DEFAULT.copy(cut = CutTuning.DEFAULT.copy(defaultRootCutRounds = 0)))
             .withComponentReuseWorkHorizon(50_000L)
             .copy(lpPlan = LpPlan(bounding = true, cuts = true))
 
@@ -467,7 +470,6 @@ class LpTuningTest {
                 "lp.fbbt-max-passes=8",
                 "lp.ladder-warmup=32",
                 "lp.min-node-work-ops=5000",
-                "lp.cut-pool-rounds=4",
                 "lp.cut-pool-max-cuts=512",
                 "lp.default-root-cut-rounds=4",
                 "lp.hull-compact-max-columns=512",
@@ -489,4 +491,61 @@ class LpTuningTest {
         val rational = assertIs<SourceValue.Rational>(optimal.value)
         assertEquals(BigFraction.ofLong(3L), rational.value)
     }
+
+    @Test
+    fun `clique cut separator should emit cuts with budget and stop cleanly when work limit is zero`() {
+        val problem = cliqueProblem()
+        val objective = LinearObjective(boolWeights = longArrayOf(-1L, -1L, -1L, -1L))
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, objective).build(session)
+        val primal = DoubleArray(relaxation.model.n) { 0.5 }
+        val separator = CliqueCutSeparator()
+
+        val cutsWithBudget = separator.separate(CutContext(problem, relaxation, primal, session))
+        val cutsWithZeroBudget = separator.separate(CutContext(problem, relaxation, primal, session, workLimit = 0L))
+        val cutsWithZeroRootTuning = separator.separate(
+            CutContext(
+                problem,
+                relaxation,
+                primal,
+                session,
+                tuning = CutTuning.DEFAULT.copy(rootCutWorkLimit = 0L),
+            ),
+        )
+
+        assertTrue(cutsWithBudget.isNotEmpty())
+        assertTrue(cutsWithZeroBudget.isEmpty())
+        assertTrue(cutsWithZeroRootTuning.isEmpty())
+    }
+
+    @Test
+    fun `root cut harvesting should honor root cut work budget shutoff through lp engine`() {
+        val problem = cliqueProblem().bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(-1L, -1L, -1L, -1L))
+        val session = PropagationSession(problem)
+        val relaxer = CpToLpRelaxation(problem, objective)
+        val defaultParams = LpParams(lpPlan = LpPlan(bounding = true, cuts = true))
+        val zeroWorkParams = LpParams(lpPlan = LpPlan(bounding = true, cuts = true))
+            .withTuning(LpTuning.DEFAULT.copy(cut = CutTuning.DEFAULT.copy(rootCutWorkLimit = 0L)))
+
+        val defaultCuts = LpEngine(problem, objective, defaultParams, SolveStatsSink(backend = "test")).use {
+            it.harvestRootCuts(relaxer, session, listOf(CliqueCutSeparator()), gomory = false, mir = false)
+        }
+        val zeroWorkCuts = LpEngine(problem, objective, zeroWorkParams, SolveStatsSink(backend = "test")).use {
+            it.harvestRootCuts(relaxer, session, listOf(CliqueCutSeparator()), gomory = false, mir = false)
+        }
+
+        assertTrue(defaultCuts.isNotEmpty())
+        assertTrue(zeroWorkCuts.isEmpty())
+    }
+
+    private fun cliqueProblem() = boolProblem(
+        4,
+        Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false))),
+        Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
+    )
 }

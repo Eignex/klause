@@ -119,6 +119,8 @@ internal class NumericalLinearLp(
         cancellation: ExecutionControl,
     ): NumericalLinearLpResult {
         val retained = region?.takeIf { it.rows === rows } ?: return initial
+        val workLimit = budget.funding?.availableWork?.let { minOf(it, budget.lpTuning.cut.rootCutWorkLimit) }
+            ?: budget.lpTuning.cut.rootCutWorkLimit
         return retained.solver.separateRootCuts(
             initial = rootCutPoint(initial),
             maxRounds = budget.lpTuning.cut.defaultRootCutRounds,
@@ -128,6 +130,7 @@ internal class NumericalLinearLp(
             nextRowId = { nextCutRowId++ },
             onModelCutWork = { units -> budget.observe(floatWork = units) },
             tuning = budget.lpTuning.cut,
+            workLimit = workLimit,
             resolve = { round, point -> resolveRootCuts(retained, round.rows, point.basis, cancellation) },
         )
     }

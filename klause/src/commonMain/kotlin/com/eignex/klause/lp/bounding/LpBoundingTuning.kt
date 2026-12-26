@@ -7,6 +7,10 @@ package com.eignex.klause.lp.bounding
 // into optional LP work allowance, after which optional node LP stops and CP search continues.
 internal const val LP_WORK_PER_MILLI: Long = 20_000L
 
+// Share of the effective root LP work budget granted to one root structural-separator call (0.5%: 1_000_000 ops at
+// the default `rootMaxWork = 200_000_000`).
+internal const val ROOT_SEPARATOR_WORK_DIVISOR: Long = 200L
+
 // Work operations per unit of size for node-LP costs the simplex does not meter. Exact certification runs on
 // rationals, hence its weight.
 internal object LpNodeOverhead {
@@ -65,10 +69,9 @@ internal data class LpBoundingTuning(
     val rootPrimalGuidanceBytes: Long = 1024L * 1024L,
     val rootProgressCheckWork: Long = 16L,
 
-    // Cut rounds: Gomory cuts cap one round (later rounds can add more); cutPoolRounds stops root cut harvest and
-    // proceeds to search.
+    // Cut rounds: Gomory cuts cap one round (later rounds can add more); root cut rounds live on
+    // `CutTuning.defaultRootCutRounds`.
     val gomoryCutsPerRound: Int = 8,
-    val cutPoolRounds: Int = 8,
 
     // Fewer than the root harvest, since the node solve repeats deeper in the tree; exceeding uses the current LP
     // bound.
@@ -137,7 +140,6 @@ internal data class LpBoundingTuning(
         require(rootPrimalGuidanceBytes >= 0L) { "rootPrimalGuidanceBytes must be >= 0" }
         require(rootProgressCheckWork >= 0L) { "rootProgressCheckWork must be >= 0" }
         require(gomoryCutsPerRound >= 0) { "gomoryCutsPerRound must be >= 0" }
-        require(cutPoolRounds >= 0) { "cutPoolRounds must be >= 0" }
         require(searchCutRounds >= 0) { "searchCutRounds must be >= 0" }
         require(minRowGenerationBatch >= 1) { "minRowGenerationBatch must be >= 1" }
         require(maxProofRowBytes >= 0L) { "maxProofRowBytes must be >= 0" }
