@@ -124,11 +124,18 @@ internal class SmtLibPolynomialEvaluator(
 
     private val nullaryMacroCache = HashMap<PolynomialMacro, PolynomialValue>()
 
-    fun evaluate(root: SExpr, environment: PolynomialEnvironment): PolynomialValue {
+    fun evaluate(
+        root: SExpr,
+        environment: PolynomialEnvironment,
+        initialLocals: Map<String, PolynomialValue> = emptyMap(),
+    ): PolynomialValue {
         val work = ArrayDeque<PolynomialFrame>()
         val values = ArrayDeque<PolynomialValue>()
         var currentEnv = environment
         var currentLocals = HashMap<String, ArrayDeque<PolynomialValue>>()
+        for ((name, value) in initialLocals) {
+            currentLocals.getOrPut(name) { ArrayDeque() }.addLast(value)
+        }
         fun lookupValue(name: String): PolynomialValue? =
             currentLocals[name]?.lastOrNull() ?: currentEnv.value(name)
         fun pushLocal(name: String, value: PolynomialValue) {
