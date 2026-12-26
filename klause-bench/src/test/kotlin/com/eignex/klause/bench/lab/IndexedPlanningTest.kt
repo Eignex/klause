@@ -777,6 +777,64 @@ class IndexedPlanningTest {
         }
 
     @Test
+    fun `materialize inputs file skips already stored cases and materializes only listed paths`() =
+        withCache { cache ->
+            val workspace = File(cache, "workspace")
+            val tree = File(cache, collection.id)
+            val storedText = """
+                p cnf 1 1
+                1 0
+            """.trimIndent() + "\n"
+            val missingText = """
+                p cnf 1 1
+                -1 0
+            """.trimIndent() + "\n"
+            val storedPlain = File(tree, "set/stored.cnf").apply {
+                parentFile.mkdirs()
+                writeText(storedText)
+            }
+            val missingPlain = File(tree, "set/missing.cnf").apply {
+                parentFile.mkdirs()
+                writeText(missingText)
+            }
+            CorpusFiles.compress(storedPlain)
+            CorpusFiles.compress(missingPlain)
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
+            val missingList = File(cache, "missing.txt").apply {
+                writeText("${collection.id}/set/missing.cnf\n")
+            }
+            val storedRef = ProblemRef(
+                "set/stored",
+                Format.DIMACS,
+                ProblemSource.External(collection, "set/stored.cnf"),
+                Category.SAT,
+                Expected.Unknown,
+            )
+            val missingRef = ProblemRef(
+                "set/missing",
+                Format.DIMACS,
+                ProblemSource.External(collection, "set/missing.cnf"),
+                Category.SAT,
+                Expected.Unknown,
+            )
+
+            val (storedInputs, missingInputs) = withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.materializeInputs" to "true",
+                "klause.bench.materializeInputsFile" to missingList.path,
+            ) {
+                LabInputs.resolve(storedRef, inputOnly = true) to LabInputs.resolve(missingRef, inputOnly = true)
+            }
+
+            assertFalse(storedPlain.exists())
+            assertEquals(sha256(storedText), storedInputs.single().sha256)
+            assertTrue(missingPlain.isFile)
+            assertEquals(missingText, missingPlain.readText())
+            assertEquals(sha256(missingText), missingInputs.single().sha256)
+        }
+
+    @Test
     fun `declared tree checksum matches sibling-prefix directories independently of hyphen sort order`() =
         withCache { cache ->
             val corpus = File(cache, "corpus")

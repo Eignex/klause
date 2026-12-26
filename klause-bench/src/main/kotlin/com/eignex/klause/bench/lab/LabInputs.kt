@@ -29,27 +29,41 @@ internal object LabInputs {
         ref: ProblemRef,
         inputOnly: Boolean = false,
         accounting: CorpusCache.Batch? = null,
-    ): List<BenchInput> = if (CorpusFetcher.materializeInputs) {
-        materialized(ref, inputOnly, accounting)
-    } else {
-        indexed(ref, inputOnly) ?: materialized(ref, inputOnly, accounting)
+    ): List<BenchInput> {
+        if (!CorpusFetcher.materializeInputs) {
+            return indexed(ref, inputOnly) ?: materialized(ref, inputOnly, accounting)
+        }
+        val missingPaths = CorpusFetcher.materializeInputPaths
+        if (missingPaths != null) {
+            val declared = indexed(ref, inputOnly, forceDeclared = true)
+            if (declared != null && declared.none { it.root == BenchInputRoot.CORPUS && it.path in missingPaths }) {
+                return declared
+            }
+        }
+        return materialized(ref, inputOnly, accounting)
     }
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
     // MiniZinc models declare their include directories as checksummed trees only when the lab enables declared trees.
     // When declared inputs are off, locally present sources still materialize so unpacking and staging run locally,
     // while absent indexed sources stay declared instead of fetching the collection.
-    internal fun indexed(ref: ProblemRef, inputOnly: Boolean = false): List<BenchInput>? {
-        if (ref.format == Format.MINIZINC) return indexedMiniZinc(ref, inputOnly)
+    internal fun indexed(
+        ref: ProblemRef,
+        inputOnly: Boolean = false,
+        forceDeclared: Boolean = false,
+    ): List<BenchInput>? {
+        if (ref.format == Format.MINIZINC) return indexedMiniZinc(ref, inputOnly, forceDeclared)
         val sources = listOf(ref.source to "model") + listOfNotNull(ref.data?.let { it to "data" })
-        if (!CorpusFetcher.declaredInputs && sources.all { (source, _) -> isMaterialized(source) }) return null
+        if (!forceDeclared && !CorpusFetcher.declaredInputs && sources.all { (source, _) -> isMaterialized(source) }) {
+            return null
+        }
         return sources.map { (source, role) ->
             declared(source, role) ?: return null
         }.distinct()
     }
 
-    private fun indexedMiniZinc(ref: ProblemRef, inputOnly: Boolean): List<BenchInput>? {
-        if (!CorpusFetcher.declaredInputs || !CorpusFetcher.declaredTrees) return null
+    private fun indexedMiniZinc(ref: ProblemRef, inputOnly: Boolean, forceDeclared: Boolean): List<BenchInput>? {
+        if (!forceDeclared && (!CorpusFetcher.declaredInputs || !CorpusFetcher.declaredTrees)) return null
         val modelSource = ref.source as? ProblemSource.External ?: return null
         if (!modelSource.collection.includesWithinDeclaredDirs) return null
         val modelEntry = knownEntry(modelSource) ?: return null
