@@ -28,7 +28,9 @@ internal data class BnbTuning(
     // typical spatial node solves (~60 pivots on 500-variable QPs) while bounding degenerate
     // cycling; 4 restarts bounds singular/numerical recovery loops (which otherwise spin through
     // dozens of singular refactorizations per pass on `qplib/QPLIB_3337`). Exceeding either yields
-    // the node LP to fallback (retaining any dual-feasible stopped bound and splitting the node box).
+    // splittable nodes to fallback (retaining any dual-feasible stopped bound and splitting the
+    // node box); unsplittable leaves escalate to an unbounded solve funded by the containing budget
+    // before being declared unresolved.
     val spatialNodeLpPivotFactor: Int = 50,
     val spatialNodeLpPivotBase: Int = 200,
     val spatialNodeLpMaxRestarts: Int = 4,

@@ -833,49 +833,50 @@ class SpatialBnbTest {
         }
     }
 
-    private fun singularRestartEngineFactory(): LpEngineFactory =
-        object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-            feasibilityTolerance: Double,
-        ): PersistentLpSolver = RevisedSimplex(
-            model = model,
-            cancellation = cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            feasibilityTolerance = feasibilityTolerance,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun update(
-                        pivotRow: Int,
-                        entering: Int,
-                        spike: IndexedVector,
-                        pivotEta: IndexedVector?,
-                    ): BasisUpdate = BasisUpdate.SINGULAR
+    private fun singularRestartEngineFactory(): LpEngineFactory {
+        return object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): PersistentLpSolver = RevisedSimplex(
+                model = model,
+                cancellation = cancellation,
+                refactorUpdateLimit = refactorUpdateLimit,
+                iterationLimit = iterationLimit,
+                workLimit = workLimit,
+                trackDegeneracy = trackDegeneracy,
+                pricing = pricing,
+                feasibilityTolerance = feasibilityTolerance,
+                basisSolverFactory = { matrix ->
+                    val delegate = KotlinBasisSolver(matrix)
+                    object : BasisSolver by delegate {
+                        override fun update(
+                            pivotRow: Int,
+                            entering: Int,
+                            spike: IndexedVector,
+                            pivotEta: IndexedVector?,
+                        ): BasisUpdate = BasisUpdate.SINGULAR
 
-                    override fun refactorize(basicIndex: IntArray): Boolean =
-                        if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
+                        override fun refactorize(basicIndex: IntArray): Boolean =
+                            if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
 
-                    override fun refactorizeRepairing(
-                        basicIndex: IntArray,
-                        control: BasisRepairControl,
-                    ): BasisRepair? =
-                        if (basicIndex.any { it < model.n }) null else {
-                            delegate.refactorizeRepairing(basicIndex, control)
-                        }
-                }
-            },
-        )
+                        override fun refactorizeRepairing(
+                            basicIndex: IntArray,
+                            control: BasisRepairControl,
+                        ): BasisRepair? =
+                            if (basicIndex.any { it < model.n }) null else {
+                                delegate.refactorizeRepairing(basicIndex, control)
+                            }
+                    }
+                },
+            )
+        }
     }
 
     @Test
@@ -929,6 +930,52 @@ class SpatialBnbTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, unboundedStop))
             assertIs<BnbNodeLpResult.Indeterminate>(adapter.solveNodeLp(root, null, unboundedStop))
             assertTrue(unboundedStop())
+        }
+    }
+
+    @Test
+    fun `unsplittable numerical leaf should finish a yielded node lp under the containing solve budget`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 10.0), real("y", 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), lower = 8.0, upper = 30.0),
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), lower = 7.0, upper = 30.0),
+            ),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
+        )
+        val checker = accepting { pt ->
+            val x = pt[0]
+            val y = pt[1]
+            if (x in -1e-6..10.0 + 1e-6 && y in -1e-6..10.0 + 1e-6 &&
+                2.0 * x + y >= 8.0 - 1e-6 && x + 2.0 * y >= 7.0 - 1e-6
+            ) {
+                x + y
+            } else {
+                null
+            }
+        }
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpPivotFactor = 0,
+                spatialNodeLpPivotBase = 1,
+                spatialNodeLpMaxRestarts = 0,
+            ),
+        )
+        val root = rootNode(id = 0L)
+
+        openAdapter(graph, config, checker).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val initial = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            assertTrue(initial.isFallback)
+
+            val checked = assertIs<BnbIncumbentCheck.Feasible>(
+                adapter.checkPrimalPoint(root, initial, ExecutionControl.Never),
+            )
+            assertTrue(checked.canCloseLeaf)
+            assertEquals(5.0, checked.objective, 1e-5)
         }
     }
 }
