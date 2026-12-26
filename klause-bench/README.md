@@ -96,19 +96,19 @@ The six `smtcomp-qf-*` recipes run full-division Klause soundness and performanc
 on one core with independent source validation across `QF_LinearIntArith`, `QF_LinearRealArith`,
 `QF_NonLinearIntArith`, `QF_NonLinearRealArith`, `QF_Equality+LinearArith`, and `QF_Datatypes`.
 
-`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `sweep-v7`, `sweep-v8`, `reference-v1`, `reference-v2`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
-retain historical selections and their catalog identities. `set=sweep-v4` extends
-`sweep-v3` with 30 compact Mittelmann LP, pathological MILP, QP, QPLIB, MINLP, and
-continuous NLP cases (213 cases total). `set=smt-datatypes-v1` selects 12 compact cases
-across the six algebraic datatype logics (`QF_DT`, `QF_UFDT`, `QF_UFBVDT`, `QF_UFDTLIA`,
-`QF_UFDTLIRA`, `QF_UFDTNIA`), and `set=sweep-v5` extends `sweep-v4` with those 12
-datatype cases (225 cases total). `set=sweep-v8` updates the rebalanced 180-case `sweep-v7`
-cohort (54 CP, 54 SMT across all 31 supported QF logics, 36 math programming, 15 PB, 12 SAT,
-9 MaxSAT) by replacing the three retired Mittelmann LPs with Netlib and Kennington LPs.
-`set=reference-v2` extends `sweep-v8` to a 500-case 60 s cohort (150 CP, 150 SMT across all
-31 supported QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT), replacing the six
-retired Mittelmann LPs of `reference-v1` across the Netlib, Kennington, and Meszaros LP suites. The historical vendored controls
-are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
+`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v8`, `reference-v2`, `smt-ground-v1`, `smt-ground-sweep-v1`,
+`smt-ground-sweep-v2` and `smt-datatypes-v1` retain historical and current selections with their catalog
+identities. `set=smt-datatypes-v1` selects 12 compact cases across the six algebraic datatype logics
+(`QF_DT`, `QF_UFDT`, `QF_UFBVDT`, `QF_UFDTLIA`, `QF_UFDTLIRA`, `QF_UFDTNIA`). `set=sweep-v8` updates the
+rebalanced 180-case sweep cohort (54 CP, 54 SMT across all 31 supported QF logics, 36 math programming,
+15 PB, 12 SAT, 9 MaxSAT) by replacing the retired Mittelmann LPs with Netlib and Kennington LPs.
+`set=reference-v2` extends `sweep-v8` to a 500-case 60 s cohort (150 CP, 150 SMT across all 31 supported
+QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT), replacing the retired Mittelmann LPs across
+the Netlib, Kennington, and Meszaros LP suites. Retired Mittelmann-referencing cohorts (`sweep-v4`,
+`sweep-v5`, `sweep-v7`, `reference-v1`) remain available in Git history at the
+[pre-retirement sets](https://github.com/Eignex/klause/tree/62e62836d723e15808065e705fb1a81646248da7/klause-bench/sets),
+and the historical vendored controls are available with
+[their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
 

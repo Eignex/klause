@@ -15,11 +15,10 @@ internal object MpsRelaxation {
     private val UPPER_BOUNDS = setOf("UP", "FX", "FR", "PL", "BV", "UI", "SC", "SI")
     private val WHITESPACE = Regex("\\s+")
 
-    fun resolve(source: File): File {
+    fun resolve(source: File, directory: File = File(CorpusFetcher.cacheRoot, ".mps-relaxation")): File {
         val transformed = transform(CorpusFiles.readText(source))
         val hash = MessageDigest.getInstance("SHA-256").digest(transformed.toByteArray())
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
-        val directory = File(CorpusFetcher.cacheRoot, ".mps-relaxation")
         return File(directory, "$hash.mps").also { file ->
             if (!file.isFile) CorpusFiles.replace(file, "mps-") { Files.writeString(it, transformed) }
         }
@@ -29,6 +28,7 @@ internal object MpsRelaxation {
         val markerIntegers = LinkedHashSet<String>()
         val explicitLower = HashSet<String>()
         val explicitUpper = HashSet<String>()
+        val semiColumns = HashSet<String>()
         var boundSet: String? = null
         var hasBoundsSection = false
     }
@@ -83,7 +83,7 @@ internal object MpsRelaxation {
                     val parsed = parseBoundLine(fields)
                     if (parsed.setName != null && selectedBoundSet == null) selectedBoundSet = parsed.setName
                     if (parsed.setName != null && parsed.setName != selectedBoundSet) continue
-                    emitRelaxedBound(parsed, priorLower, output)
+                    emitRelaxedBound(parsed, scan.semiColumns, priorLower, output)
                 }
 
                 else -> output.add(line)
@@ -121,6 +121,7 @@ internal object MpsRelaxation {
                     if (parsed.setName == null || parsed.setName == result.boundSet) {
                         if (parsed.type in LOWER_BOUNDS) result.explicitLower.add(parsed.col)
                         if (parsed.type in UPPER_BOUNDS) result.explicitUpper.add(parsed.col)
+                        if (parsed.type == "SC" || parsed.type == "SI") result.semiColumns.add(parsed.col)
                     }
                 }
             }
@@ -144,8 +145,15 @@ internal object MpsRelaxation {
         return BoundLine(type, setName, col, value)
     }
 
-    private fun emitRelaxedBound(bound: BoundLine, priorLower: MutableSet<String>, output: MutableList<String>) {
+    private fun emitRelaxedBound(
+        bound: BoundLine,
+        semiColumns: Set<String>,
+        priorLower: MutableSet<String>,
+        output: MutableList<String>,
+    ) {
         val setPart = bound.setName?.let { " $it" }.orEmpty()
+        val isSemi = bound.col in semiColumns
+        val positive = bound.value?.toDoubleOrNull()?.let { it > 0.0 } == true
         when (bound.type) {
             "BV" -> {
                 output.add(" LO$setPart ${bound.col} 0")
@@ -153,8 +161,19 @@ internal object MpsRelaxation {
                 priorLower.add(bound.col)
             }
 
-            "LI" -> {
-                output.add(" LO$setPart ${bound.col} ${bound.value}")
+            "LO", "LI" -> {
+                val lowerValue = if (isSemi && positive) "0" else bound.value
+                output.add(" LO$setPart ${bound.col} $lowerValue")
+                priorLower.add(bound.col)
+            }
+
+            "FX" -> {
+                if (isSemi && positive) {
+                    output.add(" LO$setPart ${bound.col} 0")
+                    output.add(" UP$setPart ${bound.col} ${bound.value}")
+                } else {
+                    output.add(" FX$setPart ${bound.col} ${bound.value}")
+                }
                 priorLower.add(bound.col)
             }
 

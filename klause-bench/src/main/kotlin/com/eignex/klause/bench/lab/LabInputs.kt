@@ -135,18 +135,25 @@ internal object LabInputs {
 
     private fun isMaterialized(source: ProblemSource): Boolean = when (source) {
         is ProblemSource.External -> CorpusFetcher.materialized(source.collection, source.relPath) != null
+        is ProblemSource.MpsRelaxation -> isMaterialized(source.source)
         else -> true
     }
 
+    private fun unwrapDeferredTransform(source: ProblemSource): ProblemSource = when (source) {
+        is ProblemSource.MpsRelaxation -> unwrapDeferredTransform(source.source)
+        else -> source
+    }
+
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        if (source !is ProblemSource.External) return null
-        val collection = source.collection
+        val raw = unwrapDeferredTransform(source)
+        if (raw !is ProblemSource.External) return null
+        val collection = raw.collection
         val index = CorpusFetcher.knownIndex(collection)
         val entry = if (index != null) {
-            index.entry(CorpusFiles.plainPath(source.relPath))
+            index.entry(CorpusFiles.plainPath(raw.relPath))
         } else {
             val view = CorpusFetcher.indexed(collection) ?: return null
-            val selected = view.entry(CorpusFetcher.resolve(source) { view.root }) ?: return null
+            val selected = view.entry(CorpusFetcher.resolve(raw) { view.root }) ?: return null
             view.index.entry(CorpusFiles.plainPath(selected.path))
         } ?: return null
         val path = "${collection.id}/${entry.path}"
@@ -164,8 +171,9 @@ internal object LabInputs {
         accounting: CorpusCache.Batch?,
     ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
-            val file = CorpusFetcher.resolve(source)
-            val expected = if (ref.format == Format.MINIZINC) null else indexedContent(source, file)
+            val raw = unwrapDeferredTransform(source)
+            val file = CorpusFetcher.resolve(raw)
+            val expected = if (ref.format == Format.MINIZINC) null else indexedContent(raw, file)
             return file.toPath().also { add(input(it, role, expected, accounting)) }
         }
         val model = sourceInput(ref.source, "model")

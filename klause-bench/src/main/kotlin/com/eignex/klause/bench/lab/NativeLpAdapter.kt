@@ -30,6 +30,9 @@ internal object NativeLpSuite : BenchSuite {
         require(Format.valueOf(case.attributes.getValue("format")) in setOf(Format.MPS, Format.SMTLIB)) {
             "Native LP qualification requires original MPS or SMT-LIB"
         }
+        require("mpsTransform" !in case.attributes) {
+            "Native LP qualification requires original MPS or SMT-LIB"
+        }
         require(case.parameters["input-only"] != "true") { "Native LP qualification executes the original source" }
         require(case.resources.cpus == 1) { "Native LP qualification uses one processor" }
         require(case.parameters["source-staging"] == "cache") {

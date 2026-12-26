@@ -17,6 +17,7 @@ import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.bench.target.BenchCli
 import com.eignex.klause.bench.withSystemProperties
+import com.eignex.klause.formats.mps.Mps
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -393,6 +394,67 @@ class IndexedPlanningTest {
                 assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
             }
         }
+    }
+
+    @Test
+    fun `miplib2017-lp plans offline with declared inputs and defers relaxation to execution`() = withCache { cache ->
+        withSystemProperties(
+            "klause.bench.corpusCache" to cache.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to null,
+            "http.proxyHost" to "127.0.0.1",
+            "http.proxyPort" to "1",
+            "https.proxyHost" to "127.0.0.1",
+            "https.proxyPort" to "1",
+        ) {
+            val request = BenchRequest(parameters = mapOf("suite" to "miplib2017-lp", "name" to "square47"))
+            val case = KlauseLabSuite.plan(request).single()
+            val model = case.inputs.single()
+
+            assertEquals(BenchInputRoot.CORPUS, model.root)
+            assertNotNull(model.sha256)
+            assertEquals("relaxation", case.attributes["mpsTransform"])
+            assertEquals("arithmetic", case.attributes["structure"])
+            assertEquals("LP", case.attributes["logic"])
+            assertEquals("mp-lp", case.attributes["themes"])
+            assertFalse(File(cache, "miplib2017").exists(), "offline planning must not materialize miplib2017")
+            assertFailsWith<IllegalArgumentException> { ReferenceLabSuite.plan(request) }
+            assertFailsWith<IllegalArgumentException> { NativeLpSuite.plan(request) }
+        }
+
+        val corpus = Files.createDirectories(cache.toPath().resolve("exec-corpus"))
+        val mps = corpus.resolve("miplib2017/sample.mps").apply {
+            Files.createDirectories(parent)
+            Files.writeString(
+                this,
+                """
+                    ROWS
+                     N obj
+                     L row
+                    COLUMNS
+                     M0 'MARKER' 'INTORG'
+                     x obj 1 row 1
+                     M1 'MARKER' 'INTEND'
+                    RHS
+                     rhs row 1
+                    ENDATA
+                """.trimIndent() + "\n",
+            )
+        }
+        val transformedDir = Files.createDirectories(cache.toPath().resolve("transformed"))
+        val execCase = BenchCase(
+            "miplib2017-lp/sample",
+            inputs = listOf(BenchInput("miplib2017/sample.mps", BenchInputRoot.CORPUS, "model")),
+            attributes = mapOf("mpsTransform" to "relaxation"),
+        )
+        val context = BenchContext(cache.toPath(), corpusDirectory = corpus)
+        val resolved = KlauseLabSuite.resolveModelSource(execCase, context, emptyList()) { transformedDir.toFile() }
+
+        val parsed = Mps.parse(resolved.file.readText())
+        assertFalse(parsed.variables.single().integer)
+        assertEquals(0.0, parsed.variables.single().lower)
+        assertEquals(1.0, parsed.variables.single().upper)
+        assertTrue(Mps.parse(Files.readString(mps)).variables.single().integer)
     }
 
     @Test

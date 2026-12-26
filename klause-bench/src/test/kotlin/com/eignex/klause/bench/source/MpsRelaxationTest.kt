@@ -119,4 +119,46 @@ ENDATA
 
         assertFailsWith<IllegalArgumentException> { MpsRelaxation.transform(source) }
     }
+
+    @Test
+    fun `relaxing semi-variables includes zero regardless of bound record order`() {
+        val source = """
+            ROWS
+             N obj
+             L row
+            COLUMNS
+             x_lo_then_si obj 1 row 1
+             x_si_then_lo obj 1 row 1
+             x_neg_lo obj 1 row 1
+             x_default_sc obj 1 row 1
+             x_fx_then_sc obj 1 row 1
+            RHS
+             rhs row 20
+            BOUNDS
+             LO bnd x_lo_then_si 3
+             SI bnd x_lo_then_si 5
+             SI bnd x_si_then_lo 5
+             LO bnd x_si_then_lo 3
+             LO bnd x_neg_lo -2
+             SC bnd x_neg_lo 5
+             SC bnd x_default_sc 6
+             FX bnd x_fx_then_sc 4
+             SC bnd x_fx_then_sc 8
+            ENDATA
+        """.trimIndent()
+
+        val relaxed = MpsRelaxation.transform(source)
+        val model = Mps.parse(relaxed)
+        val byName = model.variables.associateBy { it.name }
+
+        for (v in model.variables) {
+            assertFalse(v.integer, v.name)
+        }
+        assertEquals(0.0 to 5.0, byName.getValue("x_lo_then_si").let { it.lower to it.upper })
+        assertEquals(0.0 to 5.0, byName.getValue("x_si_then_lo").let { it.lower to it.upper })
+        assertEquals(-2.0 to 5.0, byName.getValue("x_neg_lo").let { it.lower to it.upper })
+        assertEquals(0.0 to 6.0, byName.getValue("x_default_sc").let { it.lower to it.upper })
+        assertEquals(0.0 to 8.0, byName.getValue("x_fx_then_sc").let { it.lower to it.upper })
+        assertEquals(relaxed, MpsRelaxation.transform(relaxed))
+    }
 }
