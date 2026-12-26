@@ -14,7 +14,6 @@ internal data class JointRepairObservation(
     val schedulingRound: Long? = null,
     val proposalRound: Long? = null,
     val requestedCount: Int? = null,
-    val effectiveCount: Int? = null,
     val centerKind: String? = null,
     val centers: Map<Int, BigFraction> = emptyMap(),
     val bools: Map<Int, Boolean> = emptyMap(),
@@ -117,11 +116,11 @@ internal class JointRepairObservationCapture(
     }
 
     fun proposal(sequence: Long, operator: Int, schedulingRound: Long, proposalRound: Long,
-        requested: Int, effective: Int, kind: String, centers: List<BigFraction>, integers: Int,
-        eligible: IntArray?, condition: ExactNeighborhoodCondition) = capture {
+        requested: Int, kind: String, centers: List<BigFraction>, integers: Int,
+        condition: ExactNeighborhoodCondition) = capture {
         val copied = linkedMapOf<Int, BigFraction>()
         val freed = mutableListOf<Int>()
-        for (id in eligible?.asIterable() ?: (0 until integers)) {
+        for (id in 0 until integers) {
             if (!entry() || !scalar(centers[id])) return@capture null
             copied[id] = centers[id]
             if (id !in condition.lower && id !in condition.upper) freed += id
@@ -135,7 +134,7 @@ internal class JointRepairObservationCapture(
         val upper = bounds(condition.upper) ?: return@capture null
         if (!scalar(condition.cutoff)) return@capture null
         JointRepairObservation(sequence, 0L, "proposal", "constructed", operator, schedulingRound,
-            proposalRound, requested, effective, kind, copied, bools, lower, upper, freed,
+            proposalRound, requested, kind, copied, bools, lower, upper, freed,
             cutoff = condition.cutoff, integerCount = integers, realCount = centers.size - integers,
             booleanCount = condition.bools.size)
     }

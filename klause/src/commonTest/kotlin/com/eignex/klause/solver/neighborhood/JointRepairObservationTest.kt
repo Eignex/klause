@@ -20,7 +20,7 @@ class JointRepairObservationTest {
         val pins = linkedMapOf(0 to BigFraction.ONE)
         val bools = linkedMapOf(0 to true)
 
-        capture.proposal(7, 2, 0, 1, 5, 2, "checked-pooled", centers, 2, null,
+        capture.proposal(7, 2, 0, 1, 5, "checked-pooled", centers, 2,
             ExactNeighborhoodCondition(bools, pins, pins, BigFraction.ofLong(3)))
         centers[0] = BigFraction.ZERO
         pins.clear()
@@ -33,7 +33,6 @@ class JointRepairObservationTest {
         assertEquals(mapOf(0 to true), record.bools)
         assertEquals(listOf(1), record.freed)
         assertEquals(5, record.requestedCount)
-        assertEquals(2, record.effectiveCount)
         assertEquals(2, record.operator)
         assertEquals(0L, record.schedulingRound)
         assertEquals(1L, record.proposalRound)
@@ -79,7 +78,7 @@ class JointRepairObservationTest {
             records::add)
         val centers = List(16_385) { BigFraction.ONE }
 
-        capture.proposal(1, 2, 0, 0, centers.size, centers.size, "stored", centers, centers.size, null,
+        capture.proposal(1, 2, 0, 0, centers.size, "stored", centers, centers.size,
             ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
 
         assertTrue(records.isEmpty())

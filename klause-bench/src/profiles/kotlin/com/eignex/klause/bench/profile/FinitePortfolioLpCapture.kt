@@ -467,7 +467,7 @@ internal object FinitePortfolioLpCapture {
             put("coordinateSpace", "finite-companion-working-model")
             put("sourceSha256", sourceHash)
             for (name in listOf("Proposal", "Query", "Phase", "Disposition", "Operator", "SchedulingRound",
-                "ProposalRound", "RequestedCount", "EffectiveCount", "CenterKind", "Cutoff",
+                "ProposalRound", "RequestedCount", "CenterKind", "Cutoff",
                 "IntegerCount", "RealCount", "BooleanCount")) {
                 put(name.replaceFirstChar { it.lowercaseChar() }, call(observation, "get$name")?.toString())
             }

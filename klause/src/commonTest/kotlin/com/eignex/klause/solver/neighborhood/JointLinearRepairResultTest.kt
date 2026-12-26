@@ -151,19 +151,14 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a checked incumbent should close a nonimproving repair without global proof`() {
-        for (inputPass in listOf(false, true)) {
-            val repair = JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(maxFlips = 2),
-                sourceIntegers = intArrayOf(0))
+        val repair = JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(maxFlips = 2))
 
-            val result = repair.use {
-                it.search(adaptive = false, sourceInputPass = inputPass).minimizeToEnd(1_000_000)
-            }
+        val result = repair.use { it.search(adaptive = false).minimizeToEnd(1_000_000) }
 
-            assertIs<MinimizeResult.BestFound>(result)
-            assertEquals(1L, assertNotNull(result.assignment).intValue(0))
-            assertEquals(1.0, result.stats.ls.completionsRefuted.sum)
-            assertEquals(1L, result.stats.smt.completeSearchStages?.get("jointRepairCutoffClosures"))
-        }
+        assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(1L, assertNotNull(result.assignment).intValue(0))
+        assertEquals(1.0, result.stats.ls.completionsRefuted.sum)
+        assertEquals(1L, result.stats.smt.completeSearchStages?.get("jointRepairCutoffClosures"))
     }
 
     @Test
