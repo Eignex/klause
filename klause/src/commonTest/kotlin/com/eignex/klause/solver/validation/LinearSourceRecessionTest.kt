@@ -341,7 +341,7 @@ class LinearSourceRecessionTest {
 
     @Test
     fun `a tiny positive quadratic row slope should be rejected numerically`() {
-        val nearOne = SemanticRational.of(bigIntOf((1L shl 53) - 1L), bigIntOf(1L shl 53))
+        val negNearOne = SemanticRational.of(bigIntOf(-((1L shl 53) - 1L)), bigIntOf(1L shl 53))
         val affine = LinearSourceProblem(
             listOf(sourceVariable("x", false, 0L), sourceVariable("y", false, 0L)),
             listOf(LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
@@ -359,9 +359,7 @@ class LinearSourceRecessionTest {
                 LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
                     SemanticRational.ZERO, SemanticRational.ZERO),
                 LinearSourceRow(
-                    listOf(LinearSourceTerm(2, SemanticRational.ONE), LinearSourceTerm(3, SemanticRational.of(
-                        -nearOne.numerator, nearOne.denominator,
-                    ))),
+                    listOf(LinearSourceTerm(2, SemanticRational.ONE), LinearSourceTerm(3, negNearOne)),
                     upper = SemanticRational.ONE,
                 ),
             ),
