@@ -595,7 +595,7 @@ class ExactLiraSearchComponent internal constructor(
         beginOperation()
         return try {
             if (operationStop()) return ComponentResult.Indeterminate
-            val rows = agreementSourceRows(context)
+            val rows = agreementSourceRows(context, candidate)
                 ?: return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
             for (row in rows) {
                 if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
@@ -645,7 +645,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             operationAccounting?.charge(point.size.toLong() + 1L)
             if (operationStop()) return ComponentCheck.Indeterminate
-            val rows = agreementSourceRows(context) ?: return coordinateDeclined(context)
+            val rows = agreementSourceRows(context, point) ?: return coordinateDeclined(context)
             operationAccounting?.charge(rows.sumOf { it.columns.size.toLong() + 1L })
             val arithmetic = MixedPointArithmetic(lpStop)
             if (!lpStop() && arithmetic.satisfies(point, rows) && !lpStop()) {
@@ -660,11 +660,14 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun agreementSourceRows(context: SearchContext): List<ExactRationalInequality>? {
+    private fun agreementSourceRows(
+        context: SearchContext,
+        pointForDisequalities: List<BigFraction>? = null,
+    ): List<ExactRationalInequality>? {
         operationAccounting?.charge(model.numIntVars.toLong() + model.numRealVars + preparedRows.size + 1L)
         if (operationStop()) return null
         val bounded = node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound)
-        return reduction.sourceRows(bools, bounded, lpStop)
+        return reduction.sourceRows(bools, bounded, lpStop, pointForDisequalities = pointForDisequalities)
     }
 
     private fun coordinateDeclined(context: SearchContext): ComponentCheck {

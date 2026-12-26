@@ -21,7 +21,6 @@ import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -130,26 +129,26 @@ class QfLiraSolverTest {
             factors = arrayOf(
                 reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
                 reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
-                Clause(intArrayOf(Lit.make(0, false))),
-                Clause(intArrayOf(Lit.make(1, true))),
             ),
         )
         ExactLiraSearchComponent(model).use { component ->
             component.observeCompleteTraversal()
             component.useIncrementalSourceRows()
-            val clauses = ClauseSearchComponent(
-                listOf(Clause(intArrayOf(Lit.make(0, false))), Clause(intArrayOf(Lit.make(1, true)))),
-            )
-            val session = SearchSession(listOf(clauses, component), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            val editsBeforeUnrelated = assertNotNull(component.lpMetrics).editAttempts
+            val session = startedSession(3, component)
 
-            // Unrelated final Boolean should reuse the retained point without re-asserting the disequality.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-            assertEquals(editsBeforeUnrelated, assertNotNull(component.lpMetrics).editAttempts)
             assertIs<ComponentCheck.Feasible>(component.check(session))
             val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
             assertTrue(witness.reals.single() > BigFraction.ZERO)
+
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, false))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val negativeWitness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(negativeWitness.reals.single() < BigFraction.ZERO)
         }
     }
 

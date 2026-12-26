@@ -9,6 +9,7 @@ import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
@@ -19,9 +20,11 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
@@ -365,6 +368,23 @@ class RealDifferencePropagationTest {
             val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
             assertTrue(witness.reals[0] != witness.reals[1])
             assertTrue(witness.reals[0] - witness.reals[1] <= BigFraction.ofLong(2L))
+
+            // Source-coordinate agreement should accept the RDL witness and decline a violating coordinate.
+            val matching = AssembledSearchModel(
+                mapOf(
+                    SearchExactRealValue(SourceRealId(0)) to witness.reals[0],
+                    SearchExactRealValue(SourceRealId(1)) to witness.reals[1],
+                ),
+            )
+            assertIs<ComponentCheck.Feasible>(component.checkSourceCoordinates(matching, session))
+
+            val violating = AssembledSearchModel(
+                mapOf(
+                    SearchExactRealValue(SourceRealId(0)) to BigFraction.ONE,
+                    SearchExactRealValue(SourceRealId(1)) to BigFraction.ONE,
+                ),
+            )
+            assertIs<ComponentCheck.Indeterminate>(component.checkSourceCoordinates(violating, session))
         }
     }
 
