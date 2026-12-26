@@ -348,19 +348,29 @@ class IndexedPlanningTest {
     }
 
     @Test
-    fun `external LP AMPL NL and Mittelmann MPS selections plan offline with features`() = withCache { cache ->
+    fun `external LP AMPL NL and pure LP MPS selections plan offline with features`() = withCache { cache ->
         withProperties(cache, declared = true) {
             val requests = listOf(
-                mapOf("set" to "mittelmann-qubo", "max" to "2") to "LP",
-                mapOf("set" to "mittelmann-minlp", "max" to "2") to "AMPL_NL",
-                mapOf("set" to "mittelmann-qpbench", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-lpopt", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-network-lp", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-milp-path", "max" to "2") to "MPS",
+                mapOf("suite" to "qplib", "max" to "2") to "LP",
+                mapOf("set" to "minlplib-nlp", "max" to "2") to "AMPL_NL",
+                mapOf("suite" to "maros-meszaros", "max" to "2") to "MPS",
+                mapOf("set" to "netlib-lp", "max" to "2") to "MPS",
+                mapOf("set" to "netlib-infeas", "max" to "2") to "MPS",
+                mapOf("set" to "kennington-lp", "max" to "2") to "MPS",
+                mapOf("set" to "meszaros-problematic", "max" to "2") to "MPS",
+                mapOf("suite" to "meszaros-misc", "max" to "2") to "MPS",
+                mapOf("suite" to "meszaros-stochlp", "max" to "2") to "MPS",
+                mapOf("set" to "lp", "max" to "6") to "MPS",
+                mapOf("set" to "mp-mip", "max" to "4") to "MPS",
+                mapOf("set" to "orlib-bqp", "max" to "2") to "LP",
+                mapOf("set" to "orlib-pmedcap", "max" to "2") to "MPS",
+                mapOf("set" to "orlib-stein", "max" to "2") to "MPS",
+                mapOf("set" to "minlp", "max" to "2") to "AMPL_NL",
+                mapOf("set" to "nlp", "max" to "2") to "AMPL_NL",
                 mapOf("suite" to "miplib2017", "name" to "square47") to "MPS",
-                mapOf("set" to "sweep-v4", "suite" to "qplib") to "LP",
-                mapOf("set" to "sweep-v4", "suite" to "minlplib") to "AMPL_NL",
-                mapOf("set" to "sweep-v4", "suite" to "mittelmann-lp") to "MPS",
+                mapOf("set" to "sweep-v8", "suite" to "qplib") to "LP",
+                mapOf("set" to "sweep-v8", "suite" to "minlplib") to "AMPL_NL",
+                mapOf("set" to "sweep-v8", "suite" to "netlib-lp") to "MPS",
             )
             for ((params, expectedFormat) in requests) {
                 val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
@@ -374,7 +384,12 @@ class IndexedPlanningTest {
                     assertNotNull(case.attributes["themes"], "missing committed themes for ${case.id}")
                 }
             }
-            for (id in listOf("qplib", "minlplib", "maros-meszaros", "mittelmann-lp", "mittelmann-network-lp")) {
+            val expectedOffline = listOf(
+                "qplib", "minlplib", "maros-meszaros", "netlib-lp", "netlib-infeas",
+                "kennington-lp", "meszaros-problematic", "meszaros-misc", "meszaros-stochlp",
+                "orlib-bqp", "orlib-pmedcap", "orlib-stein",
+            )
+            for (id in expectedOffline) {
                 assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
             }
         }

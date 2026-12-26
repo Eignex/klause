@@ -305,6 +305,32 @@ internal object ExternalCollections {
         orLibrary("airland", "aircraft landing", OrLibrary::aircraftLanding, files = (1..13).map { "airland$it" }),
     )
 
+    val orlibBqp = ExternalCollection(
+        id = "orlib-bqp",
+        url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files",
+        license = "OR-Library (J.E. Beasley; freely available for research)",
+        reason = "85 classic compact unconstrained binary quadratic (QUBO/MIQP) instances converted to LP",
+        fetch = FetchMethod.Files(
+            listOf("bqp50.txt", "bqp100.txt", "bqp250.txt", "bqp500.txt", "bqpgka.txt"),
+            "lp",
+            OrLibrary::binaryQuadratic,
+        ),
+    )
+
+    val orlibPmedcap = orLibrary(
+        "pmedcap",
+        "capacitated p-median",
+        OrLibrary::capacitatedPMedian,
+        files = listOf("pmedcap1"),
+    )
+
+    val orlibStein = orLibrary(
+        "stein",
+        "Steiner problem in graphs (set B)",
+        OrLibrary::steinerTree,
+        files = (1..18).map { "steinb$it" },
+    )
+
     private fun orLibrary(
         id: String,
         what: String,
@@ -336,85 +362,144 @@ internal object ExternalCollections {
         "uuf175-753", "uuf200-860", "uuf225-960", "uuf250-1065",
     ).associateWith { satlibRnd(it) }
 
-    val mittelmannLp = ExternalCollection(
-        id = "mittelmann-lp",
-        url = "https://plato.asu.edu/ftp/lptestset",
-        license = "Mittelmann LPopt/LPfeas benchmark collection (academic; per-source attributions)",
-        reason = "46 public LPopt/LPfeas instances outside MIPLIB 2010 (plain .mps.bz2 and Netlib MPC); " +
+    val netlibLp = ExternalCollection(
+        id = "netlib-lp",
+        url = "https://www.netlib.org/lp/data",
+        license = "Netlib LP test set (public academic benchmarks; David M. Gay)",
+        reason = "93 classic feasible Netlib LP instances in MPC format; fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "25fv47", "80bau3b", "adlittle", "afiro", "agg", "agg2", "agg3", "bandm", "beaconfd",
+                "blend", "bnl1", "bnl2", "boeing1", "boeing2", "bore3d", "brandy", "capri", "cycle",
+                "czprob", "d2q06c", "d6cube", "degen2", "degen3", "dfl001", "e226", "etamacro",
+                "fffff800", "finnis", "fit1d", "fit1p", "fit2d", "fit2p", "forplan", "ganges",
+                "gfrd-pnc", "greenbea", "greenbeb", "grow15", "grow22", "grow7", "israel", "kb2",
+                "lotfi", "maros", "maros-r7", "modszk1", "nesm", "perold", "pilot", "pilot4",
+                "pilot87", "pilot.ja", "pilotnov", "pilot.we", "recipe", "sc105", "sc205", "sc50a",
+                "sc50b", "scagr25", "scagr7", "scfxm1", "scfxm2", "scfxm3", "scorpion", "scrs8",
+                "scsd1", "scsd6", "scsd8", "sctap1", "sctap2", "sctap3", "seba", "share1b", "share2b",
+                "shell", "ship04l", "ship04s", "ship08l", "ship08s", "ship12l", "ship12s", "sierra",
+                "stair", "standata", "standgub", "standmps", "stocfor1", "stocfor2",
+                "tuff", "vtp.base", "wood1p", "woodw",
+            ).map { RemoteFile(it, "$it.mps", emps = true) },
+        ),
+    )
+
+    val netlibInfeas = ExternalCollection(
+        id = "netlib-infeas",
+        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/infeas",
+        license = "Netlib / Meszaros infeasible LP test set (academic; J.W. Chinneck & C. Meszaros)",
+        reason = "34 infeasible LP instances in gzipped MPC format; fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "bgdbg1", "bgetam", "bgindy", "bgprtr", "box1", "ceria3d", "chemcom", "cplex1",
+                "cplex2", "ex72a", "ex73a", "forest6", "galenet", "gams10am", "gams30am", "gams60am",
+                "gas11", "gosh", "gran", "greenbei", "itest2", "itest6", "klein1", "klein2", "klein3",
+                "mondou2", "pang", "pilot4i", "qual", "reactor", "refinery", "self", "vol1", "woodinfe",
+            ).map { RemoteFile("$it.gz", "$it.mps", emps = true) },
+        ),
+    )
+
+    val kenningtonLp = ExternalCollection(
+        id = "kennington-lp",
+        url = "https://www.netlib.org/lp/data/kennington",
+        license = "Netlib Kennington LP collection (public academic benchmarks; Carolan et al. 1990)",
+        reason = "16 medium-to-large network-dominated LPs in gzipped MPC format; fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "cre-a", "cre-b", "cre-c", "cre-d", "ken-07", "ken-11", "ken-13", "ken-18",
+                "osa-07", "osa-14", "osa-30", "osa-60", "pds-02", "pds-06", "pds-10", "pds-20",
+            ).map { RemoteFile("$it.gz", "$it.mps", emps = true) },
+        ),
+    )
+
+    val meszarosProblematic = ExternalCollection(
+        id = "meszaros-problematic",
+        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/problematic",
+        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
+        reason = "9 numerically ill-conditioned LP instances in gzipped MPC format; fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "de063155", "de063157", "de080285", "gen", "gen1", "gen2", "gen4", "iprob", "l30",
+            ).map { RemoteFile("$it.gz", "$it.mps", emps = true) },
+        ),
+    )
+
+    val meszarosMisc = ExternalCollection(
+        id = "meszaros-misc",
+        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset",
+        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
+        reason = "244 diverse LP instances from Meszaros misc/ and New/ (gzipped MPC); " +
             "fetched rather than vendored",
         fetch = FetchMethod.HttpFiles(
             listOf(
-                "Dual2_5000", "L2CTA3D", "Primal2_1000", "a2864", "datt256_lp", "dlr1", "dlr2", "ex10",
-                "fhnw-binschedule1", "graph40-40", "irish-electricity", "neos-3025225", "neos-5052403-cygnet",
-                "neos-5251015", "physiciansched3-3", "qap15", "rmine15", "s82", "s100", "s250r10",
-                "savsched1", "scpm1", "set-cover-model", "square41", "supportcase10", "thk_48", "thk_63",
-                "tpl-tub-ws1617", "woodlands09",
-            ).map { RemoteFile("$it.mps.bz2", "$it.mps") } + listOf(
-                "L1_sixm250obs" to "L1_sixm250obs.bz2",
-                "L1_sixm1000obs" to "L1_sixm1000obs.bz2",
-                "Linf_520c" to "Linf_520c.bz2",
-                "bdry2" to "bdry2.bz2",
-                "fome13" to "fome/fome13.bz2",
-                "cont1" to "misc/cont1.bz2",
-                "cont11" to "misc/cont11.bz2",
-                "neos" to "misc/neos.bz2",
-                "neos3" to "misc/neos3.bz2",
-                "ns1687037" to "misc/ns1687037.bz2",
-                "ns1688926" to "misc/ns1688926.bz2",
-                "stormG2_1000" to "misc/stormG2_1000.bz2",
-                "nug08-3rd" to "nug/nug08-3rd.bz2",
-                "pds-100" to "pds/pds-100.bz2",
-                "rail4284" to "rail/rail4284.bz2",
-                "stat96v2" to "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/misc/stat96v2.gz",
-                "degme" to "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/New/degme.gz",
-            ).map { (name, remote) -> RemoteFile(remote, "$name.mps", emps = true) },
+                "aa01", "aa03", "aa3", "aa4", "aa5", "aa6", "air02", "air03", "air04", "air05", "air06",
+                "aircraft", "bas1lp", "baxter", "car4", "cari", "ch", "co5", "co9", "complex", "cq5",
+                "cq9", "cr42", "crew1", "dano3mip", "dbic1", "dbir1", "dbir2", "delf000", "delf001",
+                "delf002", "delf003", "delf004", "delf005", "delf006", "delf007", "delf008", "delf009",
+                "delf010", "delf011", "delf012", "delf013", "delf014", "delf015", "delf017", "delf018",
+                "delf019", "delf020", "delf021", "delf022", "delf023", "delf024", "delf025", "delf026",
+                "delf027", "delf028", "delf029", "delf030", "delf031", "delf032", "delf033", "delf034",
+                "delf035", "delf036", "df2177", "disp3", "dsbmip", "e18", "ex3sta1", "farm", "gams10a",
+                "gams30a", "ge", "iiasa", "jendrec1", "kent", "kl02", "kleemin3", "kleemin4", "kleemin5",
+                "kleemin6", "kleemin7", "kleemin8", "l9", "large000", "large001", "large002", "large003",
+                "large004", "large005", "large006", "large007", "large008", "large009", "large010",
+                "large011", "large012", "large013", "large014", "large015", "large016", "large017",
+                "large018", "large019", "large020", "large021", "large022", "large023", "large024",
+                "large025", "large026", "large027", "large028", "large029", "large030", "large031",
+                "large032", "large033", "large034", "large035", "large036", "lp22", "lpl1", "lpl2",
+                "lpl3", "mod2", "model1", "model10", "model11", "model2", "model3", "model4", "model5",
+                "model6", "model7", "model8", "model9", "multi", "nemsafm", "nemscem", "nemsemm1",
+                "nemsemm2", "nemspmm1", "nemspmm2", "nemswrld", "nl", "nsct1", "nsct2", "nsic1", "nsic2",
+                "nsir1", "nsir2", "nug05", "nug06", "nug07", "nug08", "nug12", "nug15", "nw14", "orna1",
+                "orna2", "orna3", "orna4", "orna7", "orswq2", "p0033", "p0040", "p010", "p0201", "p0282",
+                "p0291", "p05", "p0548", "p19", "p2756", "p6000", "pcb1000", "pcb3000", "pf2177",
+                "pldd000b", "pldd001b", "pldd002b", "pldd003b", "pldd004b", "pldd005b", "pldd006b",
+                "pldd007b", "pldd008b", "pldd009b", "pldd010b", "pldd011b", "pldd012b", "primagaz",
+                "problem", "progas", "qiulp", "r05", "rat1", "rat5", "rat7a", "refine", "rlfddd",
+                "rlfdual", "rlfprim", "rosen1", "rosen10", "rosen2", "rosen7", "rosen8", "route",
+                "seymourl", "slptsk", "small000", "small001", "small002", "small003", "small004",
+                "small005", "small006", "small007", "small008", "small009", "small010", "small011",
+                "small012", "small013", "small014", "small015", "small016", "south31", "stat96v1",
+                "stat96v3", "stat96v4", "stat96v5", "sws", "t0331-4l", "testbig", "ulevimin", "us04",
+                "world", "zed",
+            ).map { RemoteFile("misc/$it.gz", "$it.mps", emps = true) } + listOf(
+                "karted", "tp-6", "ts-palko",
+            ).map { RemoteFile("New/$it.gz", "$it.mps", emps = true) },
         ),
     )
 
-    val mittelmannNetworkLp = ExternalCollection(
-        id = "mittelmann-network-lp",
-        url = "https://plato.asu.edu/ftp/lptestset/network",
-        license = "Mittelmann Large Network-LP benchmark collection (academic)",
-        reason = "10 downloadable large network-flow LPs (.mps.bz2); fetched rather than vendored",
-        fetch = FetchMethod.HttpFiles(
-            listOf(
-                "16_n14", "i_n13", "lo10", "long15", "netlarge1",
-                "netlarge2", "netlarge3", "netlarge6", "square15", "wide15",
-            ).map { RemoteFile("$it.mps.bz2", "$it.mps") },
-        ),
-    )
-
-    val mittelmannMilpPath = ExternalCollection(
-        id = "mittelmann-milp-path",
-        url = "https://plato.asu.edu/ftp/path",
-        license = "Mittelmann pathological MILP benchmark collection (academic)",
-        reason = "45 pathological MILP instances (.mps.gz); fetched rather than vendored",
-        fetch = FetchMethod.HttpFiles(
-            listOf(
-                "bc", "chrom_1024", "chrom_256", "chrom_512", "neos-849702",
-                "ns1943024", "ns1952667", "ns1954122", "ns2017839", "ns2034125",
-                "ns2070961", "ns2071214", "ns2081729", "ns2082847", "ns2164569",
-                "ns2267839", "ns2319318", "ns2319914", "ns2326618", "ns2350781",
-                "ns2369235", "ns2382816", "ns2394796", "ns2441809", "ns2494475",
-                "ns2844866", "ns29903", "ns2996139", "ns3134812", "ns3337549",
-                "ns3360030", "ns3555904", "ns3633010", "ns3974959", "ns4165869",
-                "ns4228793", "ns43503", "ns4636843", "ns476799", "ns4976508",
-                "ns5013590", "u30t24ramp", "u40t24ramp", "u40t24wc", "u50t24wc",
-            ).map { RemoteFile("$it.mps.gz", "$it.mps") },
-        ),
-    )
-
-    val mittelmannCconvQp = ExternalCollection(
-        id = "mittelmann-cconv-qp",
-        url = "https://plato.asu.edu/ftp/cconv",
-        license = "Mittelmann continuous convex QP supplement (academic)",
-        reason = "10 additional continuous convex QPs in Mittelmann's cconvex table (.mps.gz); " +
+    val meszarosStochlp = ExternalCollection(
+        id = "meszaros-stochlp",
+        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/stochlp",
+        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
+        reason = "119 two-stage stochastic LP instances (gzipped MPC); " +
             "fetched rather than vendored",
         fetch = FetchMethod.HttpFiles(
             listOf(
-                "QP8585", "QP8803", "bdry3", "co5_1", "cont5",
-                "dist3", "dtoc", "hub1", "rqp1", "twod",
-            ).map { RemoteFile("$it.mps.gz", "$it.mps") },
+                "aircraft", "cep1", "deter0", "deter1", "deter2", "deter3", "deter4", "deter5",
+                "deter6", "deter7", "deter8", "fxm2-16", "fxm2-6", "fxm3_16", "fxm3_6", "fxm4_6",
+                "pgp2", "pltexpa2-16", "pltexpa2-6", "pltexpa3_16", "pltexpa3_6", "pltexpa4_6",
+                "sc205-2r-100", "sc205-2r-16", "sc205-2r-1600", "sc205-2r-200", "sc205-2r-27",
+                "sc205-2r-32", "sc205-2r-4", "sc205-2r-400", "sc205-2r-50", "sc205-2r-64", "sc205-2r-8",
+                "sc205-2r-800", "scagr7-2b-16", "scagr7-2b-4", "scagr7-2b-64", "scagr7-2c-16",
+                "scagr7-2c-4", "scagr7-2c-64", "scagr7-2r-108", "scagr7-2r-16", "scagr7-2r-216",
+                "scagr7-2r-27", "scagr7-2r-32", "scagr7-2r-4", "scagr7-2r-432", "scagr7-2r-54",
+                "scagr7-2r-64", "scagr7-2r-8", "scagr7-2r-864", "scfxm1-2b-16", "scfxm1-2b-4",
+                "scfxm1-2b-64", "scfxm1-2c-4", "scfxm1-2r-128", "scfxm1-2r-16", "scfxm1-2r-256",
+                "scfxm1-2r-27", "scfxm1-2r-32", "scfxm1-2r-4", "scfxm1-2r-64", "scfxm1-2r-8",
+                "scfxm1-2r-96", "scrs8-2b-16", "scrs8-2b-4", "scrs8-2b-64", "scrs8-2c-16",
+                "scrs8-2c-32", "scrs8-2c-4", "scrs8-2c-64", "scrs8-2c-8", "scrs8-2r-128",
+                "scrs8-2r-16", "scrs8-2r-256", "scrs8-2r-27", "scrs8-2r-32", "scrs8-2r-4",
+                "scrs8-2r-512", "scrs8-2r-64", "scrs8-2r-64b", "scrs8-2r-8", "scsd8-2b-16",
+                "scsd8-2b-4", "scsd8-2b-64", "scsd8-2c-16", "scsd8-2c-4", "scsd8-2c-64",
+                "scsd8-2r-108", "scsd8-2r-16", "scsd8-2r-216", "scsd8-2r-27", "scsd8-2r-32",
+                "scsd8-2r-4", "scsd8-2r-432", "scsd8-2r-54", "scsd8-2r-64", "scsd8-2r-8",
+                "scsd8-2r-8b", "sctap1-2b-16", "sctap1-2b-4", "sctap1-2b-64", "sctap1-2c-16",
+                "sctap1-2c-4", "sctap1-2c-64", "sctap1-2r-108", "sctap1-2r-16", "sctap1-2r-216",
+                "sctap1-2r-27", "sctap1-2r-32", "sctap1-2r-4", "sctap1-2r-480", "sctap1-2r-54",
+                "sctap1-2r-64", "sctap1-2r-8", "sctap1-2r-8b", "stormg2-125", "stormg2-27", "stormg2-8",
+            ).map { RemoteFile("$it.gz", "$it.mps", emps = true) },
         ),
     )
 

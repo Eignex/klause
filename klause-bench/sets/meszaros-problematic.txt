@@ -1,0 +1,10 @@
+# Meszaros numerically ill-conditioned LP benchmark set (9 instances)
+meszaros-problematic/de063155
+meszaros-problematic/de063157
+meszaros-problematic/de080285
+meszaros-problematic/gen
+meszaros-problematic/gen1
+meszaros-problematic/gen2
+meszaros-problematic/gen4
+meszaros-problematic/iprob
+meszaros-problematic/l30

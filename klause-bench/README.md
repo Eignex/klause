@@ -91,23 +91,23 @@ contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
 every recorded reference solver. Plans derive logic and theme labels from the pinned
 collection's declared theories. The `reference` and `reference-cvc5` recipes cover all
 31 supported SMT-LIB logics; the `klause-reference*` recipes run the rebalanced 500-case
-`set=reference-v1` cohort at 60 s.
+`set=reference-v2` cohort at 60 s.
 The six `smtcomp-qf-*` recipes run full-division Klause soundness and performance baselines at 10 s
 on one core with independent source validation across `QF_LinearIntArith`, `QF_LinearRealArith`,
 `QF_NonLinearIntArith`, `QF_NonLinearRealArith`, `QF_Equality+LinearArith`, and `QF_Datatypes`.
 
-`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `sweep-v7`, `reference-v1`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
+`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `sweep-v7`, `sweep-v8`, `reference-v1`, `reference-v2`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
 retain historical selections and their catalog identities. `set=sweep-v4` extends
 `sweep-v3` with 30 compact Mittelmann LP, pathological MILP, QP, QPLIB, MINLP, and
 continuous NLP cases (213 cases total). `set=smt-datatypes-v1` selects 12 compact cases
 across the six algebraic datatype logics (`QF_DT`, `QF_UFDT`, `QF_UFBVDT`, `QF_UFDTLIA`,
 `QF_UFDTLIRA`, `QF_UFDTNIA`), and `set=sweep-v5` extends `sweep-v4` with those 12
-datatype cases (225 cases total). `set=sweep-v7` is a rebalanced 180-case cohort
-weighted by competition distributions (54 CP, 54 SMT across all 31 supported QF logics,
-36 math programming, 15 PB, 12 SAT, 9 MaxSAT) with at least three cases per active theme.
-`set=reference-v1` extends `sweep-v7` to a 500-case 60 s cohort (150 CP, 150 SMT across all
-31 supported QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT) with at least six
-cases per active theme. The historical vendored controls
+datatype cases (225 cases total). `set=sweep-v8` updates the rebalanced 180-case `sweep-v7`
+cohort (54 CP, 54 SMT across all 31 supported QF logics, 36 math programming, 15 PB, 12 SAT,
+9 MaxSAT) by replacing the three retired Mittelmann LPs with Netlib and Kennington LPs.
+`set=reference-v2` extends `sweep-v8` to a 500-case 60 s cohort (150 CP, 150 SMT across all
+31 supported QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT), replacing the six
+retired Mittelmann LPs of `reference-v1` across the Netlib, Kennington, and Meszaros LP suites. The historical vendored controls
 are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
@@ -243,15 +243,17 @@ includes both ASCII and IEEE binary inputs. Records retain declaration-order
 coordinates and the CLI's reported symbolic objective text when applicable.
 Select the producer fixtures with `suite=lp-producer-v1,ampl-nl-producer-v1`.
 
-External Mittelmann suites cover LP (`mittelmann-lp`, `mittelmann-network-lp`),
-MILP (`miplib2017` including the nine >16 MiB benchmark/infeasibility members,
-`mittelmann-milp-path`), quadratic (`qplib` in LP format, `maros-meszaros`,
-`mittelmann-cconv-qp`), and nonlinear (`minlplib` in AMPL NL format), with
-frozen `set=mittelmann-*` and `set=minlplib-nlp` selections and committed
-`corpus-index/` and `corpus-features/` tables for offline declared-input planning.
-The 16 undisclosed LPopt/LPfeas problems, 15 externally generated GOTO Network-LP
-instances, two upstream-removed MINLPLib entries (`cardqp_inlp`, `netmod_kar2`),
-and `.mod.gz`-only AMPL-NLP sources are excluded.
+External mathematical-programming suites cover pure LP (`netlib-lp`, `netlib-infeas`,
+`kennington-lp`, `meszaros-problematic`, `meszaros-misc`, `meszaros-stochlp`, and the
+derived `miplib2017-lp` relaxation suite), MILP (`miplib2017`, `orlib`, `orlib-pmedcap`,
+`orlib-stein`), quadratic (`qplib` and `orlib-bqp` in LP format, `maros-meszaros` in MPS
+format), and nonlinear (`minlplib` in AMPL NL format), with committed compact sets
+(`set=lp`, `set=mp-mip`, `set=qp`, `set=miqp`, `set=minlp`, `set=nlp`, `set=mp-nonlinear`,
+`set=minlplib-nlp`, plus full-suite `set=netlib-lp`, `set=netlib-infeas`,
+`set=kennington-lp`, `set=meszaros-problematic`, `set=orlib-bqp`, `set=orlib-pmedcap`,
+`set=orlib-stein`) and committed `corpus-index/` and `corpus-features/` tables for offline
+declared-input planning. Netlib `stocfor3` and `truss` (Fortran generator shar bundles) and
+the multi-hour Mittelmann LP/pathological/QP suites are excluded.
 
 MiniZinc subprocess resolution compiles to FlatZinc and scans its solve directive.
 Model construction, objective lowering and search-annotation conversion belong to
@@ -1132,11 +1134,11 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe selects `sweep-v7` with [lab/bench.json](lab/bench.json) and pins
+The status-sweep recipe selects `sweep-v8` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 3072 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-v7` comparison series retains complete assignments for supported independent
+`sdk-v8` comparison series retains complete assignments for supported independent
 witness checks. A revision regression is attributed only by a fresh paired comparison
 with identical source and matched seed/repeat blocks, never by an earlier job's
 timings. A changed seed is not recovered performance.

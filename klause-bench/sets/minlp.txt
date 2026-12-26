@@ -1,0 +1,25 @@
+# minlp: curated compact MINLP cohort (24 instances from MINLPLib)
+minlplib/alan
+minlplib/ball_mk2_10
+minlplib/elf
+minlplib/ex1221
+minlplib/ex1222
+minlplib/gbd
+minlplib/gear
+minlplib/gear4
+minlplib/nvs02
+minlplib/nvs03
+minlplib/nvs04
+minlplib/nvs06
+minlplib/nvs07
+minlplib/nvs15
+minlplib/nvs16
+minlplib/nvs21
+minlplib/prob03
+minlplib/prob10
+minlplib/st_e13
+minlplib/st_e15
+minlplib/st_miqp1
+minlplib/st_miqp2
+minlplib/st_miqp3
+minlplib/st_test1

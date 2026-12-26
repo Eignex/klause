@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,5 +41,58 @@ class OrLibraryTest {
         val model = Mps.parse(mps)
 
         assertEquals(2 to 1, model.variables.size to model.constraints.size)
+    }
+
+    @Test
+    fun `a binary quadratic instance should emit symmetric quadratic terms readable as LP`() {
+        val text = """
+            1
+            2 2
+            1 1 5
+            1 2 -3
+        """.trimIndent()
+        val (name, lp) = OrLibrary.binaryQuadratic("bqp0", text).single()
+
+        val parsed = Lp.parse(lp)
+
+        assertEquals("bqp0-1", name)
+        assertTrue(parsed.isQuadratic)
+        assertTrue("+ 10 x1 ^ 2" in lp && "- 12 x1 * x2" in lp, lp)
+    }
+
+    @Test
+    fun `a capacitated p median file should convert to a valid MPS model`() {
+        val text = """
+            1
+            1 10
+            2 1 5
+            1 0 0 2
+            2 3 4 3
+        """.trimIndent()
+
+        val (name, mps) = OrLibrary.capacitatedPMedian("pmedcap0", text).single()
+        val model = Mps.parse(mps)
+
+        assertEquals("pmedcap0-1", name)
+        assertEquals(6, model.variables.size)
+        assertEquals(9, model.constraints.size)
+    }
+
+    @Test
+    fun `a steiner tree instance should convert to a multicommodity flow MPS model`() {
+        val text = """
+            3 2
+            1 2 4
+            2 3 5
+            2
+            1 3
+        """.trimIndent()
+
+        val (name, mps) = OrLibrary.steinerTree("stein0", text).single()
+        val model = Mps.parse(mps)
+
+        assertEquals("stein0", name)
+        assertEquals(6, model.variables.size)
+        assertEquals(7, model.constraints.size)
     }
 }

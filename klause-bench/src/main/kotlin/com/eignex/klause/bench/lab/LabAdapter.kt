@@ -269,8 +269,11 @@ internal object KlauseLabSuite : BenchSuite {
 
     // Classifies local repo fixtures and already-materialized inputs without touching the network.
     private fun classifyLocal(ref: ProblemRef, inputs: List<BenchInput>): InstanceFeatures? {
-        fun unwrap(source: ProblemSource): ProblemSource =
-            if (source is ProblemSource.MpsFeasibility) unwrap(source.source) else source
+        fun unwrap(source: ProblemSource): ProblemSource = when (source) {
+            is ProblemSource.MpsFeasibility -> unwrap(source.source)
+            is ProblemSource.MpsRelaxation -> unwrap(source.source)
+            else -> source
+        }
         return runCatching {
             when (val source = unwrap(ref.source)) {
                 is ProblemSource.Prepared ->

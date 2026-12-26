@@ -1,5 +1,9 @@
 package com.eignex.klause.bench.source
 
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
+
 // Converts OR-Library text formats (per the library's `<class>info.html`) to MPS, one model per instance; a file
 // holding several instances names them `<file>-<k>`.
 // J. E. Beasley, "OR-Library: distributing test problems by electronic mail", J. Oper. Res. Soc. 41(11), 1990,
@@ -169,6 +173,137 @@ internal object OrLibrary {
             }
         }
         return listOf(file to model.mps())
+    }
+
+    // Number of problems, then `n nnz`, then upper-triangular triples `i j q(i,j)` of symmetric Q (1-based).
+    // Maximizes sum_{i,j} q(i,j) x_i x_j over binary x, written in standard LP `[ ... ] / 2` form where diagonal
+    // entries carry coefficient `2 q(i,i)` and off-diagonal entries `4 q(i,j)`.
+    fun binaryQuadratic(file: String, text: String): List<Pair<String, String>> {
+        val t = Tokens(text)
+        return List(t.int()) { k ->
+            val (n, nnz) = t.int() to t.int()
+            val sb = StringBuilder(nnz * 24 + n * 6 + 64)
+            sb.append("Maximize\n obj: [\n")
+            repeat(nnz) { idx ->
+                val i = t.int()
+                val j = t.int()
+                val q = t.double()
+                if (q != 0.0) {
+                    val coeff = if (i == j) 2.0 * q else 4.0 * q
+                    val sign = if (coeff < 0.0) "-" else "+"
+                    val mag = formatLpCoeff(abs(coeff))
+                    if (idx % 4 == 0) sb.append("  ") else sb.append(' ')
+                    if (i == j) {
+                        sb.append(sign).append(' ').append(mag).append(" x").append(i).append(" ^ 2")
+                    } else {
+                        sb.append(sign).append(' ').append(mag).append(" x").append(i).append(" * x").append(j)
+                    }
+                    if (idx % 4 == 3 || idx + 1 == nnz) sb.append('\n')
+                }
+            }
+            sb.append(" ] / 2").append('\n').append("Subject To").append('\n').append("Binary").append('\n')
+            for (v in 1..n) {
+                sb.append(' ').append('x').append(v)
+                if (v % 12 == 0 || v == n) sb.append('\n')
+            }
+            sb.append("End\n")
+            "$file-${k + 1}" to sb.toString()
+        }
+    }
+
+    // Number of problems, then `id best`, `n p capacity`, then `n` lines `cust x y demand`.
+    // Distances are Euclidean rounded down to the nearest integer per Osman & Christofides (1994).
+    fun capacitatedPMedian(file: String, text: String): List<Pair<String, String>> {
+        val t = Tokens(text)
+        return List(t.int()) { k ->
+            t.int()
+            t.double()
+            val n = t.int()
+            val p = t.int()
+            val capacity = t.double()
+            val xs = DoubleArray(n)
+            val ys = DoubleArray(n)
+            val demand = DoubleArray(n)
+            for (i in 0 until n) {
+                t.int()
+                xs[i] = t.double()
+                ys[i] = t.double()
+                demand[i] = t.double()
+            }
+            val model = MipModel("$file-${k + 1}")
+            val median = IntArray(n) { j -> model.binary("y${j + 1}") }
+            val assign = Array(n) { i ->
+                IntArray(n) { j ->
+                    val dist = floor(hypot(xs[i] - xs[j], ys[i] - ys[j]))
+                    model.binary("x${i + 1}_${j + 1}", dist)
+                }
+            }
+            model.row("medians", 'E', p.toDouble(), List(n) { j -> median[j] to 1.0 })
+            for (i in 0 until n) {
+                model.row("serve${i + 1}", 'E', 1.0, List(n) { j -> assign[i][j] to 1.0 })
+            }
+            for (j in 0 until n) {
+                model.row(
+                    "cap${j + 1}",
+                    'L',
+                    0.0,
+                    List(n) { i -> assign[i][j] to demand[i] } + (median[j] to -capacity),
+                )
+                for (i in 0 until n) {
+                    model.row("link${i + 1}_${j + 1}", 'L', 0.0, listOf(assign[i][j] to 1.0, median[j] to -1.0))
+                }
+            }
+            "$file-${k + 1}" to model.mps()
+        }
+    }
+
+    // `n m`, then `m` undirected edges `u v cost` (1-based), then terminal count and terminal vertices (1-based).
+    // Multicommodity directed-flow MIP sending one unit from the first terminal to every other terminal.
+    fun steinerTree(file: String, text: String): List<Pair<String, String>> {
+        val t = Tokens(text)
+        val (n, m) = t.int() to t.int()
+        val u = IntArray(m)
+        val v = IntArray(m)
+        val cost = DoubleArray(m)
+        for (e in 0 until m) {
+            u[e] = t.int() - 1
+            v[e] = t.int() - 1
+            cost[e] = t.double()
+        }
+        val terminals = IntArray(t.int()) { t.int() - 1 }
+        val root = terminals.first()
+        val model = MipModel(file)
+        val edge = IntArray(m) { e -> model.binary("y${e + 1}", cost[e]) }
+        for (k in 1 until terminals.size) {
+            val sink = terminals[k]
+            val fwd = IntArray(m) { e -> model.continuous("f${k}_${e + 1}a", upper = 1.0) }
+            val rev = IntArray(m) { e -> model.continuous("f${k}_${e + 1}b", upper = 1.0) }
+            val incident = Array(n) { ArrayList<Pair<Int, Double>>() }
+            for (e in 0 until m) {
+                model.row("la${k}_${e + 1}", 'L', 0.0, listOf(fwd[e] to 1.0, edge[e] to -1.0))
+                model.row("lb${k}_${e + 1}", 'L', 0.0, listOf(rev[e] to 1.0, edge[e] to -1.0))
+                incident[u[e]].add(fwd[e] to 1.0)
+                incident[u[e]].add(rev[e] to -1.0)
+                incident[v[e]].add(rev[e] to 1.0)
+                incident[v[e]].add(fwd[e] to -1.0)
+            }
+            for (node in 0 until n) {
+                val rhs = when (node) {
+                    root -> 1.0
+                    sink -> -1.0
+                    else -> 0.0
+                }
+                if (incident[node].isNotEmpty() || rhs != 0.0) {
+                    model.row("bal${k}_${node + 1}", 'E', rhs, incident[node])
+                }
+            }
+        }
+        return listOf(file to model.mps())
+    }
+
+    private fun formatLpCoeff(value: Double): String {
+        val asLong = value.toLong()
+        return if (asLong.toDouble() == value) asLong.toString() else value.toString()
     }
 
     // Larger models are too big for a seconds-scale solve.

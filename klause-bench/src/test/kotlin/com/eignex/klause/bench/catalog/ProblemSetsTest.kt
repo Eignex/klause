@@ -31,7 +31,9 @@ class ProblemSetsTest {
         }
 
         val sets = workspace.resolve("klause-bench/sets")
+        assertTrue(expected.getValue("reference-v2").isNotEmpty())
         assertTrue(expected.getValue("reference-v1").isNotEmpty())
+        assertTrue(expected.getValue("sweep-v8").isNotEmpty())
         assertTrue(expected.getValue("sweep-v7").isNotEmpty())
         assertTrue(expected.getValue("sweep-v5").isNotEmpty())
         assertTrue(expected.getValue("sweep-v4").isNotEmpty())
@@ -180,5 +182,39 @@ class ProblemSetsTest {
         assertEquals(40, r1.count { it.suite in pbSuites })
         assertEquals(34, r1.count { it.suite in satSuites })
         assertEquals(26, r1.count { it.suite in maxsatSuites })
+    }
+
+    @Test
+    fun `sweep v8 and reference v2 replace retired Mittelmann LPs with pure LP suites`() {
+        val v8 = ProblemSets.load(listOf("sweep-v8"), File("sets"))
+        val r2 = ProblemSets.load(listOf("reference-v2"), File("sets"))
+        val cpSuites = setOf("mzn-bench", "hakank", "xcsp3-cop", "xcsp3-csp")
+        val mpSuites = setOf(
+            "miplib2017", "miplib2010", "miplib2003", "miplib3", "orlib",
+            "minlplib", "qplib", "maros-meszaros",
+            "netlib-lp", "netlib-infeas", "kennington-lp",
+            "meszaros-problematic", "meszaros-misc", "meszaros-stochlp",
+        )
+        val pbSuites = setOf("pb-comp", "pb-comp-wbo", "pb-comp-2025", "pb07-opb")
+        val satSuites = setOf("satcomp-compact-v1", "satcomp-xor-v1", "satlib")
+        val maxsatSuites = setOf("maxsat-unweighted", "maxsat-weighted")
+
+        assertEquals(180, v8.size)
+        assertEquals(500, r2.size)
+        assertTrue(r2.toSet().containsAll(v8))
+        assertTrue(v8.none { it.suite.startsWith("mittelmann-") })
+        assertTrue(r2.none { it.suite.startsWith("mittelmann-") })
+        assertEquals(54, v8.count { it.suite in cpSuites })
+        assertEquals(54, v8.count { it.suite.startsWith("smtlib-") })
+        assertEquals(36, v8.count { it.suite in mpSuites })
+        assertEquals(15, v8.count { it.suite in pbSuites })
+        assertEquals(12, v8.count { it.suite in satSuites })
+        assertEquals(9, v8.count { it.suite in maxsatSuites })
+        assertEquals(150, r2.count { it.suite in cpSuites })
+        assertEquals(150, r2.count { it.suite.startsWith("smtlib-") })
+        assertEquals(100, r2.count { it.suite in mpSuites })
+        assertEquals(40, r2.count { it.suite in pbSuites })
+        assertEquals(34, r2.count { it.suite in satSuites })
+        assertEquals(26, r2.count { it.suite in maxsatSuites })
     }
 }

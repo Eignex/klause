@@ -16,6 +16,7 @@ internal fun collectionOf(ref: ProblemRef): String = when (val s = ref.source) {
     is ProblemSource.External -> s.collection.id
     is ProblemSource.Vendored -> s.workspaceRelPath.substringBeforeLast('/', "vendored")
     is ProblemSource.MpsFeasibility -> collectionOf(ref.copy(source = s.source)) + "-feasibility"
+    is ProblemSource.MpsRelaxation -> collectionOf(ref.copy(source = s.source)) + "-lp"
     is ProblemSource.InCode -> "in-code"
 }
 

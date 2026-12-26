@@ -1,0 +1,5 @@
+# mp-nonlinear: curated compact nonlinear MP cohort (QP, MIQP/QUBO, MINLP, and NLP)
+@qp
+@miqp
+@minlp
+@nlp

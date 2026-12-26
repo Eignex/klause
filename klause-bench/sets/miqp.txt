@@ -1,0 +1,33 @@
+# miqp: curated compact discrete QP / QUBO cohort (30 instances across QPLIB and OR-Library BQP)
+# qplib (15)
+qplib/QPLIB_0698
+qplib/QPLIB_2958
+qplib/QPLIB_3562
+qplib/QPLIB_3580
+qplib/QPLIB_3600
+qplib/QPLIB_3662
+qplib/QPLIB_3680
+qplib/QPLIB_3683
+qplib/QPLIB_3697
+qplib/QPLIB_3719
+qplib/QPLIB_3728
+qplib/QPLIB_3748
+qplib/QPLIB_3780
+qplib/QPLIB_3814
+qplib/QPLIB_3852
+# orlib-bqp (15)
+orlib-bqp/bqp50-1
+orlib-bqp/bqp50-2
+orlib-bqp/bqp50-3
+orlib-bqp/bqp50-4
+orlib-bqp/bqp50-5
+orlib-bqp/bqp100-1
+orlib-bqp/bqp100-2
+orlib-bqp/bqp100-3
+orlib-bqp/bqp100-4
+orlib-bqp/bqp250-1
+orlib-bqp/bqp250-2
+orlib-bqp/bqpgka-1
+orlib-bqp/bqpgka-2
+orlib-bqp/bqpgka-3
+orlib-bqp/bqpgka-4
