@@ -34,17 +34,20 @@ internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, to
     val root = PropagationSession(problem)
     primalPropagationWork += root.work
     if (root.isUnsatAtRoot) return null
-    var candidate = root.intDomain(objectiveVar).min
+    val domain = root.intDomain(objectiveVar)
+    var candidate = domain.min
+    val max = domain.max
     var improved: Long? = null
     var iters = 0
     val maxIters = boundingTuning.shaveMaxIters
-    while (iters++ < maxIters && !token()) {
+    while (candidate <= max && iters++ < maxIters && !token()) {
         val s = PropagationSession(problem)
         if (s.isUnsatAtRoot) break
         val infeasible = s.implyIntAtMost(objectiveVar, candidate) is PropagationResult.Unsat ||
             pruneNode(s, Double.POSITIVE_INFINITY, objectiveVar, ascending)
         primalPropagationWork += s.work
         if (!infeasible) break
+        if (candidate == Long.MAX_VALUE) break
         candidate += 1
         improved = candidate
     }

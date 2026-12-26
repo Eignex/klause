@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.ShavedBound
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -27,9 +28,11 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -346,6 +349,64 @@ class LpHarvestTest {
         )
 
         assertEquals(5L, result.problem.finiteIntDomain(3).max)
+    }
+
+    @Test
+    fun `objective shaving should prove unsat when a holed objective domain is emptied past its upper bound`() {
+        val holedZ = IntDomain(0, 2).excludeValue(1)
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1),
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1),
+                holedZ,
+            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(2, -1, -1, -1), intArrayOf(6, 0, 1, 2), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(3, 5), LinearOp.GE, 1),
+            Linear(intArrayOf(2, 1, 1, 1), intArrayOf(6, 3, 4, 5), LinearOp.LE, 4),
+        ).bake()
+        val obj = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 0L, 0L, 0L, 1L))
+
+        val result = lpHarvestReporting(problem, obj, objShavingParams)
+
+        assertTrue(result.report.rootInfeasible)
+        assertTrue(result.problem.baked is PropagationResult.Unsat)
+    }
+
+    @Test
+    fun `applying harvested bounds should report infeasibility when a shaved interval falls inside a domain hole`() {
+        val holed = checkNotNull(IntDomain(0, 10).excludeValues(longArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9)))
+
+        val narrowed = applyHarvestedBounds(arrayOf(holed), listOf(ShavedBound(0, 2, 8)), objLb = null)
+
+        assertNull(narrowed)
+    }
+
+    @Test
+    fun `pre bake LP bounds should preserve implied factor mask and symmetry breaking flag`() {
+        val mask = booleanArrayOf(false, false, true)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000)),
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            ),
+            impliedFactorMask = mask,
+            hasSymmetryBreaking = true,
+        )
+
+        val result = lpRootBoundsReporting(problem, LinearObjective(), LpPlan(bounding = true))
+
+        assertEquals(5L, result.problem.finiteIntDomain(0).max)
+        assertContentEquals(mask, result.problem.impliedFactorMask)
+        assertTrue(result.problem.hasSymmetryBreaking)
     }
 
     private fun assertSameFeasibleSet(original: Problem, harvested: Problem, hi: Int) {

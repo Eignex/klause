@@ -1,10 +1,12 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.ShavedBound
 import com.eignex.klause.lp.bounding.impliedEqualities
 import com.eignex.klause.lp.bounding.redundantConstraintReductions
 import com.eignex.klause.lp.bounding.rootInfeasible
@@ -137,6 +139,8 @@ internal fun lpRootBoundsReporting(
             numIntVars = problem.numIntVars,
             intDomains = domains,
             factors = problem.factors,
+            impliedFactorMask = problem.impliedFactorMask,
+            hasSymmetryBreaking = problem.hasSymmetryBreaking,
             numRealVars = problem.numRealVars,
             realLower = problem.realLower,
             realUpper = problem.realUpper,
@@ -254,15 +258,17 @@ internal fun lpHarvestInternal(
             relaxationNnz = size?.nnz ?: 0,
         )
 
-        val domains = problem.rootIntDomains()
-        for (sb in shaved) {
-            // sb.lo/sb.hi lie within the variable's current [min, max] with lo <= hi, so neither narrowing
-            // can empty the domain.
-            domains[sb.varId] = domains[sb.varId].withMinAtLeast(sb.lo).withMaxAtMost(sb.hi)
-        }
-        // The proven LB never exceeds any feasible objective value, so raising the variable's min to it
-        // cannot empty the domain.
-        objLb?.let { (varId, lb) -> domains[varId] = domains[varId].withMinAtLeast(lb) }
+        val domains = applyHarvestedBounds(problem.rootIntDomains(), shaved, objLb)
+            ?: return LpHarvestResult(
+                RootBaker.provenInfeasible(problem, bakeConfig),
+                LpHarvestReport(
+                    rootInfeasible = true,
+                    relaxationCols = size?.cols ?: 0,
+                    relaxationRows = size?.rows ?: 0,
+                    relaxationNnz = size?.nnz ?: 0,
+                ),
+                sink.snapshot().lp,
+            )
         // Both keep the variable space, so no reconstruction is needed here.
         val factors = if (redundantCount == 0 && equalities.isEmpty()) {
             problem.factors.asList()
@@ -281,4 +287,20 @@ internal fun lpHarvestInternal(
         )
         LpHarvestResult(transformed, report, sink.snapshot().lp)
     } ?: unchanged()
+}
+
+// Null when a proven shaved interval or objective lower bound leaves no surviving domain value.
+internal fun applyHarvestedBounds(
+    domains: Array<IntDomain>,
+    shaved: List<ShavedBound>,
+    objLb: Pair<Int, Long>?,
+): Array<IntDomain>? {
+    for (sb in shaved) {
+        domains[sb.varId] = domains[sb.varId].narrowedTo(sb.lo, sb.hi) ?: return null
+    }
+    objLb?.let { (varId, lb) ->
+        val current = domains[varId]
+        domains[varId] = current.narrowedTo(lb, current.max) ?: return null
+    }
+    return domains
 }

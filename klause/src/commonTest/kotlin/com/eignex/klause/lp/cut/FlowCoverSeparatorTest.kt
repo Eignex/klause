@@ -86,4 +86,22 @@ class FlowCoverSeparatorTest {
         val (cuts, _) = cutsAtMaxFlow(Problem(0, 6, domains, factors.toTypedArray()), n = 3)
         assertTrue(cuts.isEmpty())
     }
+
+    @Test
+    fun `flow cover should skip rows whose cover capacity overflows signed 64 bit arithmetic`() {
+        val b = 4_620_000_000_000_000_000L
+        val weights = longArrayOf(b, b, b, b, 9_000_000_000_000_000_000L)
+        val domains = Array(weights.size) { IntDomain(0, 1) }
+        val factors = arrayOf<Factor>(Linear(weights, IntArray(weights.size) { it }, LinearOp.LE, b))
+        val problem = Problem(0, weights.size, domains, factors)
+        val session = PropagationSession(problem)
+        val relaxation = CpToLpRelaxation(problem, LinearObjective()).build(session)
+        val primal = DoubleArray(relaxation.model.n)
+        for (i in 0 until 4) primal[relaxation.intColOf[i]] = 0.25
+        val ctx = CutContext(problem, relaxation, primal, session)
+
+        val cuts = FlowCoverSeparator().separate(ctx)
+
+        assertTrue(cuts.isEmpty())
+    }
 }
