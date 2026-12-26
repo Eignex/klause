@@ -575,7 +575,7 @@ internal fun LpEngine.sparseSafePrune(
         while (rounds++ < boundingTuning.searchCutRounds && !cutCancellation.pollStop()) {
             val ctx = CutContext(
                 problem, boundRel, boundRes.primal, session, cutCancellation, ::noteNodeOverhead,
-                solveContext.feasibilityTolerance, cutTuning,
+                solveContext.feasibilityTolerance, cutTuning, nodeSeparatorWorkLimit(),
             )
             val fresh = ArrayList<Cut>()
             for (i in lpSeparators.indices) {

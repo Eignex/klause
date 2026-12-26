@@ -22,6 +22,7 @@ import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RootCutPoint
+import com.eignex.klause.lp.cut.perRoundCutWorkLimit
 import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -153,7 +154,7 @@ class LpTuningTest {
             .withComponentReuseWorkHorizon(50_000L)
             .copy(lpPlan = LpPlan(bounding = true, cuts = true))
         val zeroRoundParams = LpParams(lpPlan = LpPlan(bounding = true))
-            .withTuning(LpTuning.DEFAULT.copy(bounding = LpBoundingTuning.DEFAULT.copy(cutPoolRounds = 0)))
+            .withTuning(LpTuning.DEFAULT.copy(cut = CutTuning.DEFAULT.copy(defaultRootCutRounds = 0)))
             .withComponentReuseWorkHorizon(50_000L)
             .copy(lpPlan = LpPlan(bounding = true, cuts = true))
 
@@ -467,7 +468,6 @@ class LpTuningTest {
                 "lp.fbbt-max-passes=8",
                 "lp.ladder-warmup=32",
                 "lp.min-node-work-ops=5000",
-                "lp.cut-pool-rounds=4",
                 "lp.cut-pool-max-cuts=512",
                 "lp.default-root-cut-rounds=4",
                 "lp.hull-compact-max-columns=512",
@@ -488,5 +488,44 @@ class LpTuningTest {
         val optimal = assertIs<SourceAnswer.Optimal>(result.answer)
         val rational = assertIs<SourceValue.Rational>(optimal.value)
         assertEquals(BigFraction.ofLong(3L), rational.value)
+    }
+
+    @Test
+    fun `cut tuning should derive per round and fallback separator work limits from root cut budget`() {
+        val tuning = CutTuning.DEFAULT.copy(rootCutWorkLimit = 1_200_000L, defaultRootCutRounds = 4)
+
+        assertEquals(300_000L, tuning.rootCutRoundWorkLimit)
+        assertEquals(300_000L, tuning.modelCutWorkLimit)
+        assertEquals(600_000L, tuning.separatorWorkLimit)
+        assertEquals(0L, perRoundCutWorkLimit(0L, 4))
+        assertEquals(1_200_000L, perRoundCutWorkLimit(1_200_000L, 1))
+        assertEquals(1L, perRoundCutWorkLimit(2L, 10))
+    }
+
+    @Test
+    fun `lp engine should derive root and node separator work limits from active lp work budgets`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 5) },
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 5),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
+        val boundedParams = LpParams(lpPlan = LpPlan(bounding = true, rootMaxWork = 40_000_000L))
+            .withTuning(
+                LpTuning.DEFAULT.copy(
+                    bounding = LpBoundingTuning.DEFAULT.copy(initialNodeWorkOps = 250_000L),
+                ),
+            )
+        val unlimitedRootParams = LpParams(lpPlan = LpPlan(bounding = true, rootMaxWork = 0L))
+            .withTuning(
+                LpTuning.DEFAULT.copy(cut = CutTuning.DEFAULT.copy(rootCutWorkLimit = 800_000L)),
+            )
+
+        LpEngine(problem, objective, boundedParams, SolveStatsSink(backend = "test")).use { engine ->
+            assertEquals(200_000L, engine.rootSeparatorWorkLimit())
+            assertEquals(250_000L, engine.nodeSeparatorWorkLimit())
+        }
+        LpEngine(problem, objective, unlimitedRootParams, SolveStatsSink(backend = "test")).use { engine ->
+            assertEquals(400_000L, engine.rootSeparatorWorkLimit())
+        }
     }
 }

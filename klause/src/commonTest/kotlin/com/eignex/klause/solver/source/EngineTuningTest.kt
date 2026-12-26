@@ -250,7 +250,6 @@ class EngineTuningTest {
                 "lp.initial-node-work-ops=500000",
                 "lp.work-budget-degenerate-share=0.4",
                 "lp.gated-update-limit=200",
-                "lp.cut-pool-rounds=4",
                 "lp.shave-max-iters=32",
                 "lp.obbt-max-vars=32",
                 "lp.lp-harvest-max-relaxation-cost=100000",
@@ -283,7 +282,6 @@ class EngineTuningTest {
                 initialNodeWorkOps = 500_000L,
                 workBudgetDegenerateShare = 0.4,
                 gatedUpdateLimit = 200,
-                cutPoolRounds = 4,
                 shaveMaxIters = 32,
                 obbtMaxVars = 32,
                 lpHarvestMaxRelaxationCost = 100_000L,
@@ -311,8 +309,11 @@ class EngineTuningTest {
         assertEquals(8, parsed.lp.bounding.minQueryPreparationNodes)
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
+        assertEquals(500_000L, parsed.lp.cut.rootCutRoundWorkLimit)
+        assertEquals(500_000L, parsed.lp.cut.modelCutWorkLimit)
+        assertEquals(1_000_000L, parsed.lp.cut.separatorWorkLimit)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(124, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(120, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -325,11 +326,25 @@ class EngineTuningTest {
             listOf("lp.max-node-work-ops=500000", "lp.initial-node-work-ops=1000000"),
             listOf("lp.ladder-reprobe-base=128", "lp.ladder-reprobe-max=64"),
             listOf("lp.max-root-cuts=16", "lp.max-root-cuts-per-round=32"),
-            listOf("lp.root-cut-work-limit=100000", "lp.root-cut-round-work-limit=200000"),
         )
         for (pair in invalidPairs) {
             assertFailsWith<PipelineConfigException>("expected failure for $pair") {
                 EngineTuning.parse(pair)
+            }
+        }
+    }
+
+    @Test
+    fun `consolidated lp cut tuning keys should be rejected as unknown`() {
+        val removedKeys = listOf(
+            "lp.cut-pool-rounds=4",
+            "lp.separator-work-limit=500000",
+            "lp.model-cut-work-limit=250000",
+            "lp.root-cut-round-work-limit=400000",
+        )
+        for (entry in removedKeys) {
+            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
+                EngineTuning.parse(listOf(entry))
             }
         }
     }

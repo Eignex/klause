@@ -58,10 +58,11 @@ internal fun <R> LpScopedSolver.separateRootCuts(
     admit: (ModelCut) -> Boolean = { true },
     onModelCutWork: (Long) -> Unit = {},
     tuning: CutTuning = CutTuning.DEFAULT,
+    workLimit: Long = tuning.rootCutWorkLimit,
     resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
-    val rootWorkLimit = tuning.rootCutWorkLimit
-    val roundWorkLimit = minOf(tuning.rootCutRoundWorkLimit, rootWorkLimit)
+    val rootWorkLimit = workLimit.coerceAtLeast(0L)
+    val roundWorkLimit = perRoundCutWorkLimit(rootWorkLimit, maxRounds)
     val maxRootCuts = tuning.maxRootCuts
     val maxPerRound = minOf(tuning.maxRootCutsPerRound, maxRootCuts)
     if (maxPerRound <= 0) return initial.result

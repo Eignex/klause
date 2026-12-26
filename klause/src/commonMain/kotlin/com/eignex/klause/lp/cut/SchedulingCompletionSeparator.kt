@@ -61,7 +61,7 @@ private class CompletionCutSearch(
 ) {
     private val declaredOnly = ctx.session.decisionLevel == 0
     private var pending = 0L
-    private var remaining = ctx.tuning.separatorWorkLimit
+    private var remaining = ctx.workLimit
 
     fun separate(id: Int, factor: Cumulative): Cut? {
         val maxProofTasks = maxProofTasks(factor)
