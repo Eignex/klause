@@ -326,10 +326,10 @@ internal class IncrementalLiraCore(
     // Install the initial ExactLpModel with all registered columns and optional initial slack rows.
     fun install(
         initialTerms: List<ExactOrderedTerms> = emptyList(),
-        stop: ExecutionControl = ExecutionControl.Never,
+        stop: ExecutionControl? = null,
     ): Boolean {
         if (installed) return !declined
-        if (stop()) return false
+        if (stop?.invoke() == true) return false
         val structural = List(declaredBounds.size) { col ->
             val bounds = declaredBounds[col]
             ExactLpColumn(
@@ -359,7 +359,8 @@ internal class IncrementalLiraCore(
                 ExactLpNumber.of(if (it == marginColumnIndex) -1L else 0L)
             }),
         )
-        if (!lp.install(modelKey, model, stop)) {
+        val installedOk = if (stop == null) lp.install(modelKey, model) else lp.install(modelKey, model, stop)
+        if (!installedOk) {
             declined = true
             return false
         }
@@ -374,9 +375,9 @@ internal class IncrementalLiraCore(
         return true
     }
 
-    fun atLevel(depth: Int, stop: ExecutionControl = ExecutionControl.Never): Boolean {
+    fun atLevel(depth: Int, stop: ExecutionControl? = null): Boolean {
         if (!installed) return false
-        return lp.atLevel(depth, stop)
+        return if (stop == null) lp.atLevel(depth) else lp.atLevel(depth, stop)
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {

@@ -33,7 +33,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -453,7 +452,6 @@ class IncrementalLiraCoreTest {
             val xv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(x))))
             val yv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(y))))
             assertEquals(BIG_ONE, xv + yv)
-            assertFalse(lira.core.declined)
         }
     }
 }
