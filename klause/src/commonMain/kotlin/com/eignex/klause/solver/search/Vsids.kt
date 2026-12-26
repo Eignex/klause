@@ -19,16 +19,16 @@ class Vsids private constructor(
     private val decay: Double,
     private val rescaleThreshold: Double,
     private val priorityBoolCutoff: Int,
-    @Suppress("UNUSED_PARAMETER") marker: Unit,
+    private val tiered: Boolean,
 ) : VariableBranching<BranchingState> {
 
     /** Create single-tier VSIDS with the given [decay] and [rescaleThreshold]. */
     constructor(decay: Double = 0.95, rescaleThreshold: Double = 1e100) :
-        this(decay, rescaleThreshold, Int.MAX_VALUE, Unit)
+        this(decay, rescaleThreshold, Int.MAX_VALUE, false)
 
-    override fun fresh() = Vsids(decay, rescaleThreshold, priorityBoolCutoff, Unit)
+    override fun fresh() = Vsids(decay, rescaleThreshold, priorityBoolCutoff, tiered)
 
-    internal fun configKey(): Any = if (priorityBoolCutoff == Int.MAX_VALUE) {
+    internal fun configKey(): Any = if (!tiered) {
         listOf("Vsids", decay.toBits(), rescaleThreshold.toBits())
     } else {
         listOf("Vsids", decay.toBits(), rescaleThreshold.toBits(), priorityBoolCutoff)
@@ -55,7 +55,8 @@ class Vsids private constructor(
     // re-offers every removed var with its stored activity.
     private var lastState: BranchingState? = null
 
-    private fun isTiered(numBool: Int): Boolean = priorityBoolCutoff < numBool
+    private fun isTiered(numBool: Int, numInt: Int): Boolean =
+        tiered && (priorityBoolCutoff < numBool || numInt > 0)
 
     private fun ensureSized(state: BranchingState) {
         val numBool = state.numBoolVars
@@ -68,7 +69,7 @@ class Vsids private constructor(
         val oldPrimaryCount = primaryCountCached
         val canPreserveBoolActivities = oldPrimary != null && numInt == 0 && numIntCached == 0 && numBool > oldBool
 
-        if (!isTiered(numBool)) {
+        if (!isTiered(numBool, numInt)) {
             if (canPreserveBoolActivities && oldSecondary == null && numBool <= primaryCapacity) {
                 for (v in oldBool until numBool) oldPrimary.insert(v, 0.0)
             } else if (canPreserveBoolActivities) {
@@ -87,7 +88,7 @@ class Vsids private constructor(
             secondaryCapacity = 0
             primaryCountCached = numBool
         } else {
-            val primaryCount = priorityBoolCutoff
+            val primaryCount = minOf(priorityBoolCutoff, numBool)
             val secondaryBoolCount = numBool - primaryCount
             val nextPrimary = if (canPreserveBoolActivities && oldPrimaryCount == primaryCount) {
                 oldPrimary
@@ -361,6 +362,7 @@ class Vsids private constructor(
         increment *= k
     }
 
+    /** Factory helpers for constructing tiered [Vsids] heuristics. */
     companion object {
         /**
          * Create a two-tier VSIDS heuristic that decides Boolean variables below [priorityBoolCutoff]
@@ -370,6 +372,6 @@ class Vsids private constructor(
             priorityBoolCutoff: Int,
             decay: Double = 0.95,
             rescaleThreshold: Double = 1e100,
-        ): Vsids = Vsids(decay, rescaleThreshold, priorityBoolCutoff, Unit)
+        ): Vsids = Vsids(decay, rescaleThreshold, priorityBoolCutoff, true)
     }
 }

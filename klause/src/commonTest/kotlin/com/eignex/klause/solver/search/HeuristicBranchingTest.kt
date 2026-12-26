@@ -14,6 +14,29 @@ import kotlin.test.assertTrue
 class HeuristicBranchingTest {
 
     @Test
+    fun `tiered VSIDS should keep integers secondary when cutoff equals Boolean count`() {
+        val vsids = Vsids.tiered(priorityBoolCutoff = 2)
+        val boolUnassigned = booleanArrayOf(true, true)
+        val state = object : BranchingState {
+            override val numBoolVars: Int = 2
+            override val numIntVars: Int = 1
+            override fun needsBoolDecision(variable: Int): Boolean = boolUnassigned[variable]
+            override fun needsIntDecision(variable: Int): Boolean = true
+        }
+        val rng = Random(0)
+
+        assertEquals(VarRef.Bool(0), vsids.pick(state, rng))
+        vsids.onUnassign(VarRef.Bool(0))
+        vsids.onConflict(VarRef.IntVar(0), BranchingConflict(intArrayOf(), intArrayOf(0)))
+
+        assertEquals(VarRef.Bool(0), vsids.pick(state, rng))
+        boolUnassigned[0] = false
+        assertEquals(VarRef.Bool(1), vsids.pick(state, rng))
+        boolUnassigned[1] = false
+        assertEquals(VarRef.IntVar(0), vsids.pick(state, rng))
+    }
+
+    @Test
     fun `tiered VSIDS should decide priority Booleans before higher activity secondary atoms`() {
         val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
         val session = SearchSession(emptyList(), atoms = atoms)
