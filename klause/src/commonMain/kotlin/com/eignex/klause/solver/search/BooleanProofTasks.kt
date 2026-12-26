@@ -9,9 +9,6 @@ enum class BooleanTaskCheck {
 
     /** Scoped native refutation; independent proof verification remains unavailable. */
     NativeRefutation,
-
-    /** A separately supplied independent checker accepted this scoped refutation. */
-    IndependentlyCheckedRefutation,
 }
 
 /** Opaque ownership of one Boolean task attempt. Instances belong to exactly one task board. */
@@ -58,7 +55,7 @@ class BooleanProofTasks(
     /** Regions awaiting an owner. */
     val pending: Int get() = owners.indices.count { owners[it] == null && closures[it] == BooleanTaskCheck.Unresolved }
 
-    /** Regions closed by either native or independently checked refutations. */
+    /** Regions closed by an accepted refutation. */
     val closed: Int get() = closures.count { it != BooleanTaskCheck.Unresolved }
 
     /** Exhaustive native coverage only, without an independent UNSAT or optimality claim. */

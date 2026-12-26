@@ -885,7 +885,6 @@ final enum class com.eignex.klause.solver.result/QuadraticClaim : kotlin/Enum<co
 }
 
 final enum class com.eignex.klause.solver.search/BooleanTaskCheck : kotlin/Enum<com.eignex.klause.solver.search/BooleanTaskCheck> { // com.eignex.klause.solver.search/BooleanTaskCheck|null[0]
-    enum entry IndependentlyCheckedRefutation // com.eignex.klause.solver.search/BooleanTaskCheck.IndependentlyCheckedRefutation|null[0]
     enum entry NativeRefutation // com.eignex.klause.solver.search/BooleanTaskCheck.NativeRefutation|null[0]
     enum entry Unresolved // com.eignex.klause.solver.search/BooleanTaskCheck.Unresolved|null[0]
 
@@ -7380,15 +7379,6 @@ final class com.eignex.klause.evidence/LinearSourceSemanticsChecker : com.eignex
     final fun witness(com.eignex.klause.solution/Sample, com.eignex.klause.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.evidence/LinearSourceSemanticsChecker.witness|witness(com.eignex.klause.solution.Sample;com.eignex.klause.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
-final class com.eignex.klause.evidence/SourceAffineImage { // com.eignex.klause.evidence/SourceAffineImage|null[0]
-    constructor <init>(kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.util.numbers/BigFraction>, com.eignex.util.numbers/BigFraction = ...) // com.eignex.klause.evidence/SourceAffineImage.<init>|<init>(kotlin.collections.Map<com.eignex.klause.evidence.SourceCoordinate,com.eignex.util.numbers.BigFraction>;com.eignex.util.numbers.BigFraction){}[0]
-
-    final val coefficients // com.eignex.klause.evidence/SourceAffineImage.coefficients|{}coefficients[0]
-        final fun <get-coefficients>(): kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.util.numbers/BigFraction> // com.eignex.klause.evidence/SourceAffineImage.coefficients.<get-coefficients>|<get-coefficients>(){}[0]
-    final val constant // com.eignex.klause.evidence/SourceAffineImage.constant|{}constant[0]
-        final fun <get-constant>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.evidence/SourceAffineImage.constant.<get-constant>|<get-constant>(){}[0]
-}
-
 final class com.eignex.klause.evidence/SourceCondition { // com.eignex.klause.evidence/SourceCondition|null[0]
     constructor <init>(kotlin.collections/Map<kotlin/Int, kotlin/Boolean> = ..., kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.util.numbers/BigFraction> = ...) // com.eignex.klause.evidence/SourceCondition.<init>|<init>(kotlin.collections.Map<kotlin.Int,kotlin.Boolean>;kotlin.collections.Map<com.eignex.klause.evidence.SourceCoordinate,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<com.eignex.klause.evidence.SourceCoordinate,com.eignex.util.numbers.BigFraction>){}[0]
 
@@ -7486,19 +7476,6 @@ final class com.eignex.klause.evidence/SourceInequality { // com.eignex.klause.e
     final fun hashCode(): kotlin/Int // com.eignex.klause.evidence/SourceInequality.hashCode|hashCode(){}[0]
 }
 
-final class com.eignex.klause.evidence/SourceMappingEvidence { // com.eignex.klause.evidence/SourceMappingEvidence|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceScope, com.eignex.klause.evidence/SourceResultEvidence?, kotlin.collections/List<com.eignex.klause.evidence/SourceTransformation?>) // com.eignex.klause.evidence/SourceMappingEvidence.<init>|<init>(com.eignex.klause.evidence.SourceScope;com.eignex.klause.evidence.SourceResultEvidence?;kotlin.collections.List<com.eignex.klause.evidence.SourceTransformation?>){}[0]
-
-    final val source // com.eignex.klause.evidence/SourceMappingEvidence.source|{}source[0]
-        final fun <get-source>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.evidence/SourceMappingEvidence.source.<get-source>|<get-source>(){}[0]
-    final val target // com.eignex.klause.evidence/SourceMappingEvidence.target|{}target[0]
-        final fun <get-target>(): com.eignex.klause.evidence/SourceResultEvidence? // com.eignex.klause.evidence/SourceMappingEvidence.target.<get-target>|<get-target>(){}[0]
-    final val transformations // com.eignex.klause.evidence/SourceMappingEvidence.transformations|{}transformations[0]
-        final fun <get-transformations>(): kotlin.collections/List<com.eignex.klause.evidence/SourceTransformation?> // com.eignex.klause.evidence/SourceMappingEvidence.transformations.<get-transformations>|<get-transformations>(){}[0]
-
-    final fun verify(com.eignex.klause.evidence/SourceClaim, com.eignex.klause.evidence/SourceProofContext, com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.evidence/SourceMappingEvidence.verify|verify(com.eignex.klause.evidence.SourceClaim;com.eignex.klause.evidence.SourceProofContext;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
 final class com.eignex.klause.evidence/SourceObjective { // com.eignex.klause.evidence/SourceObjective|null[0]
     constructor <init>(kotlin/String, com.eignex.klause.ir/ObjectiveSense) // com.eignex.klause.evidence/SourceObjective.<init>|<init>(kotlin.String;com.eignex.klause.ir.ObjectiveSense){}[0]
 
@@ -7551,10 +7528,6 @@ final class com.eignex.klause.evidence/SourceResultEvidence { // com.eignex.klau
         final fun <get-attestations>(): kotlin.collections/List<com.eignex.klause.evidence/SourceEngineAttestation> // com.eignex.klause.evidence/SourceResultEvidence.attestations.<get-attestations>|<get-attestations>(){}[0]
     final val derivations // com.eignex.klause.evidence/SourceResultEvidence.derivations|{}derivations[0]
         final fun <get-derivations>(): kotlin.collections/List<com.eignex.klause.evidence/SourceEvidence> // com.eignex.klause.evidence/SourceResultEvidence.derivations.<get-derivations>|<get-derivations>(){}[0]
-    final val engineScope // com.eignex.klause.evidence/SourceResultEvidence.engineScope|{}engineScope[0]
-        final fun <get-engineScope>(): com.eignex.klause.evidence/SourceScope? // com.eignex.klause.evidence/SourceResultEvidence.engineScope.<get-engineScope>|<get-engineScope>(){}[0]
-    final val mappings // com.eignex.klause.evidence/SourceResultEvidence.mappings|{}mappings[0]
-        final fun <get-mappings>(): kotlin.collections/List<com.eignex.klause.evidence/SourceMappingEvidence> // com.eignex.klause.evidence/SourceResultEvidence.mappings.<get-mappings>|<get-mappings>(){}[0]
     final val scope // com.eignex.klause.evidence/SourceResultEvidence.scope|{}scope[0]
         final fun <get-scope>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.evidence/SourceResultEvidence.scope.<get-scope>|<get-scope>(){}[0]
 
@@ -7594,23 +7567,6 @@ final class com.eignex.klause.evidence/SourceScope { // com.eignex.klause.eviden
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.evidence/SourceScope.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.evidence/SourceScope.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.evidence/SourceScope.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.evidence/SourceTransformation { // com.eignex.klause.evidence/SourceTransformation|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceScope, com.eignex.klause.evidence/SourceScope, kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.klause.evidence/SourceAffineImage>, kotlin.collections/Map<kotlin/String, com.eignex.klause.evidence/SourceDerivation>, com.eignex.util.numbers/BigFraction = ..., com.eignex.util.numbers/BigFraction = ...) // com.eignex.klause.evidence/SourceTransformation.<init>|<init>(com.eignex.klause.evidence.SourceScope;com.eignex.klause.evidence.SourceScope;kotlin.collections.Map<com.eignex.klause.evidence.SourceCoordinate,com.eignex.klause.evidence.SourceAffineImage>;kotlin.collections.Map<kotlin.String,com.eignex.klause.evidence.SourceDerivation>;com.eignex.util.numbers.BigFraction;com.eignex.util.numbers.BigFraction){}[0]
-
-    final val images // com.eignex.klause.evidence/SourceTransformation.images|{}images[0]
-        final fun <get-images>(): kotlin.collections/Map<com.eignex.klause.evidence/SourceCoordinate, com.eignex.klause.evidence/SourceAffineImage> // com.eignex.klause.evidence/SourceTransformation.images.<get-images>|<get-images>(){}[0]
-    final val objectiveOffset // com.eignex.klause.evidence/SourceTransformation.objectiveOffset|{}objectiveOffset[0]
-        final fun <get-objectiveOffset>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.evidence/SourceTransformation.objectiveOffset.<get-objectiveOffset>|<get-objectiveOffset>(){}[0]
-    final val objectiveScale // com.eignex.klause.evidence/SourceTransformation.objectiveScale|{}objectiveScale[0]
-        final fun <get-objectiveScale>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.evidence/SourceTransformation.objectiveScale.<get-objectiveScale>|<get-objectiveScale>(){}[0]
-    final val premiseDerivations // com.eignex.klause.evidence/SourceTransformation.premiseDerivations|{}premiseDerivations[0]
-        final fun <get-premiseDerivations>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.evidence/SourceDerivation> // com.eignex.klause.evidence/SourceTransformation.premiseDerivations.<get-premiseDerivations>|<get-premiseDerivations>(){}[0]
-    final val source // com.eignex.klause.evidence/SourceTransformation.source|{}source[0]
-        final fun <get-source>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.evidence/SourceTransformation.source.<get-source>|<get-source>(){}[0]
-    final val target // com.eignex.klause.evidence/SourceTransformation.target|{}target[0]
-        final fun <get-target>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.evidence/SourceTransformation.target.<get-target>|<get-target>(){}[0]
 }
 
 final class com.eignex.klause.factor.arithmetic/Abs : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/Abs|null[0]

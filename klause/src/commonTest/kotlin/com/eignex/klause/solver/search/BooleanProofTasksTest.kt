@@ -157,7 +157,7 @@ class BooleanProofTasksTest {
 
         val accepted = tasks.complete(lease) {
             tasks.cancel()
-            BooleanTaskCheck.IndependentlyCheckedRefutation
+            BooleanTaskCheck.NativeRefutation
         }
 
         assertFalse(accepted)
@@ -180,12 +180,12 @@ class BooleanProofTasksTest {
     fun `cancellation should preserve accepted closures when the queue resumes`() {
         val tasks = BooleanProofTasks(context, listOf(0))
         val first = assertNotNull(tasks.acquire(0))
-        assertTrue(tasks.complete(first) { BooleanTaskCheck.IndependentlyCheckedRefutation })
+        assertTrue(tasks.complete(first) { BooleanTaskCheck.NativeRefutation })
         tasks.acquire(1)
         tasks.cancel()
 
         val pending = assertNotNull(tasks.acquire(2))
-        assertTrue(tasks.complete(pending) { BooleanTaskCheck.IndependentlyCheckedRefutation })
+        assertTrue(tasks.complete(pending) { BooleanTaskCheck.NativeRefutation })
 
         assertTrue(tasks.nativeCoverageComplete)
     }
