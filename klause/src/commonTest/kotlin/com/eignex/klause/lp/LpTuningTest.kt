@@ -20,6 +20,8 @@ import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
 import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.cut.RootCutPoint
+import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -29,7 +31,10 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
@@ -262,6 +267,72 @@ class LpTuningTest {
         assertEquals("ok", first)
         assertNull(second)
         assertTrue(budget.operationDenied)
+    }
+
+    @Test
+    fun `root cut rounds should skip separation when max root cuts per round is zero`() {
+        val model = ExactLpModel(
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
+            ),
+            rhs = listOf(ExactLpNumber.of(5L)),
+            columns = listOf(
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(5L)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(5L)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+            ),
+            rows = listOf(ExactLpRow(global = true)),
+            objective = ExactLpObjective(
+                listOf(ExactLpNumber.of(1L), ExactLpNumber.of(1L), ExactLpNumber.of(0L)),
+            ),
+        )
+        val initial = RootCutPoint("initial", 2.5, doubleArrayOf(2.5, 0.0, 0.0), basis = null)
+
+        var defaultResolved = false
+        var zeroResolved = false
+        LpScopedSolver(LpExactState(model)).use { solver ->
+            solver.separateRootCuts(
+                initial = initial,
+                maxRounds = 2,
+                numericalMode = true,
+                feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE,
+                stop = ExecutionControl.Never,
+                nextRowId = { 1L },
+                tuning = CutTuning.DEFAULT,
+            ) { round, _ ->
+                if (round.rows.isNotEmpty()) defaultResolved = true
+                null
+            }
+            val result = solver.separateRootCuts(
+                initial = initial,
+                maxRounds = 2,
+                numericalMode = true,
+                feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE,
+                stop = ExecutionControl.Never,
+                nextRowId = { 2L },
+                tuning = CutTuning.DEFAULT.copy(maxRootCutsPerRound = 0),
+            ) { _, _ ->
+                zeroResolved = true
+                null
+            }
+            assertEquals("initial", result)
+        }
+
+        assertTrue(defaultResolved)
+        assertFalse(zeroResolved)
     }
 
     @Test
