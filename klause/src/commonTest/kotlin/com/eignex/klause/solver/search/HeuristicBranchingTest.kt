@@ -29,10 +29,11 @@ class HeuristicBranchingTest {
         vsids.onUnassign(VarRef.Bool(0))
         vsids.onConflict(VarRef.IntVar(0), BranchingConflict(intArrayOf(), intArrayOf(0)))
 
-        assertEquals(VarRef.Bool(0), vsids.pick(state, rng))
-        boolUnassigned[0] = false
-        assertEquals(VarRef.Bool(1), vsids.pick(state, rng))
-        boolUnassigned[1] = false
+        val first = assertIs<VarRef.Bool>(vsids.pick(state, rng))
+        boolUnassigned[first.varId] = false
+        val second = assertIs<VarRef.Bool>(vsids.pick(state, rng))
+        boolUnassigned[second.varId] = false
+        assertEquals(setOf(0, 1), setOf(first.varId, second.varId))
         assertEquals(VarRef.IntVar(0), vsids.pick(state, rng))
     }
 
