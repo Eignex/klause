@@ -39,9 +39,10 @@ internal data class LpBoundingTuning(
     val separatorGateReprobeMax: Int = 8192,
 
     // Node query preparation: the per-node allowances a missed preparation must cost before backoff activates, and the
-    // longest backoff delay between retries.
-    val minQueryPreparationNodes: Int = 16,
-    val maxQueryDelay: Int = 4096,
+    // longest backoff delay between retries. Follow ladderWarmup (`ladderWarmup / 4` and `ladderWarmup * ladderWarmup`)
+    // unless explicitly overridden.
+    val minQueryPreparationNodesOverride: Int? = null,
+    val maxQueryDelayOverride: Int? = null,
 
     // Node work budget. The minimum is a floor rather than an off switch: with a persistent basis a stopped solve is
     // progress the next node resumes from, and it still bounds.
@@ -122,6 +123,13 @@ internal data class LpBoundingTuning(
     val maxProofComponents: Int = 64,
     val maxProofDimension: Int = 16,
 ) {
+    val minQueryPreparationNodes: Int
+        get() = minQueryPreparationNodesOverride ?: (ladderWarmup / 4).coerceAtLeast(1)
+
+    val maxQueryDelay: Int
+        get() = maxQueryDelayOverride ?: minOf(ladderWarmup.toLong() * ladderWarmup.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+
     init {
         require(ladderWarmup >= 1) { "ladderWarmup must be >= 1" }
         require(ladderWindow >= 1) { "ladderWindow must be >= 1" }
@@ -131,8 +139,12 @@ internal data class LpBoundingTuning(
         require(separatorGateWarmup >= 1) { "separatorGateWarmup must be >= 1" }
         require(separatorGateWindow >= 1) { "separatorGateWindow must be >= 1" }
         require(separatorGateReprobeMax >= 1) { "separatorGateReprobeMax must be >= 1" }
-        require(minQueryPreparationNodes >= 1) { "minQueryPreparationNodes must be >= 1" }
-        require(maxQueryDelay >= 1) { "maxQueryDelay must be >= 1" }
+        require(minQueryPreparationNodesOverride == null || minQueryPreparationNodesOverride >= 1) {
+            "minQueryPreparationNodesOverride must be >= 1"
+        }
+        require(maxQueryDelayOverride == null || maxQueryDelayOverride >= 1) {
+            "maxQueryDelayOverride must be >= 1"
+        }
         require(minNodeWorkOps >= 1L) { "minNodeWorkOps must be >= 1" }
         require(maxNodeWorkOps >= 1L) { "maxNodeWorkOps must be >= 1" }
         require(initialNodeWorkOps >= 1L) { "initialNodeWorkOps must be >= 1" }

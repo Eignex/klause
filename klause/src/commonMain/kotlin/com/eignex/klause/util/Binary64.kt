@@ -17,3 +17,7 @@ internal const val INTEGRAL_DOUBLE_LIMIT: Double = 4_503_599_627_370_496.0
 
 // `2²⁷ + 1`: the Veltkamp split factor of Dekker's error-free product.
 internal const val VELTKAMP_SPLIT: Double = 134_217_729.0
+
+// `2⁶³`: smallest positive double that overflows signed 64-bit `Long`; every double with `|x| < TWO_POW_63`
+// converts to `Long` without saturation or hitting `Long.MIN_VALUE`.
+internal const val TWO_POW_63: Double = 9_223_372_036_854_775_808.0

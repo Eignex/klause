@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.result.SolveResult
@@ -53,7 +54,7 @@ internal fun executeFiniteNonlinearInteger(
     engine: FiniteEngine,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val plan = request.preparedPlan
     fun unknown(reason: TerminationReason, stats: PolynomialTheoryStats = PolynomialTheoryStats()) =
@@ -100,12 +101,13 @@ internal fun executeFiniteNonlinearInteger(
         pooledIncumbents = null,
         componentFactory = {
             listOf(FiniteNonlinearIntegerComponent(
-                projection, cp, fixed, params, scope, stop, work, bnbTuning, lpEngineTuning,
+                projection, cp, fixed, params, scope, stop, work, bnbTuning, lpTuning.engine,
             ))
         },
     )
     val solver = BacktrackSolver(
-        cp.problem, LpSolveContext.Production.copy(tuning = lpEngineTuning), tuning = backtrackTuning,
+        cp.problem, LpSolveContext.Production.copy(tuning = lpTuning.engine), tuning = backtrackTuning,
+        lpTuning = lpTuning,
     )
     val solved = solveDeepening(minOf(backtrack.maxDecisions, backtrack.maxInstructions ?: Long.MAX_VALUE),
         stopped = { traversalStop() }, deepen = work::deepen) { decisions ->
