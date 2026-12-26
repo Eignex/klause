@@ -59,4 +59,6 @@ private fun pricedInstructions(instructions: Long): Long =
 
 private fun instructionsFor(work: Long): Long = work / 5L * 4L + (work % 5L * 4L + 3L) / 5L
 
+// Base exchange rate between local-search moves and backtrack search nodes (4 moves per 5 nodes, i.e. 1.25 nodes per
+// move). Per-move inspection and repair visits are billed separately through spendWork as auxiliary work.
 internal const val LS_INSTRUCTIONS_PER_WORK: Double = 0.8

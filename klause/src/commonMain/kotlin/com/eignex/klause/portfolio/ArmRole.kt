@@ -28,24 +28,23 @@ internal enum class ArmRole(
         // In seating order. A role named twice seats its two best arms, and a role no eligible arm covers
         // seats none.
         //
-        // An optimization seats its complete arm first: a sequential pool warms arms in order, and local search
-        // cannot close a trivial optimum. A satisfaction model seats local search first, whose first solution
-        // ends the run. Pure integer rows pay for a second LP emphasis, unless a caller's score leaves the relaxation
-        // nothing to bound. Finite optimization models, and finite satisfaction models over 0/1 integers or without a
-        // relaxation, get diversity from the branching order.
+        // An optimization seats its complete proof and LP bounding arms before local search so easy optima close
+        // without waiting on heuristic walks, and so the relaxation can publish a root point and dual bound before
+        // local search starts. Model-provided search annotations, second LP emphases, objective cores and finite
+        // selector diversity precede neighbourhood improvement, which only acts around an incumbent. A satisfaction
+        // model seats local search first, whose first solution ends the run. Pure integer rows pay for a second LP
+        // emphasis, unless a caller's score leaves the relaxation nothing to bound. Finite optimization models, and
+        // finite satisfaction models over 0/1 integers or without a relaxation, get diversity from the branching order.
         fun needed(kind: Kind, facts: ProblemFacts, annotated: Boolean, relaxation: Boolean): List<ArmRole> =
             buildList {
                 if (kind == Kind.COP) {
                     add(LearningProof)
+                    add(LpBounding)
                     add(FirstSolution)
                 } else {
                     add(FirstSolution)
                     add(LearningProof)
-                }
-                add(LpBounding)
-                if (kind == Kind.COP) {
-                    add(NeighbourhoodImprovement)
-                    add(ObjectiveCores)
+                    add(LpBounding)
                 }
                 if (annotated) add(SelectorDiversity)
                 if (kind == Kind.COP && facts.linearObjective && !facts.continuousObjective &&
@@ -53,11 +52,13 @@ internal enum class ArmRole(
                 ) {
                     add(LpBounding)
                 }
+                if (kind == Kind.COP) add(ObjectiveCores)
                 if (facts.profile.problemClass == ProblemClass.FiniteCp &&
                     (kind == Kind.COP || facts.binaryIntegers || !relaxation)
                 ) {
                     add(SelectorDiversity)
                 }
+                if (kind == Kind.COP) add(NeighbourhoodImprovement)
             }
     }
 }

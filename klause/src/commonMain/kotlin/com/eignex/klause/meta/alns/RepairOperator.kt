@@ -46,13 +46,19 @@ internal data class RepairContext(
     val weightedObjective: WeightedClauseObjective? = null,
     // Value of incumbent when only a caller's score knows it.
     val incumbentScore: Double? = null,
+    // Remaining repair decision allowance for the containing slice or node budget.
+    val maxRepairDecisions: Long = Long.MAX_VALUE,
 ) {
     fun evaluate(sample: Sample): Double = weightedObjective?.evaluate(sample) ?: objective.evaluate(sample)
 }
 
 internal class InnerLsRepair(val label: String = "standard", val flipsOverride: Long? = null) : RepairOperator {
     override fun repair(context: RepairContext): Sample? {
-        val params = if (flipsOverride != null) context.params.copy(maxFlips = flipsOverride) else context.params
+        val params = if (flipsOverride != null) {
+            context.params.copy(maxFlips = minOf(flipsOverride, context.params.maxFlips))
+        } else {
+            context.params
+        }
         val merged = params.withAssumptions(context.pinAssumptions)
         // The session carries weight learning and activity recency across iterations.
         val result = context.session?.minimize(context.objective, merged)
@@ -71,12 +77,13 @@ internal class InnerLsRepair(val label: String = "standard", val flipsOverride: 
 // incumbent objective so a hopeless fragment is abandoned early and only a strictly improving completion returns.
 internal class BacktrackRepair(val label: String = "standard", val maxDecisions: Long = 2_000L) : RepairOperator {
     override fun repair(context: RepairContext): Sample? {
+        val decisionBudget = minOf(maxDecisions, context.maxRepairDecisions)
         // The reused session's accumulated objective bounds only tighten, so it needs the monotone cutoff.
         context.repairSearch?.let {
             val record = context.recordInnerWork
             val before = if (record != null) it.stats.search.nodes.sum.toLong() else 0L
             val step = it.repairStep(
-                context.pinAssumptions, maxDecisions, context.bestObjective, context.params.cancellation,
+                context.pinAssumptions, decisionBudget, context.bestObjective, context.params.cancellation,
             )
             record?.invoke(it.stats.search.nodes.sum.toLong() - before, 0L)
             context.recordRepairResult?.invoke(step.sample?.let { sample ->
@@ -91,7 +98,7 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(
-                maxDecisions = maxDecisions,
+                maxDecisions = decisionBudget,
                 objectiveBoundSupplier = { incumbentObjective },
                 sharedIncumbents = null,
                 cancellation = base.cancellation or context.params.cancellation,

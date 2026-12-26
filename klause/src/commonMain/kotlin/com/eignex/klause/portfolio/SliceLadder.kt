@@ -8,6 +8,8 @@ internal class SliceLimits(
     val baseWork: Long,
     val maxWork: Long,
     val growth: Double,
+    val probeMillis: Long = baseMillis,
+    val probeWork: Long = baseWork,
 )
 
 internal class SliceLadder(private val limits: SliceLimits) {

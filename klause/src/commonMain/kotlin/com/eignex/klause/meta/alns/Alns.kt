@@ -68,7 +68,8 @@ internal class Alns(
     // refining neighbourhoods with large diversifying ones.
     val minDestroyFraction: Double = 0.1,
     val maxDestroyFraction: Double = 0.4,
-    val maxIterations: Int = 50,
+    // Optional explicit iteration cap for callers and tests; null funds ALNS from the containing solve budget.
+    val maxIterations: Int? = null,
     val flipsPerIteration: Long = 1_000L,
     val newBestReward: Double = 3.0,
     val rejectedReward: Double = 0.0,
@@ -278,7 +279,7 @@ internal class Alns(
             { currentCancellation.stopPolling }) {
             currentCancellation() || backtrackParams?.cancellation?.invoke() == true
         }
-        private var iter = 0
+        private var iter = 0L
 
         init {
             pooled.publish(bestSample, bestObj, initialCancellation)
@@ -304,7 +305,7 @@ internal class Alns(
         }
 
         fun finished(params: LocalSearchParams): Boolean =
-            iter >= maxIterations ||
+            (maxIterations != null && iter >= maxIterations) ||
                 params.maxInstructions?.let { telemetry.outerAllowance >= it } == true ||
                 params.nodeBudget?.allowance?.movesLeft() == 0L
 
@@ -350,7 +351,7 @@ internal class Alns(
                 instructionsUsed += advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
             }
 
-            while (iter < maxIterations) {
+            while (maxIterations == null || iter < maxIterations) {
                 val ordinaryLeft = instructionBudget?.let { it - instructionsUsed - reservation } ?: Long.MAX_VALUE
                 if (ordinaryLeft <= 0L) {
                     if (reservation == 0L) break
@@ -364,6 +365,15 @@ internal class Alns(
                     ordinaryLeft,
                     nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE,
                 )
+                val remainingSliceWork = if (ordinaryLeft == Long.MAX_VALUE) {
+                    Long.MAX_VALUE
+                } else {
+                    ceil(ordinaryLeft / instructionsPerWork).toLong().coerceAtLeast(1L)
+                }
+                val maxRepairDecisions = minOf(
+                    remainingSliceWork,
+                    nodeBudget?.decisionsLeft()?.coerceAtLeast(1L) ?: Long.MAX_VALUE,
+                )
                 val perIterParams = params.copy(
                     maxFlips = iterFlips,
                     randomSeed = if (params.randomSeed != null || params.cancellation.workScheduled()) {
@@ -372,11 +382,11 @@ internal class Alns(
                     // The iteration's allowance is charged below, whatever its repair spends.
                     nodeBudget = null,
                 )
-                // Charging the declared allowance up front, whatever the destroy or repair then does, keeps
-                // counting deterministic, as LocalSearchSolver's counted restart does.
-                instructionsUsed += iterFlips
-                telemetry.outerAllowance += iterFlips
-                nodeBudget?.allowance?.spendMoves(iterFlips)
+                fun chargeOuter(instructions: Long) {
+                    instructionsUsed = saturatedAdd(instructionsUsed, instructions)
+                    telemetry.outerAllowance = saturatedAdd(telemetry.outerAllowance, instructions)
+                    nodeBudget?.allowance?.spendMoves(instructions)
+                }
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
@@ -395,10 +405,12 @@ internal class Alns(
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
                 if (freed == null || params.cancellation()) {
+                    chargeOuter(iterFlips)
                     iter++
                     break
                 }
                 if (freed.isEmpty) {
+                    chargeOuter(iterFlips)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -407,24 +419,54 @@ internal class Alns(
 
                 val pinAssumptions = RepairScope.pins(inner.problem, bestSample, freed).mergedWith(params.assumptions)
                 if (params.cancellation()) {
+                    chargeOuter(iterFlips)
                     iter++
                     break
                 }
+                var iterNodes = 0L
+                var iterMoves = 0L
+                val repairOp = repairOperators[repairIdx]
                 val context = RepairContext(
                     inner, perIterParams, objective, pinAssumptions, bestSample, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,
                     repairSearch = repairSearch, bestObjective = bestScore.upperValue,
                     recordInnerWork = { nodes, moves ->
+                        iterNodes += nodes
+                        iterMoves += moves
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
                     },
                     recordRepairResult = scored?.let { score -> { result: MinimizeResult -> score.hold(result) } },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { bestObj },
+                    maxRepairDecisions = maxRepairDecisions,
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
-                val repaired = repairOperators[repairIdx].repair(context)
+                val repaired = repairOp.repair(context)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
+                // CP repairs charge their actual decision work in instruction units rather than a flat
+                // flipsPerIteration, while local-search and custom repairs retain their deterministic allowance floor.
+                val iterCharge = if (repairOp is BacktrackRepair || iterNodes > 0L) {
+                    val minCpCharge = ceil(instructionsPerWork).toLong().coerceAtLeast(1L)
+                    val cpInstructions = ceil(iterNodes * instructionsPerWork).toLong()
+                    saturatedAdd(cpInstructions, iterMoves).coerceAtLeast(minCpCharge)
+                } else {
+                    maxOf(iterFlips, iterMoves)
+                }
+                instructionsUsed = saturatedAdd(instructionsUsed, iterCharge)
+                telemetry.outerAllowance = saturatedAdd(telemetry.outerAllowance, iterCharge)
+                if (nodeBudget != null) {
+                    val cpAlreadyCharged = repairOp is BacktrackRepair && backtrackParams?.nodeBudget === nodeBudget
+                    if (cpAlreadyCharged) {
+                        if (iterNodes == 0L) nodeBudget.allowance.spendWork(1L)
+                        if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
+                    } else if (iterNodes > 0L) {
+                        nodeBudget.allowance.spendWork(iterNodes)
+                        if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
+                    } else {
+                        nodeBudget.allowance.spendMoves(iterCharge)
+                    }
+                }
                 if (repaired == null) {
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
@@ -684,7 +726,7 @@ internal class Alns(
             if (neighborhood != null || cpFinished) return 0L
             val cpToken = token.shorten(ALNS_BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
             val started = TimeSource.Monotonic.markNow()
-            val bounded = sliceWork >= 0L && token.workScheduled()
+            val bounded = sliceWork >= 0L
             val workBefore = if (bounded) cpBootstrap?.work ?: 0L else 0L
             try {
                 val engine = checkNotNull(backtrack)

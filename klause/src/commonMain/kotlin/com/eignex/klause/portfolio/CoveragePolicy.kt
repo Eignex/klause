@@ -11,6 +11,7 @@ internal class CoveragePolicy(
     private val workers = roster.workers
     private val workScheduled = settings.workScheduled
     private val baseSliceWork = settings.slices.baseWork
+    private val initialProbeWork = settings.slices.probeWork
     private val minShares = settings.minShares
     private val armNanos = LongArray(workers.size)
     private val activeSince = arrayOfNulls<TimeMark>(workers.size)
@@ -94,8 +95,8 @@ internal class CoveragePolicy(
             var needed = active.fold(0L) { work, _ -> work + minOf(baseSliceWork, Long.MAX_VALUE - work) }
             for (arm in active) needed -= minOf(needed, siblingWork[arm])
             needed == 0L
-        } else complete.all { roster.retired(it) || siblingWork[it] >= baseSliceWork }
-        val earlyCovered = complete.all { roster.retired(it) || initialCoreCoverage[it] >= baseSliceWork }
+        } else complete.all { roster.retired(it) || siblingWork[it] >= initialProbeWork }
+        val earlyCovered = complete.all { roster.retired(it) || initialCoreCoverage[it] >= initialProbeWork }
         return if (covered) eligible else eligible.filter {
             !workers[it].auxiliaryProof || (earlyCovered &&
                 (workers[it].earlyCoreTrial || (!proofStarted && workers[it].retainInitialProofCoverage)))

@@ -79,14 +79,15 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         this.instructionsPerWork = instructionsPerWork
         hasSliceAllowance = slice.begin(millis, sliceNodes)
         val base = lifetime.lifetimeCancellation() or global
-        token = (if (millis == Long.MAX_VALUE) {
-            if (global.workScheduled && slice.workBounded && available > 0L) {
-                base or ExecutionControl { inspectionBudgetExhausted }
-            } else {
-                base
-            }
+        val timeBounded = if (millis == Long.MAX_VALUE) {
+            base
         } else {
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
+        }
+        token = (if (slice.workBounded && available > 0L) {
+            timeBounded or ExecutionControl { inspectionBudgetExhausted }
+        } else {
+            timeBounded
         }).bindStopControl()
         limit = this.instructions + minOf(instructions, available, Long.MAX_VALUE - this.instructions)
     }

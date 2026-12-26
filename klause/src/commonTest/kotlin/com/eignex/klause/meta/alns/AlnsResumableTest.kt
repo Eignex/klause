@@ -120,7 +120,7 @@ class AlnsResumableTest {
                 get() = SolveStats(search = SearchStats(nodes = SumResult(sliceCount * 13.0)))
 
             override fun advance(slice: Slice): MinimizeResult? {
-                assertEquals(-1L, slice.work)
+                assertEquals(40L, slice.work)
                 if (sliceCount == 1) return null
                 return selectFound(sample, stats).also(slice.onIncumbent)
             }
@@ -594,6 +594,146 @@ class AlnsResumableTest {
 
         assertEquals(80L, result.stats.alns.outerAllowance)
         assertEquals(100L, budget.spent)
+    }
+
+    @Test
+    fun `default ALNS should not retire after 50 iterations while budget remains`() {
+        val problem = selectProblem()
+        val sample = selectOptimum()
+        var repairs = 0
+        val alns = Alns(
+            inner = bootstrapAt(problem, sample),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(
+                RepairOperator {
+                    repairs++
+                    it.incumbent
+                },
+            ),
+            minDestroyFraction = 1.0,
+            maxDestroyFraction = 1.0,
+            flipsPerIteration = 1L,
+        )
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)),
+        )
+
+        handle.use {
+            assertNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 65L) {})
+            assertFalse(it.isDone)
+        }
+        assertEquals(65, repairs)
+    }
+
+    @Test
+    fun `wall clock CP bootstrap should honor offered sliceWork`() {
+        val problem = selectProblem()
+        val offeredWork = mutableListOf<Long>()
+        val search = object : SlicedSearch() {
+            override var work: Long = 0L
+                private set
+
+            override fun advance(slice: Slice): MinimizeResult? {
+                offeredWork += slice.work
+                work += slice.work
+                return null
+            }
+        }
+        val backtrack = BacktrackSolver(problem).opening(search)
+        val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack)
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)),
+        )
+
+        handle.use {
+            assertNull(it.runScheduledSlice(ExecutionControl.Never, 1_000L, 100L, 125L, 0.8) {})
+        }
+        assertEquals(listOf(125L), offeredWork)
+    }
+
+    @Test
+    fun `CP repair should clip maxDecisions and charge actual CP work instead of flat flipsPerIteration`() {
+        val problem = selectProblem()
+        val sample = selectOptimum()
+        val seenLimits = mutableListOf<Long>()
+        var cumulativeNodes = 0L
+        val retained = object : RepairSearch {
+            override val stats: SolveStats
+                get() = SolveStats(search = SearchStats(nodes = SumResult(cumulativeNodes.toDouble())))
+
+            override fun begin(
+                assumptions: Assumptions,
+                decisionBudget: Long,
+                cutoff: Double,
+                cancellation: ExecutionControl,
+            ) {
+                seenLimits += decisionBudget
+                cumulativeNodes += minOf(decisionBudget, 400L)
+            }
+
+            override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
+                RepairSearchStep(sample, TerminationReason.BudgetExhausted)
+        }
+        val alns = Alns(
+            inner = bootstrapAt(problem, sample),
+            backtrack = BacktrackSolver(problem),
+            backtrackParams = BacktrackParams(randomSeed = 0L),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(BacktrackRepair(label = "deep", maxDecisions = 10_000L)),
+            minDestroyFraction = 1.0,
+            maxDestroyFraction = 1.0,
+            flipsPerIteration = 1_000L,
+        )
+        // Verify clipping both through RepairContext directly and through Alns with a custom backtrack.
+        val context = RepairContext(
+            inner = NoFeasibleLs(problem),
+            params = LocalSearchParams(randomSeed = 0L),
+            objective = selectObjective,
+            pinAssumptions = Assumptions.None,
+            incumbent = sample,
+            freed = FreedVars(intArrayOf(0), IntArray(0)),
+            repairSearch = retained,
+            maxRepairDecisions = 500L,
+        )
+        BacktrackRepair(label = "deep", maxDecisions = 10_000L).repair(context)
+        assertEquals(listOf(500L), seenLimits)
+
+        var cpCalls = 0
+        val stubBacktrack = object : Optimizer<BacktrackParams> by BacktrackSolver(problem) {
+            override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
+                cpCalls++
+                seenLimits += params.maxDecisions
+                return MinimizeResult.BestFound(
+                    sample,
+                    objective.evaluate(sample),
+                    TerminationReason.BudgetExhausted,
+                    SolveStats(search = SearchStats(nodes = SumResult(600.0))),
+                )
+            }
+        }
+        val calibrated = Alns(
+            inner = bootstrapAt(problem, sample),
+            backtrack = stubBacktrack,
+            backtrackParams = BacktrackParams(randomSeed = 0L),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(BacktrackRepair(label = "deep", maxDecisions = 10_000L)),
+            minDestroyFraction = 1.0,
+            maxDestroyFraction = 1.0,
+            flipsPerIteration = 1_000L,
+        )
+        val handle = assertIs<InstructionSlicedSearch>(
+            calibrated.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)),
+        )
+        // 800 instructions at 0.8 instructions/work = 1000 work. First iteration spends 600 nodes (480 instructions),
+        // second iteration is clipped to remaining 400 work instead of 10,000, and then stops the slice.
+        handle.use {
+            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) {})
+            assertEquals(2, cpCalls)
+            assertEquals(listOf(500L, 1_000L, 400L), seenLimits)
+            assertEquals(1_200L, it.stats.alns.repairCpNodes)
+            assertEquals(960L, it.stats.alns.outerAllowance)
+        }
+        assertEquals(0L, alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).use { it.work })
     }
 
     private fun selectFound(sample: Sample, stats: SolveStats) =

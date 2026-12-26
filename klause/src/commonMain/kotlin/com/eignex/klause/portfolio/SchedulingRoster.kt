@@ -14,11 +14,18 @@ internal class SchedulingArm(
     val firstWitnessOnly: Boolean = false,
     val startAfterIncumbent: Boolean = false,
     val improvementOnly: Boolean = false,
-    val restartingSearch: Boolean = false,
+    restartingSearch: Boolean = false,
     val permitsSourceProofs: Boolean = true,
     val acceptsInstructionBudget: Boolean = false,
-    val constructionNanos: Long = 0L,
-)
+    constructionNanos: Long = 0L,
+    private val restartingSearchProvider: (() -> Boolean)? = null,
+    private val constructionNanosProvider: (() -> Long)? = null,
+) {
+    private val fixedRestartingSearch = restartingSearch
+    private val fixedConstructionNanos = constructionNanos
+    val restartingSearch: Boolean get() = restartingSearchProvider?.invoke() ?: fixedRestartingSearch
+    val constructionNanos: Long get() = constructionNanosProvider?.invoke() ?: fixedConstructionNanos
+}
 
 internal class ArmSnapshot(
     val canContinuePreparation: Boolean = false,

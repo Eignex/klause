@@ -265,15 +265,15 @@ class PortfolioCompositionTest {
 
         assertEquals(
             listOf(
-                "satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "domwdeg",
+                "satOptimized", "lp-default", "cbls/fixed", "domwdeg", "alns-balanced",
                 "cbls-plateau/ils-basin",
             ),
             plan.arms.map { it.label },
         )
         assertEquals(
             listOf(
-                ArmRole.LearningProof, ArmRole.FirstSolution, ArmRole.LpBounding, ArmRole.NeighbourhoodImprovement,
-                ArmRole.SelectorDiversity, ArmRole.NeighbourhoodImprovement,
+                ArmRole.LearningProof, ArmRole.LpBounding, ArmRole.FirstSolution, ArmRole.SelectorDiversity,
+                ArmRole.NeighbourhoodImprovement, ArmRole.NeighbourhoodImprovement,
             ),
             plan.roles,
         )
@@ -299,7 +299,7 @@ class PortfolioCompositionTest {
     fun `a finite model without a relaxation should seat a selector arm before filling`() {
         val cases = listOf(
             Kind.COP to listOf(
-                "satOptimized", "cbls/fixed", "alns-balanced", "domwdeg", "cbls-plateau/ils-basin",
+                "satOptimized", "cbls/fixed", "domwdeg", "alns-balanced", "cbls-plateau/ils-basin",
                 "conflictDriven",
             ),
             Kind.CSP to listOf(
@@ -368,7 +368,7 @@ class PortfolioCompositionTest {
             val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
             assertEquals(
-                listOf("satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "lp-aggressive"),
+                listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive", "domwdeg"),
                 labels.take(5),
             )
         }
@@ -410,10 +410,10 @@ class PortfolioCompositionTest {
         val plan = PortfolioComposition.plan(scenario, facts)
 
         assertEquals(
-            listOf("satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "annotation", "domwdeg"),
+            listOf("satOptimized", "lp-default", "cbls/fixed", "annotation", "domwdeg", "alns-balanced"),
             plan.arms.map { it.label },
         )
-        assertEquals(listOf("selector-diversity", "selector-diversity"), plan.seats.takeLast(2))
+        assertEquals(listOf("selector-diversity", "selector-diversity"), plan.seats.subList(3, 5))
     }
 
     @Test
@@ -425,8 +425,8 @@ class PortfolioCompositionTest {
 
         assertEquals(
             listOf(
-                "learning-proof", "first-solution", "lp-bounding", "neighbourhood-improvement",
-                "selector-diversity", "rank/neighbourhood-improvement",
+                "learning-proof", "lp-bounding", "first-solution", "selector-diversity",
+                "neighbourhood-improvement", "rank/neighbourhood-improvement",
             ),
             plan.seats,
         )
@@ -554,6 +554,28 @@ class PortfolioCompositionTest {
             ),
             labels,
         )
+    }
+
+    @Test
+    fun `fast COP complete arms should precede neighbourhood improvement`() {
+        val annotation = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = SmallestDomain, valueSelector = IndomainMin,
+        )
+        val profile = ProblemFacts.assumed(Kind.COP).profile
+        val linear = PortfolioComposition.compose(
+            PortfolioScenario.sequential(Kind.COP),
+            ProblemFacts(profile, integerLinear = true) { true },
+        ).map { it.label }
+        val annotated = PortfolioComposition.compose(
+            PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation),
+            ProblemFacts(profile) { true },
+        ).map { it.label }
+
+        assertTrue(linear.indexOf("lp-aggressive") < linear.indexOf("alns-balanced"), "$linear")
+        assertTrue(linear.indexOf("domwdeg") < linear.indexOf("alns-balanced"), "$linear")
+        assertTrue(annotated.indexOf("annotation") < annotated.indexOf("alns-balanced"), "$annotated")
+        assertTrue(annotated.indexOf("domwdeg") < annotated.indexOf("alns-balanced"), "$annotated")
     }
 
     @Test

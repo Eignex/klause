@@ -24,7 +24,7 @@ internal class LocalSearchProgress(
     fun charge(moves: Long) {
         params.nodeBudget?.allowance?.spendMoves(moves - charged)
         charged = moves
-        if (params.cancellation.workScheduled && checkpoint != null) {
+        if (checkpoint != null) {
             val aux = checkpoint.auxiliaryWork
             if (aux > chargedAux) {
                 params.nodeBudget?.allowance?.spendWork(aux - chargedAux)

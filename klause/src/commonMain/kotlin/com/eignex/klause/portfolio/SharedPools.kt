@@ -32,13 +32,21 @@ internal class SharedPools(
     val contributions: ContributionTally = ContributionTally(),
     // Shared source clauses and occurrence indices; native arms keep their watches and trail private.
     val nativeProjection: PropagationProblem? = null,
-    val localSearchProjection: LocalSearchPreparation? = null,
-    val localSearchInvariants: InvariantNetworkPreparation? = null,
+    localSearchProjection: LocalSearchPreparation? = null,
+    localSearchInvariants: InvariantNetworkPreparation? = null,
     val identity: ModelIdentity? = null,
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
     val propagationIndexes: SharedPropagationIndexes? = null,
     val rootLpPoint: SharedRootLpPoint? = null,
+    buildLocalSearchProjection: (() -> LocalSearchPreparation?)? = null,
+    buildLocalSearchInvariants: (() -> InvariantNetworkPreparation?)? = null,
 ) {
+    val localSearchProjection: LocalSearchPreparation? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        localSearchProjection ?: buildLocalSearchProjection?.invoke()
+    }
+    val localSearchInvariants: InvariantNetworkPreparation? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        localSearchInvariants ?: buildLocalSearchInvariants?.invoke()
+    }
     private val solutionVerifier: ModelEvidenceVerifier<Sample, Double>? =
         identity?.let { ModelEvidenceVerifier(it, CandidateVerifier.trusting()) }
 

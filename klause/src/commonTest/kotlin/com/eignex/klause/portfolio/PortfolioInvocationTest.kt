@@ -185,4 +185,78 @@ class PortfolioInvocationTest {
         assertSame(primary, failure)
         assertEquals(true, sourceClosed)
     }
+
+    @Test
+    fun `sequential invocation should lazily materialize workers only when scheduled`() {
+        val materialized = mutableListOf<Int>()
+        val closed = mutableListOf<Int>()
+        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        fun lazyFactory(armId: Int, solves: Boolean) = PortfolioArmFactory(
+            plan,
+            armId,
+            ArmFamily.Backtrack,
+            binding = { SourceWorkerBinding(runtime, sharingInvocation = runtime) },
+            descriptor = PortfolioWorkerDescriptor(
+                label = "arm-$armId",
+                armId = armId,
+                family = ArmFamily.Backtrack,
+                withInstructions = false,
+                evidenceModel = runtime.model,
+            ),
+        ) { slot ->
+            materialized += armId
+            slot.own(AutoCloseable { closed += armId })
+            PortfolioWorker.ofSolve("arm-$armId", armId) { _, _ ->
+                if (solves) SolveResult.Unsat() else SolveResult.Unknown(TerminationReason.BudgetExhausted)
+            }
+        }
+        val invocation = PortfolioInvocation(
+            plan,
+            listOf(lazyFactory(0, solves = true), lazyFactory(1, solves = false), lazyFactory(2, solves = false)),
+            PortfolioInvocationControls(parallelism = 1),
+            evidence,
+        )
+        assertEquals(emptyList(), materialized)
+
+        val result = invocation.use { it.solve(ExecutionControl.Never) }
+
+        assertIs<SolveResult.Unsat>(result)
+        assertEquals(listOf(0), materialized)
+        assertEquals(listOf(0), closed)
+    }
+
+    @Test
+    fun `sequential invocation should materialize a fallback seat after seat zero yields`() {
+        val materialized = mutableListOf<Int>()
+        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        fun lazyFactory(armId: Int, solves: Boolean) = PortfolioArmFactory(
+            plan,
+            armId,
+            ArmFamily.Backtrack,
+            binding = { SourceWorkerBinding(runtime, sharingInvocation = runtime) },
+            descriptor = PortfolioWorkerDescriptor(
+                label = "arm-$armId",
+                armId = armId,
+                family = ArmFamily.Backtrack,
+                withInstructions = false,
+                evidenceModel = runtime.model,
+            ),
+        ) {
+            materialized += armId
+            PortfolioWorker.ofSolve("arm-$armId", armId) { _, _ ->
+                if (solves) SolveResult.Unsat() else SolveResult.Unknown(TerminationReason.BudgetExhausted)
+            }
+        }
+        val invocation = PortfolioInvocation(
+            plan,
+            listOf(lazyFactory(0, solves = false), lazyFactory(1, solves = true), lazyFactory(2, solves = false)),
+            PortfolioInvocationControls(parallelism = 1),
+            evidence,
+        )
+
+        val result = invocation.use { it.solve(ExecutionControl.Never) }
+
+        assertIs<SolveResult.Unsat>(result)
+        assertEquals(listOf(0, 1), materialized)
+    }
 }

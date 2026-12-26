@@ -121,6 +121,8 @@ class Portfolio(
     private val maxSliceWork: Long = 150_000,
     // Wall-clock cap on a counted arm's probe segment, which every arm runs before the policy has seen any.
     private val probeSliceMillis: Long = 1_000,
+    // Work cap on an arm's initial probe segment; defaults to `baseSliceWork` for direct callers.
+    private val probeSliceWork: Long = baseSliceWork,
     // Local-search instructions that cost as much as one search node.
     private val lsInstructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     // Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
@@ -193,6 +195,7 @@ class Portfolio(
         require(phaseRetention in 0.0..1.0) { "phaseRetention must be in [0, 1]" }
         require(baseSliceWork > 0 && maxSliceWork >= baseSliceWork) { "invalid work slice bounds" }
         require(probeSliceMillis > 0) { "probeSliceMillis must be > 0" }
+        require(probeSliceWork > 0) { "probeSliceWork must be > 0" }
         require(lsInstructionsPerWork > 0.0) { "lsInstructionsPerWork must be > 0" }
         require(minShares.isEmpty() || minShares.size == workers.size) { "minShares must give every arm a share" }
         require(minShares.all { it >= 0.0 } && minShares.sum() <= 1.0) { "minShares must be shares of one run" }
@@ -911,9 +914,18 @@ class Portfolio(
         val arm = claim.arm
         val worker = workers[arm]
         val opening = run.handles[arm] == null
+        val materializationFailure = if (opening) {
+            runCatching { worker.ensureMaterialized() }.exceptionOrNull()
+        } else {
+            null
+        }
         val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
         val setup = runTimeSource.markNow()
-        val opened = runCatching { run.handles[arm] ?: segment.open(armToken)?.also { run.handles[arm] = it } }
+        val opened = if (materializationFailure != null) {
+            Result.failure(materializationFailure)
+        } else {
+            runCatching { run.handles[arm] ?: segment.open(armToken)?.also { run.handles[arm] = it } }
+        }
         val handle = opened.getOrNull()
         val openingFailure = opened.exceptionOrNull()
         if (opening && (handle != null || openingFailure != null)) {
@@ -1161,7 +1173,15 @@ class Portfolio(
         val scheduler = PortfolioScheduler(
             SchedulingRoster(workers.map { it.schedulingArm() }, snapshots, busy, retired),
             SchedulerSettings(
-                SliceLimits(baseSliceMillis, maxSliceMillis, baseSliceWork, maxSliceWork, sliceGrowth),
+                SliceLimits(
+                    baseSliceMillis,
+                    maxSliceMillis,
+                    baseSliceWork,
+                    maxSliceWork,
+                    sliceGrowth,
+                    probeMillis = minOf(baseSliceMillis, probeSliceMillis),
+                    probeWork = minOf(baseSliceWork, probeSliceWork),
+                ),
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
                 reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
                 reserveByNodeBudget = reserveByNodeBudget,
@@ -1209,7 +1229,7 @@ class Portfolio(
             diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
             for ((arm, worker) in workers.withIndex()) {
                 if (diagnostics != null) {
-                    worker.sharingMeter?.onImport = { channel, cursor, count ->
+                    worker.onSharingImport = { channel, cursor, count ->
                         diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
                     }
                 }
@@ -1258,7 +1278,7 @@ class Portfolio(
             }
             for (i in workers.indices) {
                 val worker = workers[i]
-                worker.sharingMeter?.onImport = null
+                worker.onSharingImport = null
                 worker.onLifecycle = null
             }
             if (startedRun) {
@@ -1581,6 +1601,7 @@ class Portfolio(
             reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
             baseSliceWork: Long = 5_000,
             probeSliceMillis: Long = 1_000,
+            probeSliceWork: Long = baseSliceWork,
             phaseRetention: Double = DEFAULT_PHASE_RETENTION,
             profile: ProblemProfile? = null,
             witnessCheck: WitnessCheck? = null,
@@ -1600,6 +1621,7 @@ class Portfolio(
             baseSliceWork = baseSliceWork,
             maxSliceWork = maxSliceWork,
             probeSliceMillis = probeSliceMillis,
+            probeSliceWork = probeSliceWork,
             phaseRetention = phaseRetention,
             profile = profile,
             witnessCheck = witnessCheck,
@@ -1628,6 +1650,8 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     permitsSourceProofs = permitsSourceProofs,
     acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
+    restartingSearchProvider = { restartingSearch },
+    constructionNanosProvider = { constructionNanos },
 )
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.
