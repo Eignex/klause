@@ -670,6 +670,16 @@ internal class LpScopedSolver(
         return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
     }
 
+    // Checked integral Farkas ray from the last infeasible float solve, verified in binary64 without
+    // exact certification. Null when no citable integral ray refutes the live box.
+    fun floatFarkasRay(token: ExecutionControl = cancellation): LongArray? {
+        requireAvailable()
+        val ray = solver?.infeasibleRay ?: return null
+        val model = state.ownerWorkingModel() ?: return null
+        return floatFarkasRay(model, ray, token, context.feasibilityTolerance, context.tuning)
+            ?.takeIf { it.isNotEmpty() }
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,

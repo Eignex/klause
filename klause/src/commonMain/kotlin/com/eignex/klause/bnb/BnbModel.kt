@@ -94,17 +94,35 @@ internal class BnbNode(
     val depth: Int,
     val boundChanges: List<BnbBoundChange>,
     val localRows: List<BnbLocalRow>,
-    val dualBound: Double,
-    val exactDualBound: BigFraction?,
+    var dualBound: Double,
+    var exactDualBound: BigFraction?,
     val warmBasis: Basis?,
     val branchColumn: Int,
     val branchUpper: Boolean,
     val branchFraction: Double,
     val parentLpObjective: Double,
-    val estimate: Double,
+    var estimate: Double,
     val adapterState: Any? = null,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
 ) {
+    // Monotonically tighten this node's inherited dual bound from a reprocessed root bound.
+    fun raiseDualBound(floor: Double, exactFloor: BigFraction?): Boolean {
+        var changed = false
+        if (floor.isFinite() && floor > dualBound) {
+            dualBound = floor
+            if (estimate.isFinite() && estimate < floor) estimate = floor
+            changed = true
+        }
+        if (exactFloor != null && !dualBoundCap.isFinite()) {
+            val current = exactDualBound
+            if (current == null || exactFloor > current) {
+                exactDualBound = exactFloor
+                changed = true
+            }
+        }
+        return changed
+    }
+
     // Reconstruct the path from root (index 0) to this node (last element).
     fun pathFromRoot(): List<BnbNode> {
         val result = ArrayList<BnbNode>(depth + 1)
@@ -476,4 +494,13 @@ internal interface BnbNodeAdapter {
     // Called once at the root node after its unconditional LP bound and root cuts are recorded,
     // before reduced-cost fixing or branching, to import peer clauses at level 0.
     fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
+
+    // Whether learned level-0 fixings or imported root bounds are ready to prune open tree nodes.
+    fun hasPendingRootReprocess(): Boolean = false
+
+    // Whether `node` contradicts level-0 bounds currently standing at root (called after `onRestart`).
+    fun isNodeRefutedAtRoot(node: BnbNode): Boolean = false
+
+    // Reprocessed root LP dual bound computed during `onRestart`, or null when unchanged.
+    fun consumeRestartDualBound(): Pair<Double, BigFraction?>? = null
 }

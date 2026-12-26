@@ -127,11 +127,25 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         onPruned: (BnbNode) -> Unit = {},
     ): Int {
         if ((!cutoff.isFinite() && exactCutoff == null) || count == 0) return 0
+        return pruneWhere(
+            predicate = { node ->
+                isBoundPruned(node.dualBound, node.exactDualBound, cutoff, exactCutoff, tolerance)
+            },
+            onPruned = onPruned,
+        )
+    }
+
+    // Eagerly prune every open node matching `predicate`, restoring the min-heap invariant in linear time.
+    fun pruneWhere(
+        predicate: (BnbNode) -> Boolean,
+        onPruned: (BnbNode) -> Unit = {},
+    ): Int {
+        if (count == 0) return 0
         var pruned = 0
         var write = 0
         for (read in 0 until count) {
             val node = checkNotNull(heap[read])
-            if (isBoundPruned(node.dualBound, node.exactDualBound, cutoff, exactCutoff, tolerance)) {
+            if (predicate(node)) {
                 pruned++
                 if (node.exactDualBound != null) exactNodesCount--
                 onPruned(node)
@@ -145,6 +159,24 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
             for (i in (count / 2) - 1 downTo 0) siftDown(i)
         }
         return pruned
+    }
+
+    // Raise every open node's dual bound to at least `(floor, exactFloor)` after root reprocessing.
+    fun raiseOpenDualBounds(floor: Double, exactFloor: BigFraction? = null): Boolean {
+        if (count == 0 || (!floor.isFinite() && exactFloor == null)) return false
+        var anyChanged = false
+        for (i in 0 until count) {
+            val node = checkNotNull(heap[i])
+            val hadExact = node.exactDualBound != null
+            if (node.raiseDualBound(floor, exactFloor)) {
+                anyChanged = true
+                if (!hadExact && node.exactDualBound != null) exactNodesCount++
+            }
+        }
+        if (anyChanged) {
+            for (i in (count / 2) - 1 downTo 0) siftDown(i)
+        }
+        return anyChanged
     }
 
     fun clear() {

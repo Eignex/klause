@@ -315,6 +315,21 @@ internal class BnbNodeLpDriver(
         return appended
     }
 
+    // Re-solve the root LP at depth 0 after level-0 bound tightenings or newly appended global cuts.
+    fun solveRootFloat(stop: ExecutionControl, stats: LpStatsSink): NodeLpSolveOutcome {
+        if (solver.floatPaused || stop() || solver.state.depth != 0) {
+            return NodeLpSolveOutcome(null, null, 0)
+        }
+        pendingFloatNode = null
+        lastSolvedNode = null
+        stats.observeSolve()
+        val attempt = solver.solveFloat(warm = null, token = stop)
+        val metrics = solver.lastMetrics
+        stats.observeEngineCost(LpRoute.ROOT, metrics)
+        lastFloatRecession = attempt?.first?.floatRecession
+        return NodeLpSolveOutcome(solver.lastFloatTermination, attempt?.second, metrics.pivots)
+    }
+
     // Pop the LP back to depth 0 while keeping any depth-0 root entry in `syncedPath`.
     fun popToRoot(stop: ExecutionControl): Boolean {
         if (solver.floatPaused || stop()) return false

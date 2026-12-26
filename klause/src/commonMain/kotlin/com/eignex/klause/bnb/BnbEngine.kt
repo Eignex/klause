@@ -73,8 +73,39 @@ internal class BnbEngine(
         plungeDepth = 0
         nodesSinceRestart = 0L
         stats.restarts++
-        adapter.onRestart(stop)
+        reprocessAtRoot(stop)
         refreshDualBound()
+    }
+
+    private fun reprocessAtRoot(stop: ExecutionControl) {
+        adapter.onRestart(stop)
+        if (adapter.isRootInfeasible()) return
+        var changed = false
+        val plunge = plungeNode
+        if (plunge != null && adapter.isNodeRefutedAtRoot(plunge)) {
+            plungeNode = null
+            stats.prunedByPropagation++
+            adapter.onNodeClosed(plunge, prunedByBound = false, exactEvidence = null)
+            changed = true
+        }
+        val pruned = tree.pruneWhere(adapter::isNodeRefutedAtRoot) { node ->
+            stats.prunedByPropagation++
+            adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+        }
+        if (pruned > 0) changed = true
+        adapter.consumeRestartDualBound()?.let { (rawBound, exactBound) ->
+            val eff = effectiveDualBound(rawBound, adapter.integralObjective, config.boundPruningTolerance)
+            if (eff.isFinite() || exactBound != null) {
+                if (tree.raiseOpenDualBounds(eff, exactBound)) changed = true
+                val activePlunge = plungeNode
+                if (activePlunge != null && activePlunge.raiseDualBound(eff, exactBound)) changed = true
+            }
+        }
+        val cutoffInfo = effectiveCutoffInfo()
+        if (cutoffInfo.cutoff.isFinite() || cutoffInfo.exactCutoff != null) {
+            if (pruneOpenTree(cutoffInfo) > 0) changed = true
+        }
+        if (changed) refreshDualBound()
     }
 
     // Record an external or local incumbent improvement and prune dominated open nodes.
@@ -166,6 +197,8 @@ internal class BnbEngine(
 
             if (config.restartNodeInterval > 0L && nodesSinceRestart >= config.restartNodeInterval) {
                 restart(sliceStop)
+            } else if (adapter.hasPendingRootReprocess()) {
+                reprocessAtRoot(sliceStop)
             }
 
             if (adapter.isRootInfeasible()) {
@@ -177,6 +210,7 @@ internal class BnbEngine(
                 tree.clear()
                 return finishExhausted()
             }
+            if (checkGapClosed()) return requireNotNull(terminal)
 
             val cutoffBeforePop = effectiveCutoffInfo()
             if (shouldPruneOpenTree(cutoffBeforePop)) {
