@@ -49,16 +49,15 @@ class BinPackingInvariantTest {
 
     @Test
     fun `repair moves should reach bins beyond zero and one when all bins are full`() {
-        val factor = BinPacking(intArrayOf(0, 1, 2, 3, 4, 5), longArrayOf(5L, 5L, 5L, 5L, 5L, 5L), capacity = 5L)
-        val problem = intProblem(factor, *Array(6) { IntDomain(0, 4) })
-        val proposedTargets = HashSet<Long>()
-        for (seed in 0 until 8) {
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(seed))
-            state.assignAndRecompute(0, 0, 1, 2, 3, 4)
-            val sink = MoveSink()
-            state.factors[0].proposeRepairMoves(state, 0, sink)
-            for (move in sink.list.filterIsInstance<IntSet>()) proposedTargets.add(move.newValue)
-        }
+        val factor = BinPacking(IntArray(9) { it }, LongArray(9) { 5L }, capacity = 5L)
+        val problem = intProblem(factor, *Array(9) { IntDomain(0, 5) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0, 0, 0, 0, 1, 2, 3, 4, 5)
+        val sink = MoveSink()
+
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+
+        val proposedTargets = sink.list.filterIsInstance<IntSet>().map { it.newValue }.toSet()
         assertTrue(proposedTargets.any { it >= 2L }, "expected targets >= 2, got $proposedTargets")
     }
 

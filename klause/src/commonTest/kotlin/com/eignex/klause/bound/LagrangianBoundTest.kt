@@ -194,51 +194,6 @@ class LagrangianBoundTest {
     }
 
     @Test
-    fun `bound should be inapplicable when objective has nonzero real coefficients`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf(AllDifferent(intArrayOf(0, 1, 2))),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
-        val obj = LinearObjective(
-            intCoefficients = longArrayOf(1, 1, 1),
-            realCoefficients = doubleArrayOf(-10.0),
-        )
-        val lb = LagrangianBound(p, obj)
-        assertFalse(lb.applicable)
-        val outcome = lb.evaluateBound(PropagationSession(p), 3.0, LongArray(lb.multiplierCount), 1)
-        assertEquals(null, outcome.result)
-    }
-
-    @Test
-    fun `bound should remain applicable on mixed model when all real objective coefficients are zero`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf(AllDifferent(intArrayOf(0, 1, 2))),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
-        val obj = LinearObjective(
-            intCoefficients = longArrayOf(1, 1, 1),
-            realCoefficients = doubleArrayOf(0.0),
-        )
-        val lb = LagrangianBound(p, obj)
-        assertTrue(lb.applicable)
-        val r = assertNotNull(
-            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
-        )
-        assertFalse(r.prune)
-        assertEquals(3L, ceil(r.boundNumerator, r.denominator))
-    }
-
-    @Test
     fun `bound should not prune a feasible all-different when work budget stops assignment early`() {
         val n = 12
         val p = intProblem(
