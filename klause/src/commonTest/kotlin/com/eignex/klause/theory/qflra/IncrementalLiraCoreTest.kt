@@ -7,12 +7,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
-import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -42,22 +40,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class IncrementalLiraCoreTest {
-    private fun newCore(margin: MarginPosition = MarginPosition.Leading): IncrementalLiraCore {
-        val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
-            effort = { LpEffortProfile(continuation = ExactContinuationLimits(maxRows = Int.MAX_VALUE)) },
-        )
-        return IncrementalLiraCore(lp = lp, marginPosition = margin)
-    }
-
-    private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
-
     @Test
     fun `incremental column and row addition should preserve slack rows and exact witness soundness`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
@@ -78,7 +66,7 @@ class IncrementalLiraCoreTest {
             val z = core.addIntVariable(lower = bigIntOf(2), upper = bigIntOf(2))
             val coupled = assertNotNull(
                 core.normalizeRelation(
-                    listOf(realTerm(x, 1), realTerm(y, 1), intTerm(z, -1)),
+                    listOf(realTerm(x, 1), realTerm(y, 1), SourceBoundTerm(SearchIntValue(z), BigFraction.MINUS_ONE)),
                     LinearOp.GE,
                     BigFraction.ONE,
                     strict = false,
@@ -101,7 +89,10 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `strict and weak boundary contradiction should produce minimal Farkas explanation`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(3))
@@ -149,7 +140,10 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `strict interior bounds should produce a strictly interior rational witness`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
@@ -185,7 +179,10 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `active disequality should derive a forced side from live LP bounds`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addRealVariable()
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -221,9 +218,11 @@ class IncrementalLiraCoreTest {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
             val y = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
-            assertTrue(lira.addRow(listOf(intTerm(x, 1), intTerm(y, 1)), LinearOp.NE, BigFraction.ofLong(2)))
-            assertTrue(lira.addRow(listOf(intTerm(x, 1)), LinearOp.GE, BigFraction.ONE))
-            assertTrue(lira.addRow(listOf(intTerm(y, 1)), LinearOp.GE, BigFraction.ONE))
+            val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ONE)
+            val yTerm = SourceBoundTerm(SearchIntValue(y), BigFraction.ONE)
+            assertTrue(lira.addRow(listOf(xTerm, yTerm), LinearOp.NE, BigFraction.ofLong(2)))
+            assertTrue(lira.addRow(listOf(xTerm), LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(listOf(yTerm), LinearOp.GE, BigFraction.ONE))
 
             val session = startedSession(0, lira)
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
@@ -278,7 +277,10 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `trail retraction should clear scoped strict bounds disequalities and restore sibling feasibility`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addRealVariable()
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -331,7 +333,10 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `incremental core lattice reduction should explain unbounded integer parity contradictions`() {
-        newCore().use { core ->
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
             val x = core.addIntVariable()
             val y = core.addIntVariable()
             val z = core.addIntVariable()
@@ -345,7 +350,10 @@ class IncrementalLiraCoreTest {
             core.enqueueAssertion(
                 assertNotNull(
                     core.normalizeRelation(
-                        listOf(intTerm(x, 1), intTerm(y, -2)),
+                        listOf(
+                            SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
+                            SourceBoundTerm(SearchIntValue(y), BigFraction.ofLong(-2)),
+                        ),
                         LinearOp.EQ,
                         BigFraction.ZERO,
                         strict = false,
@@ -357,7 +365,10 @@ class IncrementalLiraCoreTest {
             core.enqueueAssertion(
                 assertNotNull(
                     core.normalizeRelation(
-                        listOf(intTerm(x, 1), intTerm(z, 2)),
+                        listOf(
+                            SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
+                            SourceBoundTerm(SearchIntValue(z), BigFraction.ofLong(2)),
+                        ),
                         LinearOp.EQ,
                         BigFraction.ONE,
                         strict = false,
@@ -409,7 +420,10 @@ class IncrementalLiraCoreTest {
             assertTrue(
                 lira.addGuardedRow(
                     Lit.make(0, true),
-                    listOf(intTerm(x, 2), intTerm(y, 2)),
+                    listOf(
+                        SourceBoundTerm(SearchIntValue(x), BigFraction.ofLong(2)),
+                        SourceBoundTerm(SearchIntValue(y), BigFraction.ofLong(2)),
+                    ),
                     LinearOp.EQ,
                     BigFraction.ONE,
                     reified = false,
@@ -427,22 +441,12 @@ class IncrementalLiraCoreTest {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable()
             val y = lira.addIntVariable()
-            assertTrue(
-                lira.addRow(
-                    listOf(intTerm(x, 1), intTerm(y, 1)),
-                    LinearOp.LE,
-                    BigFraction.ofLong(2),
-                    strict = true,
-                ),
+            val terms = listOf(
+                SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
+                SourceBoundTerm(SearchIntValue(y), BigFraction.ONE),
             )
-            assertTrue(
-                lira.addRow(
-                    listOf(intTerm(x, 1), intTerm(y, 1)),
-                    LinearOp.GE,
-                    BigFraction.ZERO,
-                    strict = true,
-                ),
-            )
+            assertTrue(lira.addRow(terms, LinearOp.LE, BigFraction.ofLong(2), strict = true))
+            assertTrue(lira.addRow(terms, LinearOp.GE, BigFraction.ZERO, strict = true))
 
             val session = startedSession(0, lira)
             val solved = assertIs<SearchResult.Satisfied>(session.solve(0))
