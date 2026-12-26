@@ -351,9 +351,26 @@ internal class SpatialBnbAdapter(
             sink.lp.observeSolve()
             return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
-        val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
+        val outcome = driver.solveNodeFloat(
+            node, warm, stop, sink.lp, shouldPause, allowance = spatialNodeLpAllowance(),
+        )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
+    }
+
+    private fun spatialNodeLpAllowance(): LpFloatAllowance? {
+        val t = config.tuning
+        val stateModel = driver.solver.state.model
+        val iterations = if (t.spatialNodeLpPivotFactor == 0 && t.spatialNodeLpPivotBase == 0) {
+            0
+        } else {
+            val scaled = t.spatialNodeLpPivotFactor.toLong() * (stateModel.m.toLong() + stateModel.numVars) +
+                t.spatialNodeLpPivotBase.toLong()
+            scaled.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+        val restarts = t.spatialNodeLpMaxRestarts
+        if (iterations == 0 && restarts == 0) return null
+        return LpFloatAllowance(work = 0L, iterations = iterations, restarts = restarts)
     }
 
     private fun interpretNumericalLpResult(
@@ -564,6 +581,7 @@ internal class SpatialBnbAdapter(
             iterationLimit,
             stop,
             refutes = ::floatRayRefutesWithinTolerance,
+            restartLimit = config.tuning.spatialNodeLpMaxRestarts,
         )
     }
 
@@ -1719,7 +1737,11 @@ internal class SpatialBnbAdapter(
         val originalObj = solver.state.model.objective
         val numVars = solver.state.model.numVars
         val zero = ExactLpNumber.of(0L)
-        val allowance = LpFloatAllowance(work = 0L, iterations = config.obbtIterationLimit)
+        val allowance = LpFloatAllowance(
+            work = 0L,
+            iterations = config.obbtIterationLimit,
+            restarts = config.tuning.spatialNodeLpMaxRestarts,
+        )
 
         fun probeDirection(maximize: Boolean): Pair<Boolean, Double?> {
             val sign = if (maximize) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
@@ -1992,7 +2014,16 @@ internal class SpatialBnbAdapter(
         iters: Int,
         fallbackPrimal: DoubleArray? = null,
     ): BnbNodeLpResult.Optimal {
-        val bound = if (numericalMode) maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes)) else node.dualBound
+        val stoppedBound = if (numericalMode && floatRes != null && floatRes.duals.isNotEmpty()) {
+            computeNumericalDualBound(driver.solver.state.ownerWorkingModel(), floatRes)
+        } else {
+            Double.NEGATIVE_INFINITY
+        }
+        val bound = if (numericalMode) {
+            maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes), stoppedBound)
+        } else {
+            node.dualBound
+        }
         return BnbNodeLpResult.Optimal(
             objective = bound,
             certifiedBound = bound,

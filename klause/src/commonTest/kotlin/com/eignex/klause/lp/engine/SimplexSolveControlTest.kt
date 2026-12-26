@@ -23,4 +23,22 @@ class SimplexSolveControlTest {
         assertTrue(control.iterationsRemain(SolveProgress(dualIterations = 4)))
         assertFalse(control.iterationsRemain(SolveProgress(dualIterations = 5)))
     }
+
+    @Test
+    fun `unconfigured restart limit should not cap simplex restarts`() {
+        val control = SimplexSolveControl(iterationLimit = 0, workLimit = 0L, token = ExecutionControl.Never)
+
+        assertEquals(Int.MAX_VALUE, control.maxRestarts)
+        assertFalse(control.restartsExhausted(SolveProgress(restarts = 1_000)))
+    }
+
+    @Test
+    fun `explicit float allowance restart limit should stop simplex once reached`() {
+        val control = SimplexSolveControl(iterationLimit = 0, workLimit = 0L, token = ExecutionControl.Never)
+        control.floatAllowance = LpFloatAllowance(work = 0L, iterations = 0, restarts = 4)
+
+        assertEquals(4, control.maxRestarts)
+        assertFalse(control.restartsExhausted(SolveProgress(restarts = 3)))
+        assertTrue(control.restartsExhausted(SolveProgress(restarts = 4)))
+    }
 }

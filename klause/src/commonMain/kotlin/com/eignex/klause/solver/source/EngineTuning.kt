@@ -117,6 +117,9 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
             t.copy(pseudocostScoreFloor = v)
         },
         intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },
+        intTuningField("spatial-node-lp-pivot-factor", min = 0) { t, v -> t.copy(spatialNodeLpPivotFactor = v) },
+        intTuningField("spatial-node-lp-pivot-base", min = 0) { t, v -> t.copy(spatialNodeLpPivotBase = v) },
+        intTuningField("spatial-node-lp-max-restarts", min = 0) { t, v -> t.copy(spatialNodeLpMaxRestarts = v) },
         intTuningField("spatial-max-lp-bits", min = 1) { t, v -> t.copy(spatialMaxLpBits = v) },
         intTuningField("spatial-exact-cut-anchor-max-bits", min = 1) { t, v ->
             t.copy(spatialExactCutAnchorMaxBits = v)

@@ -9,8 +9,22 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.engine.LpEngineFactory
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
+import com.eignex.klause.simplex.basis.BasisRepair
+import com.eignex.klause.simplex.basis.BasisRepairControl
+import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.BasisUpdate
+import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -816,6 +830,87 @@ class SpatialBnbTest {
                 ExecutionControl.Never,
             )
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
+        }
+    }
+
+    @Test
+    fun `numerical spatial node lp should yield on per-query restart allowance instead of spinning`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 4.0), real("y", 0.0, 16.0)),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 2.0, upper = 20.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialLinearObjective(intArrayOf(1), doubleArrayOf(1.0)),
+        )
+        val singularFactory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): PersistentLpSolver = RevisedSimplex(
+                model = model,
+                cancellation = cancellation,
+                refactorUpdateLimit = refactorUpdateLimit,
+                iterationLimit = iterationLimit,
+                workLimit = workLimit,
+                trackDegeneracy = trackDegeneracy,
+                pricing = pricing,
+                feasibilityTolerance = feasibilityTolerance,
+                basisSolverFactory = { matrix ->
+                    val delegate = KotlinBasisSolver(matrix)
+                    object : BasisSolver by delegate {
+                        override fun update(
+                            pivotRow: Int,
+                            entering: Int,
+                            spike: IndexedVector,
+                            pivotEta: IndexedVector?,
+                        ): BasisUpdate = BasisUpdate.SINGULAR
+
+                        override fun refactorize(basicIndex: IntArray): Boolean =
+                            if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
+
+                        override fun refactorizeRepairing(
+                            basicIndex: IntArray,
+                            control: BasisRepairControl,
+                        ): BasisRepair? =
+                            if (basicIndex.any { it < model.n }) null else {
+                                delegate.refactorizeRepairing(basicIndex, control)
+                            }
+                    }
+                },
+            )
+        }
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpMaxRestarts = 2,
+                spatialNodeLpPivotFactor = 2,
+                spatialNodeLpPivotBase = 10,
+            ),
+        )
+        val context = LpSolveContext.finite(
+            true,
+            simplexToleranceFor(config.feasibilityTolerance),
+            tuning = config.lpEngineTuning,
+        ).copy(engineFactory = singularFactory)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 1_000 }
+        val root = rootNode(id = 0L)
+
+        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting, solveContext = context)).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
+            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+
+            assertTrue(result.isFallback)
+            assertFalse(stop())
+            assertEquals(3, adapter.driver.solver.lastMetrics.singularRefactorizations)
         }
     }
 }

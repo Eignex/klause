@@ -129,6 +129,17 @@ class RevisedSimplexPrimalTest {
             assertNull(solver.solvePrimal())
             assertEquals(LpFloatTermination.WORK, solver.lastTermination)
         }
+        RevisedSimplex(
+            model,
+            basisSolverFactory = { matrix -> PersistentlyBadQualitySolver(KotlinBasisSolver(matrix)) },
+        ).use { solver ->
+            val limited = solver.withFloatAllowance(LpFloatAllowance(work = 0L, iterations = 0, restarts = 2)) {
+                solver.solvePrimal()
+            }
+            assertNull(limited)
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations <= 3)
+        }
     }
 
     @Test

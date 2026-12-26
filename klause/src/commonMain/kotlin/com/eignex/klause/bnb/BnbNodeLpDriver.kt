@@ -202,9 +202,7 @@ internal class BnbNodeLpDriver(
         } else {
             warm?.adaptedTo(solver.state.model)
         }
-        val attempt = if (!resuming && effectiveWarm != null && allowance != null) {
-            solver.solveRefinementFloat(effectiveWarm, stop, allowance)
-        } else if (resuming || pause != null) {
+        val attempt = if (resuming || pause != null) {
             solver.advanceFloat(
                 quantum = 0L,
                 allowance = allowance,
@@ -212,6 +210,8 @@ internal class BnbNodeLpDriver(
                 warm = effectiveWarm,
                 shouldPause = pause ?: { false },
             )
+        } else if (effectiveWarm != null && allowance != null) {
+            solver.solveRefinementFloat(effectiveWarm, stop, allowance)
         } else {
             solver.solveFloat(warm = effectiveWarm, token = stop, allowance = allowance)
         }
@@ -233,11 +233,12 @@ internal class BnbNodeLpDriver(
         stop: ExecutionControl,
         stats: LpStatsSink,
         pause: (() -> Boolean)? = null,
+        allowance: LpFloatAllowance? = null,
     ): NodeLpSolveOutcome {
         var pivots = 0
         fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
             if (!hasPendingFloat(node)) stats.observeSolve()
-            val solved = solveCurrentFloat(node, basis, stop, pause = pause)
+            val solved = solveCurrentFloat(node, basis, stop, allowance = allowance, pause = pause)
             val metrics = solver.lastMetrics
             stats.observeEngineCost(LpRoute.NODE, metrics)
             pivots += metrics.pivots
@@ -251,6 +252,8 @@ internal class BnbNodeLpDriver(
                 LpFloatTermination.INFEASIBLE_CANDIDATE,
                 LpFloatTermination.UNBOUNDED_CANDIDATE,
                 LpFloatTermination.CANCELLED,
+                LpFloatTermination.PIVOTS,
+                LpFloatTermination.WORK,
                 -> Unit
                 else -> {
                     solved = attempt(null)
@@ -272,6 +275,7 @@ internal class BnbNodeLpDriver(
         stop: ExecutionControl,
         workLimit: Long = 0L,
         refutes: ((ExecutionControl) -> Boolean)? = null,
+        restartLimit: Int = 0,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         pendingFloatNode = null
@@ -285,6 +289,7 @@ internal class BnbNodeLpDriver(
                 warmBasis = { model -> parentBasis?.adaptedTo(model) },
                 workAllowance = { workLimit },
                 refutes = refutes,
+                restartLimit = restartLimit,
                 onSolved = { metrics ->
                     probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                 },
