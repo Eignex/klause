@@ -43,6 +43,7 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.OpenTheoryWorkStats
 import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
@@ -50,6 +51,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -420,13 +422,13 @@ class IndependentOpenComponentsTest {
         val params = TheoryParams(
             maxLeaves = 5L,
             openWorkLimit = 0L,
-            maxDecisions = 1L,
+            maxDecisions = 2L,
             maxFlips = Long.MAX_VALUE,
             alnsIterations = 2,
             maxInstructions = 2L,
-            sourceLpWorkLimit = 10L,
+            sourceLpWorkLimit = 2L,
             sourceLpAllocationLimit = Long.MAX_VALUE,
-            sourceLpOperations = 6,
+            sourceLpOperations = 2,
         )
         val budget = SharedTheoryBudget(params)
 
@@ -444,14 +446,19 @@ class IndependentOpenComponentsTest {
         budget.debit(first, SolveStats(openTheory = OpenTheoryWorkStats(openBoolDecisions = 1L, openTheoryChecks = 1L)))
         val second = budget.nextShare(99)
         assertEquals(1L, second.maxLeaves)
-        assertEquals(0L, second.maxDecisions)
+        assertEquals(1L, second.maxDecisions)
         assertEquals(1, second.alnsIterations)
         assertEquals(1L, second.maxInstructions)
+        assertEquals(1L, second.sourceLpWorkLimit)
+        assertEquals(1, second.sourceLpOperations)
 
-        budget.debit(second, SolveStats.EMPTY)
+        budget.debit(second, SolveStats(search = SearchStats(nodes = SumResult(1.0))))
         val third = budget.nextShare(98)
+        assertEquals(0L, third.maxDecisions)
         assertEquals(0, third.alnsIterations)
         assertEquals(0L, third.maxInstructions)
+        assertEquals(0L, third.sourceLpWorkLimit)
+        assertEquals(0, third.sourceLpOperations)
     }
 
     @Test

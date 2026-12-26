@@ -61,16 +61,23 @@ internal class SharedTheoryBudget(private val base: TheoryParams) {
     fun debit(granted: TheoryParams, stats: SolveStats) {
         val open = stats.openTheory
         val lp = stats.smt.sourceLp
-        val decisions = open.openBoolDecisions + open.openIntDecisions + open.openTheoryDecisions
+        val openDecisions = open.openBoolDecisions + open.openIntDecisions + open.openTheoryDecisions
+        val finiteDecisions = stats.search.nodes.sum.toLong().coerceAtLeast(0L)
         maxLeaves = debitLong(maxLeaves, open.openTheoryChecks)
         openWorkLimit = debitLong(openWorkLimit, open.openWork)
-        maxDecisions = debitLong(maxDecisions, decisions)
+        maxDecisions = debitLong(maxDecisions, openDecisions + finiteDecisions)
         maxFlips = debitLong(maxFlips, granted.maxFlips)
         alnsIterations = debitInt(alnsIterations, granted.alnsIterations)
         maxInstructions = maxInstructions?.let { rem -> debitLong(rem, granted.maxInstructions ?: 0L) }
-        sourceLpWorkLimit = debitLong(sourceLpWorkLimit, lp.modeledWork)
-        sourceLpAllocationLimit = debitLong(sourceLpAllocationLimit, lp.modeledAllocation)
-        sourceLpOperations = debitInt(sourceLpOperations, lp.operations.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        sourceLpWorkLimit = debitLong(sourceLpWorkLimit, maxOf(lp.modeledWork, granted.sourceLpWorkLimit))
+        sourceLpAllocationLimit = debitLong(
+            sourceLpAllocationLimit,
+            maxOf(lp.modeledAllocation, granted.sourceLpAllocationLimit),
+        )
+        sourceLpOperations = debitInt(
+            sourceLpOperations,
+            maxOf(lp.operations.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), granted.sourceLpOperations),
+        )
     }
 
     private fun debitLong(remaining: Long, spent: Long): Long =
