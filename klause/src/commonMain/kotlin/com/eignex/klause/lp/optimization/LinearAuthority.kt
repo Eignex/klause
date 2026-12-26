@@ -34,7 +34,6 @@ internal data class LinearAuthorityResult(
     val split: Pair<SourceCoordinate, BigFraction>? = null,
     val fractional: List<Pair<SourceCoordinate, BigFraction>> = emptyList(),
     val relaxedPoint: Map<SourceCoordinate, Double> = emptyMap(),
-    val advisoryPoint: Map<SourceCoordinate, Double>? = null,
     val paused: Boolean = false,
     val coordinateConflict: Boolean = false,
     val lpConflict: Boolean = false,

@@ -42,7 +42,6 @@ internal class ModelCut(
     val exactCoefficients: List<BigFraction>? = null,
     val exactRhs: BigFraction? = null,
     val sourceRows: IntArray = IntArray(0),
-    val sourceWeights: List<BigFraction> = emptyList(),
 ) {
     fun toScopedRow(id: Long): LpScopedRow {
         val terms = ExactLpRowTerms.fromColumns(columns) { idx ->

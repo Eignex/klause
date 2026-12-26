@@ -129,7 +129,6 @@ private class ScalingLpEngineFactory(
 internal data class LpSolveContext(
     val engineFactory: LpEngineFactory = ProductionLpEngineFactory,
     val certificationPolicy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-    val onRefinementBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     val sparsePointRecovery: Boolean = false,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.

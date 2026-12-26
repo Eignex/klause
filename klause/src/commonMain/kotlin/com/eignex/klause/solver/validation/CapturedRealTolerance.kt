@@ -15,10 +15,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.ToleranceRowScale
-import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.solution.Sample
@@ -178,7 +176,6 @@ internal class RealToleranceScope private constructor(
         policy: SourceTolerance,
         cancellation: ExecutionControl,
         integerRows: Boolean,
-        onRejected: ((VarList) -> Unit)? = null,
     ): Verification<Sample, Unit> {
         if (sample.numRealVars != source.numRealVars || sample.numIntVars != source.numIntVars ||
             sample.numBoolVars != source.numBoolVars
@@ -197,9 +194,7 @@ internal class RealToleranceScope private constructor(
         val check = MeasuredToleranceWitness(sample, reals, policy, cancellation, rowScale)
         for (id in reals.indices) {
             if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance declaration check cancelled")
-            val verdict = check.declaration(id, source.realLower[id], source.realUpper[id], exact[id])
-            if (verdict is Verification.Rejected) onRejected?.invoke(RealVars(intArrayOf(id)))
-            verdict?.let { return it }
+            check.declaration(id, source.realLower[id], source.realUpper[id], exact[id])?.let { return it }
         }
         if (integerRows) {
             for (id in this.integerRows) {
@@ -216,7 +211,6 @@ internal class RealToleranceScope private constructor(
             } else if (factor.statesStrictMargin(margin)) {
                 check.margin(id, factor as Linear, margin)
             } else check.relation(id, factor, exact[factor.variables.reals[0]])
-            if (verdict is Verification.Rejected) onRejected?.invoke(factor.variables)
             verdict?.let { return it }
         }
         return if (cancellation()) Verification.Indeterminate("tolerance check cancelled")

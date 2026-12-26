@@ -40,7 +40,6 @@ internal fun sourceLpPoint(
             override fun observeBasisVerification(metrics: ExactBasisMetrics) {
                 token.charge(metrics.work)
                 budget.observe(refinement = metrics.work)
-                budget.onBasisVerification?.invoke(metrics)
             }
             override fun observeContinuation(metrics: ExactContinuationMetrics) {
                 token.charge(metrics.work)

@@ -106,13 +106,12 @@ internal fun PreparedFactorProjections.installLinearFactor(
     cancellation: ExecutionControl = ExecutionControl.Never,
     allocator: EncodingRealAllocator? = null,
     onDecline: (EncoderDecline) -> Unit = {},
-    completeFiniteConditions: Boolean = false,
 ): List<EncodedTheoryFactor>? {
     val request = requestEncoders(target, listOf(index), integerPins, booleanPins, cancellation,
-        completeFiniteConditions, onDecline = onDecline) ?: return null
+        onDecline = onDecline) ?: return null
     return installSelectedLinearFactor(index, target, request.encoders.single(), request.fixedIntegers,
         request.fixedBooleans, request.cancellation, allocator ?: EncodingRealAllocator(problem.numRealVars),
-        onDecline, completeFiniteConditions)
+        onDecline, completeFiniteConditions = false)
 }
 
 private fun PreparedFactorProjections.installSelectedLinearFactor(

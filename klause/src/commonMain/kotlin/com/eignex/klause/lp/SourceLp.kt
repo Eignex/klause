@@ -1,7 +1,6 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -60,7 +59,6 @@ internal class SourceLpBudget(
     private val maxActiveNanos: Long? = null,
     private val solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     private val onWork: (SourceLpWorkStats) -> Unit = {},
-    val onBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     val funding: SourceLpFunding? = null,
     // Sizes the modeled reservation of one operation. Without it, funding and the stop token alone bound the work.
     val boundedInput: Boolean = true,
@@ -420,9 +418,6 @@ internal class SourceLp(
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
         override fun observeExactInput(accepted: Boolean) = Unit
         override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-        override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-            budget.onBasisVerification?.invoke(metrics)
-        }
         override fun observeContinuation(metrics: ExactContinuationMetrics) {
             budget.observe(continuation = metrics.work)
         }

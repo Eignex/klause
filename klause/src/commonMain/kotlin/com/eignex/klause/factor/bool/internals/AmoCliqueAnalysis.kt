@@ -16,21 +16,13 @@ import com.eignex.util.numbers.saturatedMul
 // Base cliques from single factors: a cardinality with max 1, and a binary clause `(l1 ∨ l2)` as at most one
 // of `{¬l1, ¬l2}`. A knapsack-implied clique holds only while its knapsack is present, so redundancy
 // elimination must not drop a knapsack by one; this set excludes them.
-private fun persistentAmoCliques(factors: List<Factor>, scan: ScanMeter? = null): List<Set<Int>> {
+private fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> {
     val cliques = ArrayList<Set<Int>>()
     for (f in factors) {
-        if (scan?.visit(CLIQUE_COLLECTION_WORK_PER_FACTOR) == false) return emptyList()
         when {
-            f is Cardinality && f.max == 1 -> {
-                val literals = f.distinctLiterals
-                if (scan?.visit(literals.size * CLIQUE_COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
-                cliques.add(literals.toHashSet())
-            }
-
-            f is Clause && f.literals.size == 2 -> {
-                if (scan?.visit(2 * CLIQUE_COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
+            f is Cardinality && f.max == 1 -> cliques.add(f.distinctLiterals.toHashSet())
+            f is Clause && f.literals.size == 2 ->
                 cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
-            }
         }
     }
     return cliques
@@ -39,17 +31,11 @@ private fun persistentAmoCliques(factors: List<Factor>, scan: ScanMeter? = null)
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    fundWork: ((Long) -> Boolean)? = null,
 ): List<Set<Int>> {
-    if (fundWork == null) {
-        val cliques = persistentAmoCliques(factors)
-        cancellation.chargeCollection(factors, cliques)
-        return mergeCliques(cliques, cancellation)
-    }
-    val cliques = ScanMeter(cancellation).use { scan ->
-        persistentAmoCliques(factors, scan).takeIf { scan.check() }
-    } ?: return emptyList()
-    return maximalPersistentAmoCliquesFromBase(cliques, cancellation, fundWork)
+    val cliques = persistentAmoCliques(factors)
+    // Collection visits every factor and hashes every base clique member.
+    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * (factors.size + cliques.sumOf { it.size.toLong() }))
+    return mergeCliques(cliques, cancellation)
 }
 
 internal fun maximalPersistentAmoCliquesFromBase(
@@ -66,11 +52,6 @@ internal fun maximalPersistentAmoCliquesFromBase(
         return emptyList()
     }
     return ScanMeter(cancellation).use { mergeCliques(cliques, cancellation, fundWork, it) }
-}
-
-// Collection visits every factor and hashes every base clique member.
-private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: List<Set<Int>>) {
-    charge(CLIQUE_MERGE_WORK_WEIGHT * (factors.size + cliques.sumOf { it.size.toLong() }))
 }
 
 // Greedy extension is sound because a literal joins only when it conflicts with every current member. A

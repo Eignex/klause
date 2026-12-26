@@ -144,18 +144,16 @@ class PresolveBudget(
         problem: Problem,
         token: ExecutionControl,
         nativeWatches: Boolean = false,
-        appendedFactor: Factor? = null,
     ): Boolean {
         val constructionWeight = tuning.rootConstructionWeight
         val propagationWeight = tuning.rootPropagationWeight
         val quota = token.admission?.takeIf { it.quotaOwner === this }
         fun available(): Long = quota?.quotaAvailable ?: remaining()
 
-        val appendedEntries = appendedFactor?.let { 1L + it.structuralKeyWeight } ?: 0L
-        val minimumEntries = problem.rootConstructionEntries(problem.numFactors + appendedEntries)
+        val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
         if (minimumEntries > available() / constructionWeight) return false
         val mayUseNative = nativeWatches && problem.numBoolVars > 0 && problem.numIntVars == 0 &&
-            problem.numRealVars == 0 && (appendedFactor == null || appendedFactor is Clause)
+            problem.numRealVars == 0
         val factors = when {
             entryFactors === problem.factors -> cachedFactorEntries
             nativeRootFactors === problem.factors -> cachedNativeRootEntries
@@ -173,12 +171,11 @@ class PresolveBudget(
                 }
             }
         }
-        val entries = problem.rootConstructionEntries(factors.units + appendedEntries)
+        val entries = problem.rootConstructionEntries(factors.units)
         val credit = available()
         if (entries > credit / constructionWeight) return false
         val propagationCredit = credit - entries * constructionWeight
-        val appendedWatches = if (appendedFactor is Clause && appendedFactor.literals.size != 1) 2L else 0L
-        return !mayUseNative || factors.nativeWatches + appendedWatches <= propagationCredit / propagationWeight
+        return !mayUseNative || factors.nativeWatches <= propagationCredit / propagationWeight
     }
 
     internal fun recordPropagation(units: Long) {

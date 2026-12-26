@@ -315,7 +315,7 @@ internal class JointLinearRepair(
                 return false
             }
             if (stop()) return false
-            val guidance = result.advisoryPoint ?: result.relaxedPoint
+            val guidance = result.relaxedPoint
             rootPoint = guidance
             requireNotNull(selection).guide(guidance)
             stages["jointRepairGuidedIntegers"] = guidance.keys.count {

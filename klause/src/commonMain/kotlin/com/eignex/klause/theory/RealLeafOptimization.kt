@@ -411,7 +411,6 @@ internal class RealLeafOptimization(
                 solver, solver.refinementCache, CELL_REFINEMENT.copy(
                     maxWork = remainingWork, maxAllocation = funding.remainingAllocation, maxPivots = remainingPivots,
                 ),
-                onBasisVerification = context.onRefinementBasisVerification,
             )
             val model = checkNotNull(state.ownerWorkingModel())
             val result = try {

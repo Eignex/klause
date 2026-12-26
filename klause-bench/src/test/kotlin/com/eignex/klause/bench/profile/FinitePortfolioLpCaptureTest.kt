@@ -465,40 +465,6 @@ class FinitePortfolioLpCaptureTest {
         val owner: Any get() = throw failure
     }
 
-    @Test
-    fun `a committed root value keeps the offered point identity and split`() {
-        val owner = Any()
-        val point = Any()
-        val window = FinitePortfolioLpCapture.RootPointWindow("any")
-        val split = FinitePortfolioLpCapture.RootPointValueCommit(5, 42L, 40L, false, 1)
-        val offer = RootEvent(owner, 1L, "CONSUMER", "VALUE_OFFERED", point = point, sourceRoot = true)
-
-        window.observe("bt/lp-default", offer, 0L)
-        window.observe("bt/lp-default", offer.copy(sequence = 2L, disposition = "VALUE_COMMITTED",
-            valueCommit = split), 0L)
-
-        val events = window.snapshot().events
-        assertEquals(events[0].point, events[1].point)
-        assertEquals(split, events[1].valueCommit)
-    }
-
-    @Test
-    fun `an applied root bound keeps the checked model and preceding shared floor`() {
-        val owner = Any()
-        val model = Any()
-        val window = FinitePortfolioLpCapture.RootPointWindow("any")
-        val checked = RootEvent(owner, 1L, "BOUND", "BOUND_CHECKED", model = model, sourceRoot = true, bound = 33.0)
-
-        window.observe("bt/lp-default", checked, 0L)
-        window.observe("bt/lp-default", checked.copy(sequence = 2L, disposition = "BOUND_APPLIED",
-            priorSharedBound = 12.0), 0L)
-
-        val events = window.snapshot().events
-        assertEquals(events[0].model, events[1].model)
-        assertEquals(events[0].bound, events[1].bound)
-        assertEquals(12.0, events[1].priorSharedBound)
-    }
-
     internal data class RootEvent(
         val owner: Any,
         val sequence: Long,
@@ -518,9 +484,6 @@ class FinitePortfolioLpCaptureTest {
         val paused: Boolean? = null,
         val termination: String? = null,
         val admission: FinitePortfolioLpCapture.RootAdmissionRecord? = null,
-        val valueCommit: FinitePortfolioLpCapture.RootPointValueCommit? = null,
-        val bound: Double? = null,
-        val priorSharedBound: Double? = null,
     )
 
     @ParameterizedTest

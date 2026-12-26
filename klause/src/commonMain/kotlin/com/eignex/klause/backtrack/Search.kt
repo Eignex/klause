@@ -164,7 +164,6 @@ internal class CpSatisfactionTraversal(
     preparedSession: PropagationSession? = null,
     preparedSeed: PropagationResult? = null,
     private val rebindable: Boolean = false,
-    onPropagationWork: ((() -> Long) -> Unit)? = null,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     scored: ScoredModelRules? = null,
@@ -187,7 +186,6 @@ internal class CpSatisfactionTraversal(
             pbLearning = params.pbLearning ?: (problem.numIntVars == 0),
             costAware = params.costAwarePropagation,
             cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-            onPropagationWork = onPropagationWork,
             retainedRootClauses = retainedRootClauses,
         )).also {
             if (params.effectiveIntegerRowLearning(problem)) it.enableIntegerRowLearning()
