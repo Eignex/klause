@@ -154,6 +154,7 @@ private class NumericalPolynomialExecution(
         NumericalLogisticRecession.prepare(it, stop)
     }
     private var unbounded: Pair<Sample, CheckedLogisticSourceRay>? = null
+    private var unboundedSource: CheckedQuadraticSourceRay? = null
     private var unboundedFactor: Pair<Sample, BigFraction>? = null
     private val acceptance = if (quadraticSource == null) {
         RealToleranceScope.of(factorQuadratic?.original ?: model.source)
@@ -283,40 +284,77 @@ private class NumericalPolynomialExecution(
                         SpatialWitnessOutcome.Rejected
                     }
                 }
+                val quadraticRays = if (quadraticSource != null && objective != null) {
+                    val quad = checkNotNull(quadraticSource.quadratic)
+                    NumericalQuadraticRays(
+                        source = quadraticSource,
+                        quadratic = quad,
+                        build = build,
+                        policy = feasibility,
+                        lpTuning = lpTuning,
+                        integralityTolerance = config.integralityTolerance,
+                        canMapDirectRay = !prepared.changed,
+                        assumptions = backtrack.assumptions,
+                        reconstruct = ::reconstruct,
+                        admitsAnchor = { candidate, checkStop ->
+                            if (discrete != null) {
+                                discrete.check(
+                                    Candidate(candidate, Unit), checkStop, backtrack.assumptions,
+                                ) is Verification.Accepted
+                            } else {
+                                assumptionsAdmit(backtrack.assumptions, candidate)
+                            }
+                        },
+                    ).takeIf { it.mayDescend }
+                } else null
                 val factorRays = if (quadraticSource == null && objective != null) {
                     val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
                     NumericalSourceRays(model.source, minimized, feasibility, lpTuning) { id ->
                         backtrack.assumptions.intValueOrNull(id) != null
                     }.takeIf { it.mayDescend }
                 } else null
-                val rayChecker = logisticRecession?.let { plan ->
-                    { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
-                        val leaf = build.toSample(primal, config.integralityTolerance)?.let(::reconstruct)
-                        if (leaf != null) {
-                            val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
-                            val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
-                            if (considerRay(leaf, rayPoint, rayDir, plan)) {
-                                unbounded
-                            } else null
-                        } else null
+                val rayChecker: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = when {
+                    logisticRecession != null || quadraticRays != null -> { primal, direction, checkStop ->
+                        var confirmed: Any? = null
+                        val plan = logisticRecession
+                        val realCount = model.source.numRealVars
+                        if (plan != null && build.realOffset + realCount <= primal.size &&
+                            build.realOffset + realCount <= direction.size
+                        ) {
+                            val leaf = build.toSample(primal, config.integralityTolerance)?.let(::reconstruct)
+                            if (leaf != null) {
+                                val rayPoint = DoubleArray(realCount) { primal[build.realOffset + it] }
+                                val rayDir = DoubleArray(realCount) { direction[build.realOffset + it] }
+                                if (considerRay(leaf, rayPoint, rayDir, plan)) {
+                                    confirmed = unbounded
+                                }
+                            }
+                        }
+                        if (confirmed == null && quadraticRays != null) {
+                            quadraticRays.check(primal, direction, incumbent, checkStop)?.let { checked ->
+                                unboundedSource = checked
+                                confirmed = checked
+                            }
+                        }
+                        confirmed
                     }
-                } ?: factorRays?.let { directions ->
-                    { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
+                    factorRays != null -> { primal, _, checkStop ->
                         val raw = build.roundedPoint(primal, checkStop)
                             ?.let { build.toSample(it, config.integralityTolerance) }
                             ?.let(::reconstruct)
                         val anchor = if (raw != null && factorQuadratic != null) {
                             factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                         } else raw
-                        if (anchor != null && directions.admits(anchor) &&
+                        if (anchor != null && factorRays.admits(anchor) &&
                             (discrete == null || discrete.check(Candidate(anchor, Unit), checkStop,
                                 backtrack.assumptions) is Verification.Accepted) &&
                             (discrete != null || assumptionsAdmit(backtrack.assumptions, anchor)) &&
-                            considerFactorRay(anchor, directions, checkStop)
+                            considerFactorRay(anchor, factorRays, checkStop)
                         ) {
                             unboundedFactor
                         } else null
                     }
+                    else -> null
                 }
                 val terminal = runNumericalSpatialBnb(
                     build = build,
@@ -634,11 +672,16 @@ private class NumericalPolynomialExecution(
             ?.takeIf { goal != null && it < goal }
         val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
         val recession = unbounded?.takeUnless { stop() }
+        val sourceRay = unboundedSource?.takeUnless { stop() }
         val factorRay = unboundedFactor?.takeUnless { stop() }
         val result = when {
             recession != null -> OpenTheoryOptimum.Unbounded(
                 OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
                 checkNotNull(recession.second.base.objective), stats, semantics = semantics,
+            )
+            sourceRay != null -> OpenTheoryOptimum.Unbounded(
+                OpenTheoryAssignment.Sampled(sourceRay.sample.withSourceSemantics(semantics)),
+                sourceRay.objective, stats, semantics = semantics,
             )
             factorRay != null -> OpenTheoryOptimum.Unbounded(
                 OpenTheoryAssignment.Sampled(factorRay.first.withSourceSemantics(semantics)),
@@ -654,6 +697,7 @@ private class NumericalPolynomialExecution(
         return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result, OpenEvidence(
             publication = publication.latest,
             logisticRay = recession?.second,
+            recessionDirection = sourceRay?.direction,
             nonrationalGapBound = nonrationalBound,
         )))
     }
