@@ -978,4 +978,47 @@ class SpatialBnbTest {
             assertEquals(5.0, checked.objective, 1e-5)
         }
     }
+
+    @Test
+    fun `unsplittable numerical leaf should preserve unbounded confirmation from escalated node lp`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", 0.0, Double.POSITIVE_INFINITY),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), lower = 8.0, upper = Double.POSITIVE_INFINITY,
+                ),
+                SpatialLinearRow(
+                    intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), lower = 7.0, upper = Double.POSITIVE_INFINITY,
+                ),
+            ),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(-1.0, -1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpPivotFactor = 0,
+                spatialNodeLpPivotBase = 1,
+                spatialNodeLpMaxRestarts = 0,
+            ),
+        )
+        val rayConfirmed = "unbounded-ray"
+
+        requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = config,
+                witnessChecker = rejecting,
+                checkUnboundedRay = { _, dir, _ -> if (dir.any { it > 0.0 }) rayConfirmed else null },
+            ),
+        ).use { adapter ->
+            val terminal = BnbEngine(adapter, tightPruning).run(ExecutionControl.Never)
+            val unbounded = assertIs<BnbTerminal.Unbounded>(terminal)
+            assertEquals(rayConfirmed, unbounded.witness)
+        }
+    }
 }

@@ -765,6 +765,7 @@ internal class SpatialBnbAdapter(
             is BnbNodeLpResult.Infeasible -> BnbIncumbentCheck.Infeasible
             is BnbNodeLpResult.Indeterminate -> BnbIncumbentCheck.Indeterminate(escalated.reason)
             is BnbNodeLpResult.Unbounded -> {
+                checkUnbounded(node, escalated, stop)?.let { return BnbIncumbentCheck.Unbounded(it) }
                 unboundedIncumbent(node, escalated, stop)?.let { return it }
                 onUnboundedRelaxation(node, escalated, stop)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
                 unresolvedLeaf(node, result)
