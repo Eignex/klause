@@ -27,6 +27,9 @@ internal class SmtTypedSource(
     val symbols: List<SmtTypedSymbol> = emptyList(),
     val obligations: List<Pair<String, Int>> = emptyList(),
     val datatypes: SmtDatatypes? = null,
+    val hasArraySortTerm: Boolean = false,
+    val hasPartialLog: Boolean = false,
+    val hasRealFunction: Boolean = false,
 )
 
 internal data class SmtReduction(
@@ -41,12 +44,25 @@ internal data class SmtReduction(
 )
 
 internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionControl): SmtReduction {
-    val scope = SmtLibScope(cancellation)
+    val retainTerms = commands.any {
+        ((it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text == "declare-sort-parameter"
+    }
+    val scope = SmtLibScope(cancellation, retainTerms = retainTerms, retainDeclarations = true)
     val normalized = normalizeSmtSourceCommands(commands, scope, cancellation)
     val declarations = scope.declarations
-    val original = SmtTypedSource(commands.toList(), declarations, scope.terms, scope.assertions,
-        scope.sortParameters, scope.symbols, scope.obligations,
-        scope.datatypes.takeIf { it.names.isNotEmpty() }?.snapshot(ExecutionControl.Never))
+    val original = SmtTypedSource(
+        commands.toList(),
+        declarations,
+        scope.terms,
+        scope.assertions,
+        scope.sortParameters,
+        scope.symbols,
+        scope.obligations,
+        scope.datatypes.takeIf { it.names.isNotEmpty() }?.snapshot(ExecutionControl.Never),
+        hasArraySortTerm = scope.hasArraySortTerm,
+        hasPartialLog = scope.hasPartialLog,
+        hasRealFunction = scope.hasRealFunction,
+    )
     val bindings = declarations.map {
         cancellation.polynomialSourceCheckpoint(1)
         SmtSourceBinding(it, SmtReconstruction.Scalar(it.name, it.result))

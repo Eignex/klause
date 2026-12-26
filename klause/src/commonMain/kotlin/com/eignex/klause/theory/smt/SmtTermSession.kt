@@ -124,6 +124,9 @@ class SmtTermSession(
     // Dynamic Bool CC nodes whose Boolean literal allocation was interrupted by cancellation.
     private val pendingBoolCcNodes = IntArrayList()
 
+    // Permanent clauses deferred because SearchSession.addLemma returned Indeterminate.
+    private val pendingPermanentClauses = ArrayList<IntArray>()
+
     /** Current assertion scope depth (`0` at root). */
     val scopeDepth: Int get() = scopes.size - 1
 
@@ -173,6 +176,7 @@ class SmtTermSession(
 
         allocatedBoolCount = 0
         pendingBoolCcNodes.clear()
+        pendingPermanentClauses.clear()
         rootUnsat = false
         trueLit = allocateBoolLit()
         addPermanentClause(intArrayOf(trueLit))
@@ -739,6 +743,12 @@ class SmtTermSession(
         queryWorkLimit = workLimit
         queryWorkUsed = 0L
         try {
+            if (!flushPendingPermanentClauses()) {
+                return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+            }
+            if (rootUnsat) {
+                return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            }
             if (!flushPendingBoolCcNodes()) {
                 return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
             }
@@ -936,12 +946,49 @@ class SmtTermSession(
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
     }
 
+    private fun flushPendingPermanentClauses(): Boolean {
+        if (pendingPermanentClauses.isEmpty()) return true
+        var i = 0
+        while (i < pendingPermanentClauses.size) {
+            if (rootUnsat) {
+                pendingPermanentClauses.clear()
+                return true
+            }
+            when (search.addLemma(SearchExplanation(pendingPermanentClauses[i]))) {
+                ComponentResult.Consistent -> i++
+                is ComponentResult.Conflict -> {
+                    rootUnsat = true
+                    pendingPermanentClauses.clear()
+                    return true
+                }
+                ComponentResult.Indeterminate -> {
+                    if (i > 0) {
+                        val remaining = pendingPermanentClauses.size - i
+                        for (j in 0 until remaining) {
+                            pendingPermanentClauses[j] = pendingPermanentClauses[i + j]
+                        }
+                        while (pendingPermanentClauses.size > remaining) {
+                            pendingPermanentClauses.removeAt(pendingPermanentClauses.lastIndex)
+                        }
+                    }
+                    return false
+                }
+            }
+        }
+        pendingPermanentClauses.clear()
+        return true
+    }
+
     private fun addPermanentClause(literals: IntArray) {
         if (rootUnsat) return
+        if (pendingPermanentClauses.isNotEmpty()) {
+            pendingPermanentClauses.add(literals.copyOf())
+            return
+        }
         when (search.addLemma(SearchExplanation(literals))) {
             ComponentResult.Consistent -> Unit
             is ComponentResult.Conflict -> rootUnsat = true
-            ComponentResult.Indeterminate -> Unit
+            ComponentResult.Indeterminate -> pendingPermanentClauses.add(literals.copyOf())
         }
     }
 

@@ -56,6 +56,7 @@ internal object Compiler {
 
         // A call is inlined by binding the parameters to the arguments like a `let`.
         internal val macros = HashMap<String, Macro>()
+        internal val nullaryMacroCache = HashMap<String, Res>()
 
         internal class Binding(val isBool: Boolean, val isReal: Boolean = false) {
             var lin: IntComb? = null

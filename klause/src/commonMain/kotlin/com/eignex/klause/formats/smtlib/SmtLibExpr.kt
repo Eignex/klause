@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
 
@@ -319,6 +320,7 @@ internal fun Compiler.Builder.isBoolExpr(t: SExpr): Boolean {
     var node = t
     var local: LetExprScope? = null
     while (true) {
+        sourceCancellation.polynomialSourceCheckpoint(1)
         when (node) {
             is SExpr.Atom -> {
                 val bound = local?.lookup(node.text)

@@ -46,6 +46,7 @@ private sealed interface Frame {
     class Combine(val node: SExpr.SList, val sort: Sort, val argc: Int) : Frame
     class MakeScope(val names: List<String>, val bools: BooleanArray, val isolated: Boolean = false) : Frame
     class RestoreBindings(val scope: Compiler.Builder.BindingScope) : Frame
+    class CacheNullary(val name: String) : Frame
     object PromoteReal : Frame
     object PopScope : Frame
 }
@@ -63,6 +64,14 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
             is Frame.PopScope -> popLetScope()
 
             is Frame.PromoteReal -> vals.addLast(Res.R(vals.removeLast().asReal()))
+
+            is Frame.CacheNullary -> {
+                val res = vals.last()
+                if (res is Res.I) {
+                    (res.term as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { closeIteChain(it) }
+                }
+                nullaryMacroCache[fr.name] = res
+            }
 
             is Frame.RestoreBindings -> bindingScope = fr.scope
 
@@ -100,7 +109,7 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
                         // A bare reference to a 0-parameter `define-fun` inlines its body.
                         val m = macros[node.text]
                         if (m != null && m.params.isEmpty() && lookup(node.text) == null) {
-                            scheduleMacro(SExpr.SList(listOf(node)), node.text, fr.sort, work)
+                            scheduleMacro(SExpr.SList(listOf(node)), node.text, fr.sort, work, vals)
                         } else {
                             vals.addLast(evalAtom(node, fr.sort))
                         }
@@ -111,7 +120,7 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
                         when {
                             head == "let" -> scheduleLet(node, fr.sort, work)
 
-                            head != null && macros.containsKey(head) -> scheduleMacro(node, head, fr.sort, work)
+                            head != null && macros.containsKey(head) -> scheduleMacro(node, head, fr.sort, work, vals)
 
                             else -> {
                                 val kids = childTasks(node, fr.sort)
@@ -150,7 +159,13 @@ private fun Compiler.Builder.scheduleLet(node: SExpr.SList, sort: Sort, work: Ar
     }
 }
 
-private fun Compiler.Builder.scheduleMacro(node: SExpr.SList, head: String, sort: Sort, work: ArrayDeque<Frame>) {
+private fun Compiler.Builder.scheduleMacro(
+    node: SExpr.SList,
+    head: String,
+    sort: Sort,
+    work: ArrayDeque<Frame>,
+    vals: ArrayDeque<Res>,
+) {
     val m = macros.getValue(head)
     val callArgs = node.items.drop(1)
     if (callArgs.size != m.params.size) {
@@ -164,10 +179,18 @@ private fun Compiler.Builder.scheduleMacro(node: SExpr.SList, head: String, sort
     if ((sort == Sort.BOOL) != m.isBool || (sort == Sort.INT && m.isReal)) {
         smtUnsupported("'$head' result has an incompatible sort")
     }
+    if (m.params.isEmpty() && !inferringBounds) {
+        val cached = nullaryMacroCache[head]
+        if (cached != null) {
+            vals.addLast(if (sort == Sort.REAL && resultSort == Sort.INT) Res.R(cached.asReal()) else cached)
+            return
+        }
+    }
     val bools = BooleanArray(callArgs.size) { m.parameterSorts[it] == Sort.BOOL }
     // Arguments see the caller; free names in the body see declarations and its own parameters.
     work.addLast(Frame.RestoreBindings(bindingScope))
     if (sort == Sort.REAL && resultSort == Sort.INT) work.addLast(Frame.PromoteReal)
+    if (m.params.isEmpty() && !inferringBounds) work.addLast(Frame.CacheNullary(head))
     work.addLast(Frame.Eval(m.body, resultSort))
     work.addLast(Frame.MakeScope(m.params, bools, isolated = true))
     for (i in callArgs.indices.reversed()) work.addLast(Frame.Eval(callArgs[i], m.parameterSorts[i]))

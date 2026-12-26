@@ -253,7 +253,7 @@ internal class SmtLibPolynomialCompiler(
         val value = SmtLibPolynomialEvaluator(
             validationLowering, validateOnly = true, cancellation = cancellation, functions = validationFunctions,
         ).evaluate(
-            macro.body, macro.environment.withValues(parametersForValidation),
+            macro.body, macro.environment, parametersForValidation,
         )
         if (macro.resultSort == Sort.BOOL) value.boolean() else if (value !is PolynomialValue.Real ||
             (macro.resultSort == Sort.INT && !value.integer)

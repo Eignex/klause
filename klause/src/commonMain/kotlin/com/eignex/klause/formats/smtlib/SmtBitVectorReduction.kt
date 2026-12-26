@@ -33,11 +33,14 @@ internal fun lowerSmtBitVectors(source: SmtReduction, cancellation: ExecutionCon
         val recipe = recipes[polynomialSymbol(binding.key)]
         if (recipe == null) binding else binding.copy(reconstruction = recipe)
     }
+    val bvChecks = if (lowered.checks.isEmpty()) emptyList() else listOf(
+        SmtSourceCheck { values ->
+            lowered.checks.all { check -> check.check(values::boolean, values::integer, values::checkpoint) }
+        },
+    )
     return source.copy(commands = lowered.commands, bindings = bindings,
         privateBindings = source.privateBindings + recipes,
-        checks = source.checks + lowered.checks.map { check ->
-            SmtSourceCheck { values -> check.check(values::boolean, values::integer, values::checkpoint) }
-        })
+        checks = source.checks + bvChecks)
 }
 
 private class SmtBitVectorReducer(private val source: List<SExpr>, private val cancellation: ExecutionControl) {
@@ -50,34 +53,63 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         val type: Type
         data class Bits(val bits: List<SExpr>, val domains: List<SExpr> = emptyList()) : Value {
             override val type = Type.Bits(bits.size)
+            var coordinateCache: SmtBitVectorCoordinate.Bits? = null
+            var allConstantState: Int = -1
         }
         data class Scalar(
             val expression: SExpr, override val type: Type.Scalar,
         ) : Value
     }
 
-    private data class Macro(
+    private class GlobalEntry(val version: Int, val value: Value?, val macro: Macro?)
+
+    private class Macro(
         val parameters: List<Pair<String, Type>>,
         val result: Type,
         val body: SExpr,
-        val values: Map<String, Value>,
-        val macros: Map<String, Macro>,
+        val visibleVersion: Int,
+        val usage: SmtBindingUsage,
     )
 
-    private data class Environment(val values: Map<String, Value>, val macros: Map<String, Macro>)
+    private data class GateKey(
+        val operator: String,
+        val arg0: Any,
+        val arg1: Any? = null,
+        val arg2: Any? = null,
+    )
+
+    private data class ScalarObservationKey(
+        val type: Type.Scalar,
+        val expression: Any,
+        val activation: Any?,
+    )
+
+    private data class IteOpKey(
+        val condition: SExpr,
+        val whenTrue: List<SExpr>,
+        val whenFalse: List<SExpr>,
+    )
 
     private sealed interface Frame {
-        data class Eval(val expression: SExpr, val environment: Environment, val activation: SExpr? = null) : Frame
-        data class Combine(val expression: SExpr.SList, val count: Int, val activation: SExpr?) : Frame
-        data class IteCondition(
-            val expression: SExpr.SList, val environment: Environment, val activation: SExpr?,
+        class Eval(val expression: SExpr, val activation: SExpr? = null) : Frame
+        class Combine(val expression: SExpr.SList, val count: Int, val activation: SExpr?) : Frame
+        class IteCondition(val expression: SExpr.SList, val activation: SExpr?) : Frame
+        class BindLet(
+            val names: List<String>,
+            val body: SExpr,
+            val activation: SExpr?,
+            val shared: BooleanArray?,
         ) : Frame
-        data class BindLet(
-            val names: List<String>, val body: SExpr, val environment: Environment, val activation: SExpr?,
+        class PopLocals(val names: List<String>) : Frame
+        class RestoreScope(
+            val visibleVersion: Int,
+            val locals: HashMap<String, ArrayDeque<Value>>,
+            val usage: SmtBindingUsage,
         ) : Frame
-        data class Call(val macro: Macro, val count: Int, val activation: SExpr?) : Frame
-        data class Check(val expected: Type) : Frame
-        data class Retain(val arguments: List<Value>) : Frame
+        class Call(val macro: Macro, val count: Int, val activation: SExpr?) : Frame
+        class CacheNullary(val macro: Macro) : Frame
+        class Check(val expected: Type) : Frame
+        class Retain(val arguments: List<Value>) : Frame
     }
 
     private data class WordOpKey(val operator: String, val operands: List<List<SExpr>>)
@@ -85,17 +117,21 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private val boolType = Type.Scalar("Bool")
     private val intType = Type.Scalar("Int")
     private val realType = Type.Scalar("Real")
-    private val values = LinkedHashMap<String, Value>()
-    private val macros = LinkedHashMap<String, Macro>()
+    private val globals = HashMap<String, GlobalEntry>()
+    private var globalVersion = 0
+    private val nullaryMacroCache = HashMap<Macro, Value>()
     private val output = ArrayList<SExpr>()
     private val bitNames = LinkedHashMap<String, List<String>>()
     private val reserved = HashSet<String>()
     private var hasLog = false
+    private var hasLet = false
     private var nextName = 0
     private val checks = ArrayList<SmtBitVectorCheck>()
-    private val gateCache = HashMap<SExpr, SExpr>()
+    private val gateCache = HashMap<GateKey, SExpr>()
     private val negated = HashMap<SExpr, SExpr>()
     private val wordOpCache = HashMap<WordOpKey, Value>()
+    private val iteOpCache = HashMap<IteOpKey, Value.Bits>()
+    private val scalarObservationCache = HashMap<ScalarObservationKey, Value.Scalar>()
     private val divRemCache = HashMap<Pair<List<SExpr>, List<SExpr>>, Pair<List<SExpr>, List<SExpr>>>()
     private val zero = atom("false")
     private val one = atom("true")
@@ -164,6 +200,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                     val symbol = polynomialSymbol(expression.text)
                     reserved.add(symbol)
                     if (symbol == "log") hasLog = true
+                    if (expression.text == "let") hasLet = true
                     if (symbol == "BitVec" || expression.text.startsWith("#b") ||
                         expression.text.startsWith("#x")) active = true
                 }
@@ -182,18 +219,18 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 "define-const" -> definition(command, true)
                 "assert" -> {
                     if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
-                    emitTopLevelAssertion(command.items[1], Environment(values.toMap(), macros.toMap()))
+                    emitTopLevelAssertion(command.items[1], globalVersion)
                 }
                 "minimize", "maximize" -> {
                     if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
-                    val value = evaluate(command.items[1], Environment(values.toMap(), macros.toMap()))
+                    val value = evaluate(command.items[1], globalVersion)
                     output.add(form(head(command)!!, scalar(value)))
                 }
                 "check-sat-assuming" -> {
                     val assumptions = command.items.getOrNull(1) as? SExpr.SList
                         ?: smtUnsupported("malformed check-sat-assuming")
-                    val environment = Environment(values.toMap(), macros.toMap())
-                    val reduced = assumptions.items.map { scalar(evaluate(it, environment)) }
+                    val version = globalVersion
+                    val reduced = assumptions.items.map { scalar(evaluate(it, version)) }
                     output.add(form("check-sat-assuming", SExpr.SList(reduced)))
                 }
                 else -> output.add(command)
@@ -202,12 +239,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         return SmtBitVectorReduction(output.toList(), bitNames.toMap(), checks.toList())
     }
 
-    private fun emitTopLevelAssertion(expression: SExpr, environment: Environment) {
+    private fun emitTopLevelAssertion(expression: SExpr, visibleVersion: Int) {
         if (!hasLog && expression is SExpr.SList) {
             when (head(expression)) {
                 "=" -> if (expression.items.size == 3) {
-                    val left = evaluate(expression.items[1], environment)
-                    val right = evaluate(expression.items[2], environment)
+                    val left = evaluate(expression.items[1], visibleVersion)
+                    val right = evaluate(expression.items[2], visibleVersion)
                     if (left is Value.Bits || right is Value.Bits) {
                         val leftBits = bits(left)
                         val rightBits = bits(right)
@@ -225,7 +262,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                         val premiseGuards = ArrayList<SExpr>(expression.items.size - 2)
                         var guard: SExpr = one
                         for (index in 1 until expression.items.lastIndex) {
-                            val premise = scalar(evaluate(expression.items[index], environment))
+                            val premise = scalar(evaluate(expression.items[index], visibleVersion))
                             if (premise == zero) return
                             if (premise != one) {
                                 premiseGuards.add(premise)
@@ -233,8 +270,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                                 if (guard == zero) return
                             }
                         }
-                        val left = evaluate(consequent.items[1], environment)
-                        val right = evaluate(consequent.items[2], environment)
+                        val left = evaluate(consequent.items[1], visibleVersion)
+                        val right = evaluate(consequent.items[2], visibleVersion)
                         if (left is Value.Bits || right is Value.Bits) {
                             val leftBits = bits(left)
                             val rightBits = bits(right)
@@ -257,7 +294,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 }
             }
         }
-        val value = evaluate(expression, environment)
+        val value = evaluate(expression, visibleVersion)
         output.add(form("assert", scalar(value)))
     }
 
@@ -300,7 +337,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private fun declaration(command: SExpr.SList, function: Boolean) {
         val name = symbol(command.items.getOrNull(1))
         val key = polynomialSymbol(name)
-        if (values.containsKey(key) || macros.containsKey(key)) smtUnsupported("duplicate declaration '$name'")
+        if (globals.containsKey(key)) smtUnsupported("duplicate declaration '$name'")
         val sortNode = command.items.getOrNull(if (function) 3 else 2) ?: smtUnsupported("missing declaration sort")
         if (function) {
             val parameters = command.items.getOrNull(2) as? SExpr.SList ?: smtUnsupported("missing parameter sorts")
@@ -309,7 +346,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             }
         }
         val type = type(sortNode)
-        values[key] = when (type) {
+        val value = when (type) {
             is Type.Bits -> {
                 val names = ArrayList<String>()
                 val bits = ArrayList<SExpr>()
@@ -326,11 +363,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 Value.Scalar(atom(name), type)
             }
         }
+        globals[key] = GlobalEntry(globalVersion++, value = value, macro = null)
     }
 
     private fun definition(command: SExpr.SList, constant: Boolean) {
         val name = polynomialSymbol(symbol(command.items.getOrNull(1)))
-        if (values.containsKey(name) || macros.containsKey(name)) smtUnsupported("duplicate definition '$name'")
+        if (globals.containsKey(name)) smtUnsupported("duplicate definition '$name'")
         val parameters = if (constant) emptyList() else {
             val parameters = command.items.getOrNull(2) as? SExpr.SList ?: smtUnsupported("missing parameters")
             parameters.items.map { parameter ->
@@ -342,32 +380,89 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         if (parameters.map { it.first }.toSet().size != parameters.size) smtUnsupported("duplicate parameter")
         val result = type(command.items.getOrNull(if (constant) 2 else 3) ?: smtUnsupported("missing result sort"))
         val body = command.items.getOrNull(if (constant) 3 else 4) ?: smtUnsupported("missing definition body")
-        macros[name] = Macro(parameters, result, body, values.toMap(), macros.toMap())
+        val usage = if (hasLet || parameters.isNotEmpty()) {
+            analyzeSmtBindingUsage(body, parameters.map { it.first }) { cancellation.polynomialSourceCheckpoint(1) }
+        } else SmtBindingUsage.EMPTY
+        val macro = Macro(parameters, result, body, globalVersion, usage)
+        globals[name] = GlobalEntry(globalVersion++, value = null, macro = macro)
     }
 
-    private fun evaluate(root: SExpr, environment: Environment): Value {
+    private fun visibleGlobal(name: String, visibleVersion: Int): GlobalEntry? =
+        globals[name]?.takeIf { it.version < visibleVersion }
+
+    private fun shareScalarBinding(value: Value, activation: SExpr?): Value {
+        if (value !is Value.Scalar) return value
+        if (isTrivialSmtValue(value.expression)) return value
+        if (hasLog && containsLog(value.expression)) return value
+        return observeScalar(value, activation)
+    }
+
+    private fun evaluate(root: SExpr, visibleVersion: Int): Value {
         val work = ArrayDeque<Frame>()
         val results = ArrayList<Value>()
-        work.addLast(Frame.Eval(root, environment))
+        var currentVersion = visibleVersion
+        var currentLocals = HashMap<String, ArrayDeque<Value>>()
+        var currentUsage = if (hasLet) {
+            analyzeSmtBindingUsage(root) { cancellation.polynomialSourceCheckpoint(1) }
+        } else SmtBindingUsage.EMPTY
+        fun pushLocals(names: List<String>, bound: List<Value>) {
+            for (index in names.indices) {
+                currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(bound[index])
+            }
+        }
+        fun popLocals(names: List<String>) {
+            for (index in names.lastIndex downTo 0) {
+                val name = names[index]
+                val stack = currentLocals[name] ?: continue
+                stack.removeLast()
+                if (stack.isEmpty()) currentLocals.remove(name)
+            }
+        }
+        work.addLast(Frame.Eval(root))
         while (work.isNotEmpty()) {
             cancellation.polynomialSourceCheckpoint(1)
             when (val frame = work.removeLast()) {
                 is Frame.Check -> requireType(results.last(), frame.expected)
                 is Frame.Retain -> results[results.lastIndex] = retainDomains(results.last(), frame.arguments, true)
                 is Frame.BindLet -> {
-                    val args = take(results, frame.names.size)
-                    val bindings = frame.environment.values + frame.names.zip(args)
-                    work.addLast(Frame.Retain(args))
-                    work.addLast(Frame.Eval(frame.body, frame.environment.copy(values = bindings), frame.activation))
+                    val args = take(results, frame.names.size).mapIndexed { index, value ->
+                        if (frame.shared?.getOrNull(index) == true) shareScalarBinding(value, frame.activation)
+                        else value
+                    }
+                    if (hasLog) work.addLast(Frame.Retain(args))
+                    work.addLast(Frame.PopLocals(frame.names))
+                    pushLocals(frame.names, args)
+                    work.addLast(Frame.Eval(frame.body, frame.activation))
+                }
+                is Frame.PopLocals -> popLocals(frame.names)
+                is Frame.RestoreScope -> {
+                    currentVersion = frame.visibleVersion
+                    currentLocals = frame.locals
+                    currentUsage = frame.usage
                 }
                 is Frame.Call -> {
                     val arguments = take(results, frame.count)
                     val macro = frame.macro
                     for (i in arguments.indices) requireType(arguments[i], macro.parameters[i].second)
-                    val bindings = macro.values + macro.parameters.map { it.first }.zip(arguments)
+                    val sharedArgs = arguments.mapIndexed { index, value ->
+                        if (macro.usage.sharedParams[index]) shareScalarBinding(value, frame.activation) else value
+                    }
                     work.addLast(Frame.Check(macro.result))
-                    work.addLast(Frame.Retain(arguments))
-                    work.addLast(Frame.Eval(macro.body, Environment(bindings, macro.macros), frame.activation))
+                    if (hasLog) work.addLast(Frame.Retain(arguments))
+                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals, currentUsage))
+                    currentVersion = macro.visibleVersion
+                    currentLocals = HashMap(macro.parameters.size * 2)
+                    currentUsage = macro.usage
+                    for (index in macro.parameters.indices) {
+                        currentLocals.getOrPut(macro.parameters[index].first) { ArrayDeque() }
+                            .addLast(sharedArgs[index])
+                    }
+                    work.addLast(Frame.Eval(macro.body, frame.activation))
+                }
+                is Frame.CacheNullary -> {
+                    val result = shareScalarBinding(results.removeAt(results.lastIndex), activation = null)
+                    nullaryMacroCache[frame.macro] = result
+                    results.add(result)
                 }
                 is Frame.IteCondition -> {
                     val condition = results.removeAt(results.lastIndex)
@@ -378,13 +473,15 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                     val whenFalse = activate(frame.activation, gates.not(condExpr))
                     results.add(observed)
                     work.addLast(Frame.Combine(frame.expression, 3, frame.activation))
-                    work.addLast(Frame.Eval(frame.expression.items[3], frame.environment, whenFalse))
-                    work.addLast(Frame.Eval(frame.expression.items[2], frame.environment, whenTrue))
+                    work.addLast(Frame.Eval(frame.expression.items[3], whenFalse))
+                    work.addLast(Frame.Eval(frame.expression.items[2], whenTrue))
                 }
                 is Frame.Combine -> {
                     val arguments = take(results, frame.count)
                     val result = combine(frame.expression, arguments, frame.activation)
-                    val retained = if (head(frame.expression) == "ite" && result is Value.Bits) {
+                    val retained = if (!hasLog) {
+                        result
+                    } else if (head(frame.expression) == "ite" && result is Value.Bits) {
                         val branches = arguments.drop(1).map { retainDomains(bool(one), listOf(it), false) }
                         retainDomains(result, listOf(Value.Scalar(form("ite", scalar(arguments[0]),
                             scalar(branches[0]), scalar(branches[1])), boolType)), true)
@@ -396,17 +493,28 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                         is SExpr.Atom -> {
                             val text = expression.text
                             val key = polynomialSymbol(expression.text)
-                            val bound = frame.environment.values[key]
-                            val macro = frame.environment.macros[key]
+                            val localBound = currentLocals[key]?.lastOrNull()
+                            val globalEntry = if (localBound == null) visibleGlobal(key, currentVersion) else null
+                            val bound = localBound ?: globalEntry?.value
+                            val macro = globalEntry?.macro
                             when {
                                 text in setOf("true", "false") || text.startsWith("#b") ||
                                     text.startsWith("#x") || text.firstOrNull()?.isDigit() == true ->
                                     results.add(literal(expression))
                                 bound != null -> results.add(bound)
                                 macro != null && macro.parameters.isEmpty() -> {
-                                    work.addLast(Frame.Check(macro.result))
-                                    val macroEnv = Environment(macro.values, macro.macros)
-                                    work.addLast(Frame.Eval(macro.body, macroEnv, frame.activation))
+                                    val cached = if (frame.activation == null) nullaryMacroCache[macro] else null
+                                    if (cached != null) {
+                                        results.add(cached)
+                                    } else {
+                                        if (frame.activation == null) work.addLast(Frame.CacheNullary(macro))
+                                        work.addLast(Frame.Check(macro.result))
+                                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals, currentUsage))
+                                        currentVersion = macro.visibleVersion
+                                        currentLocals = HashMap()
+                                        currentUsage = macro.usage
+                                        work.addLast(Frame.Eval(macro.body, frame.activation))
+                                    }
                                 }
                                 else -> results.add(literal(expression))
                             }
@@ -421,10 +529,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                                 }
                                 work.addLast(Frame.Check(type(qualified.items[2])))
                                 val normalized = SExpr.SList(listOf(identifier) + expression.items.drop(1))
-                                work.addLast(Frame.Eval(normalized, frame.environment, frame.activation))
+                                work.addLast(Frame.Eval(normalized, frame.activation))
                                 continue
                             }
                             val operator = head(expression)
+                            val macro = operator?.let { visibleGlobal(it, currentVersion)?.macro }
                             when {
                                 operator == "let" -> {
                                     val bindings = expression.items.getOrNull(1) as? SExpr.SList
@@ -437,15 +546,20 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                                         smtUnsupported("malformed let")
                                     }
                                     work.addLast(
-                                        Frame.BindLet(names, expression.items[2], frame.environment, frame.activation),
+                                        Frame.BindLet(
+                                            names,
+                                            expression.items[2],
+                                            frame.activation,
+                                            currentUsage.sharedLetBindings(expression),
+                                        ),
                                     )
                                     for (pair in pairs.asReversed()) {
                                         if (pair.items.size != 2) smtUnsupported("malformed let binding")
-                                        work.addLast(Frame.Eval(pair.items[1], frame.environment, frame.activation))
+                                        work.addLast(Frame.Eval(pair.items[1], frame.activation))
                                     }
                                 }
                                 operator == "!" -> work.addLast(Frame.Eval(expression.items.getOrNull(1)
-                                    ?: smtUnsupported("malformed annotation"), frame.environment, frame.activation))
+                                    ?: smtUnsupported("malformed annotation"), frame.activation))
                                 operator == "as" -> {
                                     if (expression.items.size != 3) smtUnsupported("malformed qualified identifier")
                                     val identifier = expression.items[1]
@@ -453,28 +567,44 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                                         smtUnsupported("qualification requires an identifier")
                                     }
                                     work.addLast(Frame.Check(type(expression.items[2])))
-                                    work.addLast(Frame.Eval(identifier, frame.environment, frame.activation))
+                                    work.addLast(Frame.Eval(identifier, frame.activation))
                                 }
-                                frame.environment.macros.containsKey(operator) -> {
-                                    val macro = frame.environment.macros.getValue(operator!!)
+                                macro != null -> {
                                     if (expression.items.size - 1 != macro.parameters.size) {
                                         smtUnsupported("wrong helper arity")
                                     }
-                                    work.addLast(Frame.Call(macro, macro.parameters.size, frame.activation))
-                                    for (arg in expression.items.drop(1).asReversed()) {
-                                        work.addLast(Frame.Eval(arg, frame.environment, frame.activation))
+                                    if (macro.parameters.isEmpty()) {
+                                        val cached = if (frame.activation == null) nullaryMacroCache[macro] else null
+                                        if (cached != null) {
+                                            results.add(cached)
+                                        } else {
+                                            if (frame.activation == null) work.addLast(Frame.CacheNullary(macro))
+                                            work.addLast(Frame.Check(macro.result))
+                                            work.addLast(
+                                                Frame.RestoreScope(currentVersion, currentLocals, currentUsage),
+                                            )
+                                            currentVersion = macro.visibleVersion
+                                            currentLocals = HashMap()
+                                            currentUsage = macro.usage
+                                            work.addLast(Frame.Eval(macro.body, frame.activation))
+                                        }
+                                    } else {
+                                        work.addLast(Frame.Call(macro, macro.parameters.size, frame.activation))
+                                        for (arg in expression.items.drop(1).asReversed()) {
+                                            work.addLast(Frame.Eval(arg, frame.activation))
+                                        }
                                     }
                                 }
                                 operator == "ite" && hasLog && expression.items.size == 4 -> {
-                                    work.addLast(Frame.IteCondition(expression, frame.environment, frame.activation))
-                                    work.addLast(Frame.Eval(expression.items[1], frame.environment, frame.activation))
+                                    work.addLast(Frame.IteCondition(expression, frame.activation))
+                                    work.addLast(Frame.Eval(expression.items[1], frame.activation))
                                 }
                                 operator == "_" -> results.add(indexedLiteral(expression))
                                 else -> {
                                     val args = expression.items.drop(1)
                                     work.addLast(Frame.Combine(expression, args.size, frame.activation))
                                     for (arg in args.asReversed()) {
-                                        work.addLast(Frame.Eval(arg, frame.environment, frame.activation))
+                                        work.addLast(Frame.Eval(arg, frame.activation))
                                     }
                                 }
                             }
@@ -535,12 +665,19 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             arity(arguments, 3)
             requireType(arguments[0], boolType)
             val condition = observeScalar(arguments[0], activation)
-            if (bits(arguments[1]).size != bits(arguments[2]).size) smtUnsupported("bitvector width mismatch")
+            val whenTrue = bits(arguments[1])
+            val whenFalse = bits(arguments[2])
+            if (whenTrue.size != whenFalse.size) smtUnsupported("bitvector width mismatch")
+            val condExpr = scalar(condition)
+            val iteKey = IteOpKey(condExpr, whenTrue, whenFalse)
+            iteOpCache[iteKey]?.let { cached ->
+                chargeEncodingWork(1)
+                return cached
+            }
             val observedArguments = listOf(condition) + arguments.drop(1)
-            val result = Value.Bits(
-                circuit.ite(scalar(condition), bits(arguments[1]), bits(arguments[2])),
-            )
+            val result = Value.Bits(circuit.ite(condExpr, whenTrue, whenFalse))
             record(operator, emptyList(), observedArguments, result)
+            iteOpCache[iteKey] = result
             return result
         }
         val args = arguments.map(::scalar)
@@ -632,7 +769,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             }
         }
         return Value.Bits(result).also {
-            record(operator, emptyList(), arguments, it)
+            if (operator != "concat") record(operator, emptyList(), arguments, it)
             wordOpCache[cacheKey] = it
         }
     }
@@ -692,7 +829,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 circuit.rotate(value, indices[0], operator == "rotate_right")
             }
             else -> smtUnsupported("unknown indexed bitvector operator '$operator'")
-        }).also { record(operator, indices, arguments, it) }
+        })
     }
 
     private fun integerValue(bits: List<SExpr>, signed: Boolean): SExpr {
@@ -808,12 +945,20 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         return 0
     }
 
+    private fun exprKey(expression: SExpr): Any =
+        if (expression is SExpr.Atom) expression.text else SmtExpressionIdentity(expression)
+
     private fun gate(operator: String, vararg arguments: SExpr): SExpr {
         cancellation.polynomialSourceCheckpoint(1)
-        val expression = form(operator, *arguments)
-        return gateCache.getOrPut(expression) {
+        val key = GateKey(
+            operator,
+            exprKey(arguments[0]),
+            arguments.getOrNull(1)?.let(::exprKey),
+            arguments.getOrNull(2)?.let(::exprKey),
+        )
+        return gateCache.getOrPut(key) {
             val result = fresh("Bool")
-            output.add(form("assert", form("=", result, expression)))
+            output.add(form("assert", form("=", result, form(operator, *arguments))))
             result
         }
     }
@@ -858,6 +1003,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     }
 
     private fun containsLog(expression: SExpr): Boolean {
+        if (!hasLog) return false
         listOf(expression).forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { node ->
             if (node !is SExpr.SList) return@forEachNode
             val first = node.items.firstOrNull()
@@ -873,16 +1019,37 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         val scalar = value as? Value.Scalar ?: smtUnsupported("expected scalar observation")
         if (scalar.expression is SExpr.Atom &&
             (scalar.type == boolType || scalar.expression.text.toBigIntOrNull() == null)) return scalar
-        val name = fresh(scalar.type.name)
-        val equality = form("=", name, scalar.expression)
-        if (containsLog(scalar.expression)) assertGuarded(equality, activation)
-        else output.add(form("assert", equality))
-        return Value.Scalar(name, scalar.type)
+        val effectiveActivation = if (containsLog(scalar.expression)) activation else null
+        val key = ScalarObservationKey(
+            scalar.type,
+            exprKey(scalar.expression),
+            effectiveActivation?.let(::exprKey),
+        )
+        return scalarObservationCache.getOrPut(key) {
+            val name = fresh(scalar.type.name)
+            val equality = form("=", name, scalar.expression)
+            if (effectiveActivation != null) assertGuarded(equality, effectiveActivation)
+            else output.add(form("assert", equality))
+            Value.Scalar(name, scalar.type)
+        }
+    }
+
+    private fun isConstantValue(value: Value): Boolean = when (value) {
+        is Value.Bits -> {
+            if (value.allConstantState < 0) {
+                value.allConstantState = if (value.bits.all { it == zero || it == one }) 1 else 0
+            }
+            value.allConstantState == 1
+        }
+        is Value.Scalar -> value.type == boolType && (value.expression == zero || value.expression == one)
     }
 
     private fun record(operator: String, indices: List<Int>, arguments: List<Value>, result: Value) {
+        if (isConstantValue(result) && arguments.all(::isConstantValue)) return
         fun coordinate(value: Value): SmtBitVectorCoordinate = when (value) {
-            is Value.Bits -> SmtBitVectorCoordinate.Bits(value.bits.map { symbol(it) })
+            is Value.Bits -> value.coordinateCache ?: SmtBitVectorCoordinate.Bits(
+                value.bits.map { symbol(it) },
+            ).also { value.coordinateCache = it }
             is Value.Scalar -> if (value.type == boolType) SmtBitVectorCoordinate.Boolean(symbol(value.expression))
             else SmtBitVectorCoordinate.Integer(symbol(value.expression))
         }

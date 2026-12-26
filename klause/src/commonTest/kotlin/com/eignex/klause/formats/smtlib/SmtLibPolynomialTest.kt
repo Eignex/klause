@@ -503,4 +503,22 @@ class SmtLibPolynomialTest {
             assertFailsWith<UnsupportedSmtException> { SmtLibPolynomial.parse(source) }
         }
     }
+
+    @Test
+    fun `nullary definitions forming a deep diamond should stay linear in polynomial lowering`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(define-fun d0 () Bool (= (* x x) 4))")
+            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
+            appendLine("(assert d$depth)")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val parsed = SmtLibPolynomial.parse(script, control)
+
+        assertTrue(work < 50_000L)
+        assertTrue(parsed.hasNonlinearTerms)
+    }
 }

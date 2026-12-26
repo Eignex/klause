@@ -18,27 +18,13 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     private data class Division(val numerator: SExpr, val denominator: SExpr, val quotient: SExpr,
         val remainder: SExpr?, val activation: String?)
     private data class Key(val operator: String, val arguments: List<Int>, val activation: String? = null)
-    private class Environment(
-        val locals: Map<String, Pair<SExpr, Int>> = emptyMap(),
-        val parent: Environment? = null,
-    ) {
-        fun local(name: String): Pair<SExpr, Int>? {
-            var scope: Environment? = this
-            while (scope != null) {
-                scope.locals[name]?.let { return it }
-                scope = scope.parent
-            }
-            return null
-        }
-    }
     private sealed interface Frame {
-        data class Evaluate(val expression: SExpr, val activation: String?, val environment: Environment) : Frame
-        data class Combine(val expression: SExpr.SList, val activation: String?) : Frame
-        data class Let(val names: List<String>, val body: SExpr, val activation: String?,
-            val environment: Environment) : Frame
-        data class IteCondition(val expression: SExpr.SList, val activation: String?,
-            val environment: Environment) : Frame
-        data class IteCombine(val condition: SExpr, val conditionId: Int, val activation: String?) : Frame
+        class Evaluate(val expression: SExpr, val activation: String?) : Frame
+        class Combine(val expression: SExpr.SList, val activation: String?) : Frame
+        class Let(val names: List<String>, val body: SExpr, val activation: String?) : Frame
+        class PopLocals(val names: List<String>) : Frame
+        class IteCondition(val expression: SExpr.SList, val activation: String?) : Frame
+        class IteCombine(val condition: SExpr, val conditionId: Int, val activation: String?) : Frame
     }
     private val used = HashSet<String>()
     private val declarations = ArrayList<SExpr>()
@@ -124,14 +110,15 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         val work = ArrayDeque<Frame>()
         val values = ArrayDeque<SExpr>()
         val ids = ArrayDeque<Int>()
-        work.addLast(Frame.Evaluate(root, null, Environment()))
+        val localStacks = HashMap<String, ArrayDeque<Pair<SExpr, Int>>>()
+        work.addLast(Frame.Evaluate(root, null))
         while (work.isNotEmpty()) {
             step()
             when (val frame = work.removeLast()) {
                 is Frame.Evaluate -> when (val node = frame.expression) {
                     is SExpr.Atom -> {
                         val symbol = fixingSymbol(node)
-                        val bound = symbol?.let(frame.environment::local)
+                        val bound = symbol?.let { localStacks[it]?.lastOrNull() }
                         if (bound != null) {
                             values.addLast(bound.first)
                             ids.addLast(bound.second)
@@ -143,15 +130,15 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                     }
                     is SExpr.SList -> when {
                         (node.items.firstOrNull() as? SExpr.Atom)?.text == "let" ->
-                            scheduleLet(node, frame.activation, frame.environment, work)
+                            scheduleLet(node, frame.activation, work)
                         (unqualified(node.items.first()) as? SExpr.Atom)?.text == "ite" -> {
-                            work.addLast(Frame.IteCondition(node, frame.activation, frame.environment))
-                            work.addLast(Frame.Evaluate(node.items[1], frame.activation, frame.environment))
+                            work.addLast(Frame.IteCondition(node, frame.activation))
+                            work.addLast(Frame.Evaluate(node.items[1], frame.activation))
                         }
                         else -> {
                             work.addLast(Frame.Combine(node, frame.activation))
                             node.items.drop(1).asReversed().forEach {
-                                work.addLast(Frame.Evaluate(it, frame.activation, frame.environment))
+                                work.addLast(Frame.Evaluate(it, frame.activation))
                             }
                         }
                     }
@@ -159,11 +146,20 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                 is Frame.Let -> {
                     val boundValues = List(frame.names.size) { values.removeLast() }.reversed()
                     val boundIds = List(frame.names.size) { ids.removeLast() }.reversed()
-                    val locals = HashMap<String, Pair<SExpr, Int>>(frame.names.size)
+                    work.addLast(Frame.PopLocals(frame.names))
                     for (index in frame.names.indices) {
-                        locals[frame.names[index]] = boundValues[index] to boundIds[index]
+                        localStacks.getOrPut(frame.names[index]) { ArrayDeque() }
+                            .addLast(boundValues[index] to boundIds[index])
                     }
-                    work.addLast(Frame.Evaluate(frame.body, frame.activation, Environment(locals, frame.environment)))
+                    work.addLast(Frame.Evaluate(frame.body, frame.activation))
+                }
+                is Frame.PopLocals -> {
+                    for (index in frame.names.lastIndex downTo 0) {
+                        val name = frame.names[index]
+                        val stack = localStacks[name] ?: continue
+                        stack.removeLast()
+                        if (stack.isEmpty()) localStacks.remove(name)
+                    }
                 }
                 is Frame.IteCondition -> {
                     val condition = values.removeLast()
@@ -171,8 +167,8 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                     val whenTrue = activation(frame.activation, condition)
                     val whenFalse = activation(frame.activation, form("not", condition))
                     work.addLast(Frame.IteCombine(condition, conditionId, frame.activation))
-                    work.addLast(Frame.Evaluate(frame.expression.items[3], whenFalse, frame.environment))
-                    work.addLast(Frame.Evaluate(frame.expression.items[2], whenTrue, frame.environment))
+                    work.addLast(Frame.Evaluate(frame.expression.items[3], whenFalse))
+                    work.addLast(Frame.Evaluate(frame.expression.items[2], whenTrue))
                 }
                 is Frame.IteCombine -> {
                     val whenFalse = values.removeLast()
@@ -230,7 +226,6 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     private fun scheduleLet(
         node: SExpr.SList,
         activation: String?,
-        environment: Environment,
         work: ArrayDeque<Frame>,
     ) {
         if (node.items.size != 3) smtUnsupported("malformed let")
@@ -244,9 +239,9 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
             val binder = pair.items[0] as? SExpr.Atom ?: smtUnsupported("malformed let binder")
             polynomialSymbol(binder.text)
         }
-        work.addLast(Frame.Let(names, node.items[2], activation, environment))
+        work.addLast(Frame.Let(names, node.items[2], activation))
         for (pair in pairs.asReversed()) {
-            work.addLast(Frame.Evaluate(pair.items[1], activation, environment))
+            work.addLast(Frame.Evaluate(pair.items[1], activation))
         }
     }
 

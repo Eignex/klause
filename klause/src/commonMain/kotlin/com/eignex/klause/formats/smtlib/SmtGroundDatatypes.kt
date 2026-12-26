@@ -25,26 +25,29 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     private data class Term(val sort: SmtSort, val expression: SExpr, val partial: Boolean = false)
     private data class Function(val parameters: List<SmtSort>, val result: SmtSort)
     private data class OperationApplication(val function: String, val arguments: List<String>)
+    private class Versioned<T>(val version: Int, val value: T)
     private class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
-        val body: SExpr, val environment: Environment, val usage: SmtBindingUsage)
-    private data class Environment(val symbols: Map<String, Term>, val functions: Map<String, Function>,
-        val macros: Map<String, Macro>)
+        val body: SExpr, val visibleVersion: Int, val usage: SmtBindingUsage)
     private sealed interface Frame {
-        data class Evaluate(val expression: SExpr, val environment: Environment, val usage: SmtBindingUsage) : Frame
-        data class Combine(val identifier: SExpr, val name: String?, val qualification: SmtSort?,
-            val tester: Boolean, val count: Int, val environment: Environment) : Frame
-        data class Let(val names: List<String>, val body: SExpr, val environment: Environment,
-            val usage: SmtBindingUsage, val shared: BooleanArray?) : Frame
-        data class Match(val cases: SExpr, val environment: Environment, val usage: SmtBindingUsage) : Frame
-        data class Branches(val shape: SmtDatatypeShape, val cases: List<SmtDatatypeCase>) : Frame
-        data class Coerce(val sort: SmtSort) : Frame
-        data class CacheNullary(val macro: Macro) : Frame
+        class Evaluate(val expression: SExpr, val usage: SmtBindingUsage) : Frame
+        class Combine(val identifier: SExpr, val name: String?, val qualification: SmtSort?,
+            val tester: Boolean, val count: Int) : Frame
+        class Let(val names: List<String>, val body: SExpr, val usage: SmtBindingUsage,
+            val shared: BooleanArray?) : Frame
+        class PushLocals(val names: List<String>, val terms: List<Term>) : Frame
+        class PopLocals(val names: List<String>) : Frame
+        class RestoreScope(val visibleVersion: Int, val locals: HashMap<String, ArrayDeque<Term>>) : Frame
+        class Match(val cases: SExpr, val usage: SmtBindingUsage) : Frame
+        class Branches(val shape: SmtDatatypeShape, val cases: List<SmtDatatypeCase>) : Frame
+        class Coerce(val sort: SmtSort) : Frame
+        class CacheNullary(val macro: Macro) : Frame
     }
     private val scope = SmtLibScope(cancellation, allowSolverSymbols = true)
     private val registry get() = scope.datatypes
-    private val symbols = LinkedHashMap<String, Term>()
-    private val functions = LinkedHashMap<String, Function>()
-    private val macros = LinkedHashMap<String, Macro>()
+    private val symbols = HashMap<String, Versioned<Term>>()
+    private val functions = HashMap<String, Versioned<Function>>()
+    private val macros = HashMap<String, Versioned<Macro>>()
+    private var globalVersion = 0
     private val output = ArrayList<SExpr>()
     private val axioms = ArrayList<SExpr>()
     private val generated = ArrayList<SExpr>()
@@ -88,8 +91,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                     val result = scope.sourceSort(command.items.last())
                     scope.command(command)
                     for (sort in parameters + result) registerSort(sort)
-                    if (parameters.isEmpty()) symbols[name] = Term(result, command.items[1])
-                    else functions[name] = Function(parameters, result)
+                    if (parameters.isEmpty()) symbols[name] = Versioned(globalVersion++, Term(result, command.items[1]))
+                    else functions[name] = Versioned(globalVersion++, Function(parameters, result))
                     output += command
                 }
                 "define-fun" -> {
@@ -102,24 +105,34 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                     val usage = if (hasLet || parameters.isNotEmpty()) {
                         analyzeSmtBindingUsage(command.items[4], parameters, ::step)
                     } else SmtBindingUsage.EMPTY
-                    macros[command.polynomialName(1)] = Macro(parameters, sorts, scope.sourceSort(command.items[3]),
-                        command.items[4], environment(), usage)
+                    val macro = Macro(parameters, sorts, scope.sourceSort(command.items[3]),
+                        command.items[4], globalVersion, usage)
+                    macros[command.polynomialName(1)] = Versioned(globalVersion++, macro)
                 }
                 "assert", "minimize", "maximize" -> {
-                    output += form(command.items[0], rewrite(command.items[1], environment()).expression)
+                    output += form(command.items[0], rewrite(command.items[1], globalVersion).expression)
                 }
                 "check-sat-assuming", "get-value" -> {
-                    val terms = (command.items[1] as SExpr.SList).items.map { rewrite(it, environment()).expression }
+                    val version = globalVersion
+                    val terms = (command.items[1] as SExpr.SList).items.map { rewrite(it, version).expression }
                     output += form(command.items[0], SExpr.SList(terms))
                 }
                 else -> output += command
             }
         }
-        val declarations = output.filter {
-            (it as? SExpr.SList)?.polynomialHead() in
-                setOf("declare-sort", "define-sort", "declare-const", "declare-fun")
+        val declarations = ArrayList<SExpr>()
+        val remaining = ArrayList<SExpr>()
+        for (command in output) {
+            step()
+            val head = (command as? SExpr.SList)?.polynomialHead()
+            if (head == "declare-sort" || head == "define-sort" ||
+                head == "declare-const" || head == "declare-fun"
+            ) {
+                declarations += command
+            } else {
+                remaining += command
+            }
         }
-        val remaining = output.filter { it !in declarations }
         val body = remaining.toMutableList()
         body.addAll(remaining.firstQueryPosition(), axioms)
         return input.copy(commands = declarations + generated + body, privateBindings = privateBindings.toMap(),
@@ -127,13 +140,37 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                 explicit.toList() + defined.values, selectors.toList(), selectorDefinitions.toList()))
     }
 
-    private fun environment() = Environment(symbols.toMap(), functions.toMap(), macros.toMap())
+    private fun visibleSymbol(name: String, visibleVersion: Int): Term? =
+        symbols[name]?.takeIf { it.version < visibleVersion }?.value
 
-    private fun rewrite(expression: SExpr, environment: Environment): Term {
+    private fun visibleFunction(name: String, visibleVersion: Int): Function? =
+        functions[name]?.takeIf { it.version < visibleVersion }?.value
+
+    private fun visibleMacro(name: String, visibleVersion: Int): Macro? =
+        macros[name]?.takeIf { it.version < visibleVersion }?.value
+
+    private fun rewrite(expression: SExpr, visibleVersion: Int): Term {
         val work = ArrayDeque<Frame>()
         val values = ArrayDeque<Term>()
+        var currentVersion = visibleVersion
+        var currentLocals = HashMap<String, ArrayDeque<Term>>()
+        fun lookupSymbol(name: String): Term? =
+            currentLocals[name]?.lastOrNull() ?: visibleSymbol(name, currentVersion)
+        fun pushLocals(names: List<String>, terms: List<Term>) {
+            for (index in names.indices) {
+                currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(terms[index])
+            }
+        }
+        fun popLocals(names: List<String>) {
+            for (index in names.lastIndex downTo 0) {
+                val name = names[index]
+                val stack = currentLocals[name] ?: continue
+                stack.removeLast()
+                if (stack.isEmpty()) currentLocals.remove(name)
+            }
+        }
         val rootUsage = if (hasLet) analyzeSmtBindingUsage(expression, step = ::step) else SmtBindingUsage.EMPTY
-        work.addLast(Frame.Evaluate(expression, environment, rootUsage))
+        work.addLast(Frame.Evaluate(expression, rootUsage))
         fun pop(count: Int): List<Term> = List(count) { values.removeLast() }.reversed()
         while (work.isNotEmpty()) {
             step()
@@ -141,8 +178,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                 is Frame.Evaluate -> when (val node = frame.expression) {
                     is SExpr.Atom -> {
                         val name = polynomialSymbol(node.text)
-                        val bound = frame.environment.symbols[name]
-                        val macro = frame.environment.macros[name]?.takeIf { it.parameters.isEmpty() }
+                        val bound = lookupSymbol(name)
+                        val macro = visibleMacro(name, currentVersion)?.takeIf { it.parameters.isEmpty() }
                         when {
                             lexicalLiteral(node.text) -> values.addLast(literal(node))
                             bound != null -> values.addLast(bound)
@@ -151,7 +188,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                                 if (cached != null) values.addLast(cached) else {
                                     work.addLast(Frame.CacheNullary(macro))
                                     work.addLast(Frame.Coerce(macro.result))
-                                    work.addLast(Frame.Evaluate(macro.body, macro.environment, macro.usage))
+                                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                                    currentVersion = macro.visibleVersion
+                                    currentLocals = HashMap()
+                                    work.addLast(Frame.Evaluate(macro.body, macro.usage))
                                 }
                             }
                             else -> values.addLast(registry.resolve(name, emptyList())?.let {
@@ -180,30 +220,33 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                             "let" -> {
                                 val bindings = (node.items[1] as SExpr.SList).items.map { it as SExpr.SList }
                                 work.addLast(Frame.Let(bindings.map { it.polynomialName(0) }, node.items[2],
-                                    frame.environment, frame.usage, frame.usage.sharedLetBindings(node)))
+                                    frame.usage, frame.usage.sharedLetBindings(node)))
                                 for (binding in bindings.asReversed()) {
-                                    work.addLast(Frame.Evaluate(binding.items[1], frame.environment, frame.usage))
+                                    work.addLast(Frame.Evaluate(binding.items[1], frame.usage))
                                 }
                             }
-                            "!" -> work.addLast(Frame.Evaluate(node.items[1], frame.environment, frame.usage))
+                            "!" -> work.addLast(Frame.Evaluate(node.items[1], frame.usage))
                             "match" -> {
-                                work.addLast(Frame.Match(node.items[2], frame.environment, frame.usage))
-                                work.addLast(Frame.Evaluate(node.items[1], frame.environment, frame.usage))
+                                work.addLast(Frame.Match(node.items[2], frame.usage))
+                                work.addLast(Frame.Evaluate(node.items[1], frame.usage))
                             }
                             "as" -> {
                                 val constant = node.polynomialName(1)
                                 val sort = scope.sourceSort(node.items[2])
-                                val macro = frame.environment.macros[constant]
+                                val macro = visibleMacro(constant, currentVersion)
                                 if (macro != null) {
                                     val cached = if (macro.parameters.isEmpty()) nullaryMacroCache[macro] else null
                                     if (cached != null) values.addLast(cached) else {
                                         if (macro.parameters.isEmpty()) work.addLast(Frame.CacheNullary(macro))
                                         work.addLast(Frame.Coerce(macro.result))
-                                        work.addLast(Frame.Evaluate(macro.body, macro.environment, macro.usage))
+                                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                                        currentVersion = macro.visibleVersion
+                                        currentLocals = HashMap()
+                                        work.addLast(Frame.Evaluate(macro.body, macro.usage))
                                     }
                                     continue
                                 }
-                                val term = frame.environment.symbols[constant] ?: registry.resolve(constant,
+                                val term = lookupSymbol(constant) ?: registry.resolve(constant,
                                     emptyList(), sort)?.let { constructor(it, emptyList()) }
                                     ?: smtUnsupported("ambiguous qualified datatype constant")
                                 values.addLast(term)
@@ -216,9 +259,9 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                             else -> {
                                 work.addLast(Frame.Combine(identifier, name,
                                     qualified?.let { scope.sourceSort(it.items[2]) }, tester,
-                                    node.items.size - 1, frame.environment))
+                                    node.items.size - 1))
                                 for (argument in node.items.drop(1).asReversed()) {
-                                    work.addLast(Frame.Evaluate(argument, frame.environment, frame.usage))
+                                    work.addLast(Frame.Evaluate(argument, frame.usage))
                                 }
                             }
                         }
@@ -228,22 +271,31 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                     val evaluated = pop(frame.names.size).mapIndexed { index, term ->
                         if (frame.shared?.getOrNull(index) == true) shareBinding(term) else term
                     }
-                    val locals = frame.names.zip(evaluated)
-                    work.addLast(Frame.Evaluate(frame.body,
-                        frame.environment.copy(symbols = frame.environment.symbols + locals), frame.usage))
+                    work.addLast(Frame.PopLocals(frame.names))
+                    pushLocals(frame.names, evaluated)
+                    work.addLast(Frame.Evaluate(frame.body, frame.usage))
+                }
+                is Frame.PushLocals -> pushLocals(frame.names, frame.terms)
+                is Frame.PopLocals -> popLocals(frame.names)
+                is Frame.RestoreScope -> {
+                    currentVersion = frame.visibleVersion
+                    currentLocals = frame.locals
                 }
                 is Frame.Combine -> {
                     val arguments = pop(frame.count)
-                    val macro = frame.environment.macros[frame.name]
+                    val macro = frame.name?.let { visibleMacro(it, currentVersion) }
                     if (macro != null) {
                         val selected = arguments.indices.map { index ->
                             val coerced = coerce(arguments[index], macro.sorts[index])
                             if (macro.usage.sharedParams[index]) shareBinding(coerced) else coerced
                         }
                         work.addLast(Frame.Coerce(macro.result))
-                        work.addLast(Frame.Evaluate(macro.body, macro.environment.copy(symbols =
-                            macro.environment.symbols + macro.parameters.zip(selected)), macro.usage))
-                    } else values.addLast(combine(frame, arguments))
+                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
+                        currentVersion = macro.visibleVersion
+                        currentLocals = HashMap(macro.parameters.size * 2)
+                        pushLocals(macro.parameters, selected)
+                        work.addLast(Frame.Evaluate(macro.body, macro.usage))
+                    } else values.addLast(combine(frame, arguments, currentVersion))
                 }
                 is Frame.Coerce -> values.addLast(coerce(values.removeLast(), frame.sort))
                 is Frame.CacheNullary -> {
@@ -264,8 +316,13 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                                     field.sort)
                             }
                         }
-                        work.addLast(Frame.Evaluate(case.body, frame.environment.copy(symbols =
-                            frame.environment.symbols + case.variables.zip(arguments)), frame.usage))
+                        if (case.variables.isEmpty()) {
+                            work.addLast(Frame.Evaluate(case.body, frame.usage))
+                        } else {
+                            work.addLast(Frame.PopLocals(case.variables))
+                            work.addLast(Frame.Evaluate(case.body, frame.usage))
+                            work.addLast(Frame.PushLocals(case.variables, arguments))
+                        }
                     }
                 }
                 is Frame.Branches -> {
@@ -288,7 +345,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     private fun coerce(term: Term, sort: SmtSort): Term = if (term.sort == SmtSort.Int && sort == SmtSort.Real)
         Term(SmtSort.Real, form("to_real", term.expression), term.partial) else term
 
-    private fun combine(frame: Frame.Combine, arguments: List<Term>): Term {
+    private fun combine(frame: Frame.Combine, arguments: List<Term>, visibleVersion: Int): Term {
         val operator = registry.resolve(frame.name ?: "", arguments.map { it.sort }, frame.qualification, frame.tester)
         if (operator != null) return when {
             operator.tester -> {
@@ -307,7 +364,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             }
             else -> constructor(operator, arguments)
         }
-        val function = frame.environment.functions[frame.name]
+        val function = frame.name?.let { visibleFunction(it, visibleVersion) }
         val sort = function?.result
             ?: smtBuiltinResultSort(frame.identifier, arguments.map { it.sort }, frame.qualification)
             ?: smtUnsupported("unsupported datatype scalar expression")
@@ -423,7 +480,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         generated += form("declare-const", SExpr.Atom(name), sortSyntax(sort))
         privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         val term = Term(sort, SExpr.Atom(name))
-        symbols[name] = term
+        symbols[name] = Versioned(globalVersion++, term)
         return term
     }
 

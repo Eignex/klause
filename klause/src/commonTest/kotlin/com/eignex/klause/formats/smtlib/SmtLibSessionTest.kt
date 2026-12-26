@@ -309,6 +309,67 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `sexpression rendering should preserve shared term dags with let bindings`() {
+        var expr: SExpr = SExpr.SList(listOf(SExpr.Atom("and"), SExpr.Atom("p"), SExpr.Atom("q")))
+        repeat(32) {
+            expr = SExpr.SList(listOf(SExpr.Atom("and"), expr, expr))
+        }
+        val command = SExpr.SList(listOf(SExpr.Atom("assert"), expr))
+
+        val rendered = command.smtText()
+
+        assertTrue(rendered.length < 4_000)
+        val reparsed = SExprReader("(declare-const p Bool) (declare-const q Bool) $rendered").readAll()
+        assertEquals(3, reparsed.size)
+        val scope = SmtLibScope(ExecutionControl.Never)
+        for (cmd in reparsed) assertTrue(scope.command(cmd))
+    }
+
+    @Test
+    fun `sexpression rendering should keep named annotations closed when sharing dag nodes`() {
+        val shared = SExpr.SList(listOf(SExpr.Atom("="), SExpr.Atom("x"), SExpr.Atom("1")))
+        val named = SExpr.SList(listOf(SExpr.Atom("!"), shared, SExpr.Atom(":named"), SExpr.Atom("label")))
+        val command = SExpr.SList(
+            listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("and"), named, shared))),
+        )
+
+        val rendered = command.smtText()
+
+        val reparsed = SExprReader("(declare-const x Int) $rendered").readAll()
+        val captured = captureSmtSource(reparsed, ExecutionControl.Never)
+        assertTrue(captured.commands.isNotEmpty())
+    }
+
+    @Test
+    fun `sexpression rendering should avoid shadowing qualified application heads when sharing dag nodes`() {
+        val shared = SExpr.SList(listOf(SExpr.Atom("="), SExpr.Atom("x"), SExpr.Atom("1")))
+        val qualifiedHead = SExpr.SList(listOf(SExpr.Atom("as"), SExpr.Atom("klause_let_0"), SExpr.Atom("Bool")))
+        val app = SExpr.SList(listOf(qualifiedHead, SExpr.Atom("x")))
+        val command = SExpr.SList(
+            listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("and"), shared, shared, app))),
+        )
+
+        val rendered = command.smtText()
+
+        val reparsed = SExprReader("(declare-const x Int) (declare-fun klause_let_0 (Int) Bool) $rendered").readAll()
+        val captured = captureSmtSource(reparsed, ExecutionControl.Never)
+        assertTrue(captured.commands.isNotEmpty())
+    }
+
+    @Test
+    fun `sexpression rendering should keep get-value commands at top level when sharing dag nodes`() {
+        val shared = SExpr.SList(listOf(SExpr.Atom("+"), SExpr.Atom("x"), SExpr.Atom("1")))
+        val command = SExpr.SList(
+            listOf(SExpr.Atom("get-value"), SExpr.SList(listOf(SExpr.Atom("x"), shared, shared))),
+        )
+
+        val rendered = command.smtText()
+
+        assertTrue(rendered.startsWith("(get-value "))
+        assertEquals("(get-value (x (+ x 1) (+ x 1)))", rendered)
+    }
+
+    @Test
     fun `print success defaults to false and applies to its own command`() {
         val replies = sessionReplies("(declare-const p Bool) (set-option :print-success true) " +
             "(push 0) (set-option :print-success false)") { SmtSessionResult("sat") }

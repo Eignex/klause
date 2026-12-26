@@ -14,7 +14,9 @@ internal class SmtExpressionIdentity(val expression: SExpr) {
 internal class SmtLibScope(
     private val cancellation: ExecutionControl,
     private val allowSolverSymbols: Boolean = false,
-    private val retainTerms: Boolean = true,
+    private val retainTerms: Boolean = false,
+    private val retainDeclarations: Boolean = retainTerms,
+    private val trackUndo: Boolean = false,
 ) {
     internal class ScopeMark(
         val undoSize: Int,
@@ -23,6 +25,9 @@ internal class SmtLibScope(
         val exited: Boolean,
         val symbolIdentity: Int,
         val sortParameterIdentity: Int,
+        val hasArraySortTerm: Boolean,
+        val hasPartialLog: Boolean,
+        val hasRealFunction: Boolean,
     )
     private sealed interface UndoEntry {
         class Global(val name: String, val previous: Signature?) : UndoEntry
@@ -32,32 +37,20 @@ internal class SmtLibScope(
         class Datatype(val names: List<String>) : UndoEntry
     }
     private class Signature(val parameters: List<SmtSort>, val result: SmtSort, val identity: Int)
-    private class Locals private constructor(val values: Map<String, Int>?, val name: String?, val value: Int,
-        val parent: Locals?) {
-        constructor(values: Map<String, Int>, parent: Locals?) : this(values, null, 0, parent)
-        constructor(name: String, value: Int, parent: Locals?) : this(null, name, value, parent)
-
-        fun get(name: String): Int? {
-            var scope: Locals? = this
-            while (scope != null) {
-                if (scope.name == name) return scope.value
-                scope.values?.get(name)?.let { return it }
-                scope = scope.parent
-            }
-            return null
-        }
-    }
     private sealed interface Frame {
-        class Evaluate(var expression: SExpr, var locals: Locals?) : Frame
+        class Evaluate(var expression: SExpr) : Frame
         class Combine(val head: String, val count: Int, val signature: Signature?,
             val qualification: SmtSort? = null, val indexed: SExpr.SList? = null,
             val tester: Boolean = false) : Frame
-        class Let(val names: List<String>, val body: SExpr, val locals: Locals?) : Frame
+        class Let(val names: List<String>, val body: SExpr) : Frame
 
         // Reuse the evaluation cursor across a single binding's value and body while
-        // the continuation retains the enclosing scope for parallel let semantics.
-        class SingleLet(val name: String, val body: SExpr, val locals: Locals?, val cursor: Evaluate) : Frame
-        class Match(val cases: SExpr, val locals: Locals?) : Frame
+        // the continuation keeps the enclosing scope active until the binding value completes.
+        class SingleLet(val name: String, val body: SExpr, val cursor: Evaluate) : Frame
+        class PopSingleLocal(val name: String) : Frame
+        class PushLocals(val names: List<String>, val nodes: List<Int>) : Frame
+        class PopLocals(val names: List<String>) : Frame
+        class Match(val cases: SExpr) : Frame
         class MatchResult(val scrutinee: Int, val cases: List<SmtDatatypeCase>) : Frame
         class Record(val expression: SExpr) : Frame
     }
@@ -76,13 +69,18 @@ internal class SmtLibScope(
     private var sortParameterIdentity = 0
     private val originalDeclarations = ArrayList<SmtSourceDeclaration>()
     val declarations: List<SmtSourceDeclaration> get() = originalDeclarations.toList()
-    private val trackUndo = !retainTerms
     private val undoLog = ArrayList<UndoEntry>()
     private val nodeSorts = ArrayList<SmtSort>()
     private val nodes = ArrayList<SmtTypedTerm>()
     private val interned = HashMap<SmtTypedTerm, Int>()
     private val assertionNodes = ArrayList<Int>()
     private var symbolIdentity = 0
+    var hasArraySortTerm: Boolean = false
+        private set
+    var hasPartialLog: Boolean = false
+        private set
+    var hasRealFunction: Boolean = false
+        private set
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
 
@@ -101,7 +99,17 @@ internal class SmtLibScope(
 
     internal fun mark(): ScopeMark {
         check(trackUndo) { "scope mark requires undo tracking" }
-        return ScopeMark(undoLog.size, objectiveSeen, querySeen, exited, symbolIdentity, sortParameterIdentity)
+        return ScopeMark(
+            undoLog.size,
+            objectiveSeen,
+            querySeen,
+            exited,
+            symbolIdentity,
+            sortParameterIdentity,
+            hasArraySortTerm,
+            hasPartialLog,
+            hasRealFunction,
+        )
     }
 
     internal fun rollback(mark: ScopeMark) {
@@ -125,6 +133,9 @@ internal class SmtLibScope(
         exited = mark.exited
         symbolIdentity = mark.symbolIdentity
         sortParameterIdentity = mark.sortParameterIdentity
+        hasArraySortTerm = mark.hasArraySortTerm
+        hasPartialLog = mark.hasPartialLog
+        hasRealFunction = mark.hasRealFunction
     }
 
     private fun term(
@@ -134,6 +145,11 @@ internal class SmtLibScope(
         datatype: SmtTypedDatatypeOperator? = null,
     ): Int {
         sort.checkpointStructure(cancellation)
+        if (!hasArraySortTerm && smtSortContainsArray(sort) { cancellation.polynomialSourceCheckpoint(1) }) {
+            hasArraySortTerm = true
+        }
+        if (datatype == null && operator == "log") hasPartialLog = true
+        if (!hasRealFunction && operator in smtRealFunctionOperators) hasRealFunction = true
         if (!retainTerms) {
             cancellation.polynomialSourceCheckpoint(1)
             nodeSorts.add(sort)
@@ -248,11 +264,11 @@ internal class SmtLibScope(
                 } else {
                     val identity = symbolIdentity++
                     recordGlobal(name, Signature(parameters, result, identity))
-                    if (retainTerms) {
+                    if (retainDeclarations || retainTerms) {
                         val spelling = (command.items[1] as SExpr.Atom).text
                         val declaration = SmtSourceDeclaration(spelling, parameters, result)
                         originalDeclarations += declaration
-                        typedSymbols += SmtTypedSymbol(identity, declaration)
+                        if (retainTerms) typedSymbols += SmtTypedSymbol(identity, declaration)
                     }
                     true
                 }
@@ -279,7 +295,7 @@ internal class SmtLibScope(
                 val locals = names.indices.associate { index ->
                     names[index] to term("parameter:${symbolIdentity++}", emptyList(), sorts[index])
                 }
-                val body = sort(command.items.getOrNull(4) ?: return false, Locals(locals, null)) ?: return false
+                val body = sort(command.items.getOrNull(4) ?: return false, locals) ?: return false
                 registerDefinition(name, SmtSourceDeclaration(label.text, sorts, result),
                     names.map { locals.getValue(it) }, body)
             }
@@ -289,7 +305,7 @@ internal class SmtLibScope(
                 val result = sort(command.items[1], null) ?: return false
                 if (retainTerms) sourceObligations += head to result
                 if (head == "assert") {
-                    if (retainTerms) assertionNodes += result
+                    if (retainDeclarations || retainTerms) assertionNodes += result
                     nodeSort(result) == SmtSort.Bool
                 } else {
                     if (!numeric(nodeSort(result))) return false
@@ -313,9 +329,9 @@ internal class SmtLibScope(
                 for (assumption in assumptions.items) {
                     val node = sort(assumption, null) ?: return false
                     if (nodeSort(node) != SmtSort.Bool) return false
-                    if (retainTerms) {
+                    if (retainDeclarations || retainTerms) {
                         assertionNodes += node
-                        sourceObligations += "assert" to node
+                        if (retainTerms) sourceObligations += "assert" to node
                     }
                 }
                 querySeen = true
@@ -383,7 +399,7 @@ internal class SmtLibScope(
         val parameters = locals.mapValues { (_, type) ->
             term("parameter:${symbolIdentity++}", emptyList(), type)
         }
-        sort(expression, Locals(parameters, null), resultSorts, substitution)?.let(::nodeSort)
+        sort(expression, parameters, resultSorts, substitution)?.let(::nodeSort)
     } finally {
         if (!retainTerms) nodeSorts.clear()
     }
@@ -484,13 +500,30 @@ internal class SmtLibScope(
 
     private fun theorySort(name: String): Boolean = name in setOf("Bool", "Int", "Real", "Array", "BitVec")
 
-    private fun sort(root: SExpr, locals: Locals?,
+    private fun sort(
+        root: SExpr,
+        initialLocals: Map<String, Int>?,
         resultSorts: MutableMap<SmtExpressionIdentity, SmtSort>? = null,
-        substitution: Map<String, SmtSort> = emptyMap()): Int? {
+        substitution: Map<String, SmtSort> = emptyMap(),
+    ): Int? {
         val work = ArrayDeque<Frame>()
         val values = ArrayDeque<Int>()
         val specialized = HashMap<SmtSort, SmtSort>()
-        work.addLast(Frame.Evaluate(root, locals))
+        val localStacks = HashMap<String, ArrayDeque<Int>>()
+        if (!initialLocals.isNullOrEmpty()) {
+            for ((name, node) in initialLocals) {
+                localStacks.getOrPut(name) { ArrayDeque() }.addLast(node)
+            }
+        }
+        fun pushLocal(name: String, node: Int) {
+            localStacks.getOrPut(name) { ArrayDeque() }.addLast(node)
+        }
+        fun popLocal(name: String) {
+            val stack = localStacks[name] ?: return
+            stack.removeLast()
+            if (stack.isEmpty()) localStacks.remove(name)
+        }
+        work.addLast(Frame.Evaluate(root))
         fun pop(count: Int): List<Int> = List(count) { values.removeLast() }.reversed()
         while (work.isNotEmpty()) {
             cancellation.polynomialSourceCheckpoint(1)
@@ -503,7 +536,7 @@ internal class SmtLibScope(
                         val result = literalSort(node.text)?.let {
                             term("literal:${if (it == SmtSort.Bool) name else node.text}", emptyList(), it)
                         }
-                            ?: frame.locals?.get(name) ?: globals[name]?.takeIf { it.parameters.isEmpty() }
+                            ?: localStacks[name]?.lastOrNull() ?: globals[name]?.takeIf { it.parameters.isEmpty() }
                             ?.let { term("symbol:${it.identity}:$name", emptyList(), it.result) }
                             ?: datatypes.resolve(name, emptyList())?.let {
                                 datatypeTerm(it, emptyList())
@@ -528,7 +561,7 @@ internal class SmtLibScope(
                                 null, qualification, tester = true)
                             else Frame.Combine("($key)", node.items.size - 1, null, qualification, indexed))
                             for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument, frame.locals))
+                                work.addLast(Frame.Evaluate(argument))
                             }
                             continue
                         }
@@ -565,11 +598,11 @@ internal class SmtLibScope(
                             values.addLast(term("($key)", emptyList(), type))
                         } else if (syntax == "!") {
                             if (node.items.size < 2) return null
-                            work.addLast(Frame.Evaluate(node.items[1], frame.locals))
+                            work.addLast(Frame.Evaluate(node.items[1]))
                         } else if (syntax == "match") {
                             if (node.items.size != 3) return null
-                            work.addLast(Frame.Match(node.items[2], frame.locals))
-                            work.addLast(Frame.Evaluate(node.items[1], frame.locals))
+                            work.addLast(Frame.Match(node.items[2]))
+                            work.addLast(Frame.Evaluate(node.items[1]))
                         } else if (syntax == "let") {
                             if (node.items.size != 3) return null
                             val bindings = node.items[1] as? SExpr.SList ?: return null
@@ -579,7 +612,7 @@ internal class SmtLibScope(
                                 if (pair.items.size != 2) return null
                                 val name = pair.polynomialName(0)
                                 if (theoryFunction(name) || reservedName(name)) return null
-                                work.addLast(Frame.SingleLet(name, node.items[2], frame.locals, frame))
+                                work.addLast(Frame.SingleLet(name, node.items[2], frame))
                                 frame.expression = pair.items[1]
                                 work.addLast(frame)
                                 continue
@@ -596,17 +629,17 @@ internal class SmtLibScope(
                                 names += name
                                 arguments += pair.items[1]
                             }
-                            work.addLast(Frame.Let(names, node.items[2], frame.locals))
+                            work.addLast(Frame.Let(names, node.items[2]))
                             for (argument in arguments.asReversed()) {
-                                work.addLast(Frame.Evaluate(argument, frame.locals))
+                                work.addLast(Frame.Evaluate(argument))
                             }
                         } else {
                             val name = polynomialSymbol(head)
-                            if (frame.locals?.get(name) != null) return null
+                            if (name in localStacks) return null
                             val signature = globals[name]
                             work.addLast(Frame.Combine(head, node.items.size - 1, signature, qualification))
                             for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument, frame.locals))
+                                work.addLast(Frame.Evaluate(argument))
                             }
                         }
                     }
@@ -620,13 +653,23 @@ internal class SmtLibScope(
                     resultSorts!![SmtExpressionIdentity(frame.expression)] = result
                 }
                 is Frame.Let -> {
-                    val bindings = frame.names.zip(pop(frame.names.size)).toMap()
-                    work.addLast(Frame.Evaluate(frame.body, Locals(bindings, frame.locals)))
+                    val boundNodes = pop(frame.names.size)
+                    work.addLast(Frame.PopLocals(frame.names))
+                    for (index in frame.names.indices) pushLocal(frame.names[index], boundNodes[index])
+                    work.addLast(Frame.Evaluate(frame.body))
                 }
                 is Frame.SingleLet -> {
+                    work.addLast(Frame.PopSingleLocal(frame.name))
+                    pushLocal(frame.name, values.removeLast())
                     frame.cursor.expression = frame.body
-                    frame.cursor.locals = Locals(frame.name, values.removeLast(), frame.locals)
                     work.addLast(frame.cursor)
+                }
+                is Frame.PopSingleLocal -> popLocal(frame.name)
+                is Frame.PushLocals -> {
+                    for (index in frame.names.indices) pushLocal(frame.names[index], frame.nodes[index])
+                }
+                is Frame.PopLocals -> {
+                    for (index in frame.names.lastIndex downTo 0) popLocal(frame.names[index])
                 }
                 is Frame.Match -> {
                     val scrutinee = values.removeLast()
@@ -636,12 +679,19 @@ internal class SmtLibScope(
                     work.addLast(Frame.MatchResult(scrutinee, cases))
                     for (case in cases.asReversed()) {
                         if (case.variables.any { theoryFunction(it) || reservedName(it) }) return null
-                        val bindings = case.variables.indices.associate { index ->
-                            val node = if (case.constructor == null) scrutinee else datatypeTerm(
-                                SmtDatatypeOperator(instance, case.constructor, selector = index), listOf(scrutinee))
-                            case.variables[index] to node
+                        if (case.variables.isEmpty()) {
+                            work.addLast(Frame.Evaluate(case.body))
+                        } else {
+                            val nodes = List(case.variables.size) { index ->
+                                if (case.constructor == null) scrutinee else datatypeTerm(
+                                    SmtDatatypeOperator(instance, case.constructor, selector = index),
+                                    listOf(scrutinee),
+                                )
+                            }
+                            work.addLast(Frame.PopLocals(case.variables))
+                            work.addLast(Frame.Evaluate(case.body))
+                            work.addLast(Frame.PushLocals(case.variables, nodes))
                         }
-                        work.addLast(Frame.Evaluate(case.body, Locals(bindings, frame.locals)))
                     }
                 }
                 is Frame.MatchResult -> {
@@ -747,6 +797,8 @@ internal class SmtLibScope(
 
     private fun theoryFunction(name: String): Boolean = name in smtReservedTheoryFunctions
 }
+
+private val smtRealFunctionOperators = setOf("exp", "log", "sin", "cos", "pi")
 
 private val smtReservedTheoryFunctions = setOf(
     "true", "false", "not", "and", "or", "xor", "=>", "=", "distinct", "ite",

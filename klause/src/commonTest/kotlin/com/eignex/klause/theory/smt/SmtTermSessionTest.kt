@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -428,6 +429,43 @@ class SmtTermSessionTest {
             val unsat = assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat(assumptions = listOf(guard)))
             assertEquals(listOf(0), unsat.unsatAssumptionIndices)
             assertFalse("unrelated" in unsat.unsatCore)
+        }
+    }
+
+    @Test
+    fun `cancelled assertFormula should not drop clause on subsequent checkSat`() {
+        var stop = false
+        SmtTermSession(ExecutionControl(Cancellation { stop })).use { smt ->
+            val p = smt.declareConst("p", SmtTermSort.Bool)
+            smt.assertFormula(p)
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+
+            stop = true
+            smt.assertFormula(smt.not(p))
+            assertIs<SmtTermCheckResult.Unknown>(smt.checkSat())
+
+            stop = false
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `cancelled pop should not drop scope deactivation on subsequent checkSat`() {
+        var stop = false
+        SmtTermSession(ExecutionControl(Cancellation { stop })).use { smt ->
+            val p = smt.declareConst("p", SmtTermSort.Bool)
+            smt.push()
+            smt.assertFormula(p)
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+
+            stop = true
+            smt.pop()
+            assertIs<SmtTermCheckResult.Unknown>(smt.checkSat())
+
+            stop = false
+            smt.assertFormula(smt.not(p))
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertFalse(sat.model.boolValue(p))
         }
     }
 }
