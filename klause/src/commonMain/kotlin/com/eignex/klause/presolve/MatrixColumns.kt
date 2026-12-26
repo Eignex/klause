@@ -6,10 +6,14 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.intdomain.intDomainFromRuns
+import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.LongArrayList
 import kotlin.math.abs
 
 internal enum class IntExcludeResult {
@@ -310,20 +314,75 @@ internal class MatrixColumns private constructor(
         return IntExcludeResult.EXCLUDED
     }
 
-    internal fun syncFiniteIntDomain(v: Int, domain: IntDomain, journal: MatrixUndoJournal? = null): Boolean {
+    internal fun restrictIntDomain(v: Int, domain: IntDomain, journal: MatrixUndoJournal? = null): Boolean {
         val current = intDomains[v]
-        if (!openIntLower[v] && !openIntUpper[v] && intLower[v] == domain.min && intUpper[v] == domain.max) {
+        val lo = if (!openIntLower[v]) maxOf(intLower[v], domain.min) else domain.min
+        val hi = if (!openIntUpper[v]) minOf(intUpper[v], domain.max) else domain.max
+        val intersected = when {
+            lo > hi -> null
+            current != null -> intersectDomains(current, domain, storageSettings)
+            else -> clipDomain(domain, lo, hi)
+        }
+        if (intersected == null) {
+            recordInt(v, journal)
+            intDomains[v] = null
+            infeasible = true
+            intColumnsModified = true
+            return true
+        }
+        if (!openIntLower[v] && !openIntUpper[v] && intLower[v] == intersected.min && intUpper[v] == intersected.max) {
             val curHoles = current?.holeCount ?: 0L
-            if (curHoles == domain.holeCount && (curHoles == 0L || current == domain)) return false
+            if (curHoles == intersected.holeCount && (curHoles == 0L || current === intersected)) return false
         }
         recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
-        intLower[v] = domain.min
-        intUpper[v] = domain.max
-        intDomains[v] = if (domain.holeCount > 0L) domain else null
+        intLower[v] = intersected.min
+        intUpper[v] = intersected.max
+        intDomains[v] = if (intersected.holeCount > 0L) intersected else null
         intColumnsModified = true
         return true
+    }
+
+    private fun clipDomain(domain: IntDomain, lo: Long, hi: Long): IntDomain? {
+        if (lo > hi || lo > domain.max || hi < domain.min) return null
+        val first = domain.ceilingOrNull(lo) ?: return null
+        if (first > hi) return null
+        return domain.withMinAtLeast(first).withMaxAtMost(hi)
+    }
+
+    private fun intersectDomains(a: IntDomain, b: IntDomain, storage: DomainStorageSettings): IntDomain? {
+        if (a.max < b.min || b.max < a.min) return null
+        if (b.holeCount == 0L) {
+            val clipped = clipDomain(a, b.min, b.max) ?: return null
+            return if (clipped.min == a.min && clipped.max == a.max) a else clipped
+        }
+        val ra = a.runBounds()
+        val rb = b.runBounds()
+        val out = LongArrayList()
+        var ia = 0
+        var ib = 0
+        while (ia < ra.size && ib < rb.size) {
+            val lo = maxOf(ra[ia], rb[ib])
+            val hi = minOf(ra[ia + 1], rb[ib + 1])
+            if (lo <= hi) {
+                out.add(lo)
+                out.add(hi)
+            }
+            if (ra[ia + 1] < rb[ib + 1]) ia += 2 else ib += 2
+        }
+        if (out.isEmpty()) return null
+        if (out.size == ra.size) {
+            var same = true
+            for (k in 0 until out.size) {
+                if (out[k] != ra[k]) {
+                    same = false
+                    break
+                }
+            }
+            if (same) return a
+        }
+        return intDomainFromRuns(out, storage)
     }
 
     fun widenIntDomain(v: Int, newLower: Long, newUpper: Long, journal: MatrixUndoJournal? = null): Boolean {

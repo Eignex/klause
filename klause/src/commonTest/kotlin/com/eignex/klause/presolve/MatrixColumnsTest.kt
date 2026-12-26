@@ -133,6 +133,28 @@ class MatrixColumnsTest {
     }
 
     @Test
+    fun `restrictIntDomain should intersect existing bounds and holes and refute empty intersections`() {
+        val bounds = IntBounds.fromModelBounds(longArrayOf(5L, 0L, 5L), longArrayOf(10L, 10L, 5L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray()))
+        val evens = intDomainFromSurvivors(longArrayOf(0L, 2L, 4L, 6L, 8L, 10L))
+
+        assertTrue(cols.restrictIntDomain(0, evens))
+        assertFalse(cols.infeasible)
+        assertEquals(6L, cols.intLower(0))
+        assertEquals(10L, cols.intUpper(0))
+        assertEquals(intDomainFromSurvivors(longArrayOf(6L, 8L, 10L)), cols.intDomainOrNull(0))
+
+        assertEquals(IntExcludeResult.EXCLUDED, cols.excludeIntValue(1, 6L))
+        assertTrue(cols.restrictIntDomain(1, evens))
+        assertFalse(cols.infeasible)
+        assertEquals(intDomainFromSurvivors(longArrayOf(0L, 2L, 4L, 8L, 10L)), cols.intDomainOrNull(1))
+        assertFalse(cols.restrictIntDomain(1, evens))
+
+        assertTrue(cols.restrictIntDomain(2, evens))
+        assertTrue(cols.infeasible)
+    }
+
+    @Test
     fun `real endpoints latch infeasibility strictly in exact mode and respect tolerance in numerical mode`() {
         val exactCols = realColumns(defaultIrSemantics)
         assertTrue(exactCols.tightenRealLower(0, 1.0))

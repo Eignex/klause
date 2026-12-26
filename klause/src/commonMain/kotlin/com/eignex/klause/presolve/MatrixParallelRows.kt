@@ -764,19 +764,13 @@ internal class MatrixParallelRows {
                     val pt = e.lowerLong
                     if (hasLo && pt == bestLo) {
                         val next = addExactOrNull(bestLo, 1L)
-                        if (next == null) {
-                            matrix.markInfeasible()
-                            return true
-                        }
+                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
                         bestLo = next
                         progressed = true
                     }
                     if (hasHi && pt == bestHi) {
                         val next = subExactOrNull(bestHi, 1L)
-                        if (next == null) {
-                            matrix.markInfeasible()
-                            return true
-                        }
+                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
                         bestHi = next
                         progressed = true
                     }
@@ -1191,7 +1185,7 @@ internal class MatrixParallelRows {
             val eqSlack = columns.absTolerance * maxOf(1.0, 2.0 * e.absScale)
             if (e.hasLower) {
                 val slack = if (e.lowerStrict) 0.0 else maxOf(e.lowerSlack, eqSlack)
-                val eff = divDown(e.lower - slack, e.absScale)
+                val eff = divDown(subDown(e.lower, slack), e.absScale)
                 if (eff > maxFeasLo || (eff == maxFeasLo && e.lowerStrict && !maxFeasLoStrict)) {
                     maxFeasLo = eff
                     maxFeasLoStrict = e.lowerStrict
@@ -1199,7 +1193,7 @@ internal class MatrixParallelRows {
             }
             if (e.hasUpper) {
                 val slack = if (e.upperStrict) 0.0 else maxOf(e.upperSlack, eqSlack)
-                val eff = divUp(e.upper + slack, e.absScale)
+                val eff = divUp(addUp(e.upper, slack), e.absScale)
                 if (eff < minFeasHi || (eff == minFeasHi && e.upperStrict && !minFeasHiStrict)) {
                     minFeasHi = eff
                     minFeasHiStrict = e.upperStrict
@@ -1299,42 +1293,9 @@ internal class MatrixParallelRows {
             if (!coeffsExactMatch) continue
 
             val longRow = if (allSameLongRow) {
-                val baseLong = survivor.originalRow as MatrixRow.LongRow
-                val negBase = baseLong.coeffs[0] < 0L
-                val coeffsL = LongArray(baseLong.size) { k -> if (negBase) -baseLong.coeffs[k] else baseLong.coeffs[k] }
-                var loLong = 0L
-                var hiLong = 0L
-                var loOk = !hasLo
-                var hiOk = !hasHi
-                for (e in group) {
-                    val lr = e.originalRow as MatrixRow.LongRow
-                    val negE = lr.coeffs[0] < 0L
-                    if (e.hasLower && e.lower == bestLo && !loOk) {
-                        val raw = if (negE) -lr.upper else lr.lower
-                        if (raw != Long.MIN_VALUE) {
-                            loLong = raw
-                            loOk = true
-                        }
-                    }
-                    if (e.hasUpper && e.upper == bestHi && !hiOk) {
-                        val raw = if (negE) -lr.lower else lr.upper
-                        if (raw != Long.MIN_VALUE) {
-                            hiLong = raw
-                            hiOk = true
-                        }
-                    }
-                }
-                if (loOk && hiOk) {
-                    MatrixRow.ofLong(
-                        refs = key.refs, coeffs = coeffsL,
-                        hasLower = hasLo, lower = loLong,
-                        hasUpper = hasHi, upper = hiLong,
-                        lowerStrict = bestLoStrict, upperStrict = bestHiStrict,
-                        activator = LinearRow.ALWAYS,
-                    )
-                } else {
-                    null
-                }
+                tryMergeSameScaleLongRow(
+                    key, survivor, group, hasLo, bestLo, bestLoStrict, hasHi, bestHi, bestHiStrict,
+                )
             } else {
                 null
             }
@@ -1358,6 +1319,69 @@ internal class MatrixParallelRows {
         return !scan.stopped
     }
 
+    @Suppress("LongParameterList")
+    private fun tryMergeSameScaleLongRow(
+        key: DoubleKey,
+        survivor: DoubleEntry,
+        group: List<DoubleEntry>,
+        hasLo: Boolean,
+        bestLo: Double,
+        bestLoStrict: Boolean,
+        hasHi: Boolean,
+        bestHi: Double,
+        bestHiStrict: Boolean,
+    ): MatrixRow? {
+        val baseLong = survivor.originalRow as MatrixRow.LongRow
+        val negBase = baseLong.coeffs[0] < 0L
+        if (negBase && baseLong.coeffs.any { it == Long.MIN_VALUE }) return null
+        val coeffsL = LongArray(baseLong.size) { k ->
+            if (negBase) -baseLong.coeffs[k] else baseLong.coeffs[k]
+        }
+        var loLong = 0L
+        var hiLong = 0L
+        var loOk = !hasLo
+        var hiOk = !hasHi
+        for (e in group) {
+            val lr = e.originalRow as MatrixRow.LongRow
+            val negE = lr.coeffs[0] < 0L
+            if (negE && lr.coeffs.any { it == Long.MIN_VALUE }) return null
+            for (k in coeffsL.indices) {
+                val oriented = if (negE) -lr.coeffs[k] else lr.coeffs[k]
+                if (oriented != coeffsL[k]) return null
+            }
+            if (e.hasLower && e.lower == bestLo && e.lowerStrict == bestLoStrict) {
+                if (negE && lr.upper == Long.MIN_VALUE) return null
+                val raw = if (negE) -lr.upper else lr.lower
+                if (!loOk || raw > loLong) {
+                    loLong = raw
+                    loOk = true
+                }
+            }
+            if (e.hasUpper && e.upper == bestHi && e.upperStrict == bestHiStrict) {
+                if (negE && lr.lower == Long.MIN_VALUE) return null
+                val raw = if (negE) -lr.lower else lr.upper
+                if (!hiOk || raw < hiLong) {
+                    hiLong = raw
+                    hiOk = true
+                }
+            }
+        }
+        val boundsOrdered = !hasLo || !hasHi ||
+            loLong < hiLong || (loLong == hiLong && !bestLoStrict && !bestHiStrict)
+        if (!loOk || !hiOk || !boundsOrdered) return null
+        return MatrixRow.ofLong(
+            refs = key.refs,
+            coeffs = coeffsL,
+            hasLower = hasLo,
+            lower = loLong,
+            hasUpper = hasHi,
+            upper = hiLong,
+            lowerStrict = bestLoStrict,
+            upperStrict = bestHiStrict,
+            activator = LinearRow.ALWAYS,
+        )
+    }
+
     // Equal sides resolve deterministically: a row that must stay wins, then the higher `rank`, then the smaller slot.
     private fun winsTie(a: DoubleEntry, b: DoubleEntry, rank: Int): Boolean = when {
         a.droppable != b.droppable -> b.droppable
@@ -1368,9 +1392,21 @@ internal class MatrixParallelRows {
     // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
     private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
         if (a.absScale == b.absScale) {
+            if (!relTolZero && !a.upperStrict && b.upperStrict) return false
             val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))
             if (!tighter) return false
-            if (a.upper == b.upper && a.upperStrict == b.upperStrict) {
+            val sameSlack = a.upperSlack == b.upperSlack
+            val slackOk = when {
+                a.upper == b.upper -> a.upperSlack < b.upperSlack || (sameSlack && (a.upperStrict || !b.upperStrict))
+                sameSlack && relTolZero -> true
+                else -> {
+                    val aTolUp = addUp(a.upper, a.upperSlack)
+                    val bTolDown = addDown(b.upper, b.upperSlack)
+                    aTolUp < bTolDown || (aTolUp == bTolDown && (a.upperStrict || !b.upperStrict))
+                }
+            }
+            if (!slackOk) return false
+            if (a.upper == b.upper && sameSlack && a.upperStrict == b.upperStrict) {
                 return winsTie(a, b, a.hasLower.compareTo(b.hasLower))
             }
             return true
@@ -1380,9 +1416,10 @@ internal class MatrixParallelRows {
         val bNomDown = divDown(b.upper, b.absScale)
         if (aNomUp > bNomDown) return false
         if (aNomUp == bNomDown && b.upperStrict && !a.upperStrict) return false
-        val aTolUp = divUp(a.upper + a.upperSlack, a.absScale)
-        val bTolDown = divDown(b.upper + b.upperSlack, b.absScale)
+        val aTolUp = divUp(addUp(a.upper, a.upperSlack), a.absScale)
+        val bTolDown = divDown(addDown(b.upper, b.upperSlack), b.absScale)
         if (aTolUp > bTolDown) return false
+        if (aTolUp == bTolDown && b.upperStrict && !a.upperStrict) return false
         if (aNomUp == bNomDown && aTolUp == bTolDown && a.upperStrict == b.upperStrict) {
             return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
@@ -1391,9 +1428,21 @@ internal class MatrixParallelRows {
 
     private fun dominatesLowerNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
         if (a.absScale == b.absScale) {
+            if (!relTolZero && !a.lowerStrict && b.lowerStrict) return false
             val tighter = a.lower > b.lower || (a.lower == b.lower && (a.lowerStrict || !b.lowerStrict))
             if (!tighter) return false
-            if (a.lower == b.lower && a.lowerStrict == b.lowerStrict) {
+            val sameSlack = a.lowerSlack == b.lowerSlack
+            val slackOk = when {
+                a.lower == b.lower -> a.lowerSlack < b.lowerSlack || (sameSlack && (a.lowerStrict || !b.lowerStrict))
+                sameSlack && relTolZero -> true
+                else -> {
+                    val aTolDown = subDown(a.lower, a.lowerSlack)
+                    val bTolUp = subUp(b.lower, b.lowerSlack)
+                    aTolDown > bTolUp || (aTolDown == bTolUp && (a.lowerStrict || !b.lowerStrict))
+                }
+            }
+            if (!slackOk) return false
+            if (a.lower == b.lower && sameSlack && a.lowerStrict == b.lowerStrict) {
                 return winsTie(a, b, a.hasUpper.compareTo(b.hasUpper))
             }
             return true
@@ -1403,9 +1452,10 @@ internal class MatrixParallelRows {
         val bNomUp = divUp(b.lower, b.absScale)
         if (aNomDown < bNomUp) return false
         if (aNomDown == bNomUp && b.lowerStrict && !a.lowerStrict) return false
-        val aTolDown = divDown(a.lower - a.lowerSlack, a.absScale)
-        val bTolUp = divUp(b.lower - b.lowerSlack, b.absScale)
+        val aTolDown = divDown(subDown(a.lower, a.lowerSlack), a.absScale)
+        val bTolUp = divUp(subUp(b.lower, b.lowerSlack), b.absScale)
         if (aTolDown < bTolUp) return false
+        if (aTolDown == bTolUp && b.lowerStrict && !a.lowerStrict) return false
         if (aNomDown == bNomUp && aTolDown == bTolUp && a.lowerStrict == b.lowerStrict) {
             return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
@@ -1529,7 +1579,8 @@ internal class MatrixParallelRows {
             val a = row
             val b = other.row
             if (a.activator != b.activator || a.lowerStrict != b.lowerStrict || a.upperStrict != b.upperStrict ||
-                a.excluded != b.excluded || !a.refs.contentEquals(b.refs)
+                a.excluded != b.excluded || a.lowerDivisor != b.lowerDivisor || a.upperDivisor != b.upperDivisor ||
+                !a.refs.contentEquals(b.refs)
             ) return false
             return when (a) {
                 is MatrixRow.LongRow ->
@@ -1548,6 +1599,32 @@ internal class MatrixParallelRows {
     companion object {
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
+
+        private fun addUp(a: Double, b: Double): Double {
+            if (a == 0.0) return MatrixColumns.normalizeZero(b)
+            if (b == 0.0) return MatrixColumns.normalizeZero(a)
+            val s = MatrixColumns.normalizeZero(a + b)
+            return when {
+                s.isFinite() -> s.nextUp()
+                s == Double.NEGATIVE_INFINITY && a.isFinite() && b.isFinite() -> -Double.MAX_VALUE
+                else -> s
+            }
+        }
+
+        private fun addDown(a: Double, b: Double): Double {
+            if (a == 0.0) return MatrixColumns.normalizeZero(b)
+            if (b == 0.0) return MatrixColumns.normalizeZero(a)
+            val s = MatrixColumns.normalizeZero(a + b)
+            return when {
+                s.isFinite() -> s.nextDown()
+                s == Double.POSITIVE_INFINITY && a.isFinite() && b.isFinite() -> Double.MAX_VALUE
+                else -> s
+            }
+        }
+
+        private fun subUp(a: Double, b: Double): Double = addUp(a, -b)
+
+        private fun subDown(a: Double, b: Double): Double = addDown(a, -b)
 
         private fun divUp(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)

@@ -398,22 +398,11 @@ internal class PresolveMatrix internal constructor(
     ): IntExcludeResult =
         recordExclusion(v, control) { columns.excludeIntValues(v, values, activeTransaction) }
 
-    internal fun syncFiniteIntDomain(
-        v: Int,
-        domain: IntDomain,
-        control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean {
-        control.charge(1L)
-        if (!columns.syncFiniteIntDomain(v, domain, activeTransaction)) return false
-        changeLog.recordIntCol(v)
-        return true
-    }
-
     fun restrictIntDomain(
         v: Int,
         domain: IntDomain,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean = editIntColumn(v, control) { columns.syncFiniteIntDomain(v, domain, activeTransaction) }
+    ): Boolean = editIntColumn(v, control) { columns.restrictIntDomain(v, domain, activeTransaction) }
 
     fun widenIntColumn(
         v: Int,

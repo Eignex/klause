@@ -31,10 +31,9 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
-import kotlin.math.abs
 
 internal class SubsetDomination {
-    private class Normal(val signature: SparseLongRow, val droppable: Boolean)
+    private class Normal(val signature: SparseLongRow, val droppable: Boolean, val canDominate: Boolean)
     private class Row(val factor: Int, val normal: Normal) {
         val signature get() = normal.signature
         val droppable get() = normal.droppable
@@ -137,15 +136,20 @@ internal class SubsetDomination {
         matrix.changeLog.drainIntCols(cursor)
 
         val rows = ArrayList<Row>()
+        val dominators = ArrayList<Row>()
         var minimum = Int.MAX_VALUE
         slotNormals.forEach { slot, list ->
             if (!matrix.isLive(slot)) return@forEach
             for (normal in list) {
-                rows.add(Row(slot, normal))
-                if (normal.signature.size < minimum) minimum = normal.signature.size
+                val row = Row(slot, normal)
+                rows.add(row)
+                if (normal.canDominate) {
+                    dominators.add(row)
+                    if (normal.signature.size < minimum) minimum = normal.signature.size
+                }
             }
         }
-        if (rows.isEmpty()) {
+        if (dominators.isEmpty()) {
             allMatrixComplete = true
             matrix.syncCursor(cursor)
             return false
@@ -159,7 +163,7 @@ internal class SubsetDomination {
 
         val columns = matrix.columns
         val byAnchor = HashMap<Int, MutableList<Row>>()
-        val current = rows.mapTo(HashSet()) { it.signature }
+        val current = dominators.mapTo(HashSet()) { it.signature }
         val changed = (current - previous) + (previous - current)
         version++
         for (signature in changed) {
@@ -167,7 +171,7 @@ internal class SubsetDomination {
             anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
         }
         previous = current
-        for (row in rows.sortedBy { it.width }) {
+        for (row in dominators.sortedBy { it.width }) {
             if (!scan.track()) return false
             byAnchor.getOrPut(row.anchor) { ArrayList() }.add(row)
         }
@@ -279,17 +283,6 @@ internal class SubsetDomination {
         return out
     }
 
-    private fun gcdRoundingUnsafe(columns: MatrixColumns, coeffs: LongArray, gcd: Long): Boolean {
-        if (gcd <= 1L || !columns.semantics.relaxesRows(0)) return false
-        if (columns.relTolerance > 0.0 || columns.absTolerance >= 0.5) return true
-        var maxAbs = 0.0
-        for (c in coeffs) {
-            val a = abs(c.toDouble())
-            if (a > maxAbs) maxAbs = a
-        }
-        return columns.absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
-    }
-
     private fun normalizedLongRowSide(
         row: MatrixRow.LongRow,
         columns: MatrixColumns,
@@ -301,12 +294,19 @@ internal class SubsetDomination {
         for (k in 0 until row.size) {
             if (row.coeffs[k] == Long.MIN_VALUE) return null
         }
+        // A row whose numerical tolerance admits integer slack cannot prove a wider row redundant,
+        // though an exact-tolerance row may still prove it redundant.
+        val canDominate = !columns.rowAdmitsIntegerSlack(row.coeffs)
+        if (!canDominate && !droppable) return null
         val gcd = maxOf(1L, PresolveShared.gcdOf(row.coeffs))
-        if (gcdRoundingUnsafe(columns, row.coeffs, gcd)) return null
         val sign = if (isUpper) 1L else -1L
         val cols = IntArray(row.size) { Term.intVar(row.refs[it]) }
         val coeffs = LongArray(row.size) { sign * (row.coeffs[it] / gcd) }
-        return Normal(SparseLongRow.takeSorted(cols, coeffs, upper = (sign * bound).floorDiv(gcd)), droppable)
+        return Normal(
+            SparseLongRow.takeSorted(cols, coeffs, upper = (sign * bound).floorDiv(gcd)),
+            droppable,
+            canDominate,
+        )
     }
 
     @Suppress("LongParameterList")
@@ -353,8 +353,9 @@ internal class SubsetDomination {
             (0 until row.size).any { row.coeff(it) == Long.MIN_VALUE }
         ) return null
         val coefficients = LongArray(row.size) { row.coeff(it) }
+        val canDominate = !columns.rowAdmitsIntegerSlack(coefficients)
+        if (!canDominate && !droppable) return null
         val gcd = maxOf(1L, PresolveShared.gcdOf(coefficients))
-        if (gcdRoundingUnsafe(columns, coefficients, gcd)) return null
         val sign = if (row.relation == LinearOp.LE) 1L else -1L
         val terms = MutableIntLongMap()
         for (index in coefficients.indices) {
@@ -365,7 +366,11 @@ internal class SubsetDomination {
             terms.put(variable, sign * (coefficient / gcd))
         }
         if (terms.isEmpty()) return null
-        return Normal(SparseLongRow.of(terms, upper = (sign * row.bound).floorDiv(gcd)), droppable)
+        return Normal(
+            SparseLongRow.of(terms, upper = (sign * row.bound).floorDiv(gcd)),
+            droppable,
+            canDominate,
+        )
     }
 
     // Strictly smaller supports make implication chains acyclic, including dropped dominators.
