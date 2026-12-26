@@ -125,7 +125,7 @@ internal fun executeNumericalPolynomial(
 private class NumericalPolynomialExecution(
     private val invocation: PreparedSourceInvocation,
     private val objective: LinearObjective?,
-    tolerance: OptimalityTolerance?,
+    private val tolerance: OptimalityTolerance?,
     private val budget: NodeBudget?,
     private val stop: ExecutionControl,
     private val model: SharedPolynomialModel,
@@ -241,6 +241,7 @@ private class NumericalPolynomialExecution(
                     operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,
                     absoluteGap = absoluteGap,
                     relativeGap = relativeGap,
+                    optimalityTolerance = tolerance,
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
                     tuning = bnbTuning,
@@ -331,7 +332,13 @@ private class NumericalPolynomialExecution(
                 if (terminal != null) {
                     return when (terminal) {
                         is BnbTerminal.Optimal -> {
-                            val bound = if (terminal.dualBound.isFinite()) terminal.dualBound else terminal.objective
+                            val bound = if (terminal.gapClosed && terminal.dualBound.isFinite()) {
+                                terminal.dualBound
+                            } else if (terminal.dualBound.isFinite() && terminal.dualBound < terminal.objective) {
+                                terminal.dualBound
+                            } else {
+                                terminal.objective
+                            }
                             if (bound.isFinite()) closedBound = minOf(closedBound, bound)
                             true
                         }
@@ -575,9 +582,10 @@ private class NumericalPolynomialExecution(
         }
         val interval = witness.nonrationalObjectiveBounds
         val rational = witness.objective ?: BigFraction.ZERO
-        val actual = if (invocation.maximizeSourceObjective) {
+        val sourceValue = if (invocation.maximizeSourceObjective) {
             (interval?.lower ?: rational).negated()
         } else interval?.upper ?: rational
+        val actual = sourceValue * source.view.objectiveScale
         val rounded = actual.toDouble()
         val dyadic = BigFraction.ofDouble(rounded) ?: return false
         val upper = if (dyadic < actual) rounded.nextUp() else rounded
@@ -592,7 +600,8 @@ private class NumericalPolynomialExecution(
         value = upper
         if (objective != null) {
             val original = if (invocation.maximizeSourceObjective) actual.negated() else actual
-            val exact = checkedSourcePoint?.checkedObjective ?: SourceValue.Rational(original)
+            val sourceUnits = quadraticSource?.let { original * it.view.objectiveScale.reciprocal() } ?: original
+            val exact = checkedSourcePoint?.checkedObjective ?: SourceValue.Rational(sourceUnits)
             publication.accepted(sample, exact)
         }
         return objective == null
@@ -621,7 +630,8 @@ private class NumericalPolynomialExecution(
         }
         val goal = exactValue
         val nonrational = checkedSourcePoint?.nonrationalObjectiveBounds != null
-        val gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) }
+        val gapBound = closedBound.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
+            ?.takeIf { goal != null && it < goal }
         val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
         val recession = unbounded?.takeUnless { stop() }
         val factorRay = unboundedFactor?.takeUnless { stop() }

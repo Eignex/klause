@@ -505,6 +505,54 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `exhausted tree emits incumbent dual bound instead of stale globalDualBound`() {
+        val adapter = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = when {
+                node.depth == 0 -> relaxationOptimum(-10.0, doubleArrayOf(0.5))
+                node.branchUpper -> relaxationOptimum(0.0, doubleArrayOf(0.0))
+                else -> BnbNodeLpResult.Infeasible(exactCertified = false)
+            }
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = when {
+                node.depth == 0 -> BnbIncumbentCheck.NeedsBranching()
+                else -> BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, "opt", canCloseLeaf = true)
+            }
+            override fun children(node: BnbNode): List<BnbBranchChild> =
+                listOf(halfChild(0, upper = true), halfChild(0, upper = false))
+        }
+        val opt = assertIs<BnbTerminal.Optimal>(
+            BnbEngine(adapter, firstFractional.copy(boundPruningTolerance = 0.0)).run(ExecutionControl.Never),
+        )
+        assertFalse(opt.gapClosed)
+        assertEquals(0.0, opt.objective, 1e-12)
+        assertEquals(0.0, opt.dualBound, 1e-12)
+        assertEquals(BigFraction.ZERO, opt.exactDualBound)
+    }
+
+    @Test
+    fun `exhausted tree preserves bound pruning tolerance floor when node pruned below incumbent`() {
+        val adapter = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = when {
+                node.depth == 0 -> relaxationOptimum(-10.0, doubleArrayOf(0.5))
+                node.branchUpper -> relaxationOptimum(0.0, doubleArrayOf(0.0))
+                else -> relaxationOptimum(-5e-5, doubleArrayOf(0.5))
+            }
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = when {
+                node.depth == 0 -> BnbIncumbentCheck.NeedsBranching()
+                node.branchUpper -> BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, "opt", canCloseLeaf = true)
+                else -> BnbIncumbentCheck.NeedsBranching()
+            }
+            override fun children(node: BnbNode): List<BnbBranchChild> =
+                listOf(halfChild(0, upper = true), halfChild(0, upper = false))
+        }
+        val opt = assertIs<BnbTerminal.Optimal>(
+            BnbEngine(adapter, firstFractional.copy(boundPruningTolerance = 1e-4)).run(ExecutionControl.Never),
+        )
+        assertFalse(opt.gapClosed)
+        assertEquals(0.0, opt.objective, 1e-12)
+        assertEquals(-5e-5, opt.dualBound, 1e-12)
+    }
+
+    @Test
     fun `driver syncs across sibling tree jump that pops and re pushes local linear rows`() {
         numericalDriver(boxedRealModel()).use { driver ->
             val root = rootNode()
