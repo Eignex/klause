@@ -92,17 +92,17 @@ internal object CoreRefinement {
                 onPropagationWork = { propagationWork = it })
             var current = literals
             for (literal in candidates) {
-                if (stop()) return literals
+                if (stop()) break
                 if (current.size == 1) break
                 val trialWork = current.size + callerSize
-                if (trialWork >= workLimit - used) return literals
+                if (trialWork >= workLimit - used) break
                 spend(trialWork)
                 val trial = current.filter { it != literal }.toIntArray()
                 val pins = Assumptions(bools = trial.associate { Lit.variable(it) to !Lit.isPositive(it) })
                 // Caller conditions belong to every refutation, including those with private cost selectors.
                 onProbe()
                 val result = session.seed(pins.mergedWith(caller))
-                if (session.fixpointCancelled || stop()) return literals
+                if (session.fixpointCancelled || stop()) break
                 if (result is PropagationResult.Unsat) current = trial
             }
             current
