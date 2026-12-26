@@ -5,8 +5,8 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
@@ -301,7 +301,7 @@ class PolynomialSingleCellSearchTest {
             (assert (< rz 4294967296))
             (check-sat)
         """.trimIndent()
-        val source = assertIs<NonlinearIntegerProblem>(SmtLib.parse(smt).admit().source.originalSource)
+        val source = assertIs<NonlinearIntegerProblem>(admitSmt(smt).source.originalSource)
         val controls = NonlinearIntegerTheoryParams(nodeBudget = NodeBudget(40))
 
         val execution = OpenTheoryPipeline.execute(
