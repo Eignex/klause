@@ -158,15 +158,16 @@ internal class CumulativeRelaxation(
                 if (++constructionVisits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
         }
-        if (cover.isEmpty()) return emptyList()
+        val maxMakespanVars = tuning.maxMakespanVars
+        if (cover.isEmpty() || maxMakespanVars <= 0) return emptyList()
         // Strongest coverage first, deterministic var-id tie-break.
-        val ranked = ArrayList<Pair<Int, IntArrayList>>(tuning.maxMakespanVars + 1)
+        val ranked = ArrayList<Pair<Int, IntArrayList>>(minOf(cover.size, maxMakespanVars))
         val order = compareByDescending<Pair<Int, IntArrayList>> { it.second.size }.thenBy { it.first }
         cover.forEach { m, idxs ->
             if (idxs.size >= tuning.minMakespanCover && problem.statesLowerBound(m)) {
                 ranked.add(m to idxs)
                 ranked.sortWith(order)
-                if (ranked.size > tuning.maxMakespanVars) ranked.removeAt(ranked.lastIndex)
+                if (ranked.size > maxMakespanVars) ranked.removeAt(ranked.lastIndex)
             }
             if (++constructionVisits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
         }
