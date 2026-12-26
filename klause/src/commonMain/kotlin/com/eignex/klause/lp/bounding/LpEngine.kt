@@ -1198,7 +1198,6 @@ internal class LpEngine(
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
         feasibilityTolerance = solveContext.feasibilityTolerance,
         tuning = cutTuning,
-        maxColumnLayoutUnits = relaxationTuning.cutColumnLayoutMaxUnits,
     )
 
     val lpGlobalCuts: List<Cut> get() = cutPool.cuts().filter { it.global }
@@ -2511,10 +2510,10 @@ internal class LpEngine(
         )
         lpSeparatorGate = LpSeparatorGate(
             count = lpSeparators.size,
-            warmup = boundingTuning.separatorGateWarmup,
-            window = boundingTuning.separatorGateWindow,
+            warmup = boundingTuning.ladderWarmup,
+            window = boundingTuning.ladderWindow,
             reprobeBase = boundingTuning.ladderReprobeBase,
-            reprobeMax = boundingTuning.separatorGateReprobeMax,
+            reprobeMax = boundingTuning.ladderReprobeMax,
         )
         lpNogoods = if (params.lpPlan.learn) LpNogoodPool(boundingTuning.lpNogoodPoolDefaultCap) else null
         yield(Unit)

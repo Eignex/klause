@@ -41,9 +41,9 @@ internal fun BakedProblem.admitsPresolveComponentProof(
     val minimumRows = numFactors.toLong()
     val maximumRows = 4L * columns
     if (minimumRows > maximumRows) return false
-    val minProofParentCells = tuning.minProofParentCells
+    val minComponentCells = tuning.minComponentCells
     fun largeEnough(rows: Long): Boolean =
-        rows > (minProofParentCells - 1L) / (columns + rows + 1L)
+        minComponentCells <= 0L || rows > (minComponentCells - 1L) / (columns + rows + 1L)
 
     val upperEstimate = 2L * minimumRows
     if (!largeEnough(upperEstimate)) return false
@@ -197,7 +197,7 @@ private class ProofBlock {
 }
 
 private fun LpModel.compactProofBlocks(token: ExecutionControl, tuning: LpBoundingTuning): List<ProofBlock> {
-    if (m.toLong() * (numVars + 1L) < tuning.minProofParentCells || m > 4L * n ||
+    if (m.toLong() * (numVars + 1L) < tuning.minComponentCells || m > 4L * n ||
         doubleView != null || exactState != null
     ) {
         return emptyList()

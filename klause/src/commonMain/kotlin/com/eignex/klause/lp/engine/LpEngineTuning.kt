@@ -3,6 +3,8 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.shl
+import kotlin.math.floor
+import kotlin.math.ln
 
 // Fixed non-heuristic LP-engine constants: cancellation/checkpoint cadences, structural ceilings,
 // work-accounting ratios, and cache-key / scalar-pool limits.
@@ -38,11 +40,10 @@ internal data class LpEngineTuning(
     val defaultRefactorUpdateLimit: Int = 64,
     // Relative residual tolerance triggering adaptive basis refactorization (default in `FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
-    // Primal phases: blandStallBase activates Bland anti-cycling pivot order on stalls; refresh intervals clear
-    // carried basic values or duals and recompute from basis factors.
+    // Primal phases: blandStallBase activates Bland anti-cycling pivot order on stalls; primalRefreshInterval clears
+    // carried basic values and duals and recomputes from basis factors.
     val blandStallBase: Int = 50,
-    val primalValueRefreshInterval: Int = 8,
-    val primalDualRefreshInterval: Int = 8,
+    val primalRefreshInterval: Int = 8,
     // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); theorySampleLimit
     // caps zero-objective entering candidates probed for minimum bound support.
     val dualStallThreshold: Int = 48,
@@ -59,14 +60,12 @@ internal data class LpEngineTuning(
     val minIndexedLeavingRows: Int = 64,
     // Minimum relative pivot ratio in triangular crash basis construction (default in `FloatLpMargins.kt`).
     val minCrashPivotRatio: Double = DEFAULT_MIN_CRASH_PIVOT_RATIO,
-    // Artificial bounds of the dual phase: clamp initial box to [artificialBoundFloor, artificialBoundCeiling] and
-    // multiply seated bounds by artificialBoundWidening on each widening pass.
+    // Artificial bounds of the dual phase: scale initial box by artificialBoundFactor clamped to
+    // [artificialBoundFloor, artificialBoundCeiling], and widen seated bounds by the same factor until the next
+    // widening would exceed ARTIFICIAL_BOUND_MAX_SEATED (`1e15`, where a seat swamps double precision).
     val artificialBoundFactor: Double = 1e3,
     val artificialBoundFloor: Double = 1e6,
     val artificialBoundCeiling: Double = 1e9,
-    val artificialBoundWidening: Double = 1e3,
-    // Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
-    val maxArtificialWidenings: Int = 2,
     // Maximum cost-perturbation rounds installed during one dual solve; further requests keep current perturbed costs.
     val perturbationMaxRounds: Int = 3,
     val perturbationBaseScale: Double = DEFAULT_PERTURBATION_BASE_SCALE,
@@ -83,19 +82,17 @@ internal data class LpEngineTuning(
     // exactBasisDuals with STALLED and falls through to cleanup and exact certification.
     val exactDualMinGainBits: Int = 4,
     val exactDualStallSteps: Int = 3,
-    // Rational reconstruction. Denominators above reconstructionMaxDenominator are not plausibly what a float was
-    // rounded from; convergent denominators grow at least as fast as Fibonacci numbers, passing 2^40 by the 60th.
-    // Exceeding either returns null and callers fall back to exact reconstruction, refinement, basis verification,
-    // or continuation. reconstructionFloorBits sets the smallest denominator bound `2^k` given to a round.
+    // Rational reconstruction for duals, rays, and exact primal points. Denominators above
+    // reconstructionMaxDenominator are not plausibly what a float was rounded from; exceeding returns null and callers
+    // fall back to exact reconstruction, refinement, basis verification, or continuation. reconstructionFloorBits sets
+    // the smallest denominator bound `2^k` given to a round.
     val reconstructionMaxDenominator: Long = 1L shl 40,
-    val reconstructionMaxTerms: Int = 64,
     val reconstructionFloorBits: Int = 24,
     // Maximum projected matrix cells admitted by open-pivot dual reconstruction; larger blocks return null and fall
     // back to rational vector reconstruction.
     val openPivotMaxCells: Int = 16384,
-    // Exact points reconstructed from a float primal, and their repair; exceeding declines with CANDIDATE and falls
-    // through to refinement, exact basis verification, and exact continuation.
-    val maxPointDenominator: Long = 1L shl 40,
+    // Exact point repair caps; exceeding declines with CANDIDATE and falls through to refinement, exact basis
+    // verification, and exact continuation.
     val maxPointRepairs: Int = 4,
     val maxPointRepairCandidates: Int = 32,
     // Row count above which requested sparse exact-point recovery runs before exact basis factorization in refinement.
@@ -125,14 +122,36 @@ internal data class LpEngineTuning(
 
     internal val reconstructionFloor: BigInt get() = BIG_ONE shl reconstructionFloorBits
 
+    // Continued-fraction term bound derived from `reconstructionMaxDenominator`: convergent denominators grow at least
+    // as fast as Fibonacci numbers (`1 / log2(phi) < 1.5`), so `floor(log2(D)) * 3 / 2 + 4` strictly exceeds the
+    // Fibonacci index passing `D` for all `D >= 1`, and equals 64 at the default `2^40`.
+    internal val reconstructionMaxTerms: Int
+        get() {
+            val bits = 63 - reconstructionMaxDenominator.countLeadingZeroBits()
+            return (bits * 3) / 2 + 4
+        }
+
+    // Widening rounds before the basis goes to the primal: derived from how many `artificialBoundFactor` steps fit
+    // between `artificialBoundCeiling` and `ARTIFICIAL_BOUND_MAX_SEATED` (`1e15`); equals 2 at defaults.
+    internal val maxArtificialWidenings: Int
+        get() = if (artificialBoundCeiling >= ARTIFICIAL_BOUND_MAX_SEATED) {
+            0
+        } else {
+            val ratio = ln(ARTIFICIAL_BOUND_MAX_SEATED / artificialBoundCeiling) / ln(artificialBoundFactor)
+            if (!ratio.isFinite() || ratio <= 0.0) {
+                0
+            } else {
+                minOf(floor(ratio + ROUNDING_MARGIN), Int.MAX_VALUE.toDouble()).toInt()
+            }
+        }
+
     private fun validateSimplex() {
         require(defaultRefactorUpdateLimit >= 1) { "defaultRefactorUpdateLimit must be positive" }
         require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
             "refactorRelativeResidualTolerance must be positive"
         }
         require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
-        require(primalValueRefreshInterval >= 1) { "primalValueRefreshInterval must be positive" }
-        require(primalDualRefreshInterval >= 1) { "primalDualRefreshInterval must be positive" }
+        require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
         require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
         require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
         require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }
@@ -149,8 +168,8 @@ internal data class LpEngineTuning(
         require(minCrashPivotRatio.isFinite() && minCrashPivotRatio > 0.0 && minCrashPivotRatio <= 1.0) {
             "minCrashPivotRatio must be in (0, 1]"
         }
-        require(artificialBoundFactor.isFinite() && artificialBoundFactor > 0.0) {
-            "artificialBoundFactor must be positive"
+        require(artificialBoundFactor.isFinite() && artificialBoundFactor > 1.0) {
+            "artificialBoundFactor must be greater than 1"
         }
         require(artificialBoundFloor.isFinite() && artificialBoundFloor > 0.0) {
             "artificialBoundFloor must be positive"
@@ -158,10 +177,6 @@ internal data class LpEngineTuning(
         require(artificialBoundCeiling.isFinite() && artificialBoundCeiling > 0.0) {
             "artificialBoundCeiling must be positive"
         }
-        require(artificialBoundWidening.isFinite() && artificialBoundWidening > 1.0) {
-            "artificialBoundWidening must be greater than 1"
-        }
-        require(maxArtificialWidenings >= 0) { "maxArtificialWidenings must be non-negative" }
         require(perturbationMaxRounds >= 0) { "perturbationMaxRounds must be non-negative" }
         require(perturbationBaseScale.isFinite() && perturbationBaseScale > 0.0) {
             "perturbationBaseScale must be positive"
@@ -181,10 +196,8 @@ internal data class LpEngineTuning(
         require(exactDualMinGainBits >= 1) { "exactDualMinGainBits must be positive" }
         require(exactDualStallSteps >= 1) { "exactDualStallSteps must be positive" }
         require(reconstructionMaxDenominator >= 1L) { "reconstructionMaxDenominator must be positive" }
-        require(reconstructionMaxTerms >= 1) { "reconstructionMaxTerms must be positive" }
         require(reconstructionFloorBits in 1..60) { "reconstructionFloorBits must be in [1, 60]" }
         require(openPivotMaxCells >= 0) { "openPivotMaxCells must be non-negative" }
-        require(maxPointDenominator >= 1L) { "maxPointDenominator must be positive" }
         require(maxPointRepairs >= 0) { "maxPointRepairs must be non-negative" }
         require(maxPointRepairCandidates >= 0) { "maxPointRepairCandidates must be non-negative" }
         require(sparsePointRecoveryMinRows >= 0) { "sparsePointRecoveryMinRows must be non-negative" }

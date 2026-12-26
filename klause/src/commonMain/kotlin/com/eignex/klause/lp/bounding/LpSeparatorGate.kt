@@ -5,10 +5,10 @@ package com.eignex.klause.lp.bounding
 // a separator loses tightening, never a solution. State is indexed by position in the separator list.
 internal class LpSeparatorGate(
     count: Int,
-    private val warmup: Int = LpBoundingTuning.DEFAULT.separatorGateWarmup,
-    private val window: Int = LpBoundingTuning.DEFAULT.separatorGateWindow,
+    private val warmup: Int = LpBoundingTuning.DEFAULT.ladderWarmup,
+    private val window: Int = LpBoundingTuning.DEFAULT.ladderWindow,
     private val reprobeBase: Int = LpBoundingTuning.DEFAULT.ladderReprobeBase,
-    private val reprobeMax: Int = LpBoundingTuning.DEFAULT.separatorGateReprobeMax,
+    private val reprobeMax: Int = LpBoundingTuning.DEFAULT.ladderReprobeMax,
 ) {
     private val enabled = BooleanArray(count) { true }
     private val totalRounds = IntArray(count)

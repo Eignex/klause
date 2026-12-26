@@ -22,11 +22,11 @@ internal fun exactPointWitness(
         scans.scan(exactBits(direct))
         checkedLpWitness(model, direct) ?: run {
             var common = BIG_ONE
-            val limit = bigIntOf(tuning.maxPointDenominator)
+            val limit = bigIntOf(tuning.reconstructionMaxDenominator)
             val candidate = primal.map { value ->
                 val part = reconstructRational(
                     value,
-                    maxDenominator = tuning.maxPointDenominator,
+                    maxDenominator = tuning.reconstructionMaxDenominator,
                     maxTerms = tuning.reconstructionMaxTerms,
                 ) ?: return@run null
                 val denominator = bigIntOf(part.denominator)
@@ -80,7 +80,7 @@ internal fun recoverExactPointWitness(
             meter.charge(64L, 256L)
             val part = reconstructRational(
                 value,
-                maxDenominator = tuning.maxPointDenominator,
+                maxDenominator = tuning.reconstructionMaxDenominator,
                 maxTerms = tuning.reconstructionMaxTerms,
             ) ?: meter.stop(LpRefinementDecline.CANDIDATE)
             candidate += meter.number(BigFraction.of(part.numerator, part.denominator))

@@ -12,7 +12,6 @@ import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
-import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
@@ -34,7 +33,6 @@ internal class CutPool(
     private val observe: (CutFamily, String, String) -> Unit = { _, _, _ -> },
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     private val tuning: CutTuning = CutTuning.DEFAULT,
-    private val maxColumnLayoutUnits: Long = LpRelaxationTuning.DEFAULT.cutColumnLayoutMaxUnits,
 ) {
     val maxCuts: Int = maxCuts ?: tuning.cutPoolMaxCuts
     private val maxConsecutiveInactive: Int = maxConsecutiveInactive ?: tuning.cutPoolMaxConsecutiveInactive
@@ -243,7 +241,6 @@ internal class CutPool(
             map,
             maxPreparationUnits - preparationStorageUnits,
             cancellation,
-            maxColumnLayoutUnits,
             onPreparationWork,
         ) ?: return null
         val layout = requireNotNull(bound.layoutFor(map))

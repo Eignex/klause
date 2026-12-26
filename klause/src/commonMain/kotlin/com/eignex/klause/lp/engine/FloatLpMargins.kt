@@ -118,3 +118,7 @@ internal const val DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
 // Minimum pivot magnitude in projected float elimination when proposing open-direction dual pivots; smaller pivots
 // are skipped and fall back to rational vector reconstruction.
 internal const val OPEN_PIVOT_MIN_MAGNITUDE: Double = 1e-10
+
+// Artificial-bound binary64 ceiling: past 1e15 (~1/9 of binary64 2^53) a seated artificial bound swamps double
+// precision, so dual widening hands off to the primal phase once further widening would exceed it.
+internal const val ARTIFICIAL_BOUND_MAX_SEATED: Double = 1e15

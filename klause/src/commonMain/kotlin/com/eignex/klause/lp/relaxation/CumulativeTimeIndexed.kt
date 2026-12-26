@@ -37,7 +37,7 @@ internal fun RelaxationBuilder.buildCumulativeTimeIndexed(view: SchedulingView) 
     }
     val horizon = t1 - t0
     val relaxTuning = lpTuning.relaxation
-    if (horizon <= 0 || horizon > relaxTuning.maxTiHorizon || cols > relaxTuning.maxTiCols) return
+    if (horizon <= 0 || horizon > relaxTuning.maxTiHorizon || cols > relaxTuning.hullExpandedMaxColumns) return
 
     // Per-task start-time columns, indexed by t − estᵢ.
     val taskCols = Array(n) { IntArray((lst[it] - est[it] + 1).toInt()) }

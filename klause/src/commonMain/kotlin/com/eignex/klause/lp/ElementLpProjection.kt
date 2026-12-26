@@ -18,7 +18,7 @@ internal fun Element.emitLpRelaxation(builder: RelaxationBuilder) {
     }
     if (!builder.hullEnabled()) return
     if (!builder.statesBothBounds(idx)) return
-    val choices = retainedChoices(builder.rootDomain(idx), builder.lpTuning.maxElementChoices) ?: return
+    val choices = retainedChoices(builder.rootDomain(idx), builder.lpTuning.relaxation.hullCompactMaxColumns) ?: return
     val selCols = IntArrayList()
     val positions = IntArrayList()
     emitSelectorsAndIndexChannel(builder, choices, selCols, positions)
@@ -61,7 +61,10 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     val indexOffset = factor.indexOffset
 
     if (!boxes.statesBothBounds(idx)) return null
-    val choices = factor.retainedChoices(boxes.domain(idx), boxes.tuning.maxElementChoices) ?: return null
+    val choices = factor.retainedChoices(
+        boxes.domain(idx),
+        boxes.tuning.relaxation.hullCompactMaxColumns,
+    ) ?: return null
     // Size big-M rows only where the build emits them: both boxes stated by the model.
     val linkable = arrIsVars && boxes.statesBothBounds(result)
     var linked = 0L

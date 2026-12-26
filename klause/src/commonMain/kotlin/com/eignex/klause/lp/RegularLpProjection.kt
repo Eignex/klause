@@ -14,7 +14,7 @@ import com.eignex.util.collections.storage.forEachSlot
 internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled()) return
     if (!builder.statesBothBounds(seq)) return
-    val reach = forwardReach(builder::rootDomain, builder.lpTuning.maxRegularArcs)?.states ?: return
+    val reach = forwardReach(builder::rootDomain, builder.lpTuning.relaxation.hullExpandedMaxColumns)?.states ?: return
     val len = seq.size
     val s = alphabetSize
     val trans = transitions
@@ -49,7 +49,11 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: R
     val seq = factor.seq
 
     if (!prepareStatesBothBounds(boxes.problem, seq)) return null
-    val reach = prepareForwardReach(factor, boxes::domain, boxes.tuning.maxRegularArcs) ?: return null
+    val reach = prepareForwardReach(
+        factor,
+        boxes::domain,
+        boxes.tuning.relaxation.hullExpandedMaxColumns,
+    ) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 2L)
 }
 

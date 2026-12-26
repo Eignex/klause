@@ -128,7 +128,7 @@ internal class SimplexArtificialBounds(
         val numVars = status.size
         val lower = artificialLower ?: return
         val upper = artificialUpper ?: return
-        val widening = tuning.artificialBoundWidening
+        val widening = tuning.artificialBoundFactor
         for (j in 0 until numVars) {
             when (status[j]) {
                 VarStatus.AT_LOWER -> if (!lower[j].isNaN()) lower[j] *= widening

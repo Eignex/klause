@@ -14,7 +14,7 @@ import com.eignex.util.collections.LongArrayList
 internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled() || symbolHi != null) return
     if (!builder.statesBothBounds(seq)) return
-    val reach = forwardReach(builder::rootDomain, builder.lpTuning.maxMddArcs)?.states ?: return
+    val reach = forwardReach(builder::rootDomain, builder.lpTuning.relaxation.hullExpandedMaxColumns)?.states ?: return
     val n = seq.size
     val stride = recordStride
     val trans = transitions
@@ -61,7 +61,11 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootB
     val seq = factor.seq
 
     if (!prepareStatesBothBounds(boxes.problem, seq)) return null
-    val reach = prepareForwardReach(factor, boxes::domain, boxes.tuning.maxMddArcs) ?: return null
+    val reach = prepareForwardReach(
+        factor,
+        boxes::domain,
+        boxes.tuning.relaxation.hullExpandedMaxColumns,
+    ) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 3L)
 }
 
