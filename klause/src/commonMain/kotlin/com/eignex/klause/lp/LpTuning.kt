@@ -23,19 +23,6 @@ internal const val SOURCE_LP_ADMISSION_WORK: Long = 1024L
 // Immutable heuristic tuning constants for the LP layer (model-facing LP plus its subpackages and engine).
 // Defaults match historical behavior.
 internal data class LpTuning(
-    // Hull encodings. Larger ones are skipped (leaving enforcement to CP): their selector and arc columns would
-    // dominate the LP.
-    val maxTableTuples: Int = 1024,
-    val maxNValueCells: Int = 1024,
-    val maxGccCells: Int = 1024,
-    val maxRegularArcs: Int = 4096,
-    val maxMddArcs: Int = 4096,
-    val maxElementChoices: Int = 1024,
-
-    // Presolve-time OBBT may run with no deadline, and each re-solve refactorizes on a large model; remaining open
-    // sides stay unclosed for structural bounds or the open solver.
-    val obbtMaxSideSolves: Int = 128,
-
     // Above this the initial factorization alone is an uninterruptible multi-minute call; switches from full-model
     // OBBT to weaker per-variable neighborhood OBBT.
     val obbtMaxLpRows: Int = 5_000,
@@ -68,14 +55,12 @@ internal data class LpTuning(
     val cut: CutTuning = CutTuning.DEFAULT,
     val relaxation: LpRelaxationTuning = LpRelaxationTuning.DEFAULT,
 ) {
+    // Presolve-time OBBT side-solve cap: two sides per bounded variable (`2 * bounding.obbtMaxVars`, 128 at defaults);
+    // remaining open sides stay unclosed for structural bounds or the open solver.
+    val obbtMaxSideSolves: Int
+        get() = minOf(bounding.obbtMaxVars.toLong() * 2L, Int.MAX_VALUE.toLong()).toInt()
+
     init {
-        require(maxTableTuples >= 0) { "maxTableTuples must be >= 0" }
-        require(maxNValueCells >= 0) { "maxNValueCells must be >= 0" }
-        require(maxGccCells >= 0) { "maxGccCells must be >= 0" }
-        require(maxRegularArcs >= 0) { "maxRegularArcs must be >= 0" }
-        require(maxMddArcs >= 0) { "maxMddArcs must be >= 0" }
-        require(maxElementChoices >= 0) { "maxElementChoices must be >= 0" }
-        require(obbtMaxSideSolves >= 0) { "obbtMaxSideSolves must be >= 0" }
         require(obbtMaxLpRows >= 0) { "obbtMaxLpRows must be >= 0" }
         require(obbtNeighborhoodRows >= 1) { "obbtNeighborhoodRows must be >= 1" }
         require(fbbtMaxPasses >= 0) { "fbbtMaxPasses must be >= 0" }

@@ -282,7 +282,7 @@ object LpAutoConfig {
                 var boxes: RootBoxes? = null
                 suspend fun SequenceScope<Unit>.rootBoxes(): RootBoxes =
                     boxes ?: prepareRootBoxes(problem, tuning).also { boxes = it }
-                if (circuit) admit(circuitEstimate(problem, tuning.relaxation.maxCircuitArcs))
+                if (circuit) admit(circuitEstimate(problem, tuning.relaxation.hullCompactMaxColumns))
                 if (constArrayElement) {
                     for (estimate in elementEstimates(problem, rootBoxes())) admit(estimate)
                 }
@@ -292,7 +292,7 @@ object LpAutoConfig {
                 if (mdd) admit(hullEstimate(problem, rootBoxes(), LpTechnique.MDD, HullFamily.MDD))
                 if (gccCount) admit(hullEstimate(problem, rootBoxes(), LpTechnique.GCC_COUNT, HullFamily.GCC_COUNT))
                 if (scheduling) admit(timeIndexedEstimate(problem, tuning.relaxation.maxTiHorizon,
-                    tuning.relaxation.maxTiCols))
+                    tuning.relaxation.hullExpandedMaxColumns))
             }
         }
         val selection = acceptUnderBudget(rows, baseCols, candidates, hullCap)

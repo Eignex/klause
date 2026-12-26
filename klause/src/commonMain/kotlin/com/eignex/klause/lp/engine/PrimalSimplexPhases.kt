@@ -188,7 +188,7 @@ internal class PrimalSimplexPhases(
             if (leaving == -1) {
                 if (phaseOneIncrementalValues) advancePhaseOneValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-                if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalValueRefreshInterval) {
+                if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
                     operations.basicValues(beta)
                     valueUpdates = 0
                 }
@@ -209,7 +209,7 @@ internal class PrimalSimplexPhases(
             observations.pivots++
             when (operations.foldPivot(leaving, q, evicted)) {
                 PivotFold.UPDATED -> {
-                    if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalValueRefreshInterval) {
+                    if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
                         operations.basicValues(beta)
                         valueUpdates = 0
                     }
@@ -462,7 +462,7 @@ internal class PrimalSimplexPhases(
             if (leaving == -1) {
                 // The entering variable reaches its opposite bound first: flip it, no basis change.
                 progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance, flip = true)
-                val carried = valueUpdates < tuning.primalValueRefreshInterval - 1 &&
+                val carried = valueUpdates < tuning.primalRefreshInterval - 1 &&
                     carryPhaseTwoFlipValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
                 if (carried) {
@@ -494,7 +494,7 @@ internal class PrimalSimplexPhases(
             val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
             val currentDuals = duals
-            if (carryDuals && dualUpdates < tuning.primalDualRefreshInterval - 1) {
+            if (carryDuals && dualUpdates < tuning.primalRefreshInterval - 1) {
                 val pivotRow = operations.pivotalRow(leaving)
                 computedPivotRow = true
                 if (epoch == Int.MAX_VALUE) {
@@ -519,7 +519,7 @@ internal class PrimalSimplexPhases(
                 duals = null
                 dualUpdates = 0
             }
-            val carriedValues = valueUpdates < tuning.primalValueRefreshInterval - 1 &&
+            val carriedValues = valueUpdates < tuning.primalRefreshInterval - 1 &&
                 carryPhaseTwoPivotValues(
                     spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )

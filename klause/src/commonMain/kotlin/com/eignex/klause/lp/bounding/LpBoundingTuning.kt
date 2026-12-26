@@ -20,8 +20,9 @@ internal object LpNodeOverhead {
 
 // Immutable heuristic tuning constants for LP bounding. Defaults match historical behavior.
 internal data class LpBoundingTuning(
-    // Effort ladder: warmup solves before demotion or deferral triggers, tumbling prune window, exponential reprobe
-    // base and ceiling, and cut-rung prune weight; demotion drops optional LP effort while search stays complete.
+    // Effort ladder and separator gate: warmup rounds before demotion or disabling an unproductive separator family,
+    // tumbling observation window, exponential reprobe base and ceiling, and cut-rung prune weight; demotion drops
+    // optional LP effort while search stays complete.
     val ladderWarmup: Int = 64,
     val ladderWindow: Int = 64,
 
@@ -31,18 +32,6 @@ internal data class LpBoundingTuning(
 
     // Node cut separation runs a few extra LP re-solves, so the cut rung must earn more prunes to hold.
     val ladderCutCostWeight: Int = 3,
-
-    // Separator gate: rounds before disabling an unproductive separator family, zero-cut window, and exponential
-    // reprobe ceiling; disabled separators are skipped until re-probed.
-    val separatorGateWarmup: Int = 64,
-    val separatorGateWindow: Int = 64,
-    val separatorGateReprobeMax: Int = 8192,
-
-    // Node query preparation: the per-node allowances a missed preparation must cost before backoff activates, and the
-    // longest backoff delay between retries. Follow ladderWarmup (`ladderWarmup / 4` and `ladderWarmup * ladderWarmup`)
-    // unless explicitly overridden.
-    val minQueryPreparationNodesOverride: Int? = null,
-    val maxQueryDelayOverride: Int? = null,
 
     // Node work budget. The minimum is a floor rather than an off switch: with a persistent basis a stopped solve is
     // progress the next node resumes from, and it still bounds.
@@ -106,8 +95,8 @@ internal data class LpBoundingTuning(
     // those presolve LP passes and proceed to search.
     val lpHarvestMaxRelaxationCost: Long = 250_000L,
 
-    // Component reuse across nodes: models outside size, storage, count, or preparation caps decline reuse and fall
-    // back to the monolithic LP; ladder, offer, restoration, and refutation constants govern cadence and deferral only.
+    // Component decomposition and presolve component proofs: models below minComponentCells or outside storage, count,
+    // preparation, or block-dimension caps fall back to the monolithic LP or skip presolve component proofs.
     val minComponentCells: Long = 4096L,
     val maxComponentBytes: Long = 16L * 1024 * 1024,
     val maxReuseComponents: Int = 1024,
@@ -116,19 +105,15 @@ internal data class LpBoundingTuning(
     val componentChecksPerOffer: Int = 256,
     val componentRestorationWorkPerCheck: Long = 8_000L,
     val componentRefutationMargin: Long = 2L,
-
-    // Component proofs in presolve: models outside these cell, block-count, or block-dimension caps skip presolve
-    // component proofs and leave them to the main solver.
-    val minProofParentCells: Long = 4096L,
     val maxProofComponents: Int = 64,
     val maxProofDimension: Int = 16,
 ) {
+    // Node query preparation backoff thresholds derived from `ladderWarmup` (`16` and `4096` at defaults).
     val minQueryPreparationNodes: Int
-        get() = minQueryPreparationNodesOverride ?: (ladderWarmup / 4).coerceAtLeast(1)
+        get() = (ladderWarmup / 4).coerceAtLeast(1)
 
     val maxQueryDelay: Int
-        get() = maxQueryDelayOverride ?: minOf(ladderWarmup.toLong() * ladderWarmup.toLong(), Int.MAX_VALUE.toLong())
-            .toInt()
+        get() = minOf(ladderWarmup.toLong() * ladderWarmup.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
     init {
         require(ladderWarmup >= 1) { "ladderWarmup must be >= 1" }
@@ -136,15 +121,6 @@ internal data class LpBoundingTuning(
         require(ladderReprobeBase >= 1) { "ladderReprobeBase must be >= 1" }
         require(ladderReprobeMax >= 1) { "ladderReprobeMax must be >= 1" }
         require(ladderCutCostWeight >= 1) { "ladderCutCostWeight must be >= 1" }
-        require(separatorGateWarmup >= 1) { "separatorGateWarmup must be >= 1" }
-        require(separatorGateWindow >= 1) { "separatorGateWindow must be >= 1" }
-        require(separatorGateReprobeMax >= 1) { "separatorGateReprobeMax must be >= 1" }
-        require(minQueryPreparationNodesOverride == null || minQueryPreparationNodesOverride >= 1) {
-            "minQueryPreparationNodesOverride must be >= 1"
-        }
-        require(maxQueryDelayOverride == null || maxQueryDelayOverride >= 1) {
-            "maxQueryDelayOverride must be >= 1"
-        }
         require(minNodeWorkOps >= 1L) { "minNodeWorkOps must be >= 1" }
         require(maxNodeWorkOps >= 1L) { "maxNodeWorkOps must be >= 1" }
         require(initialNodeWorkOps >= 1L) { "initialNodeWorkOps must be >= 1" }
@@ -177,7 +153,6 @@ internal data class LpBoundingTuning(
         require(componentChecksPerOffer >= 1) { "componentChecksPerOffer must be >= 1" }
         require(componentRestorationWorkPerCheck >= 0L) { "componentRestorationWorkPerCheck must be >= 0" }
         require(componentRefutationMargin >= 0L) { "componentRefutationMargin must be >= 0" }
-        require(minProofParentCells >= 1L) { "minProofParentCells must be >= 1" }
         require(maxProofComponents >= 0) { "maxProofComponents must be >= 0" }
         require(maxProofDimension >= 0) { "maxProofDimension must be >= 0" }
     }

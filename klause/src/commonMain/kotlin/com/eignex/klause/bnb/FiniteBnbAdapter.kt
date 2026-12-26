@@ -122,7 +122,6 @@ internal class FiniteBnbAdapter(
         maxCuts = lpTuning.cut.maxRootCuts,
         feasibilityTolerance = feasibilityTolerance,
         tuning = lpTuning.cut,
-        maxColumnLayoutUnits = lpTuning.relaxation.cutColumnLayoutMaxUnits,
     )
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L

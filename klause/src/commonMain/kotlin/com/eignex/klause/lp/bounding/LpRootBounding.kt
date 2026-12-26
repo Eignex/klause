@@ -467,7 +467,6 @@ internal fun LpEngine.harvestRootCuts(
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
         feasibilityTolerance = solveContext.feasibilityTolerance,
         tuning = cutTuning,
-        maxColumnLayoutUnits = relaxationTuning.cutColumnLayoutMaxUnits,
     )
     var pool = pool()
     try {
