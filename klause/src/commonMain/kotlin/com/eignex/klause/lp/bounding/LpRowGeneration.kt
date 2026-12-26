@@ -6,7 +6,6 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
-import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.restrictTo
 import com.eignex.klause.util.ExecutionControl
@@ -74,8 +73,7 @@ internal class LpRowGeneration(
     private var batch = maxOf(MIN_ROW_GENERATION_BATCH, n)
     private var spent = 0L
     private var pivots = 0L
-    private val sharedPivots: Long =
-        if (pivotLimit > 0) pivotLimit.toLong() else SimplexSolveControl.defaultPivotLimit(m, model.numVars)
+    private val sharedPivots: Long = if (pivotLimit > 0) pivotLimit.toLong() else Long.MAX_VALUE
 
     var solves: Int = 0
         private set
@@ -136,8 +134,12 @@ internal class LpRowGeneration(
 
     private fun attempt(sub: LpModel, warm: Basis?): Attempt? {
         if (!affords(0L) || pivots >= sharedPivots) return null
-        val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent,
-            (sharedPivots - pivots).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) ?: return null
+        val remainingPivots = if (pivotLimit > 0) {
+            (sharedPivots - pivots).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        } else {
+            0
+        }
+        val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent, remainingPivots) ?: return null
         val attempt = try {
             val result = solver.solve(warm)
             Attempt(result, if (result == null) solver.infeasibleRay?.copyOf() else null, solver.lastTermination)

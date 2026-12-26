@@ -10,17 +10,20 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -83,10 +86,18 @@ class LeafRealSolverTest {
     fun `numerical leaves should refute a wide row beyond exact certificate limits`() {
         val problem = opposedWideRowProblem()
         val sample = Sample(booleanArrayOf(), longArrayOf())
-        val cases = listOf(false to LpVerdict.INDETERMINATE, true to LpVerdict.INFEASIBLE)
-        for ((numerical, verdict) in cases) {
-            val result = leafRealFeasibility(problem, null, sample,
-                context = LpSolveContext.finite(numerical), toleranceCheck = { true })
+        val limited = LpSolveContext(
+            refinementLimits = LpRefinementLimits(maxBits = 4096),
+            exactContinuationLimits = ExactContinuationLimits(maxBits = 4096),
+            reconstructionLimits = ReconstructionLimits(maxBits = 4096),
+            basisLimits = ExactBasisLimits(
+                factor = RationalBasisLimits(bits = 4096),
+                verification = ReconstructionLimits(maxBits = 4096),
+            ),
+        )
+        val cases = listOf(limited to LpVerdict.INDETERMINATE, LpSolveContext.finite(true) to LpVerdict.INFEASIBLE)
+        for ((context, verdict) in cases) {
+            val result = leafRealFeasibility(problem, null, sample, context = context, toleranceCheck = { true })
 
             assertEquals(verdict, result.verdict)
         }

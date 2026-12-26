@@ -8,6 +8,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -713,5 +715,73 @@ class LpSolveTest {
         assertEquals(LpVerdict.INFEASIBLE, solveAndCertify(singleRealRowLp(doubleArrayOf(1.0 / 3.0), Relation.GE, 2.0) {
             addRealVar(0.0, 5.0, cost = 1.0)
         }).verdict)
+    }
+
+    @Test
+    fun `refinement decline without basis check should fall back to verifyExactBasis`() {
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
+            listOf(ExactLpNumber.of(1L)),
+            listOf(exactColumn(0L, 1L, integral = false), exactColumn(0L, 0L, integral = false)),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(ExactLpNumber.of(1L), ExactLpNumber.of(0L))),
+        )
+        val state = LpExactState(source)
+        val model = assertNotNull(state.toWorkingModel())
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
+        // Inexact candidate so direct reconstruction misses, while basis LU solves 3x = 1 exactly.
+        val candidate = FloatLpResult(basis, 0.3, doubleArrayOf(0.3), doubleArrayOf(0.3), exactState = state)
+        val solver = object : LpSolver {
+            override val solvedExactState = state
+            override val infeasibleRay: DoubleArray? = null
+            override fun solve(warm: Basis?) = candidate
+            override fun solvePrimal(warm: Basis?) = candidate
+        }
+        LpScopedSolver(state).use { owner ->
+            // Pre-exhaust refinement work limit so refinement declines with WORK before checking the basis.
+            val tightRefinement = LpRefinementRequest(
+                owner,
+                owner.refinementCache,
+                LpRefinementLimits(maxWork = 0L),
+            )
+            val certified = certifyLpResult(
+                model,
+                solver,
+                candidate,
+                refinement = tightRefinement,
+                reconstructionLimits = ReconstructionLimits(maxAttempts = 0),
+                continuationLimits = ExactContinuationLimits(maxRows = 0),
+            )
+
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(LpRefinementDecline.WORK, certified.refinement?.decline)
+            assertNotNull(certified.basisVerification)
+            assertEquals(BigFraction.of(1L, 3L), assertNotNull(certified.witness).primal.single())
+        }
+    }
+
+    @Test
+    fun `reconstruction limits sized for a model should admit scalars wider than 4096 bits`() {
+        val power = BIG_ONE shl 5000
+        val wide = ExactLpNumber.of(BigFraction.of(power + BIG_ONE, power))
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
+            listOf(wide),
+            listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(ExactLpNumber.of(1L), ExactLpNumber.of(0L))),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val limits = ReconstructionLimits().sizedFor(model)
+
+        val checked = verifyRationalCertificate(
+            model,
+            sourcePrimal = listOf(wide.value),
+            duals = listOf(BigFraction.ONE),
+            limits = limits,
+        )
+
+        assertEquals(wide.value, assertNotNull(checked.witness).objective)
+        assertEquals(wide.value, assertNotNull(checked.bound).value)
     }
 }

@@ -244,15 +244,17 @@ class LpRowBoundsTest {
     }
 
     @Test
-    fun `oversized row arithmetic should withhold coordinate deductions`() {
+    fun `wide row arithmetic should deduce bounds when funded and withhold under tight meter`() {
         val model = singleRealRowLp(doubleArrayOf(1.0e40, 1.0), Relation.GE, 0.75e40) {
             addVar(0L, 1L)
             addRealVar(0.0, 0.25)
         }.authorityWorkingModel()
 
-        val bounds = mixedRowBounds(model)
+        val funded = mixedRowBounds(model)
+        val capped = mixedRowBounds(model, meter = MixedCertificateMeter(ExecutionControl.Never, maxScalarBits = 128))
 
-        assertTrue(bounds.isEmpty())
+        assertTrue(funded.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
+        assertTrue(capped.isEmpty())
     }
 
     @Test
@@ -328,7 +330,10 @@ class LpRowBoundsTest {
             addRealRow(intArrayOf(u, v), doubleArrayOf(2.0.pow(70), 1.0), Relation.GE, 0.75)
         }.build(Sense.MINIMIZE).authorityWorkingModel()
 
-        val bounds = mixedRowBounds(model)
+        val bounds = mixedRowBounds(
+            model,
+            meter = MixedCertificateMeter(ExecutionControl.Never, maxScalarBits = 128),
+        )
 
         assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
     }
@@ -378,6 +383,91 @@ class LpRowBoundsTest {
         val bounds = mixedRowBounds(model)
 
         assertTrue(bounds.none { it.column == 0 })
+    }
+
+    @Test
+    fun `row lattice bounds should tighten large integer intervals beyond span fifteen`() {
+        // 3x + 4y + r = 5 with y in [0, 1000000], r in [0, 1], x in [0, 1000000]:
+        // 3x mod 4 in {0, 1} (since 4 <= 3x + 4y <= 5 -> 3x mod 4 in {0, 1}) => x mod 4 in {0, 3}.
+        // Smallest x >= 1 with x mod 4 in {0, 3} is 3; largest x <= 1000002 is 1000000.
+        val model = singleRowLp(longArrayOf(3L, 4L, 1L), Relation.EQ, 5L) {
+            addVar(1L, 1_000_002L)
+            addVar(-1_000_000L, 1_000_000L)
+            addRealVar(0.0, 1.0)
+        }.authorityWorkingModel()
+
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 3L })
+        assertTrue(bounds.any { it.column == 0 && it.upper && it.integerBound() == 1_000_000L })
+    }
+
+    @Test
+    fun `row lattice bounds should detect modular infeasibility on large integer spans`() {
+        // 2x + 4y + r = 1 with r in [0, 0.5]: 2x + 4y must be in [0.5, 1] => 2x + 4y = 1, impossible for integers.
+        val model = singleRowLp(longArrayOf(2L, 4L, 1L), Relation.EQ, 1L) {
+            addVar(-1_000_000L, 1_000_000L)
+            addVar(-1_000_000L, 1_000_000L)
+            addRealVar(0.0, 0.5)
+        }.authorityWorkingModel()
+
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1_000_001L })
+        assertTrue(bounds.any { it.column == 0 && it.upper && it.integerBound() == -1_000_001L })
+    }
+
+    @Test
+    fun `paired row bounds should project past eight pairs on a shared continuous column`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L)
+            val r = addRealVar(0.0, null)
+            repeat(9) {
+                addRealRow(intArrayOf(r), doubleArrayOf(1.0), Relation.GE, 0.0)
+            }
+            addRealRow(intArrayOf(x, r), doubleArrayOf(1.0, 1.0), Relation.GE, 1.25)
+            addRealRow(intArrayOf(r), doubleArrayOf(1.0), Relation.LE, 0.25)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
+    }
+
+    @Test
+    fun `defined row bounds should project past eight multi continuous rows`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L)
+            val a = addRealVar(null, null)
+            val b = addRealVar(null, null)
+            addRealRow(intArrayOf(x, a), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
+            addRealRow(intArrayOf(b), doubleArrayOf(1.0), Relation.EQ, 0.0)
+            repeat(9) {
+                addRealRow(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), Relation.LE, 10.0)
+            }
+            addRealRow(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
+    }
+
+    @Test
+    fun `defined row bounds should project definitions with support wider than 128`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L)
+            val reals = IntArray(130) { addRealVar(null, null) }
+            addRealRow(intArrayOf(x, reals[0]), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
+            for (i in 1 until reals.size) {
+                addRealRow(intArrayOf(reals[i]), doubleArrayOf(1.0), Relation.EQ, 0.0)
+            }
+            addRealRow(reals, DoubleArray(reals.size) { 1.0 }, Relation.GE, 0.75)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        val bounds = mixedRowBounds(model)
+
+        assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
     }
 
     // 3x + 4y + r = 5 over binary x, y up to 2 and a continuous r of at least 0.

@@ -17,14 +17,14 @@ import kotlin.time.Duration
 import kotlin.time.TimeSource
 
 internal data class LpRefinementLimits(
-    val maxRounds: Int = 6,
+    val maxRounds: Int = Int.MAX_VALUE,
     val maxAuxiliaries: Int = 2,
     val maxCoordinates: Int = Int.MAX_VALUE,
     val maxEntries: Int = Int.MAX_VALUE,
-    val maxBits: Int = 4096,
-    val maxWork: Long = 1_000_000L,
-    val maxAllocation: Long = 32L * 1024 * 1024,
-    val maxPivots: Int = 256,
+    val maxBits: Int = Int.MAX_VALUE,
+    val maxWork: Long = Long.MAX_VALUE,
+    val maxAllocation: Long = Long.MAX_VALUE,
+    val maxPivots: Int = Int.MAX_VALUE,
     val maxBasisDimension: Int = Int.MAX_VALUE,
     val maxBasisFill: Int = Int.MAX_VALUE,
     // Unlimited by default: a clock limit makes whether a certificate stands depend on machine speed and load,
@@ -42,8 +42,9 @@ internal data class LpRefinementLimits(
         work: Long? = null,
         allocation: Long? = null,
     ): LpRefinementLimits {
-        val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
-        val allocationLimit = allocation?.coerceAtLeast(0L) ?: maxOf(maxAllocation, fundedAllocation(workLimit))
+        val workLimit = work?.coerceAtLeast(0L) ?: maxWork
+        val allocationLimit = allocation?.coerceAtLeast(0L)
+            ?: if (work == null) maxAllocation else fundedAllocation(workLimit)
         return copy(
             maxWork = workLimit,
             maxAllocation = allocationLimit,
@@ -195,6 +196,7 @@ internal class LpRefinementResult(
     val unboundednessUsesBasis: Boolean,
     val sourceSingularBasis: Basis?,
     val metrics: LpRefinementMetrics,
+    val sourceBasisChecked: Boolean = false,
 )
 
 internal class RefinementStop(val reason: LpRefinementDecline) : RuntimeException()
@@ -213,6 +215,8 @@ internal class RefinementMeter(
     private var directWork = 0L
     private var directAllocation = 0L
     private val stride = PollStride()
+    var maxBits = 0
+        private set
     var metrics = LpRefinementMetrics()
 
     private val unboundedTime = limits.time.isInfinite() || cancellation.workScheduled()
@@ -272,6 +276,7 @@ internal class RefinementMeter(
 
     fun number(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
+        maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
         return value
@@ -306,7 +311,9 @@ internal class RefinementMeter(
     }
 
     fun pointVisit(value: BigFraction) {
-        if (value.maxBitLength() > limits.maxBits) {
+        val bits = value.maxBitLength()
+        maxBits = maxOf(maxBits, bits)
+        if (bits > limits.maxBits) {
             stop(LpRefinementDecline.BITS)
         }
         charge()
@@ -399,9 +406,12 @@ internal class RefinementMeter(
         poll()
         val divisor = if (first) 2 else 1
         val work = remainingWork / divisor
-        val pivots = remainingPivots / divisor
         if (work <= 0L) stop(LpRefinementDecline.WORK)
-        if (pivots <= 0) stop(LpRefinementDecline.PIVOTS)
+        val pivots = if (limits.maxPivots == Int.MAX_VALUE) {
+            0
+        } else {
+            (remainingPivots / divisor).also { if (it <= 0) stop(LpRefinementDecline.PIVOTS) }
+        }
         return LpFloatAllowance(work, pivots)
     }
 
@@ -632,16 +642,13 @@ private fun BigFraction.absolute(): BigFraction = if (signum() < 0) negated() el
 private fun scaleExponent(violation: BigFraction, previous: Int, meter: RefinementMeter): Int {
     if (violation.isZero) return previous
     meter.number(violation)
-    var exponent = (violation.denominatorBitLength() - violation.numeratorBitLength())
-        .coerceIn(0, minOf(512, previous + 80))
-    while (exponent > 0 && meter.multiply(
-            violation,
-            BigFraction.of(
-                BIG_ONE shl exponent,
-                BIG_ONE,
-            ),
-        ) > BigFraction.ONE
-    ) {
+    val maxExponent = (meter.limits.maxBits - 1).coerceAtLeast(0).toLong()
+    val cap = minOf(maxExponent, previous.toLong() + 80L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    var exponent = (violation.denominatorBitLength() - violation.numeratorBitLength()).coerceIn(0, cap)
+    while (exponent > 0) {
+        val shiftBits = exponent + 1L
+        meter.charge(bytes = 64L + (shiftBits + 7L) / 4L)
+        if (meter.multiply(violation, BigFraction.of(BIG_ONE shl exponent, BIG_ONE)) <= BigFraction.ONE) break
         exponent--
     }
     return exponent

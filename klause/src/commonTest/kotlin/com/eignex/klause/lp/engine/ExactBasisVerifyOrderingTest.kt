@@ -127,7 +127,12 @@ class ExactBasisVerifyOrderingTest {
             exported = true
             RationalBasisOrder(intArrayOf(0), intArrayOf(0))
         }
-        val budget = verifyExactBasis(model, basis, cache = cache)
+        val budget = verifyExactBasis(
+            model,
+            basis,
+            cache = cache,
+            limits = ExactBasisLimits().fundedFor(work = 100_000_000L),
+        )
         assertFalse(exported)
         assertEquals(ExactBasisDecline.WORK, budget.metrics.decline)
         assertEquals(0, budget.metrics.factoryCalls)

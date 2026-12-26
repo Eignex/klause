@@ -21,7 +21,26 @@ internal data class ExactBasisLimits(
         maxWork = Long.MAX_VALUE,
         maxAllocation = Long.MAX_VALUE,
     ),
-)
+) {
+    fun fundedFor(
+        work: Long? = null,
+        allocation: Long? = null,
+    ): ExactBasisLimits {
+        if (work == null && allocation == null) return this
+        val workLimit = work?.coerceAtLeast(0L) ?: factor.work
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        return copy(
+            factor = factor.copy(
+                work = minOf(factor.work, workLimit),
+                allocationBytes = minOf(factor.allocationBytes, allocationLimit),
+            ),
+            verification = verification.copy(
+                maxWork = minOf(verification.maxWork, workLimit),
+                maxAllocation = minOf(verification.maxAllocation, allocationLimit),
+            ),
+        )
+    }
+}
 
 internal enum class ExactBasisPhase {
     ASSEMBLY,

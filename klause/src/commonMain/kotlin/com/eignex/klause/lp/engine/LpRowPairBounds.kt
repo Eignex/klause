@@ -50,11 +50,9 @@ internal fun pairedRowBounds(
                 state.rows.row(entry.row).active && !entry.number.value.isZero
             ) candidates.add(entry)
         }
-        var attempts = 0
-        pairs@ for (first in 0 until candidates.lastIndex) {
+        for (first in 0 until candidates.lastIndex) {
             for (second in first + 1..candidates.lastIndex) {
                 meter.step()
-                if (attempts++ == 8) break@pairs
                 projectPair(state, candidates[first], candidates[second], rows, meter, completed)
             }
         }

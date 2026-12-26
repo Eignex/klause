@@ -182,7 +182,6 @@ private fun integralObjectiveRows(model: LpModel, meter: MixedCertificateMeter):
             lower.number.value == upper.number.value && slack < state.baseModel.numVars &&
             bounds == state.baseModel.column(slack).bounds
         ) {
-            if (candidates.size == meter.tuning.maxIntegralObjectiveRows) throw LpProjectionStop()
             meter.reserve(64L)
             candidates.add(row to meter.read(coefficient))
         }
@@ -368,7 +367,6 @@ private fun finiteEndpointCancellation(
     meter.reserve(model.m * 8L + 128L)
     val y = MutableList(model.m) { meter.multiplier(certificate, it) }
     val counts = continuousRowCounts(model, state, meter)
-    var attempts = 0
     val passes = if (changedRows == null) 1 else 2
     for (pass in 0 until passes) {
         val preferred = pass == 0
@@ -404,7 +402,6 @@ private fun finiteEndpointCancellation(
                     val support = state.activeSide(slack, proposed > cost) ?: continue
                     if (support.witness >= 0L || support.side.premises != null) continue
                 }
-                if (attempts++ == meter.tuning.mixedEndpointMaxRepairs) return null
                 val previous = y[entry.row]
                 y[entry.row] = proposed
                 mixedCertificate(model, state, y, meter)?.let { return it }
@@ -594,16 +591,20 @@ internal class MixedDualBound(
 internal class MixedCertificateMeter(
     private val cancellation: ExecutionControl,
     internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val maxWork: Long = solveCertificationWork(0L, 0L, cancellation) ?: Long.MAX_VALUE,
+    private val maxAllocation: Long = fundedAllocation(maxWork),
+    private val maxScalarBits: Int = Int.MAX_VALUE,
 ) {
     private val stride = PollStride()
     private val polling = cancellation.stopPolling
+    private val admission = cancellation.admission
     private var reason = "UNSUPPORTED"
     var work: Long = 0L
         private set
     var allocation: Long = 0L
         private set
     fun poll() {
-        if (cancellation()) {
+        if (cancellation() || admission?.exhausted == true) {
             reason = "CANCELLED"
             throw LpProjectionStop()
         }
@@ -632,8 +633,8 @@ internal class MixedCertificateMeter(
         if (polling?.due(work.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             ) ?: stride.due(work)
         ) poll ()
-        if (work < 0L || bytes < 0L || work > tuning.mixedCertificateMaxWork - this.work ||
-            bytes > tuning.mixedCertificateMaxAllocation - allocation
+        if (work < 0L || bytes < 0L || work > maxWork - this.work ||
+            bytes > maxAllocation - allocation
         ) {
             reason = "RESOURCE_LIMIT"
             throw LpProjectionStop()
@@ -644,7 +645,7 @@ internal class MixedCertificateMeter(
 
     fun read(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
-        if (bits > tuning.mixedCertificateMaxScalarBits) {
+        if (bits > maxScalarBits) {
             reason = "SCALAR_WIDTH"
             throw LpProjectionStop()
         }

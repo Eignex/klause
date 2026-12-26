@@ -372,14 +372,14 @@ internal class LpScopedSolver(
             policy = context.certificationPolicy,
             counterResults = counterResults ?: checkedResults,
             continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
+            continuationLimits = continuationLimits.fundedFor(certWork, cache = continuationCache),
             fullContinuation = fullContinuation,
             observer = proofObserver,
             sparsePointRecovery = sparsePointRecovery,
             claim = claim,
             refinement = refinementRequest(refinementLimits ?: context.refinementLimits(certWork)),
             reconstructionLimits = context.reconstructionLimits(working, certWork),
-            basisLimits = context.basisLimits,
+            basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = boundTarget,
             tuning = context.tuning,
         )
@@ -446,13 +446,13 @@ internal class LpScopedSolver(
             policy = context.certificationPolicy,
             counterResults = checkedResults,
             continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
+            continuationLimits = continuationLimits.fundedFor(certWork, cache = continuationCache),
             observer = observer,
             sparsePointRecovery = false,
             claim = claim,
             refinement = refinementRequest(context.refinementLimits(certWork)),
             reconstructionLimits = limits,
-            basisLimits = context.basisLimits,
+            basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = BigFraction.ZERO,
             tuning = context.tuning,
         )
@@ -963,9 +963,9 @@ internal class LpScopedSolver(
         clearPartialCache()
         clearDirectDualCache()
         require(working.source === state) { "working model belongs to another source state" }
-        require(allowance == null || (allowance.work > 0L && allowance.iterations > 0))
+        require(allowance == null || (allowance.work > 0L && allowance.iterations >= 0))
         val childWork = allowance?.work?.let { if (workLimit > 0L) minOf(it, workLimit) else it } ?: workLimit
-        val childIterations = allowance?.iterations?.let {
+        val childIterations = allowance?.iterations?.takeIf { it > 0 }?.let {
             if (iterationLimit > 0) minOf(it, iterationLimit) else it
         } ?: iterationLimit
         val childMonolithicPreparationWork = monolithicPreparationWork?.let {

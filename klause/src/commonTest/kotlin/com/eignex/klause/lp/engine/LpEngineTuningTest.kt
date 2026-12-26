@@ -127,7 +127,6 @@ class LpEngineTuningTest {
         val options = ExecutionOptions(ExecutionOption.seed(0L)).withTuning(
             listOf(
                 "lp.default-refactor-update-limit=100",
-                "lp.max-simplex-restarts=4",
                 "lp.max-tableau-cut-divisors=32",
                 "lp.default-dual-scale-bits=24",
             ),

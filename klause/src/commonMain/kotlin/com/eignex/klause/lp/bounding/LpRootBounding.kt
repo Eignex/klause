@@ -368,7 +368,7 @@ private fun LpEngine.retainedRootLowerBound(
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
         val cert = FloatDeductionCertificate.of(
-            model, duals, null, FloatNodeView(model, solveContext.tuning.maxIntegralObjectiveRows),
+            model, duals, null, FloatNodeView(model, cancellation),
             feasibilityTolerance = solveContext.feasibilityTolerance,
         ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound

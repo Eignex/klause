@@ -324,6 +324,24 @@ class FloatEvidenceTest {
         assertEquals(2.0, certificate.roundedLowerBound)
     }
 
+    @Test
+    fun `float integral objective detection should scan past eight global equality rows`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 10L)
+            val z = addRealVar(0.0, 10.0, cost = 1.0)
+            val auxiliaries = IntArray(10) { addRealVar(0.0, 10.0) }
+            for (aux in auxiliaries) {
+                addRealRow(intArrayOf(z, aux), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+            }
+            addRealRow(intArrayOf(x, z), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, DoubleArray(11)))
+
+        assertTrue(certificate.isIntegralObjective())
+        assertEquals(listOf(10), certificate.integralObjectiveRows()?.toList())
+    }
+
     // z - x >= 1 and z <= 0 for a binary x and an open z of at least 0.
     private fun refutedOpenColumnModel() = LpBuilder().apply {
         val x = addVar(0L, 1L)

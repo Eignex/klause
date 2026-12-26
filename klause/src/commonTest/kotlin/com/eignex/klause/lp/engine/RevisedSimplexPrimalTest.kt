@@ -109,17 +109,25 @@ class RevisedSimplexPrimalTest {
     }
 
     @Test
-    fun `generation changing quality restarts should share one recovery budget`() {
+    fun `quality restarts should continue past four recoveries until solved or work is exhausted`() {
+        val model = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
         RevisedSimplex(
-            separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) },
+            model,
             basisSolverFactory = { matrix -> PersistentlyBadQualitySolver(KotlinBasisSolver(matrix)) },
         ).use { solver ->
-            val result = solver.solvePrimal()
+            val result = assertNotNull(solver.solvePrimal())
 
-            assertNull(result)
-            assertTrue(solver.lastRefactorPolicyMetrics.acceptedUpdates >= 5L)
-            assertEquals(5L, solver.lastRefactorPolicyMetrics.residualTriggers)
-            assertEquals(5, solver.lastMetrics.numericalRecoveryRefactorizations)
+            assertTrue(result.optimal)
+            assertTrue(solver.lastRefactorPolicyMetrics.residualTriggers > 4L)
+            assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 4)
+        }
+        RevisedSimplex(
+            model,
+            workLimit = 1_000L,
+            basisSolverFactory = { matrix -> PersistentlyBadQualitySolver(KotlinBasisSolver(matrix)) },
+        ).use { solver ->
+            assertNull(solver.solvePrimal())
+            assertEquals(LpFloatTermination.WORK, solver.lastTermination)
         }
     }
 

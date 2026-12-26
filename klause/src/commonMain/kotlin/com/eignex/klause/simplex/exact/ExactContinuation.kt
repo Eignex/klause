@@ -25,17 +25,17 @@ internal enum class ContinuationDecline {
 }
 
 internal data class ExactContinuationLimits(
-    // Bounded by work, allocation, bits, and cancellation rather than fixed dimension or import caps.
+    // Bounded by funded work, allocation, and cancellation rather than fixed ceilings.
     val maxRows: Int = Int.MAX_VALUE,
     val maxColumns: Int = Int.MAX_VALUE,
     val maxCells: Int = Int.MAX_VALUE,
-    val maxBits: Int = 4096,
-    val maxWork: Long = 100_000_000L,
-    val maxAllocation: Long = 256L * 1024L * 1024L,
+    val maxBits: Int = Int.MAX_VALUE,
+    val maxWork: Long = Long.MAX_VALUE,
+    val maxAllocation: Long = Long.MAX_VALUE,
     // Unset by default: the limits above are deterministic, and only a caller that asks for one gets a clock cap.
     val maxTimeNs: Long? = null,
     val maxImportPivots: Int = Int.MAX_VALUE,
-    val maxPivots: Int = 10000,
+    val maxPivots: Int = Int.MAX_VALUE,
 ) {
     init {
         require(maxRows >= 0 && maxColumns >= 0 && maxCells >= 0 && maxBits >= 24)
