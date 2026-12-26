@@ -714,18 +714,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             if (!read.processed) break
             processed.add(read)
         }
-        for (i in processed.indices) {
-            val first = processed[i]
-            for (j in i + 1 until processed.size) {
-                step()
-                val second = processed[j]
-                if (definitelyDistinct(first.index, second.index)) continue
-                if (definitelyEqual(first.index, second.index)) {
-                    requireEqual(ATOM_TRUE, first.value, second.value)
-                } else {
-                    requireEqual(equal(first.index, second.index), first.value, second.value)
-                }
-            }
+        for (read in processed) {
+            emitBaseCongruence(parent, read)
         }
     }
 
@@ -815,9 +805,11 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         read.processed = true
     }
 
+    // Finite Bool or bitvector index sorts fit in a positive Int table up to 30 bits; switching
+    // only once symbolicReads reaches 2^w ensures table size never exceeds the observed reads.
     private fun finiteIndexDomainSize(sort: SmtSort): Int? = when (sort) {
         SmtSort.Bool -> 2
-        is SmtSort.BitVector -> if (sort.width in 1..ARRAY_MAX_TABLE_INDEX_BITS) 1 shl sort.width else null
+        is SmtSort.BitVector -> if (sort.width in 1 until Int.SIZE_BITS - 1) 1 shl sort.width else null
         else -> null
     }
 

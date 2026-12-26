@@ -866,6 +866,17 @@ private fun isShareableTermList(node: SExpr.SList): Boolean {
     return true
 }
 
+private fun hasNamedAttribute(annotation: SExpr.SList): Boolean {
+    var index = 2
+    while (index < annotation.items.size) {
+        val keyword = (annotation.items[index++] as? SExpr.Atom)?.text
+        if (keyword == ":named") return true
+        val next = annotation.items.getOrNull(index)
+        if (next != null && !(next is SExpr.Atom && next.text.startsWith(':'))) index++
+    }
+    return false
+}
+
 // Preserves DAG sharing of repeated SExpr.SList references in binder-free term positions using bottom-up `let`
 // bindings so serialization stays linear in unique nodes instead of expanding shared subtrees exponentially.
 private fun shareTermDag(root: SExpr): SExpr {
@@ -873,6 +884,7 @@ private fun shareTermDag(root: SExpr): SExpr {
     val counts = HashMap<SmtExpressionIdentity, Int>()
     val usedSymbols = HashSet<String>()
     var hasShared = false
+    var hasNamedAnnotation = false
 
     // Count unique term-position occurrences; do not descend into shared subgraphs more than once.
     val stack = ArrayDeque<SExpr>()
@@ -889,20 +901,25 @@ private fun shareTermDag(root: SExpr): SExpr {
                     continue
                 }
                 val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
-                when (head) {
-                    "let", "match", "forall", "exists", "_", "as" -> {
+                when {
+                    head in setOf("let", "match", "forall", "exists", "_", "as") ||
+                        (head == "!" && hasNamedAttribute(node)) -> {
+                        if (head == "!") hasNamedAnnotation = true
                         // Collect symbols inside opaque forms to avoid fresh binder collisions,
-                        // without lifting shared subterms across local binders or non-term syntax.
+                        // without lifting shared subterms across local binders or `:named` closedness boundaries.
                         val opaque = ArrayDeque<SExpr>()
+                        val seenOpaque = HashSet<SmtExpressionIdentity>()
                         opaque.addLast(node)
                         while (opaque.isNotEmpty()) {
                             when (val cur = opaque.removeLast()) {
                                 is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(cur.text))
-                                is SExpr.SList -> for (item in cur.items) opaque.addLast(item)
+                                is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
+                                    for (item in cur.items) opaque.addLast(item)
+                                }
                             }
                         }
                     }
-                    "!" -> if (node.items.size >= 2) {
+                    head == "!" -> if (node.items.size >= 2) {
                         stack.addLast(node.items[1])
                     }
                     else -> {
@@ -917,7 +934,7 @@ private fun shareTermDag(root: SExpr): SExpr {
             }
         }
     }
-    if (!hasShared) return root
+    if (!hasShared && !hasNamedAnnotation) return root
 
     // Collect shared nodes in bottom-up topological order.
     val bindings = ArrayList<Pair<String, SExpr>>()
@@ -956,8 +973,18 @@ private fun shareTermDag(root: SExpr): SExpr {
                 continue
             }
             if (head == "!" && node.items.size >= 2) {
-                rewriteStack.addLast(node to true)
-                rewriteStack.addLast(node.items[1] to false)
+                if (hasNamedAttribute(node)) {
+                    // Share any DAG strictly inside the `:named` body so the named term remains closed.
+                    val inner = shareTermDag(node.items[1])
+                    val rebuilt = if (inner === node.items[1]) node else SExpr.SList(
+                        listOf(node.items[0], inner) + node.items.drop(2),
+                    )
+                    memo[id] = rebuilt
+                    rewriteValues.addLast(rebuilt)
+                } else {
+                    rewriteStack.addLast(node to true)
+                    rewriteStack.addLast(node.items[1] to false)
+                }
                 continue
             }
             rewriteStack.addLast(node to true)

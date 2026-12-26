@@ -494,6 +494,22 @@ class SmtGroundArraysTest {
     }
 
     @Test
+    fun `promoted nested base arrays should keep congruence with reads added after promotion`() {
+        val script = """
+            (declare-const a (Array Bool (Array Bool Bool)))
+            (declare-const b (Array Bool (Array Bool Bool)))
+            (declare-const i Bool)
+            (declare-const j Bool)
+            (assert (= i j))
+            (assert (select (select a i) false))
+            (assert (not (select (select b j) false)))
+            (assert (or (= a b) false))
+        """.trimIndent()
+
+        assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
+    }
+
+    @Test
     fun `cancellation should interrupt array closure before publication`() {
         val input = capture("(declare-const a (Array Bool Bool))")
 

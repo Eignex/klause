@@ -3,11 +3,9 @@ package com.eignex.klause.formats.smtlib
 // Every tuning constant of the SMT-LIB front end, in one place so that each can be read against the others.
 
 // Ground arrays: wider bit vectors or deeper distinctness chains skip offset/distinctness shortcuts and fall back
-// to full array axioms. Base arrays with finite Bool or bitvector index sorts up to ARRAY_MAX_TABLE_INDEX_BITS
-// switch from O(R^2) pairwise congruence to an O(R * 2^w) finite-domain table once symbolic reads reach 2^w.
+// to full array axioms.
 internal const val ARRAY_MAX_OFFSET_WIDTH: Int = 4096
 internal const val ARRAY_MAX_DISTINCT_DEPTH: Int = 4
-internal const val ARRAY_MAX_TABLE_INDEX_BITS: Int = 6
 
 // Conditional equality lowering: images past the limit disable constant-image pruning; exceeding the work limit
 // declines conditional reification and falls back to standard linear reification.
