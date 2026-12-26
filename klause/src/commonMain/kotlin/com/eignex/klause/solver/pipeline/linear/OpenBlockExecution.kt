@@ -17,9 +17,9 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -125,7 +125,7 @@ internal fun composeOpenBlocks(
     val started = TimeSource.Monotonic.markNow()
     val stop = params.cancellation.includingStop(params.timeout)
     val objective = request.minimizedObjective
-    val shared = params.independentShare(blocks.size)
+    val budget = SharedTheoryBudget(params)
     val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
     val outcomes = ArrayList<String>()
     val blockSignatures = ArrayList<String?>(blocks.size)
@@ -145,10 +145,13 @@ internal fun composeOpenBlocks(
     for (index in blocks.indices) {
         if (stop()) break
         val block = blocks[index]
-        val controls = shared.shortenDeadline(1.0 / (blocks.size - index), OPEN_BLOCK_MIN_DEADLINE)
+        val remaining = blocks.size - index
+        val controls = budget.nextShare(remaining)
+            .shortenDeadline(1.0 / remaining, OPEN_BLOCK_MIN_DEADLINE)
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
         when (val result = solve(index, controls)) {
             is OpenTheoryExecution.Satisfy -> {
+                budget.debit(controls, result.result.stats)
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 blockSignatures.add(result.result.stats.presolve?.modelSignature)
@@ -170,6 +173,7 @@ internal fun composeOpenBlocks(
                 }
             }
             is OpenTheoryExecution.Optimize -> {
+                budget.debit(controls, result.result.stats)
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 blockSignatures.add(result.result.stats.presolve?.modelSignature)

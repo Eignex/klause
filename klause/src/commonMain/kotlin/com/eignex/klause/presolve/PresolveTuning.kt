@@ -66,8 +66,11 @@ internal data class PresolveTuning(
     val maxFruitlessPreBakeColumns: Int = 6,
     // Integer-variable-to-factor ratio above which affine elimination caps its wide folds.
     val underdeterminedRatio: Int = 8,
-    // Matrix occurrence index: variables with more occurrences defer removal to lazy compaction instead of eager swap.
+    // Matrix occurrence index: variables with more occurrences defer removal to lazy compaction instead of eager swap;
+    // tombstones mark a column dirty once raw list length reaches occurrenceCompactRatio * live degree, giving
+    // amortized O(1) compaction per tombstone.
     val occurrenceEagerRemoveLimit: Int = 32,
+    val occurrenceCompactRatio: Int = 2,
     // Maximum integer domain span over which Diophantine reduction carves interior holes (wider domains still
     // tighten endpoints); affine residue carving derives a 1/4 share ([residueDomainSpanCap]).
     val domainCarveSpanCap: Long = 4096L,
@@ -116,6 +119,7 @@ internal data class PresolveTuning(
         require(maxFruitlessPreBakeColumns > 0) { "maxFruitlessPreBakeColumns must be positive" }
         require(underdeterminedRatio > 0) { "underdeterminedRatio must be positive" }
         require(occurrenceEagerRemoveLimit >= 0) { "occurrenceEagerRemoveLimit must be non-negative" }
+        require(occurrenceCompactRatio >= 1) { "occurrenceCompactRatio must be positive" }
         require(domainCarveSpanCap >= 0L) { "domainCarveSpanCap must be non-negative" }
     }
 

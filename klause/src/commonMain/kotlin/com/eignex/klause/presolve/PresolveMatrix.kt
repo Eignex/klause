@@ -166,7 +166,11 @@ internal class PresolveMatrix internal constructor(
     val numRealVars: Int get() = columns.numRealVars
 
     val occurrences = MatrixOccurrenceIndex(
-        numBoolVars, numIntVars, numRealVars, eagerRemoveLimit = tuning.occurrenceEagerRemoveLimit,
+        numBoolVars,
+        numIntVars,
+        numRealVars,
+        eagerRemoveLimit = tuning.occurrenceEagerRemoveLimit,
+        compactRatio = tuning.occurrenceCompactRatio,
     )
     internal val changeLog = MatrixChangeLog(numBoolVars, numIntVars, numRealVars)
 

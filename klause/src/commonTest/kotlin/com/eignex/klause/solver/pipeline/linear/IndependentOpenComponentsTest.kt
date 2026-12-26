@@ -24,10 +24,10 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -41,6 +41,7 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.stats.OpenTheoryWorkStats
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -415,30 +416,42 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `independent budget sharing floors positive finite limits at one while preserving zero and unlimited`() {
+    fun `shared block budget avoids zero truncation while debiting spent usage against the ceiling`() {
         val params = TheoryParams(
             maxLeaves = 5L,
             openWorkLimit = 0L,
-            maxDecisions = 3L,
+            maxDecisions = 1L,
             maxFlips = Long.MAX_VALUE,
-            alnsIterations = 4,
+            alnsIterations = 2,
             maxInstructions = 2L,
             sourceLpWorkLimit = 10L,
             sourceLpAllocationLimit = Long.MAX_VALUE,
             sourceLpOperations = 6,
         )
+        val budget = SharedTheoryBudget(params)
 
-        val shared = params.independentShare(100)
+        val first = budget.nextShare(100)
+        assertEquals(1L, first.maxLeaves)
+        assertEquals(0L, first.openWorkLimit)
+        assertEquals(1L, first.maxDecisions)
+        assertEquals(Long.MAX_VALUE, first.maxFlips)
+        assertEquals(1, first.alnsIterations)
+        assertEquals(1L, first.maxInstructions)
+        assertEquals(1L, first.sourceLpWorkLimit)
+        assertEquals(Long.MAX_VALUE, first.sourceLpAllocationLimit)
+        assertEquals(1, first.sourceLpOperations)
 
-        assertEquals(1L, shared.maxLeaves)
-        assertEquals(0L, shared.openWorkLimit)
-        assertEquals(1L, shared.maxDecisions)
-        assertEquals(Long.MAX_VALUE, shared.maxFlips)
-        assertEquals(1, shared.alnsIterations)
-        assertEquals(1L, shared.maxInstructions)
-        assertEquals(1L, shared.sourceLpWorkLimit)
-        assertEquals(Long.MAX_VALUE, shared.sourceLpAllocationLimit)
-        assertEquals(1, shared.sourceLpOperations)
+        budget.debit(first, SolveStats(openTheory = OpenTheoryWorkStats(openBoolDecisions = 1L, openTheoryChecks = 1L)))
+        val second = budget.nextShare(99)
+        assertEquals(1L, second.maxLeaves)
+        assertEquals(0L, second.maxDecisions)
+        assertEquals(1, second.alnsIterations)
+        assertEquals(1L, second.maxInstructions)
+
+        budget.debit(second, SolveStats.EMPTY)
+        val third = budget.nextShare(98)
+        assertEquals(0, third.alnsIterations)
+        assertEquals(0L, third.maxInstructions)
     }
 
     @Test

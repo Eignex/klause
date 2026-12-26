@@ -16,6 +16,7 @@ internal class MatrixOccurrenceIndex(
     val numIntVars: Int,
     val numRealVars: Int,
     eagerRemoveLimit: Int = PresolveTuning.DEFAULT.occurrenceEagerRemoveLimit,
+    compactRatio: Int = PresolveTuning.DEFAULT.occurrenceCompactRatio,
 ) {
     var numBoolVars: Int = numBoolVars
         private set
@@ -24,9 +25,9 @@ internal class MatrixOccurrenceIndex(
     internal var boolDropReadPos: Int = 0
         private set
 
-    private val bools = ColumnOccurrences(numBoolVars, eagerRemoveLimit, boolDroppedToTwo)
-    private val ints = ColumnOccurrences(numIntVars, eagerRemoveLimit)
-    private val reals = ColumnOccurrences(numRealVars, eagerRemoveLimit)
+    private val bools = ColumnOccurrences(numBoolVars, eagerRemoveLimit, compactRatio, boolDroppedToTwo)
+    private val ints = ColumnOccurrences(numIntVars, eagerRemoveLimit, compactRatio)
+    private val reals = ColumnOccurrences(numRealVars, eagerRemoveLimit, compactRatio)
 
     internal val boolDropLogSize: Int get() = boolDroppedToTwo.size
 
@@ -295,6 +296,7 @@ internal class MatrixOccurrenceIndex(
 internal class ColumnOccurrences(
     count: Int,
     private val eagerRemoveLimit: Int = PresolveTuning.DEFAULT.occurrenceEagerRemoveLimit,
+    private val compactRatio: Int = PresolveTuning.DEFAULT.occurrenceCompactRatio,
     private val droppedToTwo: IntArrayList? = null,
 ) {
     private var slots: Array<IntArrayList?> = arrayOfNulls(count)
@@ -333,7 +335,7 @@ internal class ColumnOccurrences(
         degrees[v] = next
         if (next == 2) droppedToTwo?.add(v)
         val list = slots[v] ?: return
-        if (list.size >= next * 2) dirty.set(v)
+        if (list.size.toLong() >= next.toLong() * compactRatio) dirty.set(v)
     }
 
     fun add(v: Int, slot: Int) {
