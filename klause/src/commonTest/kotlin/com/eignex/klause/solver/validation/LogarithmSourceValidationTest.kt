@@ -58,4 +58,23 @@ class LogarithmSourceValidationTest {
         assertNull(interval)
         assertTrue(spent >= 50L)
     }
+
+    @Test
+    fun `logarithm witness check should accept unit relative tolerance at zero without refining indefinitely`() {
+        val function = SourceLogarithmFunction(0, 1, 2)
+        val values = listOf(BigFraction.ofLong(2L), BigFraction.ZERO)
+        var spent = 0L
+        val stop = ExecutionControl({ spent >= 5_000L }, WorkMeter { spent += it })
+
+        val result = checkSourceFunctionWitnesses(
+            listOf(function),
+            values,
+            BigFraction.ZERO,
+            BigFraction.ONE,
+            stop,
+            { false },
+        ) {}
+
+        assertNull(result)
+    }
 }

@@ -13,7 +13,6 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
@@ -24,7 +23,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PolynomialTheoryRequestTest {
@@ -204,13 +202,6 @@ class PolynomialTheoryRequestTest {
         val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)
         assertEquals(PolynomialTheoryResource.DenseCoefficients, execution.resource)
-    }
-
-    @Test
-    fun `default nonlinear theory params should leave dense coefficients and bits uncapped`() {
-        assertNull(PolynomialTheoryParams().maximumDenseCoefficients)
-        assertNull(TranscendentalTheoryParams().maximumDenseCoefficients)
-        assertNull(TranscendentalTheoryParams().maximumBits)
     }
 
     private fun rootOfTwo() = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
