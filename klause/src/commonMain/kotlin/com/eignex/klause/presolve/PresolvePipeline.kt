@@ -256,6 +256,7 @@ object PresolvePipeline {
         val bakeStart = TimeSource.Monotonic.markNow()
         var componentProofStats: LpStatsSink? = null
         var componentRefuted = false
+        var baseBakeComplete = false
         val bake = presolveBudget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, prebaked, cancellation,
             output = { it?.second ?: prebaked },
@@ -281,10 +282,7 @@ object PresolvePipeline {
                 optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
                 else -> prebaked.bake(selected, token)
             }
-            if (!reuse && token() && root.baked !is PropagationResult.Unsat) {
-                observation.preparationInterrupted()
-                return@observePreparation null
-            }
+            baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
                 root.admitsPresolveComponentProof(token, lpTuning.bounding)
@@ -415,7 +413,7 @@ object PresolvePipeline {
                 changed = false,
             ).also {
                 it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
-                if (onlyBaseBake) it.reusableBake = baked
+                if (onlyBaseBake && baseBakeComplete) it.reusableBake = baked
             }
         }
 
