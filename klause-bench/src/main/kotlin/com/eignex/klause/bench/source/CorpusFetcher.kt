@@ -60,6 +60,9 @@ internal object CorpusFetcher {
     // Set alongside declaredInputs when the lab accepts directory inputs declared by their checksummed files.
     val declaredTrees: Boolean get() = System.getProperty("klause.bench.declaredTrees") == "true"
 
+    // Set during the lab's MissingInputs fallback so committed collections fetch and materialize missing bytes.
+    val materializeInputs: Boolean get() = System.getProperty("klause.bench.materializeInputs") == "true"
+
     private val indexes: CorpusIndexes get() = CorpusIndexes(storageRoot)
 
     fun knownIndex(collection: ExternalCollection): CorpusIndex? =
