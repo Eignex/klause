@@ -251,6 +251,7 @@ class PresolveRoundEngineTest {
             override fun complexity(): Long = remainingFactors
             override fun modelSize(): Long = remainingFactors
             override fun changedUnits(): Long = changedUnits
+            override fun inputRevision(pass: PresolvePass): Long = changedUnits
         }
 
         val result = PresolveRoundEngine.run(passes, 4, budget.orSpent(ExecutionControl.Never), budget, host)
