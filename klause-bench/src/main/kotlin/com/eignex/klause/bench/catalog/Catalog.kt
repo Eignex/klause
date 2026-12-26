@@ -129,6 +129,9 @@ internal data class ExternalCollection(
     val fetch: FetchMethod,
     // Added to the `minizinc` search path via `-I`, for corpora that keep shared includes in a common dir.
     val includeDirs: List<String> = emptyList(),
+    // True when every relative MiniZinc include stays within its model directory or includeDirs, so offline planning
+    // can declare the full include closure from the committed corpus index without reading model bytes.
+    val includesWithinDeclaredDirs: Boolean = false,
     // Maximum compressed file size in MB; larger files are dropped before decompression.
     val maxFileMb: Int? = null,
     // (marker, extension): an extensionless file whose text begins with the marker gains the extension, since

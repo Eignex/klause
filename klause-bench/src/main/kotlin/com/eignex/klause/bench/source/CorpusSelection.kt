@@ -160,8 +160,15 @@ internal object CorpusSelection {
         } else {
             null
         }
+        val indexed = if (paths == null &&
+            (expected == null || CorpusFetcher.declaredInputs || CorpusFetcher.declaredTrees)
+        ) {
+            CorpusFetcher.indexed(collection)
+        } else {
+            null
+        }
         val root = if (paths == null) {
-            if (expected == null) CorpusFetcher.listing(collection) else CorpusFetcher.ensure(collection)
+            indexed?.root ?: CorpusFetcher.ensure(collection)
         } else {
             File(CorpusFetcher.cacheRoot, collection.id)
         }
@@ -172,7 +179,8 @@ internal object CorpusSelection {
                 "the layout prefix does not match the fetched tree"
         }
         val chosen = applySelection(discovered, selection)
-        return references(collection, root, chosen, category, format, expected)
+        val resolvedExpected = if (indexed != null) null else expected
+        return references(collection, root, chosen, category, format, resolvedExpected)
     }
 
     // Missing members stay absent so the caller's missing-set-member check reports them.
