@@ -23,6 +23,20 @@ internal data class BnbTuning(
     // cut separation early and starts branching.
     val aggressiveRootCutRounds: Int = 10,
     val rootCutSliceFraction: Double = 0.4,
+    // Automatic in-root restarts: after inRootRestartMinNodes processed nodes (growing geometrically by
+    // inRootRestartGrowth, capped at inRootRestartMaxCount automatic restarts) once early search produces new
+    // clauses, bounds, cuts, or an incumbent, search re-runs root propagation, bounded level-0 probing
+    // (up to inRootProbeCandidates fractional columns, capped at inRootProbeLpIterations float simplex pivots
+    // per side in numerical mode), and up to inRootCutRoundsPerRestart additional root cut rounds (capped
+    // cumulatively at inRootMaxCutRounds). Exceeding any cap stops that phase and resumes tree search with
+    // whatever tightenings and cuts were already applied.
+    val inRootRestartMinNodes: Long = 64L,
+    val inRootRestartMaxCount: Int = 3,
+    val inRootRestartGrowth: Int = 2,
+    val inRootProbeCandidates: Int = 8,
+    val inRootProbeLpIterations: Int = 50,
+    val inRootCutRoundsPerRestart: Int = 2,
+    val inRootMaxCutRounds: Int = 6,
     // Rounding dives on fractional LP points: run at every node up to roundingHeuristicFullDepth, and below that
     // only every roundingHeuristicCadence-th fractional point; skipped nodes proceed directly to branching.
     val roundingHeuristicFullDepth: Int = 4,
@@ -87,6 +101,13 @@ internal data class BnbTuning(
         require(rootCutSliceFraction.isFinite() && rootCutSliceFraction > 0.0 && rootCutSliceFraction <= 1.0) {
             "rootCutSliceFraction must be in (0, 1]"
         }
+        require(inRootRestartMinNodes > 0L) { "inRootRestartMinNodes must be > 0" }
+        require(inRootRestartMaxCount >= 0) { "inRootRestartMaxCount must be >= 0" }
+        require(inRootRestartGrowth >= 1) { "inRootRestartGrowth must be >= 1" }
+        require(inRootProbeCandidates >= 0) { "inRootProbeCandidates must be >= 0" }
+        require(inRootProbeLpIterations >= 0) { "inRootProbeLpIterations must be >= 0" }
+        require(inRootCutRoundsPerRestart >= 0) { "inRootCutRoundsPerRestart must be >= 0" }
+        require(inRootMaxCutRounds >= 0) { "inRootMaxCutRounds must be >= 0" }
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }

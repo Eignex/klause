@@ -104,6 +104,7 @@ internal class BnbNode(
     var estimate: Double,
     val adapterState: Any? = null,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
+    val ownerSlotId: Int = -1,
 ) {
     // Monotonically tighten this node's inherited dual bound from a reprocessed root bound.
     fun raiseDualBound(floor: Double, exactFloor: BigFraction?): Boolean {
@@ -253,6 +254,7 @@ internal data class BnbConfig(
     // positive restartNodeInterval ends the current plunge after that many processed nodes.
     val plungeLimit: Int = 16,
     val restartNodeInterval: Long = 0L,
+    val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,
     val integralityTolerance: Double = lpIntegralityTolerance(),
@@ -279,9 +281,38 @@ internal class BnbStats {
     var fallbackDecisions: Long = 0L
     var adapterDecisions: Long = 0L
     var restarts: Long = 0L
+    var inRootRestarts: Long = 0L
+    var inRootProbeFixings: Long = 0L
+    var inRootCutsAdded: Long = 0L
+    var nodesStolen: Long = 0L
     var peakOpenNodes: Long = 0L
     var maxDepth: Int = 0
     var unresolvedLeaves: Long = 0L
+
+    fun addFrom(other: BnbStats) {
+        nodesProcessed += other.nodesProcessed
+        nodeLpSolves += other.nodeLpSolves
+        totalLpIterations += other.totalLpIterations
+        probeLpIterations += other.probeLpIterations
+        probeCandidatesEvaluated += other.probeCandidatesEvaluated
+        probeInfeasibleFixings += other.probeInfeasibleFixings
+        prunedByBound += other.prunedByBound
+        prunedByInfeasibility += other.prunedByInfeasibility
+        prunedByPropagation += other.prunedByPropagation
+        prunedByCutoffBeforeSolve += other.prunedByCutoffBeforeSolve
+        pseudocostDecisions += other.pseudocostDecisions
+        probeDecisions += other.probeDecisions
+        fallbackDecisions += other.fallbackDecisions
+        adapterDecisions += other.adapterDecisions
+        restarts += other.restarts
+        inRootRestarts += other.inRootRestarts
+        inRootProbeFixings += other.inRootProbeFixings
+        inRootCutsAdded += other.inRootCutsAdded
+        nodesStolen += other.nodesStolen
+        if (other.peakOpenNodes > peakOpenNodes) peakOpenNodes = other.peakOpenNodes
+        if (other.maxDepth > maxDepth) maxDepth = other.maxDepth
+        unresolvedLeaves += other.unresolvedLeaves
+    }
 
     fun telemetry(rootCutRounds: Long, rootCutsAdded: Long): Map<String, Long> = linkedMapOf(
         "bnbNodes" to nodesProcessed,
@@ -300,9 +331,18 @@ internal class BnbStats {
         "bnbPrunedInfeasible" to prunedByInfeasibility,
         "bnbPrunedPropagation" to prunedByPropagation,
         "bnbPrunedCutoff" to prunedByCutoffBeforeSolve,
+        "bnbInRootRestarts" to inRootRestarts,
+        "bnbInRootProbeFixings" to inRootProbeFixings,
+        "bnbInRootCutsAdded" to inRootCutsAdded,
+        "bnbNodesStolen" to nodesStolen,
         "bnbPeakOpenNodes" to peakOpenNodes,
     )
 }
+
+internal data class BnbInRootRestartOutcome(
+    val probeFixings: Int = 0,
+    val cutsAdded: Int = 0,
+)
 
 internal sealed interface BnbTerminal {
     data class Optimal(
@@ -498,6 +538,16 @@ internal interface BnbNodeAdapter {
 
     // Called at restart boundaries to exchange global state (cuts, clauses, root bounds) at level 0.
     fun onRestart(stop: ExecutionControl = ExecutionControl.Never) {}
+
+    // Full in-root restart: re-runs level-0 root propagation, bounded root probing, and additional root cuts.
+    fun onInRootRestart(stop: ExecutionControl = ExecutionControl.Never): BnbInRootRestartOutcome =
+        BnbInRootRestartOutcome().also { onRestart(stop) }
+
+    // Whether early search has learned clauses, bounds, cuts, or an incumbent worth reprocessing at root.
+    fun shouldTriggerInRootRestart(): Boolean = false
+
+    // Sync unconditional global bounds and cuts published directly to a shared parallel B&B tree.
+    fun syncFromSharedTree(shared: BnbSharedTree, slotId: Int, stop: ExecutionControl): Boolean = true
 
     // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
     fun isRootInfeasible(): Boolean = false

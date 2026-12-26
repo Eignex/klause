@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
@@ -38,6 +39,7 @@ internal class SharedPools(
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
     val propagationIndexes: SharedPropagationIndexes? = null,
     val rootLpPoint: SharedRootLpPoint? = null,
+    val bnbTrees: SharedBnbTrees? = null,
 ) {
     private val solutionVerifier: ModelEvidenceVerifier<Sample, Double>? =
         identity?.let { ModelEvidenceVerifier(it, CandidateVerifier.trusting()) }

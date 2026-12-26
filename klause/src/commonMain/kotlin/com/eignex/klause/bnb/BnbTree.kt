@@ -43,6 +43,10 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
 
     fun allocateId(): Long = nextId++
 
+    fun peekBestBound(): BnbNode? = if (count == 0) null else heap[0]
+
+    fun stealBestBound(): BnbNode? = popBestBound()
+
     fun push(node: BnbNode) {
         if (count == heap.size) {
             heap = heap.copyOf(heap.size * 2)

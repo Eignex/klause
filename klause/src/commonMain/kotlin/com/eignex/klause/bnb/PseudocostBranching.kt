@@ -6,6 +6,8 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -19,6 +21,7 @@ import kotlin.math.min
 internal class PseudocostStore(
     val reliabilityThreshold: Int = 8,
     private val integralityTolerance: Double = lpIntegralityTolerance(),
+    private val lock: Mutex = Mutex(false),
 ) {
     private val downSum = MutableIntDoubleMap()
     private val downCount = MutableIntIntMap()
@@ -36,37 +39,52 @@ internal class PseudocostStore(
         if (dist <= integralityTolerance) return
         val gain = max(0.0, deltaObjective) / dist
         if (!gain.isFinite()) return
-        if (upper) {
-            downSum.put(column, downSum.getOrDefault(column, 0.0) + gain)
-            downCount.put(column, downCount.getOrDefault(column, 0) + 1)
-            globalDownSum += gain
-            globalDownCount++
-        } else {
-            upSum.put(column, upSum.getOrDefault(column, 0.0) + gain)
-            upCount.put(column, upCount.getOrDefault(column, 0) + 1)
-            globalUpSum += gain
-            globalUpCount++
+        lock.guarded {
+            if (upper) {
+                downSum.put(column, downSum.getOrDefault(column, 0.0) + gain)
+                downCount.put(column, downCount.getOrDefault(column, 0) + 1)
+                globalDownSum += gain
+                globalDownCount++
+            } else {
+                upSum.put(column, upSum.getOrDefault(column, 0.0) + gain)
+                upCount.put(column, upCount.getOrDefault(column, 0) + 1)
+                globalUpSum += gain
+                globalUpCount++
+            }
         }
     }
 
-    fun downObservations(column: Int): Int = downCount.getOrDefault(column, 0)
-    fun upObservations(column: Int): Int = upCount.getOrDefault(column, 0)
-    fun hasHistory(column: Int): Boolean = downObservations(column) > 0 || upObservations(column) > 0
-
-    fun isReliable(column: Int): Boolean =
-        downObservations(column) >= reliabilityThreshold && upObservations(column) >= reliabilityThreshold
-
-    fun globalAvgDown(): Double = if (globalDownCount > 0L) globalDownSum / globalDownCount else DEFAULT_PSEUDOCOST
-    fun globalAvgUp(): Double = if (globalUpCount > 0L) globalUpSum / globalUpCount else DEFAULT_PSEUDOCOST
-
-    fun pseudocostDown(column: Int): Double {
-        val c = downCount.getOrDefault(column, 0)
-        return if (c > 0) downSum.getOrDefault(column, 0.0) / c else globalAvgDown()
+    fun downObservations(column: Int): Int = lock.guarded { downCount.getOrDefault(column, 0) }
+    fun upObservations(column: Int): Int = lock.guarded { upCount.getOrDefault(column, 0) }
+    fun hasHistory(column: Int): Boolean = lock.guarded {
+        downCount.getOrDefault(column, 0) > 0 || upCount.getOrDefault(column, 0) > 0
     }
 
-    fun pseudocostUp(column: Int): Double {
+    fun isReliable(column: Int): Boolean = lock.guarded {
+        downCount.getOrDefault(column, 0) >= reliabilityThreshold &&
+            upCount.getOrDefault(column, 0) >= reliabilityThreshold
+    }
+
+    fun globalAvgDown(): Double = lock.guarded {
+        if (globalDownCount > 0L) globalDownSum / globalDownCount else DEFAULT_PSEUDOCOST
+    }
+
+    fun globalAvgUp(): Double = lock.guarded {
+        if (globalUpCount > 0L) globalUpSum / globalUpCount else DEFAULT_PSEUDOCOST
+    }
+
+    fun pseudocostDown(column: Int): Double = lock.guarded {
+        val c = downCount.getOrDefault(column, 0)
+        if (c > 0) downSum.getOrDefault(column, 0.0) / c
+        else if (globalDownCount > 0L) globalDownSum / globalDownCount
+        else DEFAULT_PSEUDOCOST
+    }
+
+    fun pseudocostUp(column: Int): Double = lock.guarded {
         val c = upCount.getOrDefault(column, 0)
-        return if (c > 0) upSum.getOrDefault(column, 0.0) / c else globalAvgUp()
+        if (c > 0) upSum.getOrDefault(column, 0.0) / c
+        else if (globalUpCount > 0L) globalUpSum / globalUpCount
+        else DEFAULT_PSEUDOCOST
     }
 
     fun estimatedDownGain(column: Int, fraction: Double): Double = pseudocostDown(column) * fraction

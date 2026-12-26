@@ -1790,4 +1790,149 @@ class FiniteBnbAdapterTest {
         assertTrue(clausePool.drainSince(0).clauses.isEmpty())
         assertTrue(cutPool.drainSince(0).cuts.isEmpty())
     }
+
+    @Test
+    fun `in root restart runs root probing and cuts to tighten dual bound and fix variables`() {
+        // 2*x0 - y <= 0, y <= 1, 2*x1 + 2*x2 <= 3, min -2*x0 - 2*x1 - 2*x2 over x_i in [0, 1], y in [0, 10].
+        // Root LP gives x0=0.5, x1=1, x2=0.5 (bound -4.0). Probing x0 >= 1 at level 0 detects LP infeasibility
+        // (2 - y <= 0, y <= 1), fixing x0 = 0 at root and cutting 2*x1 + 2*x2 <= 3 to tighten the bound to -2.0.
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear.real(
+                    intArrayOf(0), doubleArrayOf(2.0),
+                    intArrayOf(0), doubleArrayOf(-1.0),
+                    LinearOp.LE, 0.0,
+                ),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 1.0,
+                ),
+                Linear(intArrayOf(2, 2), intArrayOf(1, 2), LinearOp.LE, 3),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, -2L, -2L))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            toleranceCheck = { s ->
+                val y = s.reals[0]
+                y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
+            },
+        )
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            BnbEngine(it, BnbConfig(rootCutRounds = false)).use { engine ->
+                // Process root node (no root cuts yet -> root LP bound is -4.0 and branches on x0/x2).
+                val paused = engine.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L)
+                assertNull(paused)
+                val boundBefore = engine.globalDualBound
+                assertTrue(boundBefore <= -3.5, "expected initial root bound near -4.0, got $boundBefore")
+
+                // Trigger a full in-root restart: probes x0 -> fixes x0 = 0 at level 0 and runs root cuts.
+                engine.restart(ExecutionControl.Never)
+                assertEquals(1L, engine.stats.inRootRestarts)
+                assertTrue(
+                    engine.stats.inRootProbeFixings > 0L || engine.stats.inRootCutsAdded > 0L,
+                    "expected in-root restart to fix via probing or add root cuts",
+                )
+                assertEquals(0L, it.session.intDomain(0).max, "expected root probing to fix x0 = 0")
+                assertTrue(
+                    engine.globalDualBound > boundBefore + 0.5,
+                    "expected in-root restart to raise globalDualBound from $boundBefore to ${engine.globalDualBound}",
+                )
+
+                val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
+                assertEquals(-2.0, opt.objective, 1e-6)
+            }
+        }
+    }
+
+    @Test
+    fun `in root restart in exact mode keeps exact optimality without float probe fixings`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val tuning = BnbTuning.DEFAULT.copy(inRootRestartMinNodes = 2L, inRootRestartMaxCount = 2)
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(false),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(rootCutRounds = false, inRootRestarts = true, tuning = tuning),
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(-2.0, opt.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `two finite bnb searches sharing one SharedBnbTrees registry cooperatively close mip`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val registry = SharedBnbTrees()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val bnbConfig = BnbConfig(rootCutRounds = false, plungeLimit = 1)
+
+        val workerA = FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 1L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = bnbConfig,
+            sharedBnbTrees = registry,
+        )
+        val workerB = FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 2L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = bnbConfig,
+            sharedBnbTrees = registry,
+        )
+        workerA.use { a ->
+            workerB.use { b ->
+                var polls = 0
+                val clock = ExecutionControl { ++polls > 20_000 }
+                var doneA: MinimizeResult? = null
+                var doneB: MinimizeResult? = null
+                while (doneA == null && doneB == null && !clock()) {
+                    doneA = a.runSlice(clock, Long.MAX_VALUE, 1L) {}
+                    if (doneA == null) {
+                        doneB = b.runSlice(clock, Long.MAX_VALUE, 1L) {}
+                    }
+                }
+                val settled = doneA ?: doneB
+                val opt = assertIs<MinimizeResult.Optimal>(settled)
+                assertEquals(-2.0, opt.objective, 1e-6)
+            }
+        }
+    }
 }
