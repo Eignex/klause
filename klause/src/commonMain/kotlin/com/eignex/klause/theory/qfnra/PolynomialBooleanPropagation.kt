@@ -18,11 +18,9 @@ internal class PolynomialBooleanPropagation(
     private val nodes: List<FormulaNode>,
     private val root: Int,
     private val arithmetic: PolynomialArithmetic,
-    @Suppress("UNUSED_PARAMETER") skipConfirmedParents: Boolean = false,
     private val trackWitnesses: Boolean = false,
     private val assumptions: IntArray = EMPTY_INT_ARRAY,
     private val onBacktrack: ((Int) -> Unit)? = null,
-    private val onSignExclusionUse: ((Boolean) -> Unit)? = null,
 ) {
     private val values = IntArray(nodes.size) { UNASSIGNED }
     private val levels = IntArray(nodes.size)
@@ -41,8 +39,8 @@ internal class PolynomialBooleanPropagation(
 
     private val clauses = ArrayList<IntArray?>()
 
-    // Packed metadata: bits 0..1 = kind, bit 2 = sign-clause used flag, bits 3..30 = LBD.
-    private val clauseMeta = IntArrayList()
+    // The literal block distance of each learned clause, 0 for a permanent clause, which reduction never drops.
+    private val clauseLbd = IntArrayList()
     private val watches = arrayOfNulls<IntArrayList>(nodes.size * 2)
 
     private val seen = IntArray(nodes.size)
@@ -176,7 +174,6 @@ internal class PolynomialBooleanPropagation(
                 list[write] = id
                 list[write + 1] = first
                 write += WATCH_STRIDE
-                noteClauseUsed(id)
                 if (isFalse(first)) {
                     while (read < count) {
                         list[write++] = list[read++]
@@ -265,7 +262,8 @@ internal class PolynomialBooleanPropagation(
             assignInternal(uipLit ushr 1, uipLit and 1, NO_REASON)
         } else {
             val learnedClause = learnedScratch.toIntArray()
-            val learnedId = addClauseInternal(learnedClause, KIND_LEARNED, lbd)
+            val learnedId = addClauseInternal(learnedClause, lbd)
+            learnedActiveCount++
             assignInternal(uipLit ushr 1, uipLit and 1, learnedId)
         }
         conflicts++
@@ -275,7 +273,7 @@ internal class PolynomialBooleanPropagation(
 
     // Adds a permanent clause falsified under the current trail (e.g. a region blocking cube or numeric core)
     // and resolves it via CDCL backjumping. Returns false when the remaining search space is exhausted.
-    fun addExternalConflict(rawLits: IntArray, isSignExclusion: Boolean): Boolean {
+    fun addExternalConflict(rawLits: IntArray): Boolean {
         val stamp = nextSeenStamp()
         dedupScratch.clear()
         for (i in rawLits.indices) {
@@ -305,9 +303,8 @@ internal class PolynomialBooleanPropagation(
         val firstLevel = levels[clause[0] ushr 1]
         val secondLevel = levels[clause[1] ushr 1]
         if (firstLevel == 0) return false
-        val kind = if (isSignExclusion) KIND_SIGN else KIND_REGION
         if (firstLevel > secondLevel) {
-            val id = addClauseInternal(clause, kind, lbd = 0)
+            val id = addClauseInternal(clause)
             for (i in clause.indices) bumpLeaf(clause[i] ushr 1)
             decayActivities()
             backtrackTo(secondLevel)
@@ -317,8 +314,7 @@ internal class PolynomialBooleanPropagation(
             return true
         }
         if (currentLevel > firstLevel) backtrackTo(firstLevel)
-        val id = addClauseInternal(clause, kind, lbd = 0)
-        return analyzeAndBackjump(id)
+        return analyzeAndBackjump(addClauseInternal(clause))
     }
 
     fun assumeNext(): BooleanDecideOutcome {
@@ -541,11 +537,7 @@ internal class PolynomialBooleanPropagation(
         for (id in clauses.indices) {
             arithmetic.step()
             val clause = clauses[id] ?: continue
-            val meta = clauseMeta[id]
-            if ((meta and KIND_MASK) != KIND_LEARNED) continue
-            if (clause.size <= 2) continue
-            val lbd = meta ushr LBD_SHIFT
-            if (lbd <= QFNRA_CDCL_GLUE_LBD) continue
+            if (clause.size <= 2 || clauseLbd[id] <= QFNRA_CDCL_GLUE_LBD) continue
             if (reasons[clause[0] ushr 1] == id) continue
             candidates.add(id)
         }
@@ -587,12 +579,12 @@ internal class PolynomialBooleanPropagation(
             for (i in gap until n) {
                 arithmetic.step()
                 val keyId = ids[i]
-                val keyLbd = clauseMeta[keyId] ushr LBD_SHIFT
+                val keyLbd = clauseLbd[keyId]
                 var j = i
                 while (j >= gap) {
                     arithmetic.step()
                     val prevId = ids[j - gap]
-                    val prevLbd = clauseMeta[prevId] ushr LBD_SHIFT
+                    val prevLbd = clauseLbd[prevId]
                     if (prevLbd > keyLbd || (prevLbd == keyLbd && prevId < keyId)) break
                     ids[j] = prevId
                     j -= gap
@@ -719,17 +711,16 @@ internal class PolynomialBooleanPropagation(
             0 -> false
             1 -> assign(dedupScratch[0] ushr 1, dedupScratch[0] and 1)
             else -> {
-                addClauseInternal(dedupScratch.toIntArray(), KIND_TSEITIN, lbd = 0)
+                addClauseInternal(dedupScratch.toIntArray())
                 true
             }
         }
     }
 
-    private fun addClauseInternal(clause: IntArray, kind: Int, lbd: Int): Int {
+    private fun addClauseInternal(clause: IntArray, lbd: Int = 0): Int {
         val id = clauses.size
         clauses.add(clause)
-        clauseMeta.add((lbd shl LBD_SHIFT) or kind)
-        if (kind == KIND_LEARNED) learnedActiveCount++
+        clauseLbd.add(lbd)
         addWatch(clause[0], id, clause[1])
         addWatch(clause[1], id, clause[0])
         return id
@@ -747,14 +738,6 @@ internal class PolynomialBooleanPropagation(
             if (!isFalse(clause[k])) return k
         }
         return -1
-    }
-
-    private fun noteClauseUsed(id: Int) {
-        val meta = clauseMeta[id]
-        if ((meta and KIND_MASK) != KIND_SIGN) return
-        val reused = (meta and SIGN_USED_BIT) != 0
-        if (!reused) clauseMeta[id] = meta or SIGN_USED_BIT
-        onSignExclusionUse?.invoke(reused)
     }
 
     private fun placeHighestLevelsFirst(clause: IntArray) {
@@ -857,13 +840,6 @@ internal class PolynomialBooleanPropagation(
         const val NO_CONFLICT: Int = -1
         private const val NO_REASON: Int = -1
         private const val WATCH_STRIDE: Int = 2
-        private const val KIND_TSEITIN: Int = 0
-        private const val KIND_REGION: Int = 1
-        private const val KIND_SIGN: Int = 2
-        private const val KIND_LEARNED: Int = 3
-        private const val KIND_MASK: Int = 3
-        private const val SIGN_USED_BIT: Int = 4
-        private const val LBD_SHIFT: Int = 3
         private val EMPTY_INT_ARRAY = IntArray(0)
 
         fun lit(node: Int, value: Int): Int = (node shl 1) or value

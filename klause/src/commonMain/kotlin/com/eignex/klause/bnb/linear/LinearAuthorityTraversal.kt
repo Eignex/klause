@@ -111,7 +111,6 @@ internal class LinearAuthorityTraversal(
     private val initialCutObservations = authority.cutObservations()
 
     internal val root = ProofNode(source.scope.condition)
-    private var activeNode: BnbNode? = null
     private var activeCondition: SourceCondition = source.scope.condition
     private val proofSource by lazy { source.withLinearAuthority() }
 
@@ -195,7 +194,6 @@ internal class LinearAuthorityTraversal(
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         if (resourceStopped) return BnbPropagationOutcome.Paused
-        activeNode = node
         val condition = conditionOf(node)
         activeCondition = condition
 

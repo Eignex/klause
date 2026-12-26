@@ -117,7 +117,6 @@ internal class LocalSearchEngine(
 
     internal val configuredRestart: RestartPolicy =
         strategy.schedule.restart ?: restartPolicy
-    internal var compoundTally: CompoundTally? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
     // Every restart call site gets the same post-randomization seeding, sweep and recompute.
@@ -228,7 +227,6 @@ internal class LocalSearchEngine(
         timing: LocalSearchPhaseTimer?,
         onPause: () -> Unit,
     ) {
-        if (move is Move.Compound) state.compoundTally?.recordApplied()
         if (checkpoint == null || !state.hasSteppedInvariants) {
             timing.inPhase("application") { state.apply(move) }
             return
@@ -292,7 +290,6 @@ internal class LocalSearchEngine(
         state.inspectionWork = checkpoint
         state.chargeFactorRefreshes = params.cancellation.workScheduled
         state.repairWork = checkpoint?.repairWork
-        state.compoundTally = compoundTally
         state.violationSoftCap = params.violationSoftCap
         state.weights.normalizeWeightsByClass = params.normalizeWeightsByClass
         installInvariants(state, params, checkpoint)

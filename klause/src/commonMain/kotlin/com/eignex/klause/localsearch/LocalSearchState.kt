@@ -209,7 +209,6 @@ class LocalSearchState private constructor(
         internal set
 
     internal var booleanRepairs: BooleanRepairClosure? = null
-    internal var compoundTally: CompoundTally? = null
 
     /** Soft cap for `compressViolation` shared by every graded factor; set once per solve before [recompute]. */
     var violationSoftCap: Int = DEFAULT_VIOLATION_SOFT_CAP

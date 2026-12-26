@@ -21,7 +21,7 @@ private class BooleanDefinitionFinder(
     private val definitions = LinkedHashMap<Int, PolynomialBooleanDefinition>()
 
     fun find(): Map<Int, PolynomialBooleanDefinition> {
-        val state = PolynomialBooleanPropagation(nodes, root, arithmetic, skipConfirmedParents = true)
+        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
         if (!state.initialize() || !state.propagate()) return emptyMap()
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()

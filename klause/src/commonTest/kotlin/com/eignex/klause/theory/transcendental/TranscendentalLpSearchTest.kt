@@ -33,7 +33,7 @@ class TranscendentalLpSearchTest {
             value, value))
 
         val result = TranscendentalLpSearch(source, TranscendentalCondition(), polynomial, arithmetic,
-            ExecutionControl.Never, { Long.MAX_VALUE }, emptyList(), formula).use { search ->
+            ExecutionControl.Never, emptyList(), formula).use { search ->
             var decided: TranscendentalCheckResult? = null
             repeat(64) {
                 if (decided == null) decided = search.advance({ _, _ -> null }) { _, bools ->

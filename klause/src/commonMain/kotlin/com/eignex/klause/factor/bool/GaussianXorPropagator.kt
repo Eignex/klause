@@ -52,7 +52,6 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
         internal val mask = RevLongArray(state, rows * words)
         internal val reason = RevLongArray(state, rows * words)
         internal val rhs = RevIntArray(state, rows)
-        internal val basicCol = RevIntArray(state, rows, -1)
         internal val pivotRow = RevIntArray(state, cols, -1)
         internal val seenVal = RevIntArray(state, cols, -1)
         internal val valid = RevInt(state, 0)
@@ -124,7 +123,6 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
                 cache.reason[r * words + w] = reason[r][w]
             }
             cache.rhs[r] = rhs[r]
-            cache.basicCol[r] = pivotColOfRow[r]
         }
         for (col in boolVars.indices) cache.pivotRow[col] = -1
         for (r in 0 until n) if (pivotColOfRow[r] >= 0) cache.pivotRow[pivotColOfRow[r]] = r
@@ -182,11 +180,9 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
         val owner = cache.pivotRow[col]
         if (owner >= 0) {
             cache.pivotRow[col] = -1
-            cache.basicCol[owner] = -1
             substituteOut(cache, owner, col, bit)
             val newBasic = rowFirstCol(cache, owner)
             if (newBasic >= 0) {
-                cache.basicCol[owner] = newBasic
                 cache.pivotRow[newBasic] = owner
                 for (r in 0 until n) {
                     if (r != owner && rowGetBit(cache, r, newBasic)) xorRowInto(cache, r, owner)
