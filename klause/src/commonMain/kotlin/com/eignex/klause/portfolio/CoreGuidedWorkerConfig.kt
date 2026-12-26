@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
+import com.eignex.klause.meta.coreguided.CORE_CONTINUATION_INITIAL_MILLIS
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
@@ -39,10 +40,11 @@ internal data class CoreGuidedWorkerConfig(
 
     fun withLpTuning(tuning: LpTuning): CoreGuidedWorkerConfig = copy(lpTuning = tuning)
 
-    internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig = copy(maximumMillis = 2_000L, continueProductive = true)
+    internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
+        copy(maximumMillis = CORE_CONTINUATION_INITIAL_MILLIS, continueProductive = true)
 
     internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
-        copy(maximumWork = limit, maximumMillis = null, continueProductive = false)
+        copy(maximumWork = limit, maximumMillis = null, continueProductive = true)
 
     override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker = rejectScore()
 

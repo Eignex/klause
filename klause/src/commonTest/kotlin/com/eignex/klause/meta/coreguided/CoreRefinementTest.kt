@@ -17,6 +17,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -114,7 +115,7 @@ class CoreRefinementTest {
         )).bake()
         val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(0 to 1L)))
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), params,
-            LpSolveContext.Production)
+            LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -127,7 +128,7 @@ class CoreRefinementTest {
     fun `oll consumes a smaller weighted core`() {
         val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+            BacktrackParams(randomSeed = 0L), LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -146,9 +147,10 @@ class CoreRefinementTest {
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
-        assertEquals(7.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(7.0, optimal.objective)
         assertEquals(2, search.stats.coreGuided.largestCore)
-        assertEquals(1L, search.stats.search.learning["coreSeedPremisesRemoved"])
+        assertFalse(optimal.sample.boolValue(0))
     }
 
     @Test
@@ -156,7 +158,7 @@ class CoreRefinementTest {
         val problem = treeConflict().bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
             BacktrackParams(randomSeed = 0L),
-            LpSolveContext.Production)
+            LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 

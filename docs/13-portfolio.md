@@ -129,22 +129,29 @@ cutoffs a search has relied on and draws only the conclusion that follows.
 ## Raising the floor with cores
 
 One worker deserves separate mention because it approaches optimization from the opposite
-side. Instead of finding solutions and improving them, it starts by assuming that no cost
-is incurred at all, and asks whether that is possible.
+side. Instead of finding solutions and improving them, it assumes that the heaviest
+remaining costs are avoided and asks whether that is possible.
 
 Usually it is not, and the refutation names a *core*: a set of costs that cannot all be
 avoided. Suppose three penalties of 5, 4 and 7 form a core. At least one of them must be
 paid, so the total is at least 4. That amount is moved into the lower bound, which leaves
-1, 0 and 3 on the three penalties. The model is then relaxed to say that one of them has
-been paid for, with an extra price on the second. The question is asked again. When the
-assumptions finally hold, the solution found costs exactly the accumulated bound and is
-optimal.
+1, 0 and 3 on the three penalties. The worker keeps extracting disjoint cores from the same
+search state until none remain in the current weight band, then relaxes each core with
+clauses that charge a further penalty whenever two or more of its terms are violated.
+
+When costs have different weights, the worker works from the largest weights down in
+strata. A satisfiable stratum yields a feasible candidate whose cost can still sit above
+the accumulated lower bound; that candidate tightens the best known solution and lets any
+remaining penalty at least as large as the remaining gap be *hardened* to avoided. The
+worker then lowers the weight threshold to bring in smaller penalties. Once the lowest
+stratum is satisfied at the accumulated bound, or the hardened model itself becomes
+unsatisfiable so no strictly cheaper solution can exist, the best solution is optimal.
 
 The method excels when the optimum breaks only a few preferences, as in many MaxSAT
 problems, and it can be hopeless when costs are spread thinly over many variables. In a
-mixed portfolio the core worker usually joins only after there is a first solution
-and the ordinary complete workers have stalled. Boolean problems with differing weights
-are the exception. There it gets a short trial early on.
+mixed portfolio the core worker usually joins after there is a first solution and receives
+an initial trial that extends whenever it completes productive cores. Boolean problems with
+differing weights get an early trial.
 
 ## When the run ends
 
