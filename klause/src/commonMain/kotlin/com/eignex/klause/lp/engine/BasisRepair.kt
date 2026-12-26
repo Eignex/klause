@@ -105,9 +105,14 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
         exactModel: LpModel?,
         cancellation: ExecutionControl = ExecutionControl.Never,
         control: BasisRepairControl = BasisRepairControl(cancellation),
+        numericalMode: Boolean = false,
     ): BasisRecoveryResult {
         attempts = saturatedAdd(attempts, 1L)
-        val evidence = exactBasisRankEvidence(exactModel, requested, exactRankLimits, cancellation)
+        val evidence = if (numericalMode) {
+            ExactBasisRankEvidence.UNAVAILABLE
+        } else {
+            exactBasisRankEvidence(exactModel, requested, exactRankLimits, cancellation)
+        }
         rankEvidence[evidence] = saturatedAdd(rankEvidence[evidence] ?: 0L, 1L)
         if (evidence == ExactBasisRankEvidence.RESOURCE_DECLINED) recordDecline(BasisRepairDecline.RESOURCE_DECLINED)
         if (evidence == ExactBasisRankEvidence.CANCELLED || cancellation()) {
@@ -273,14 +278,15 @@ private fun statusValidForBounds(status: VarStatus, bounds: BasisBoundState): Bo
     VarStatus.FREE -> !bounds.hasLower && !bounds.hasUpper
 }
 
-internal fun LpModel.basisBoundStates(): Array<BasisBoundState> = Array(numVars) { column ->
-    val exact = exactState?.model?.column(column)?.bounds
-    BasisBoundState(
-        exact?.lower != null || hasFiniteLower(column),
-        exact?.upper != null || hasFiniteUpper(column),
-        exact?.fixed ?: fixed(column),
-    )
-}
+internal fun LpModel.basisBoundStates(numericalMode: Boolean = false): Array<BasisBoundState> =
+    Array(numVars) { column ->
+        val exact = if (numericalMode) null else exactState?.model?.column(column)?.bounds
+        BasisBoundState(
+            exact?.lower != null || hasFiniteLower(column),
+            exact?.upper != null || hasFiniteUpper(column),
+            exact?.fixed ?: fixed(column),
+        )
+    }
 
 internal data class ExactRankLimits(
     val maxDimension: Int = 16,

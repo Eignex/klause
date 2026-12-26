@@ -268,7 +268,10 @@ internal fun LpEngine.solveRootNode(
             if (token()) return@solveRootNodeWithCrash null
             if (root) {
                 if (parentWork <= 1L) return@solveRootNodeWithCrash null
-                val crash = rootCrashBasis(model, token, parentWork, tuning.rootCrashWorkLimit)
+                val crash = rootCrashBasis(
+                    model, token, parentWork, tuning.rootCrashWorkLimit,
+                    numericalMode = dive.solveContext.numericalDeductions,
+                )
                 dive.noteNodeOverhead(crash.metrics.workOps)
                 basis = crash.basis
             }
@@ -302,7 +305,10 @@ internal fun rootCrashBasis(
     token: ExecutionControl,
     nodeWorkLimit: Long,
     crashWorkCap: Long = BacktrackTuning.DEFAULT.rootCrashWorkLimit,
-): CrashBasisAttempt = triangularCrashBasis(model, token, rootCrashWorkLimit(nodeWorkLimit, crashWorkCap))
+    numericalMode: Boolean = false,
+): CrashBasisAttempt = triangularCrashBasis(
+    model, token, rootCrashWorkLimit(nodeWorkLimit, crashWorkCap), numericalMode = numericalMode,
+)
 
 internal fun solveRootNodeWithCrash(
     crash: CrashBasisAttempt?,

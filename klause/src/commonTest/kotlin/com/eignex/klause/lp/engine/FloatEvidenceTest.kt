@@ -205,7 +205,24 @@ class FloatEvidenceTest {
 
         val rays = listOf(1.0 + 1e-3, 1.0 - 1e-3).map { floatFarkasRay(model, doubleArrayOf(base[0], base[1] * it)) }
 
-        assertTrue(rays.all { LpExplanation.infeasibilityClause(relaxation, assertNotNull(it), session) != null })
+        assertTrue(
+            rays.all {
+                LpExplanation.infeasibilityClause(relaxation, assertNotNull(it), session, numericalMode = true) != null
+            },
+        )
+    }
+
+    @Test
+    fun `refutesInBox should decline an open column whose cancellation cannot be decided in binary64`() {
+        val large = 10_000_000_000_000_000L
+        val model = LpBuilder().apply {
+            val z = addFreeVar(0L, null)
+            addRow(intArrayOf(z), longArrayOf(large), Relation.EQ, 1L)
+            addRow(intArrayOf(z), longArrayOf(1L), Relation.EQ, 1L)
+            addRow(intArrayOf(z), longArrayOf(-large - 1L), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertFalse(refutesInBox(model, FloatEvidenceModel(model), longArrayOf(1L, 1L, 1L)))
     }
 
     @Test

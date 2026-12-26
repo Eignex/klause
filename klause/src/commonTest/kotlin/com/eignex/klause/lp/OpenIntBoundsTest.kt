@@ -3,9 +3,13 @@ package com.eignex.klause.lp
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -118,6 +122,71 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
         assertEquals(4L, out.bounds[0].hi)
         assertEquals(-6L, out.bounds[1].lo)
         assertEquals(2L, out.bounds[1].hi)
+    }
+
+    @Test
+    fun `numerical fbbt should widen integer and mixed bounds by source feasibility tolerance`() {
+        val half = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(2L)))
+        val intOut = tightenOpenIntBounds(
+            arrayOf(OpenIntBounds(0L, null)),
+            listOf(Linear(longArrayOf(2L), intArrayOf(0), LinearOp.LE, 1L)),
+            context = LpSolveContext.finite(numerical = true),
+            sourceTolerance = half,
+        )
+        assertFalse(intOut.refuted)
+        assertTrue(intOut.bounds[0].hi == null || intOut.bounds[0].hi!! >= 1L)
+
+        val defaultTol = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)))
+        val mixedRow = Linear(
+            intArrayOf(0),
+            doubleArrayOf(10_000_000.0),
+            intArrayOf(0),
+            doubleArrayOf(1.0),
+            LinearOp.LE,
+            9_999_999.0,
+        )
+        val mixedOut = tightenOpenIntBounds(
+            arrayOf(OpenIntBounds(0L, null)),
+            emptyList(),
+            realConstraints = listOf(mixedRow),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+            context = LpSolveContext.finite(numerical = true),
+            sourceTolerance = defaultTol,
+        )
+        assertFalse(mixedOut.refuted)
+        assertTrue(mixedOut.bounds[0].hi == null || mixedOut.bounds[0].hi!! >= 1L)
+    }
+
+    @Test
+    fun `numerical fbbt should leave sides open under positive relative tolerance with open neighbors`() {
+        val relative = SourceTolerance(relative = SemanticRational.of(bigIntOf(1L), bigIntOf(1000L)))
+        val rows = listOf(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 1L))
+        val out = tightenOpenIntBounds(
+            arrayOf(OpenIntBounds(0L, null), OpenIntBounds(0L, null)),
+            rows,
+            context = LpSolveContext.finite(numerical = true),
+            sourceTolerance = relative,
+        )
+
+        assertFalse(out.refuted)
+        assertNull(out.bounds[0].hi)
+        assertNull(out.bounds[1].hi)
+    }
+
+    @Test
+    fun `numerical fbbt should preserve relative-activity slack when one column dominates the row sum`() {
+        val half = SourceTolerance(relative = SemanticRational.of(bigIntOf(1L), bigIntOf(2L)))
+        val rows = listOf(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L))
+        val out = tightenOpenIntBounds(
+            arrayOf(OpenIntBounds(0L, 10_000_000_000_000_000L), OpenIntBounds(0L, 1L)),
+            rows,
+            context = LpSolveContext.finite(numerical = true),
+            sourceTolerance = half,
+        )
+
+        assertFalse(out.refuted)
+        assertTrue(out.bounds[0].hi == null || out.bounds[0].hi!! >= 3L)
     }
 
     private fun realRow(

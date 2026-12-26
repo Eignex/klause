@@ -403,7 +403,16 @@ internal fun newLpSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): LpSolver {
-    val tunedFactory = if (tuning == LpEngineTuning.DEFAULT) factory else factory.withTuning(tuning)
+    val tunedFactory = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
+        factory
+    } else {
+        factory.withTuning(tuning, numericalDeductions)
+    }
+    val effectivePricing = if (numericalDeductions && !pricing.numericalMode) {
+        pricing.copy(numericalMode = true)
+    } else {
+        pricing
+    }
     if (componentSplit) {
         componentLpSolverOrNull(
             model,
@@ -411,7 +420,8 @@ internal fun newLpSolver(
             null,
             { part, token, rowOnlyRows ->
                 tunedFactory.newGeneralSolver(
-                    part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
+                    part, token, workLimit, effectivePricing.componentShare(part.n, model.n, rowOnlyRows),
+                    feasibilityTolerance,
                 )
             },
             { parent, parts, solvers, isolated ->
@@ -422,7 +432,7 @@ internal fun newLpSolver(
             maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
         )?.let { return it }
     }
-    return tunedFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
+    return tunedFactory.newGeneralSolver(model, cancellation, workLimit, effectivePricing, feasibilityTolerance)
 }
 
 // Never decomposes. `iterationLimit` and `workLimit` bound the dual solve, 0 leaving it to the engine; a truncated
@@ -436,8 +446,11 @@ internal fun newTableauCutSolver(
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    numericalDeductions: Boolean = pricing.numericalMode,
 ): TableauCutSolver = factory.newTableauSolver(
-    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+    model, cancellation, iterationLimit, workLimit, trackDegeneracy,
+    if (numericalDeductions && !pricing.numericalMode) pricing.copy(numericalMode = true) else pricing,
+    feasibilityTolerance,
 )
 
 internal fun newComponentTableauCutSolver(
@@ -451,23 +464,32 @@ internal fun newComponentTableauCutSolver(
     numericalDeductions: Boolean = false,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): TableauCutSolver = componentLpSolverOrNull(
-    model, cancellation, null,
-    { part, token, rowOnlyRows ->
-        factory.newTableauSolver(
-            part, token, iterationLimit, workLimit, trackDegeneracy,
-            pricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
-        )
-    },
-    { parent, parts, children, isolated ->
-        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance, tuning).apply {
-            queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
-        }
-    },
-    maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
-) ?: newTableauCutSolver(
-    model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, pricing, feasibilityTolerance,
-)
+): TableauCutSolver {
+    val effectivePricing = if (numericalDeductions && !pricing.numericalMode) {
+        pricing.copy(numericalMode = true)
+    } else {
+        pricing
+    }
+    return componentLpSolverOrNull(
+        model, cancellation, null,
+        { part, token, rowOnlyRows ->
+            factory.newTableauSolver(
+                part, token, iterationLimit, workLimit, trackDegeneracy,
+                effectivePricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
+            )
+        },
+        { parent, parts, children, isolated ->
+            ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance, tuning)
+                .apply {
+                    queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
+                }
+        },
+        maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
+    ) ?: newTableauCutSolver(
+        model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, effectivePricing,
+        feasibilityTolerance, numericalDeductions,
+    )
+}
 
 internal fun LpPricingOptions.componentShare(columns: Int, totalColumns: Int, rowOnlyRows: Int = 0): LpPricingOptions {
     val limit = basisEntryLimit
@@ -494,6 +516,7 @@ internal fun newPersistentLpSolver(
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    numericalDeductions: Boolean = pricing.numericalMode,
 ): PersistentLpSolver = factory.newPersistentSolver(
     model,
     cancellation,
@@ -501,7 +524,7 @@ internal fun newPersistentLpSolver(
     iterationLimit,
     workLimit,
     trackDegeneracy,
-    pricing,
+    if (numericalDeductions && !pricing.numericalMode) pricing.copy(numericalMode = true) else pricing,
     feasibilityTolerance,
 )
 
@@ -531,6 +554,7 @@ internal fun newRetainedLpSolver(
                     pricing = pricing.componentShare(part.n, model.n, rowOnlyRows),
                     workLimit = workLimit,
                     feasibilityTolerance = feasibilityTolerance,
+                    numericalDeductions = numericalDeductions,
                 )
             },
             { parent, parts, solvers, isolated ->
@@ -543,5 +567,6 @@ internal fun newRetainedLpSolver(
         model, cancellation, refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
         factory = factory, pricing = pricing, workLimit = workLimit,
         feasibilityTolerance = feasibilityTolerance,
+        numericalDeductions = numericalDeductions,
     )
 }

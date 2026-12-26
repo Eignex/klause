@@ -329,4 +329,39 @@ class SourceRecessionTest {
             "product result alone" to false, "level row" to true, "row off level by one" to false,
             "away from an excluded value" to true, "across an excluded value" to false), cases)
     }
+
+    @Test
+    fun `numerical ray check should decline when authored real terms cancel to zero in binary64`() {
+        val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+        val cancelled = Linear(
+            intArrayOf(),
+            doubleArrayOf(),
+            intArrayOf(0, 0, 0),
+            doubleArrayOf(1e16, 1.0, -1e16),
+            LinearOp.LE,
+            1e16,
+            strict = true,
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(cancelled),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tenth,
+            ).resolve(),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val origin = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
+
+        assertEquals(
+            false,
+            problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(1.0), tenth),
+        )
+    }
 }

@@ -4,11 +4,12 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import kotlin.jvm.JvmOverloads
 
-internal data class LpPricingOptions(
+internal data class LpPricingOptions @JvmOverloads constructor(
     val tieSeed: Long = 0L,
     val basisEntryLimit: Long = Long.MAX_VALUE,
     val basisWorkLimit: Long = Long.MAX_VALUE,
     val crashViolatedLogicals: Boolean = false,
+    val numericalMode: Boolean = false,
 )
 
 // Each `workLimit` bounds one solve in `LpWork` operations; 0 leaves it unbounded.
@@ -52,11 +53,19 @@ internal interface LpEngineFactory {
     ): PersistentLpSolver
 }
 
-internal fun LpEngineFactory.withTuning(tuning: LpEngineTuning): LpEngineFactory = when {
-    tuning == LpEngineTuning.DEFAULT -> this
-    this === ProductionLpEngineFactory -> ScalingLpEngineFactory(LpScalingOptions(), tuning)
+internal fun LpEngineFactory.withTuning(
+    tuning: LpEngineTuning,
+    numericalMode: Boolean = false,
+): LpEngineFactory = when {
+    tuning == LpEngineTuning.DEFAULT && !numericalMode -> this
+    this === ProductionLpEngineFactory ->
+        ScalingLpEngineFactory(LpScalingOptions(numericalMode = numericalMode), tuning, numericalMode)
     this is ScalingLpEngineFactory ->
-        if (tuning == this.tuning) this else ScalingLpEngineFactory(scalingOptions, tuning)
+        if (tuning == this.tuning && numericalMode == this.numericalMode &&
+            scalingOptions.numericalMode == numericalMode
+        ) this else ScalingLpEngineFactory(
+            scalingOptions.copy(numericalMode = numericalMode), tuning, numericalMode,
+        )
     else -> this
 }
 
@@ -66,6 +75,7 @@ internal object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFa
 private class ScalingLpEngineFactory(
     val scalingOptions: LpScalingOptions,
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    val numericalMode: Boolean = scalingOptions.numericalMode,
 ) : LpEngineFactory,
     LpScalarForkFactory,
     LpScalarAdoptionFactory {
@@ -111,18 +121,22 @@ private class ScalingLpEngineFactory(
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
         feasibilityTolerance: Double,
-    ): RevisedSimplex = RevisedSimplex(
-        model,
-        cancellation,
-        refactorUpdateLimit = refactorUpdateLimit,
-        iterationLimit = iterationLimit,
-        workLimit = workLimit,
-        trackDegeneracy = trackDegeneracy,
-        pricing = pricing,
-        scalingOptions = scalingOptions,
-        feasibilityTolerance = feasibilityTolerance,
-        tuning = tuning,
-    )
+    ): RevisedSimplex {
+        val effectiveNumerical = numericalMode || pricing.numericalMode
+        return RevisedSimplex(
+            model,
+            cancellation,
+            refactorUpdateLimit = refactorUpdateLimit,
+            iterationLimit = iterationLimit,
+            workLimit = workLimit,
+            trackDegeneracy = trackDegeneracy,
+            pricing = pricing,
+            scalingOptions = scalingOptions.copy(numericalMode = effectiveNumerical),
+            feasibilityTolerance = feasibilityTolerance,
+            tuning = tuning,
+            numericalMode = effectiveNumerical,
+        )
+    }
 }
 
 // Per-solve or per-consumer LP dependencies. Production callers share no mutable override.
@@ -142,7 +156,11 @@ internal data class LpSolveContext(
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     val tunedEngineFactory: LpEngineFactory
-        get() = if (tuning == LpEngineTuning.DEFAULT) engineFactory else engineFactory.withTuning(tuning)
+        get() = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
+            engineFactory
+        } else {
+            engineFactory.withTuning(tuning, numericalDeductions)
+        }
 
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
 

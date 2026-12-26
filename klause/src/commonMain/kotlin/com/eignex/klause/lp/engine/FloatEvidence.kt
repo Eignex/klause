@@ -8,12 +8,8 @@ import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.addExactOrNull
-import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.negate
-import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
 import kotlin.math.abs
@@ -529,7 +525,16 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         }
         val exact = source
         if (exact == null) {
-            model.forEachInColumnD(column) { row, a -> if (ray[row] != 0.0) add(ray[row], a) }
+            if (model.doubleView == null) {
+                model.forEachInColumn(column) { row, value ->
+                    if (ray[row] == 0.0) return@forEachInColumn
+                    val approx = value.toDouble()
+                    represented = represented && approx < Long.MAX_VALUE.toDouble() && approx.toLong() == value
+                    add(ray[row], approx)
+                }
+            } else {
+                model.forEachInColumnD(column) { row, a -> if (ray[row] != 0.0) add(ray[row], a) }
+            }
         } else {
             for (entry in exact.columnEntries(column)) {
                 if (ray[entry.row] == 0.0) continue
@@ -943,10 +948,9 @@ internal class FloatFarkasCertificate private constructor(
 
 // Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `floatEvidenceTolerance`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
-// folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
-// against the box alone at the sides an infeasibility clause cites. When that fails, the empty ray refutes without a
-// citable combination, provided `ray` itself still refutes once the rounding of its column sums is charged. That charge
-// waits until then because an open column the exact fold cancels can miss zero by the rounding of the multipliers.
+// folded in so the column cancels in binary64. The rounded ray is rechecked against the box alone in binary64 with
+// rounding error charged. When that fails, the empty ray refutes without a citable combination, provided `ray` itself
+// still refutes once the rounding of its column sums is charged.
 @Suppress("ReturnCount")
 internal fun floatFarkasRay(
     model: LpModel,
@@ -976,13 +980,10 @@ internal fun floatFarkasRay(
     model.reportFarkasScan(onScanWork)
     val open = openColumns(view)
     model.reportFarkasScan(onScanWork)
-    foldOpenColumns(view, oriented, rows, open)
+    foldOpenColumns(view, oriented, rows, open, tuning.maxExactFarkasFolds, cancellation, onScanWork)
     if (cancellation()) return null
     onScanWork?.invoke(2L * rowWork)
     val folded = roundDuals(model, oriented, tuning.defaultDualScaleBits)?.mult
-        ?.let {
-            foldExactly(model, view, rows, it, open, cancellation, tuning.maxExactFarkasFolds, onScanWork)
-        }
     if (cancellation()) return null
     val citable = folded != null && refutesInBox(model, view, folded, evidenceTolerance, onScanWork)
     if (cancellation()) return null
@@ -1056,11 +1057,10 @@ private fun LpModel.farkasScanWork(): Long =
 // `refutesUnderRounding` prices up to two rays, and each reads every column for its sum and again for its error.
 private const val CHARGED_CHECK_SCANS: Int = 4
 
-// Row initialization, pricing, open-column collection and floating folding, the final box check and the charged check.
-// Each exact fold can scan the model and rescale the row weights once.
+// Row initialization, pricing, open-column collection, floating fold passes, the final box check and the charged check.
 internal fun LpModel.farkasWorkBound(
-    maxExactFarkasFolds: Int = LpEngineTuning.DEFAULT.maxExactFarkasFolds,
-): Long = (5L + CHARGED_CHECK_SCANS + maxExactFarkasFolds) * (farkasScanWork() + m)
+    maxFarkasFolds: Int = LpEngineTuning.DEFAULT.maxExactFarkasFolds,
+): Long = (5L + CHARGED_CHECK_SCANS + maxFarkasFolds) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -1076,69 +1076,39 @@ private fun openColumns(view: FloatEvidenceModel): IntArray {
 }
 
 // Each column the oriented ray meets on an open side takes the row implying that side into the ray with the weight
-// that cancels the column, which prices the side at the implied bound through rows a clause cites.
-private fun foldOpenColumns(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<RowView>, open: IntArray) {
-    for (j in open) {
-        var r = 0.0
-        if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }
-        if (r == 0.0 || (if (r > 0.0) view.upper(j) else view.lower(j)).isFinite()) continue
-        val implied = rows.value.impliedBy(j, lowSide = r < 0.0) ?: continue
-        ray[implied.row] -= r / implied.coefficient
-    }
-}
-
-// The same folds on the integral ray in exact arithmetic: a row joins with weight p/q, and the ray scales by q so it
-// stays integral. Null when a weight overflows or the folds do not settle; a column no row bounds is left to the check.
-@Suppress("ReturnCount")
-private fun foldExactly(
-    model: LpModel,
+// that cancels the column in binary64, pricing the side at the implied bound through rows a clause cites.
+private fun foldOpenColumns(
     view: FloatEvidenceModel,
+    ray: DoubleArray,
     rows: Lazy<RowView>,
-    ray: LongArray,
     open: IntArray,
-    cancellation: ExecutionControl,
-    maxFolds: Int,
-    onScanWork: ((Long) -> Unit)?,
-): LongArray? {
-    var current = ray
-    val accumulator = Int128()
-    repeat(maxFolds) {
-        if (cancellation()) return null
-        model.reportFarkasScan(onScanWork)
-        var column = -1
-        var combination = BigFraction.ZERO
+    maxPasses: Int = 1,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    onScanWork: ((Long) -> Unit)? = null,
+) {
+    val passes = maxPasses.coerceAtLeast(1)
+    repeat(passes) { pass ->
+        if (cancellation()) return
+        if (pass > 0) view.model.reportFarkasScan(onScanWork)
+        var changed = false
         for (j in open) {
-            val r = model.integerRayColumnCombination(j, current, accumulator)
-            if (r.isZero || (if (r.signum() > 0) view.upper(j) else view.lower(j)).isFinite()) continue
-            column = j
-            combination = r
-            break
+            var r = 0.0
+            if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }
+            if (r == 0.0 || (if (r > 0.0) view.upper(j) else view.lower(j)).isFinite()) continue
+            val implied = rows.value.impliedBy(j, lowSide = r < 0.0) ?: continue
+            val delta = r / implied.coefficient
+            if (!delta.isFinite() || delta == 0.0) continue
+            ray[implied.row] -= delta
+            changed = true
         }
-        if (column < 0) return current
-        val implied = rows.value.impliedBy(column, lowSide = combination.signum() < 0) ?: return current
-        var coefficient = BigFraction.ZERO
-        model.forEachRationalColumn(column) { row, a -> if (row == implied.row) coefficient = a }
-        if (coefficient.isZero) return current
-        val weight = combination * coefficient.reciprocal()
-        val weightNum = weight.numeratorLongOrNull() ?: return null
-        val scale = weight.denominatorLongOrNull() ?: return null
-        if (cancellation()) return null
-        onScanWork?.invoke(model.m.toLong())
-        current = try {
-            LongArray(current.size) { mulExact(current[it], scale) }.also {
-                it[implied.row] = subExact(it[implied.row], weightNum)
-            }
-        } catch (_: CheckedLongOverflowException) {
-            return null
-        }
+        if (!changed) return
     }
-    return null
 }
 
-// Whether the integral `ray` refutes the box with the Farkas margin, each column taken at the side the exact sign of
-// its combination meets; a nonzero combination meeting an open side refutes nothing. A combination read in binary64
-// is charged the rounding of its sum, since the ray it admits backs a learned clause.
-@Suppress("ReturnCount")
+// Whether the integral `ray` refutes the box with the Farkas margin in binary64 alone, charging each column sum's
+// rounding error. A column whose sign binary64 cannot decide rejects if either side is open and charges both finite
+// sides otherwise.
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
 internal fun refutesInBox(
     model: LpModel,
     view: FloatEvidenceModel,
@@ -1147,49 +1117,131 @@ internal fun refutesInBox(
     onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
     model.reportFarkasScan(onScanWork)
+    val weights = DoubleArray(view.m) { ray[it].toDouble() }
+    var exactWeights = true
     var activity = 0.0
     var magnitude = 0.0
     for (i in 0 until view.m) {
-        activity += ray[i] * view.rhs(i)
-        magnitude += abs(ray[i] * view.rhs(i))
+        if (ray[i] == Long.MIN_VALUE || abs(ray[i]) > MAX_EXACT_INTEGER) exactWeights = false
+        val rhs = view.rhs(i)
+        val term = weights[i] * rhs
+        if (!term.isFinite()) return false
+        activity += term
+        magnitude += abs(term)
     }
+    if (!activity.isFinite() || !magnitude.isFinite()) return false
+    val arithmetic = ExactDoubleArithmetic()
     var most = 0.0
     var mostError = 0.0
-    val accumulator = Int128()
     for (j in 0 until view.numVars) {
         var r = 0.0
         var size = 0.0
         var terms = 1
         var supported = false
         if (j >= view.n) {
-            r = ray[j - view.n].toDouble()
+            val weight = ray[j - view.n]
+            if (weight == 0L) continue
+            r = weights[j - view.n]
             size = abs(r)
-            supported = ray[j - view.n] != 0L
+            supported = true
         } else {
             view.forEachInColumn(j) { row, a ->
                 val weight = ray[row]
-                val term = weight * a
+                if (weight == 0L) return@forEachInColumn
+                val term = weights[row] * a
                 r += term
                 size += abs(term)
-                supported = supported || weight != 0L
+                supported = true
                 terms++
             }
         }
         if (!supported) continue
-        // Binary64 decides a sign beyond its rounding; inside it the exact combination decides.
-        val error = (terms + 4) * UNIT_ROUNDOFF * size
-        val exact = if (abs(r) > error) null
-        else model.integerRayColumnCombination(j, ray, accumulator)
-        val sign = exact?.signum() ?: if (r > 0.0) 1 else -1
-        if (sign == 0) continue
-        if (exact != null) r = exact.toDouble()
-        val side = if (sign > 0) view.upper(j) else view.lower(j)
-        if (!side.isFinite()) return false
-        most += r * side
-        if (exact == null) mostError += error * abs(side)
-        magnitude += abs(r * side)
+        if (!r.isFinite() || !size.isFinite()) return false
+        val error = if (j >= view.n) {
+            val weight = ray[j - view.n]
+            if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
+        } else if (exactWeights) {
+            view.combinationError(j, weights, arithmetic)
+        } else {
+            (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
+        }
+        if (!error.isFinite()) return false
+        if (r == 0.0 && error == 0.0) continue
+        if (abs(r) > error) {
+            val side = if (r > 0.0) view.upper(j) else view.lower(j)
+            if (!side.isFinite()) return false
+            val term = r * side
+            if (!term.isFinite()) return false
+            most += term
+            mostError += error * abs(side)
+            magnitude += abs(term)
+        } else {
+            val low = view.lower(j)
+            val high = view.upper(j)
+            if (!low.isFinite() || !high.isFinite()) return false
+            val reach = (abs(r) + error) * max(abs(low), abs(high))
+            if (!reach.isFinite()) return false
+            mostError += reach
+            magnitude += reach
+        }
     }
-    return activity - most > evidenceTolerance * magnitude + mostError
+    val sumRounding = (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude +
+        (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
+    return most.isFinite() && magnitude.isFinite() && mostError.isFinite() &&
+        activity - most > evidenceTolerance * magnitude + mostError + sumRounding
+}
+
+// Precomputed numerical ray weights and view shared across every column check of one infeasibility clause.
+internal class FloatRayColumnLookup(private val model: LpModel, private val ray: LongArray) {
+    private val view = FloatEvidenceModel(model)
+    private val weights = DoubleArray(model.m) { ray[it].toDouble() }
+    private val exactWeights: Boolean = ray.all { it != Long.MIN_VALUE && abs(it) <= MAX_EXACT_INTEGER }
+    private val arithmetic = ExactDoubleArithmetic()
+
+    // Bound sides cited for `column` in binary64: 0 = zero, 1 = lower, 2 = upper,
+    // 3 = both finite sides (undecided within rounding), -1 = invalid/non-finite.
+    @Suppress("ReturnCount")
+    fun sides(column: Int): Int {
+        if (ray.size != model.m || column !in 0 until model.numVars) return -1
+        var r = 0.0
+        var size = 0.0
+        var terms = 1
+        var supported = false
+        if (column >= model.n) {
+            val weight = ray[column - model.n]
+            if (weight == 0L) return 0
+            r = weights[column - model.n]
+            size = abs(r)
+            supported = true
+        } else {
+            view.forEachInColumn(column) { row, a ->
+                val weight = ray[row]
+                if (weight == 0L) return@forEachInColumn
+                val term = weights[row] * a
+                r += term
+                size += abs(term)
+                supported = true
+                terms++
+            }
+        }
+        if (!supported) return 0
+        if (!r.isFinite() || !size.isFinite()) return -1
+        val error = if (column >= model.n) {
+            val weight = ray[column - model.n]
+            if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
+        } else if (exactWeights) {
+            view.combinationError(column, weights, arithmetic)
+        } else {
+            (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
+        }
+        if (!error.isFinite()) return -1
+        if (r == 0.0 && error == 0.0) return 0
+        return if (abs(r) > error) {
+            if (r > 0.0) 2 else 1
+        } else {
+            3
+        }
+    }
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides

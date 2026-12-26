@@ -10,10 +10,15 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.openBounds
 import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -251,5 +256,56 @@ class OpenPresolveResultTest {
 
         assertIs<OpenPresolveResult.Refuted>(spec.closeOpenBounds())
         assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(refutes = false))
+    }
+
+    @Test
+    fun `numerical open bound presolve should preserve tolerance-feasible integers across gcd-divisible rows`() {
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)))
+        val spec = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
+            factors = arrayOf(row(0 to 10_000_000L, op = LinearOp.LE, bound = 9_999_999L)),
+            openIntHi = booleanArrayOf(true),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+        )
+
+        val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(numericalLp = true))
+
+        assertTrue(!result.spec.intBounds.hasUpper(0) || result.spec.intBounds.upper(0) >= 1L)
+    }
+
+    @Test
+    fun `numerical open bound presolve should not refute a tolerance-feasible fixed integer row`() {
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)))
+        val spec = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(1, 1), IntDomain(0, 0)),
+            factors = arrayOf(row(0 to 10_000_000L, op = LinearOp.LE, bound = 9_999_999L)),
+            openIntHi = booleanArrayOf(false, true),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+        )
+
+        assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(numericalLp = true))
+    }
+
+    @Test
+    fun `numerical open bound presolve should skip exact hermite refutation on tolerance-feasible equalities`() {
+        val half = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(2L)))
+        val spec = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
+            factors = arrayOf(
+                row(0 to 1L, 1 to 1L, op = LinearOp.EQ, bound = 1L),
+                row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 0L),
+            ),
+            openIntLo = booleanArrayOf(true, true),
+            openIntHi = booleanArrayOf(true, true),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = half).resolve(),
+        )
+
+        assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(numericalLp = true))
     }
 }

@@ -257,6 +257,39 @@ class LpScalingTest {
         }
     }
 
+    @Test
+    fun `numerical scaling view should read binary64 bound range and ignore exact projection loss`() {
+        val wideBounds = exactModel(
+            listOf(exactColumn(9007199254740992L, 9007199254740993L), exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-6))),
+                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e6))),
+            ),
+            rhs = longArrayOf(0L),
+        )
+        val wideView = LpScalingView.create(
+            requireNotNull(LpExactState(wideBounds).toWorkingModel()),
+            LpScalingOptions(numericalMode = true),
+        )
+        assertTrue(wideView.applied)
+        assertEquals(0.0, wideView.boundRangeD(0), 0.0)
+
+        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2000))
+        val zero = ExactLpNumber.of(0L)
+        val tinyRhs = ExactLpModel(
+            listOf(exactEntries(1_000_000L)),
+            listOf(tiny),
+            listOf(exactColumn(0L, 1L), exactColumn(0L)),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+        val tinyView = LpScalingView.create(
+            requireNotNull(LpExactState(tinyRhs).toWorkingModel()),
+            LpScalingOptions(numericalMode = true),
+        )
+        assertTrue(tinyView.applied)
+    }
+
     private fun mixedScaleModel(): LpModel =
         singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
             addRealVar(5.0, 15.0, cost = 3.0)

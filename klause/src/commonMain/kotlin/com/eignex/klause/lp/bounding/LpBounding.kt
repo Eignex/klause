@@ -134,6 +134,7 @@ internal fun LpEngine.dualSimplex(
         pricing = pricingOptions,
         factory = solveContext.tunedEngineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = numericalDeductions,
     )
 }
 
@@ -176,6 +177,7 @@ internal fun LpEngine.solveNode(
         pricing = pricingOptions,
         factory = solveContext.tunedEngineFactory,
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = numericalDeductions,
     )
     val displaced = nodeSimplex
     try {
@@ -1073,14 +1075,16 @@ private fun SolveStatsSink.observeDeduction(outcome: String) =
 internal fun SolveStatsSink.observeReason(kind: String, kept: Boolean) =
     observeDeduction("${kind}_REASON_${if (kept) "KEPT" else "WITHHELD"}")
 
-private fun learnedClause(
+private fun LpEngine.learnedClause(
     relaxation: LpRelaxation,
     ray: LongArray,
     session: PropagationSession,
     sink: SolveStatsSink,
     component: LpComponentRefutation? = null,
 ): IntArray? {
-    val clause = LpExplanation.infeasibilityClause(relaxation, component?.ray ?: ray, session, component?.columns)
+    val clause = LpExplanation.infeasibilityClause(
+        relaxation, component?.ray ?: ray, session, component?.columns, numericalMode = numericalDeductions,
+    )
     sink.observeDeduction(if (clause != null) "FARKAS_CITABLE" else "FARKAS_CLAUSELESS")
     return clause
 }

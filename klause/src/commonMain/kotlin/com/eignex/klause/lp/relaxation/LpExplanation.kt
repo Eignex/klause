@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatFarkasCertificate
+import com.eignex.klause.lp.engine.FloatRayColumnLookup
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
@@ -268,6 +269,7 @@ internal object LpExplanation {
         ray: LongArray,
         session: PropagationSession,
         componentColumns: IntArray? = null,
+        numericalMode: Boolean = false,
     ): IntArray? {
         val model = relaxation.model
         if (ray.size != model.m) return null
@@ -283,9 +285,23 @@ internal object LpExplanation {
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
         val dot = Int128()
+        val lookup = if (numericalMode) FloatRayColumnLookup(model, ray) else null
         // A checked component ray has zero combination on every structural column outside its block.
         for (index in 0 until (componentColumns?.size ?: relaxation.colVarId.size)) {
             val col = componentColumns?.get(index) ?: index
+            if (lookup != null) {
+                val mask = lookup.sides(col)
+                if (mask < 0) return null
+                if (mask and 1 != 0) {
+                    val premises = boundPremiseLits(relaxation, session, col, lowerSide = true) ?: return null
+                    for (lit in premises) if (seen.add(lit)) lits.add(lit)
+                }
+                if (mask and 2 != 0) {
+                    val premises = boundPremiseLits(relaxation, session, col, lowerSide = false) ?: return null
+                    for (lit in premises) if (seen.add(lit)) lits.add(lit)
+                }
+                continue
+            }
             val sign = rayColumnSign(model, ray, col, dot) ?: return null
             if (sign == 0) continue
             val premises = boundPremiseLits(relaxation, session, col, lowerSide = sign < 0) ?: return null

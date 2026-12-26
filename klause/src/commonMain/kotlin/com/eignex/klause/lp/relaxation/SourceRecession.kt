@@ -10,6 +10,7 @@ import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -21,6 +22,7 @@ import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.lp.engine.ExactDoubleArithmetic
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.incumbent.Verification
@@ -30,6 +32,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.mulExactOrNull
+import com.eignex.util.numbers.subExactOrNull
+import kotlin.math.abs
+import kotlin.math.sign
 
 // direction moves only reals, so integrality holds along the ray. Reads the factors, not an LP built from
 // them: every real bound and factor over a moved real must hold exactly at point and along point + t·direction
@@ -382,4 +389,362 @@ private fun AllDifferent.keeps(point: Sample, ray: SourceRay): Boolean {
         }
     }
     return wanted
+}
+
+// Pure binary64 / 64-bit integer counterpart of `provesUnboundedWithinTolerance`: verifies the base point under
+// binary64 `MeasuredReal` tolerance semantics and checks every moved factor without exact rational arithmetic.
+@Suppress("ReturnCount")
+internal fun Problem.provesNumericalUnboundedWithinTolerance(
+    objective: LinearObjective,
+    point: Sample,
+    direction: DoubleArray,
+    policy: SourceTolerance,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    integers: LongArray = LongArray(0),
+): Boolean {
+    if (policy.isExact) return false
+    if (direction.size != numRealVars) return false
+    if (integers.isNotEmpty() && integers.size != numIntVars) return false
+    if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars || point.reals.size != numRealVars) {
+        return false
+    }
+    if (point.reals.any { !it.isFinite() } || direction.any { !it.isFinite() }) return false
+    val ray = NumericalSourceRay(direction, integers)
+    if (!descendsNumerical(objective, ray)) return false
+    val scope = RealToleranceScope.of(this)
+    val base = scope.verify(this, point, SourceTolerance(policy.absolute), cancellation, integerRows = true)
+    if (base !is Verification.Accepted) return false
+    val slack = policy.absolute.toDouble()
+    if (!slack.isFinite()) return false
+    return factors.all { factor ->
+        when {
+            !ray.moves(factor) -> true
+            factor is ArrayMinMax && factor.isReal -> factor.keepsExtremumNumerical(
+                point.reals::get, direction::get, if (scope.isExact(factor.result)) 0.0 else slack,
+            )
+            else -> keepsNumericalWithinTolerance(factor, point, ray)
+        }
+    }
+}
+
+private class NumericalSourceRay(val reals: DoubleArray, val integers: LongArray = LongArray(0)) {
+    fun integer(id: Int): Long = if (integers.isEmpty()) 0L else integers[id]
+
+    fun rateD(reference: Int): Double = when {
+        Term.isReal(reference) -> reals[Term.realVar(reference)]
+        Term.isInt(reference) -> integer(Term.intVar(reference)).toDouble()
+        else -> 0.0
+    }
+
+    fun moves(factor: Factor): Boolean = factor.variables.reals.any { reals[it] != 0.0 } ||
+        (integers.isNotEmpty() && factor.intVars.any { integers[it] != 0L })
+}
+
+@Suppress("ReturnCount")
+private fun Problem.descendsNumerical(objective: LinearObjective, ray: NumericalSourceRay): Boolean {
+    val direction = ray.reals
+    if (direction.all { it == 0.0 } && ray.integers.all { it == 0L }) return false
+    for (i in ray.integers.indices) {
+        val step = ray.integers[i]
+        if ((step < 0L && intBounds.hasLower(i)) || (step > 0L && intBounds.hasUpper(i))) return false
+    }
+    for (r in 0 until numRealVars) {
+        if (direction[r] < 0.0 && realLower[r] != Double.NEGATIVE_INFINITY) return false
+        if (direction[r] > 0.0 && realUpper[r] != Double.POSITIVE_INFINITY) return false
+    }
+    var descent = 0.0
+    var magnitude = 0.0
+    var terms = 0
+    for (r in 0 until minOf(objective.realCoefficientValues.size, numRealVars)) {
+        val coefficient = objective.realCoefficientValues[r]
+        if (!coefficient.isFinite()) return false
+        val term = coefficient * direction[r]
+        if (!term.isFinite()) return false
+        descent += term
+        magnitude += abs(term)
+        if (term != 0.0) terms++
+    }
+    for (i in 0 until minOf(objective.intCoefficientValues.size, ray.integers.size)) {
+        val term = objective.intCoefficientValues[i].toDouble() * ray.integers[i].toDouble()
+        if (!term.isFinite()) return false
+        descent += term
+        magnitude += abs(term)
+        if (term != 0.0) terms++
+    }
+    return descent.isFinite() && magnitude.isFinite() &&
+        descent < -(terms + 4) * UNIT_ROUNDOFF * magnitude - terms * Double.MIN_VALUE
+}
+
+private fun Sample.numericalValue(reference: Int): Double = when {
+    Term.isReal(reference) -> reals[Term.realVar(reference)]
+    Term.isInt(reference) -> intValue(Term.intVar(reference)).toDouble()
+    Lit.evaluate(Term.lit(reference), boolValue(Lit.variable(Term.lit(reference)))) -> 1.0
+    else -> 0.0
+}
+
+@Suppress("ReturnCount", "CyclomaticComplexMethod")
+private fun keepsNumericalWithinTolerance(factor: Factor, point: Sample, ray: NumericalSourceRay): Boolean =
+    when (factor) {
+        is Linear -> factor.keepsLinearNumerical(point, ray, sided = false)
+        is Abs -> {
+            val coordinates = factor.storage as? AbsStorage.Coordinates ?: return false
+            val operand = point.numericalValue(coordinates.operandRef)
+            val slope = ray.rateD(coordinates.operandRef)
+            val sign = when {
+                operand >= 0.0 && slope >= 0.0 -> 1.0
+                operand <= 0.0 && slope <= 0.0 -> -1.0
+                else -> return false
+            }
+            ray.rateD(coordinates.resultRef) == sign * slope
+        }
+        is RealFiniteDomain -> ray.reals[factor.variable] == 0.0
+        else -> keepsNumericalExact(factor, point, ray)
+    }
+
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+private fun keepsNumericalExact(factor: Factor, point: Sample, ray: NumericalSourceRay): Boolean = when (factor) {
+    is Linear -> factor.keepsLinearNumerical(point, ray, sided = true)
+    is Power -> {
+        val base = factor.base.reference()
+        val result = factor.result.reference()
+        when (factor.exponent) {
+            0 -> point.numericalValue(result) == 1.0 && ray.rateD(result) == 0.0
+            1 -> point.numericalValue(result) == point.numericalValue(base) && ray.rateD(result) == ray.rateD(base)
+            else -> false
+        }
+    }
+    is Product -> {
+        val choices = factor.finiteChoices
+        if (choices != null) {
+            if (ray.reals[choices.operand] != 0.0) return false
+            var admitted = false
+            for (index in 0 until choices.size) {
+                val matches = point.reals[choices.operand] == choices.valueAt(index)
+                admitted = admitted || matches
+                if (choices.hasGuards) {
+                    val literal = choices.literalAt(index)
+                    if (Lit.evaluate(literal, point.boolValue(Lit.variable(literal))) != matches) return false
+                }
+            }
+            if (!admitted) return false
+        }
+        if (factor.isInteger) {
+            val a = point.intValue(factor.a)
+            val b = point.intValue(factor.b)
+            val r = point.intValue(factor.result)
+            val da = ray.integer(factor.a)
+            val db = ray.integer(factor.b)
+            val dr = ray.integer(factor.result)
+            val prod = mulExactOrNull(a, b) ?: return false
+            val t1 = mulExactOrNull(da, b) ?: return false
+            val t2 = mulExactOrNull(a, db) ?: return false
+            val sum = addExactOrNull(t1, t2) ?: return false
+            prod == r && (da == 0L || db == 0L) && dr == sum
+        } else {
+            val a = point.numericalValue(factor.aRef)
+            val b = point.numericalValue(factor.bRef)
+            val r = point.numericalValue(factor.resultRef)
+            val da = ray.rateD(factor.aRef)
+            val db = ray.rateD(factor.bRef)
+            val dr = ray.rateD(factor.resultRef)
+            if (da != 0.0 && db != 0.0) return false
+            val arithmetic = ExactDoubleArithmetic()
+            val prod = arithmetic.product(a, b)
+            val productExact = !arithmetic.rounded && prod == r
+            arithmetic.reset()
+            val rate = arithmetic.sum(arithmetic.product(da, b), arithmetic.product(a, db))
+            productExact && !arithmetic.rounded && dr == rate
+        }
+    }
+    is ArrayMinMax -> if (factor.isReal) {
+        factor.keepsExtremumNumerical(point.reals::get, ray.reals::get, 0.0)
+    } else {
+        factor.keepsIntExtremumNumerical(point::intValue, ray::integer)
+    }
+    is Element -> {
+        if (!factor.isReal) return false
+        val position = factor.position(point.intValue(factor.idx)) ?: return false
+        val selected = if (factor.arrIsVars) point.reals[factor.realEntries[position]]
+        else factor.realConstants[position]
+        val slope = if (factor.arrIsVars) ray.reals[factor.realEntries[position]] else 0.0
+        ray.integer(factor.idx) == 0L && point.reals[factor.result] == selected && ray.reals[factor.result] == slope
+    }
+    else -> when (val form = factor.linearForm) {
+        is LinearForm.Conjunction -> form.rows.all { it.keepsNumerical(point, ray) }
+        is LinearForm.Disjunction -> form.rows.any { it.keepsNumerical(point, ray) }
+        is LinearForm.Relaxation, null -> false
+    }
+}
+
+private fun ArrayMinMax.keepsExtremumNumerical(
+    valueOf: (Int) -> Double,
+    rateOf: (Int) -> Double,
+    slack: Double,
+): Boolean {
+    val value = valueOf(result)
+    val slope = rateOf(result)
+    var attaining = false
+    fun checkOperand(opVal: Double, opRate: Double): Boolean {
+        val offset = if (max) value - opVal else opVal - value
+        val rate = if (max) slope - opRate else opRate - slope
+        val err = 4.0 * UNIT_ROUNDOFF * (abs(value) + abs(opVal))
+        if (rate < 0.0 || offset < -slack - err) return false
+        if (rate == 0.0 && offset + err <= slack) attaining = true
+        return true
+    }
+    realConstant?.let { if (!checkOperand(it, 0.0)) return false }
+    for (operand in xs) if (!checkOperand(valueOf(operand), rateOf(operand))) return false
+    return attaining
+}
+
+private fun ArrayMinMax.keepsIntExtremumNumerical(
+    valueOf: (Int) -> Long,
+    rateOf: (Int) -> Long,
+): Boolean {
+    val value = valueOf(result)
+    val slope = rateOf(result)
+    var attaining = false
+    for (operand in xs) {
+        val opVal = valueOf(operand)
+        val opRate = rateOf(operand)
+        val offset = (if (max) subExactOrNull(value, opVal) else subExactOrNull(opVal, value)) ?: return false
+        val rate = (if (max) subExactOrNull(slope, opRate) else subExactOrNull(opRate, slope)) ?: return false
+        if (rate < 0L || offset < 0L) return false
+        if (rate == 0L && offset == 0L) attaining = true
+    }
+    return attaining
+}
+
+private fun Linear.keepsLinearNumerical(point: Sample, ray: NumericalSourceRay, sided: Boolean): Boolean {
+    if (isImplied && !Lit.evaluate(activatorLit, point.boolValue(Lit.variable(activatorLit)))) return true
+    val rows = (linearForm ?: checkNotNull(guardedForm)).rows
+    return rows.all { row -> row.keepsNumerical(point, ray, sided) }
+}
+
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+private fun LinearRow.keepsNumerical(
+    point: Sample,
+    ray: NumericalSourceRay,
+    sided: Boolean = true,
+): Boolean {
+    val truth = activator == LinearRow.ALWAYS || point.boolValue(activator)
+    val comparison = if (truth) relation else relation.complemented()
+    val strictSide = if (truth) strict else !strict
+    val rowSided = sided || (activator != LinearRow.ALWAYS && !truth)
+    when (val c = constants) {
+        is IntegerConstants -> {
+            var overReals = false
+            for (k in 0 until size) {
+                if (Term.isReal(ref(k))) {
+                    overReals = true
+                    break
+                }
+            }
+            if (!overReals) {
+                var activity = 0L
+                var movement = 0L
+                for (k in 0 until size) {
+                    val coeff = c.coeff(k)
+                    val r = ref(k)
+                    val value = when {
+                        Term.isInt(r) -> point.intValue(Term.intVar(r))
+                        Lit.evaluate(Term.lit(r), point.boolValue(Lit.variable(Term.lit(r)))) -> 1L
+                        else -> 0L
+                    }
+                    val rate = if (Term.isInt(r)) ray.integer(Term.intVar(r)) else 0L
+                    val term = mulExactOrNull(coeff, value) ?: return false
+                    activity = addExactOrNull(activity, term) ?: return false
+                    val move = mulExactOrNull(coeff, rate) ?: return false
+                    movement = addExactOrNull(movement, move) ?: return false
+                }
+                val side = activity.compareTo(c.bound)
+                val moveSign = movement.sign
+                return when (comparison) {
+                    LinearOp.LE -> (if (strictSide) side < 0 else side <= 0) && moveSign <= 0
+                    LinearOp.GE -> (if (strictSide) side > 0 else side >= 0) && moveSign >= 0
+                    LinearOp.EQ -> side == 0 && moveSign == 0
+                    LinearOp.NE -> side != 0 && (moveSign == 0 || moveSign == side.sign)
+                }
+            }
+            return keepsRealRowNumerical(
+                point, ray, comparison, strictSide, rowSided, c.bound.toDouble(),
+                termCount = size,
+            ) { emit ->
+                for (k in 0 until size) emit(ref(k), c.coeff(k).toDouble())
+            }
+        }
+        is RealConstants -> {
+            if (!c.bound.isFinite()) return false
+            return keepsRealRowNumerical(
+                point, ray, comparison, strictSide, rowSided, c.bound,
+                termCount = c.sourceSize,
+            ) { emit ->
+                for (k in 0 until size) {
+                    val rc = c.coefficientsAt(k)
+                    val local = c.localIndex(k)
+                    val start = rc.sourceStart(local)
+                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
+                    val r = ref(k)
+                    for (pos in start until end) emit(r, rc.sourceAt(pos))
+                }
+            }
+        }
+        else -> return false
+    }
+}
+
+@Suppress("ReturnCount", "CyclomaticComplexMethod")
+private inline fun keepsRealRowNumerical(
+    point: Sample,
+    ray: NumericalSourceRay,
+    comparison: LinearOp,
+    strictSide: Boolean,
+    rowSided: Boolean,
+    bound: Double,
+    termCount: Int,
+    forEachContribution: ((Int, Double) -> Unit) -> Unit,
+): Boolean {
+    var activity = 0.0
+    var actMag = abs(bound)
+    var slope = 0.0
+    var slopeMag = 0.0
+    var overReals = false
+    var valid = true
+    forEachContribution { r, coeff ->
+        if (!valid) return@forEachContribution
+        if (!coeff.isFinite()) {
+            valid = false
+            return@forEachContribution
+        }
+        val valTerm = coeff * point.numericalValue(r)
+        val rateTerm = coeff * ray.rateD(r)
+        if (!valTerm.isFinite() || !rateTerm.isFinite()) {
+            valid = false
+            return@forEachContribution
+        }
+        activity += valTerm
+        actMag += abs(valTerm)
+        slope += rateTerm
+        slopeMag += abs(rateTerm)
+        if (Term.isReal(r)) overReals = true
+    }
+    if (!valid || !activity.isFinite() || !slope.isFinite()) return false
+    val free = !rowSided && !strictSide && overReals
+    val slopeErr = (termCount + 4) * UNIT_ROUNDOFF * slopeMag + termCount * Double.MIN_VALUE
+    val actErr = (termCount + 4) * UNIT_ROUNDOFF * actMag + termCount * Double.MIN_VALUE
+    val sign = if (free) {
+        if (abs(slope) <= slopeErr) 0 else slope.sign.toInt()
+    } else if (slope == 0.0 && slopeMag == 0.0) {
+        0
+    } else if (abs(slope) > slopeErr) {
+        slope.sign.toInt()
+    } else {
+        return false
+    }
+    return when (comparison) {
+        LinearOp.LE -> (free || if (strictSide) activity + actErr < bound else activity + actErr <= bound) && sign <= 0
+        LinearOp.GE -> (free || if (strictSide) activity - actErr > bound else activity - actErr >= bound) && sign >= 0
+        LinearOp.EQ -> (free || (activity == bound && actErr == 0.0)) && sign == 0
+        LinearOp.NE -> abs(activity - bound) > actErr && slope == 0.0 && slopeMag == 0.0
+    }
 }

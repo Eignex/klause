@@ -219,6 +219,33 @@ class BasisRepairTest {
         )
     }
 
+    @Test
+    fun `numerical basis repair should skip exact rank evidence on small exact-backed models`() {
+        val model = exactWorkingModel(
+            listOf(
+                listOf(0 to 1L, 1 to 1L),
+                listOf(0 to 1L, 1 to 1L),
+            ),
+        )
+        val delegate = KotlinBasisSolver(repairMatrix())
+        val repairer = EngineBasisRepairer()
+        val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER)
+
+        val result = repairer.recover(
+            delegate,
+            intArrayOf(0, 1),
+            2,
+            model.basisBoundStates(numericalMode = true),
+            statuses,
+            model,
+            numericalMode = true,
+        )
+
+        assertEquals(ExactBasisRankEvidence.UNAVAILABLE, result.rankEvidence)
+        assertTrue(result is BasisRecoveryResult.Recovered)
+        delegate.close()
+    }
+
     private fun repairMatrix(): SparseMatrix = SparseMatrix.ofColumns(
         2,
         4,

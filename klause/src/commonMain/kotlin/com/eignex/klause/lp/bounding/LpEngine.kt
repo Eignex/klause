@@ -2015,6 +2015,7 @@ internal class LpEngine(
                         factory = solveContext.tunedEngineFactory,
                         pricing = pricingOptions,
                         feasibilityTolerance = solveContext.feasibilityTolerance,
+                        numericalDeductions = numericalDeductions,
                     )
                 } catch (failure: Throwable) {
                     gatedResolved = false
@@ -2094,7 +2095,7 @@ internal class LpEngine(
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
                 val clause = if (certified.floatInfeasibility != null) {
                     certified.floatInfeasibility.takeIf { it.isNotEmpty() }
-                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
+                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
                 } else {
                     certified.farkasRay
                         ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }

@@ -338,6 +338,7 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         factory = solveContext.tunedEngineFactory,
         pricing = pricingOptions,
         feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = numericalDeductions,
     )
     return simplex.use {
         // Only a dual-unbounded ray that survives Farkas checking proves infeasibility.
