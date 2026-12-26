@@ -99,7 +99,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
     fun `quadratic optimization should keep finite global constraint semantics`() {
         val source = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
         val objective = squares(integerVariable(0), integerVariable(1))

@@ -550,7 +550,7 @@ class RedundantConstraintsTest {
     @Test
     fun `an all-different over overlapping domains should be kept`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
             IntDomain(0, 1), IntDomain(0, 1),
         )
         checkPreserved("real-alldiff", problem, expectDrop = false)

@@ -52,7 +52,7 @@ class TranscendentalOptimizationTest {
 
         private fun finiteInvocation(): PreparedSourceInvocation {
             val factors = realProblem(
-                AllDifferent(intArrayOf(0, 1), 0, 2),
+                AllDifferent(intArrayOf(0, 1)),
                 intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 1)),
             )
             val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(factors)

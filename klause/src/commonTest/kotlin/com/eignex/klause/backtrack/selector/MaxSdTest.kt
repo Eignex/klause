@@ -42,7 +42,7 @@ class MaxSdTest {
         for (limit in listOf(0L, 1L, 3L)) {
             val problem = Problem(
                 0, 3, Array(3) { IntDomain(0, 2) },
-                arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+                arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2))),
             )
             val session = PropagationSession(problem)
             val before = (0..2).map { session.intDomain(it) }
@@ -62,9 +62,9 @@ class MaxSdTest {
     fun `bounded completed refutations should remove only their infeasible alternatives`() {
         val problem = intProblem(
             Array(3) { IntDomain(0, 1) },
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-            AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
-            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
+            AllDifferent(intArrayOf(1, 2)),
+            AllDifferent(intArrayOf(0, 2)),
         )
         val session = PropagationSession(problem)
 
@@ -79,7 +79,7 @@ class MaxSdTest {
     fun `capped ordering should leave subsequent decisions equivalent to a fresh session`() {
         val problem = Problem(
             0, 3, Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2))),
         )
         val session = PropagationSession(problem)
         val fresh = PropagationSession(problem)
@@ -128,7 +128,7 @@ class MaxSdTest {
         val cancellation = ExecutionControl(Cancellation { cancelled }, WorkMeter { })
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 3)),
+            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))),
         )
         val session = PropagationSession(problem, cancellation = cancellation)
         cancelled = true
@@ -143,7 +143,7 @@ class MaxSdTest {
     fun `a cheap fallback should preserve unsupported alternatives without probes`() {
         val problem = Problem(
             0, 2, arrayOf(IntDomain(0, 3), IntDomain(2, 2)),
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)),
+            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))),
         )
         val session = PropagationSession(problem)
         val before = session.propagationCount
@@ -214,7 +214,7 @@ class MaxSdTest {
     @Test
     fun `MaxSd should drop infeasible probe values`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1)),
             IntDomain(0, 3), IntDomain(2, 2),
         )
         val session = PropagationSession(problem)
@@ -226,7 +226,7 @@ class MaxSdTest {
     @Test
     fun `MaxSd should restore the trail level after probing`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
+            AllDifferent(intArrayOf(0, 1, 2)),
             IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
         )
         val session = PropagationSession(problem)

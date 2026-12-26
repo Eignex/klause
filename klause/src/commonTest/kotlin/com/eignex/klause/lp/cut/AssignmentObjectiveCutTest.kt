@@ -21,7 +21,7 @@ class AssignmentObjectiveCutTest {
         val n = coef.size
         val p = intProblem(
             Array(n) { IntDomain(0, hi.toLong()) },
-            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = hi + 1),
+            AllDifferent(IntArray(n) { it }),
         )
         val session = PropagationSession(p)
         val relaxation = CpToLpRelaxation(

@@ -85,8 +85,8 @@ class FactorRemapTest {
             "ReifiedCardinality" to ReifiedCardinality(2, intArrayOf(pos(0), pos(1)), 1, 2),
             "ReifiedPseudoBoolean" to
                 ReifiedPseudoBoolean(2, longArrayOf(1, 1), intArrayOf(pos(0), pos(1)), PbOp.LE, 2L),
-            "AllDifferent" to AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-            "AllDifferent(opt)" to AllDifferent(intArrayOf(0, 1), 0, 2, intArrayOf(pos(3), pos(4))),
+            "AllDifferent" to AllDifferent(intArrayOf(0, 1, 2)),
+            "AllDifferent(opt)" to AllDifferent(intArrayOf(0, 1), intArrayOf(pos(3), pos(4))),
             "Element(vars)" to Element(0, 1, longArrayOf(2, 3), arrIsVars = true, indexOffset = 1),
             "Element(const)" to Element(0, 1, longArrayOf(5, 6), arrIsVars = false, indexOffset = 1),
             "Product" to Product(0, 1, 2),
@@ -182,8 +182,8 @@ class FactorRemapTest {
         "Increasing" to Increasing(intArrayOf(3, 1, 5), strict = true),
         "Sort" to Sort(intArrayOf(4, 0, 2), intArrayOf(6, 1, 7)),
         "Inverse" to Inverse(intArrayOf(5, 0, 3), intArrayOf(2, 7, 4), fOffset = 1, gOffset = 0),
-        "AllDifferent" to AllDifferent(intArrayOf(6, 2, 9), 0, 10),
-        "AllDifferent(opt)" to AllDifferent(intArrayOf(6, 2), 0, 10, intArrayOf(pos(4), neg(1))),
+        "AllDifferent" to AllDifferent(intArrayOf(6, 2, 9)),
+        "AllDifferent(opt)" to AllDifferent(intArrayOf(6, 2), intArrayOf(pos(4), neg(1))),
         "ArrayMinMax" to ArrayMinMax(0, intArrayOf(7, 2, 5), max = true),
         "Product" to Product(8, 1, 4),
         "Linear(reified)" to

@@ -105,7 +105,7 @@ class SharedTranscendentalModelTest {
     @Test
     fun `symbolic real factors should retain native globals through ordinary source setup`() {
         val factors = realProblem(
-            AllDifferent(intArrayOf(0, 1), 0, 2),
+            AllDifferent(intArrayOf(0, 1)),
             ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi)),
             intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
         )
@@ -120,7 +120,7 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `source setup should retain native enforcement when an alternate encoder needs an open integer`() {
-        val global = AllDifferent(intArrayOf(1, 2), 0, 2)
+        val global = AllDifferent(intArrayOf(1, 2))
         val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ofLong(5))
         val factors = Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
@@ -144,7 +144,7 @@ class SharedTranscendentalModelTest {
     @Test
     fun `finite propagation should refute invalid globals before accepting a function witness`() {
         val factors = Problem(0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 1)))
+            arrayOf(AllDifferent(intArrayOf(0, 1))))
         val source = TranscendentalProblem(TranscendentalFormula.Constant(true),
             mapOf("x" to 0, "y" to 1), emptyMap(), emptyMap()).withFactors(factors)
 

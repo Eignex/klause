@@ -168,7 +168,7 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     fun `bounded integer quadratic objective should solve numerically and project original coordinates`() {
         val problem = intProblem(
             arrayOf(IntDomain(-2, 3), IntDomain(-2, 3)),
-            AllDifferent(intArrayOf(0, 1), -2, 6),
+            AllDifferent(intArrayOf(0, 1)),
         ).numerical()
         val i = QuadraticVariable.Int(SourceIntId(0))
         val j = QuadraticVariable.Int(SourceIntId(1))

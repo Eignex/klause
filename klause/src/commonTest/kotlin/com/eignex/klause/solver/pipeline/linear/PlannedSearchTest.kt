@@ -63,7 +63,7 @@ class PlannedSearchTest {
     @Test
     fun `shared engine should branch a finite global constraint and assemble its model`() {
         val model = Problem(0, boundsUpTo(3, 3),
-            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)))
+            arrayOf(AllDifferent(intArrayOf(0, 1))))
         val planned = model.componentPlan().search(model, mapOf(0 to IntDomain(0, 3), 1 to IntDomain(0, 3)))
 
         assertIs<ComponentResult.Consistent>(planned.session.initialize())
@@ -92,14 +92,14 @@ class PlannedSearchTest {
 
     // Two finite columns that have to differ around an open column with a row that keeps it at most `upper`.
     private fun openMiddleColumn(upper: Int) = Problem(0, boundsUpTo(3, null, 3), arrayOf(
-        AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+        AllDifferent(intArrayOf(0, 2)),
         Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, upper),
     ))
 
     @Test
     fun `hybrid theory rows should receive CP-owned values through the shared trail`() {
         val model = Problem(0, boundsUpTo(1, 1, null), arrayOf(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
             Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.EQ, 1),
         ))
@@ -119,7 +119,7 @@ class PlannedSearchTest {
     @Test
     fun `hybrid QF LIRA rows should receive CP-owned values through the shared trail`() {
         val model = realProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 1), longArrayOf(1, 1), null, null),
         )

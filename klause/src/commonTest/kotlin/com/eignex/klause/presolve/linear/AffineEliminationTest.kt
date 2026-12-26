@@ -192,7 +192,7 @@ class AffineEliminationTest {
         val problem = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 3), IntDomain(0, 5)),
             Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
+            AllDifferent(intArrayOf(0, 1, 2)),
         )
         checkRoundTrip("vars-in-global", problem, expectEliminated = false, expectSat = true)
     }
@@ -202,7 +202,7 @@ class AffineEliminationTest {
         val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 2)),
         )
         checkRoundTrip("alias-into-global", problem, expectEliminated = true, expectSat = true)
     }
@@ -298,7 +298,7 @@ class AffineEliminationTest {
         val problem = intProblem(
             arrayOf(IntDomain(0, 12), IntDomain(0, 3), IntDomain(0, 12)),
             Linear(intArrayOf(2, -4), intArrayOf(0, 1), LinearOp.EQ, 8),
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 13),
+            AllDifferent(intArrayOf(0, 1, 2)),
         )
         checkRoundTrip("nonunit-not-contained", problem, expectEliminated = false, expectSat = true)
     }

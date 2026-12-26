@@ -8173,7 +8173,6 @@ final class com.eignex.klause.factor.codec/MissingFactorCodecException : kotlinx
 final class com.eignex.klause.factor.global/AllDifferent : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/AllDifferent|null[0]
     constructor <init>(kotlin.collections/List<com.eignex.klause.factor.global/AllDifferent.Operand>, kotlin/Int = ...) // com.eignex.klause.factor.global/AllDifferent.<init>|<init>(kotlin.collections.List<com.eignex.klause.factor.global.AllDifferent.Operand>;kotlin.Int){}[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray = ..., kotlin/LongArray = ..., kotlin/Boolean = ...) // com.eignex.klause.factor.global/AllDifferent.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.LongArray;kotlin.Boolean){}[0]
-    constructor <init>(kotlin/IntArray, kotlin/Long, kotlin/Int, kotlin/IntArray = ..., kotlin/LongArray = ..., kotlin/Boolean = ...) // com.eignex.klause.factor.global/AllDifferent.<init>|<init>(kotlin.IntArray;kotlin.Long;kotlin.Int;kotlin.IntArray;kotlin.LongArray;kotlin.Boolean){}[0]
 
     final val activator // com.eignex.klause.factor.global/AllDifferent.activator|{}activator[0]
         final fun <get-activator>(): kotlin/Int // com.eignex.klause.factor.global/AllDifferent.activator.<get-activator>|<get-activator>(){}[0]

@@ -49,7 +49,7 @@ internal fun openBesideDistinctPair(
     realUpper: Double = 0.0,
 ) = TranscendentalProblem(formula, linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), boolNames).withFactors(
     Problem(
-        boolNames.size, 3, domains, arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)),
+        boolNames.size, 3, domains, arrayOf(AllDifferent(intArrayOf(1, 2))),
         openIntHi = booleanArrayOf(true, false, false),
         numRealVars = 1, realLower = doubleArrayOf(realLower), realUpper = doubleArrayOf(realUpper),
     ),

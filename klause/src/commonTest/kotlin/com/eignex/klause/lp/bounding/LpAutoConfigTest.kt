@@ -361,7 +361,7 @@ class LpAutoConfigTest {
     fun `resolve should gate techniques by the emphasis cost tier`() {
         val p = problem(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
+            AllDifferent(intArrayOf(0, 1, 2)),
             Cumulative(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), longArrayOf(1, 1, 1), capacity = 1L),
         )
         val off = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.OFF))

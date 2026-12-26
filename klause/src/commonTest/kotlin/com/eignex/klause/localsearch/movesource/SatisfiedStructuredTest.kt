@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class SatisfiedStructuredTest {
 
     private fun electedProblem(): Problem = intProblem(
-        AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+        AllDifferent(intArrayOf(0, 1, 2)),
         IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
     )
 

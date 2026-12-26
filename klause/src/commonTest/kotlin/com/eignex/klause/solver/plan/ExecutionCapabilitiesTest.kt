@@ -39,7 +39,7 @@ import kotlin.test.assertTrue
 class ExecutionCapabilitiesTest {
     @Test
     fun `finite counting should select complete cells independently of sampling backend`() {
-        val source = intProblem(AllDifferent(intArrayOf(0, 1), 0, 3), IntDomain(0, 2), IntDomain(0, 2))
+        val source = intProblem(AllDifferent(intArrayOf(0, 1)), IntDomain(0, 2), IntDomain(0, 2))
         val plan = source.prepareExecutionPlan(preferFinite = true)
 
         val admission = plan.capabilities.admission(FiniteEngine.LOCAL_SEARCH, ExecutionOperation.EXACT_COUNT)

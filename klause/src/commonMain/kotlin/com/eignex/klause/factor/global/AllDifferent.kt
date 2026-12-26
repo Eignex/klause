@@ -149,18 +149,6 @@ class AllDifferent private constructor(
         boundsConsistent: Boolean = false,
     ) : this(AllDifferentStorage.Variables(vars, presents, exceptSet, boundsConsistent))
 
-    /** Retain a distinctness relation from a caller supplying a finite value-window hint. */
-    constructor(
-        vars: IntArray,
-        @Suppress("UNUSED_PARAMETER") domainMin: Long,
-        domainSize: Int,
-        presents: IntArray = emptyIntArray(),
-        exceptSet: LongArray = emptyLongArray(),
-        boundsConsistent: Boolean = false,
-    ) : this(vars, presents, exceptSet, boundsConsistent) {
-        require(domainSize >= 1) { "AllDifferent domainSize must be >= 1, got $domainSize" }
-    }
-
     /** Pairwise distinct exact affine values, optionally reified by one Boolean coordinate [activator]. */
     constructor(operands: List<Operand>, activator: Int = LinearRow.ALWAYS) :
         this(AllDifferentStorage.Affine(operands.toList(), activator))

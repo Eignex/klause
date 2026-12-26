@@ -32,7 +32,7 @@ class DomWdegTest {
     fun `conflict weights should change selection and survive restart on a shared projection`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0), AllDifferent(intArrayOf(1, 2), 0, 3),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0), AllDifferent(intArrayOf(1, 2)),
         )
         val projection = PropagationProblem(problem)
         val session = PropagationSession(projection)

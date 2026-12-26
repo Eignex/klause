@@ -781,7 +781,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a clause learned under one neighbourhood should not constrain the next`() {
-        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3))).bake()
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             objectiveBoundSupplier = { 6.0 })
 
@@ -882,7 +882,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `rebinding a refuted neighbourhood should report it refuted again`() {
-        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3))).bake()
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             objectiveBoundSupplier = { 6.0 })
 
@@ -901,7 +901,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a cancelled repair binding should end without an exhaustion claim`() {
-        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3))).bake()
         var polls = 0
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = ++polls > 3

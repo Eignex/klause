@@ -24,7 +24,7 @@ class SelectorPortfolioTest {
 
     private fun simpleAllDifferent(n: Int) = intProblem(
         Array(n) { IntDomain(0, (n - 1).toLong()) },
-        AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+        AllDifferent(IntArray(n) { it }),
     )
 
     @Test

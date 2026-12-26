@@ -210,14 +210,14 @@ class ProblemPipelineTest {
 
     // A row bounds the second column, which has to differ from the first; nothing bounds the third.
     private fun partlyBoundable() = Problem(0, boundsUpTo(5, null, null), arrayOf(
-        AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
+        AllDifferent(vars = intArrayOf(0, 1)),
         Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
     ))
 
     @Test
     fun `refuted model should be decided rather than declined for an unplaceable column`() {
         val model = Problem(0, boundsUpTo(5, null), arrayOf(
-            AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
+            AllDifferent(vars = intArrayOf(0, 1)),
             Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
             Linear(longArrayOf(-1), intArrayOf(1), LinearOp.LE, -5),
         ))
@@ -309,7 +309,7 @@ class ProblemPipelineTest {
     @Test
     fun `open distinct should retain its exact arithmetic route and open declaration`() {
         val spec = Problem(0, boundsUpTo(9, null),
-            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10)))
+            arrayOf(AllDifferent(intArrayOf(0, 1))))
 
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.sourceRoute())
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.componentPlan().theoryPipeline)

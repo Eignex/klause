@@ -262,7 +262,7 @@ class LinearRowLpProjectionTest {
         val unsupportedBuilder = RecordingBuilder()
 
         Linear(intArrayOf(0), arrayOf(huge), LinearOp.LE, huge).emitLpRelaxation(wideBuilder)
-        AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2).emitLpRelaxation(unsupportedBuilder)
+        AllDifferent(intArrayOf(0, 1)).emitLpRelaxation(unsupportedBuilder)
 
         assertEquals(1, wideBuilder.realRows.size)
         assertTrue(unsupportedBuilder.integerRows.isEmpty())

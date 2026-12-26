@@ -87,7 +87,7 @@ class DominatedVariablesTest {
     @Test
     fun `variables in a global constraint should not be fixed`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             *Array(3) { IntDomain(0, 2) },
         )
         checkDualFix("global-excluded", problem, emptyMap(), emptySet())

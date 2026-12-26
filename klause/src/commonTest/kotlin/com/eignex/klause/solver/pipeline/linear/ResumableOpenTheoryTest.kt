@@ -157,7 +157,7 @@ class ResumableOpenTheoryTest {
     @Test
     fun `mixed point guidance should keep finite global enforcement`() {
         val source = realProblem(
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
             Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
             intDomains = Array(2) { IntDomain(0, 2) },

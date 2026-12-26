@@ -42,14 +42,6 @@ class AllDifferentTest {
     }
 
     @Test
-    fun `window hints should not change distinctness identity`() {
-        val vars = intArrayOf(0, 1, 2)
-
-        assertEquals(AllDifferent(vars).structuralKey(),
-            AllDifferent(vars, domainMin = 5, domainSize = 7).structuralKey())
-    }
-
-    @Test
     fun `presence roles should remain paired with their integer positions`() {
         val first = Lit.make(0, true)
         val second = Lit.make(1, false)

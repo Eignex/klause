@@ -396,7 +396,7 @@ internal object Suites {
         pairs.forEachIndexed { k, (i, j) ->
             factors.add(Linear(intArrayOf(1, -1, -1), intArrayOf(j, i, m + k), LinearOp.EQ, 0))
         }
-        factors.add(AllDifferent(IntArray(nDiffs) { m + it }, domainMin = 1, domainSize = maxLen))
+        factors.add(AllDifferent(IntArray(nDiffs) { m + it }))
         // Symmetry break: first gap shorter than last.
         factors.add(Linear(intArrayOf(1, -1), intArrayOf(m, m + nDiffs - 1), LinearOp.LE, -1))
         return Problem.of(numBoolVars = 0, numIntVars = numInt, intDomains = domains, factors = factors.toTypedArray())
@@ -456,7 +456,7 @@ internal object Suites {
         }
         inCode("permutation3", Category.CSP, Expected.Sat) {
             model(
-                AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+                AllDifferent(vars = intArrayOf(0, 1, 2)),
                 domains = listOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
             )
         }
@@ -572,7 +572,7 @@ internal object Suites {
         }
         inCode("pigeonhole", Category.UNSAT, Expected.Unsat) {
             model(
-                AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2),
+                AllDifferent(vars = intArrayOf(0, 1, 2)),
                 domains = listOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
             )
         }

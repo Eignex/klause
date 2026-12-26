@@ -484,7 +484,7 @@ class SourceExecutionTest {
             0,
             2,
             arrayOf(IntDomain(0, 0), IntDomain(0, 2)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 3)),
+            arrayOf(AllDifferent(intArrayOf(0, 1))),
             openIntHi = booleanArrayOf(false, true),
         )
         val invocation = SourceSetup.prepare(

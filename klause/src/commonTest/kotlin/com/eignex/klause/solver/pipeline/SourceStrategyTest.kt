@@ -111,7 +111,7 @@ class SourceStrategyTest {
         arrayOf(
             Product.mixed(0, 0, 1),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
         ),
         openIntHi = booleanArrayOf(true, false),
         numRealVars = 2,
@@ -134,7 +134,7 @@ class SourceStrategyTest {
 
     @Test
     fun `finite source heuristic should retain the common node allowance`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)))
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(AllDifferent(intArrayOf(0, 1))))
         val budget = NodeBudget(0)
 
         val result = LocalSearchSolver.source(source).solve(
@@ -482,7 +482,7 @@ class SourceStrategyTest {
             arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf(
                 Product.mixed(0, 0, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
+                AllDifferent(intArrayOf(0, 1)),
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
             ),
             openIntHi = booleanArrayOf(false, false, true),

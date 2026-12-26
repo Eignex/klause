@@ -188,7 +188,7 @@ class ArgminJumpTest {
         for (protection in listOf("source pin", "indicator pin", "Boolean pin", "source owner", "indicator owner")) {
             val ownerVar = if (protection == "indicator owner") 1 else 0
             val owners = if (protection.endsWith("owner")) {
-                arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2), 0, 2))
+                arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2)))
             } else {
                 emptyArray<Factor>()
             }
@@ -271,7 +271,7 @@ class ArgminJumpTest {
             )
             val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false)))) +
                 if (protection == "source owner") {
-                    arrayOf<Factor>(AllDifferent(intArrayOf(0, 2), 0, 3))
+                    arrayOf<Factor>(AllDifferent(intArrayOf(0, 2)))
                 } else {
                     emptyArray()
                 }

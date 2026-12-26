@@ -51,7 +51,7 @@ class ImpactTest {
     @Test
     fun `impact should drop infeasible probe values from the returned order`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1)),
             IntDomain(0, 3), IntDomain(2, 2),
         )
         val session = PropagationSession(problem)
@@ -92,7 +92,7 @@ class ImpactTest {
     @Test
     fun `impact probes should not leak a stale pin on an infeasible value`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1)),
             IntDomain(0, 3), IntDomain(2, 2),
         )
         val session = PropagationSession(problem)

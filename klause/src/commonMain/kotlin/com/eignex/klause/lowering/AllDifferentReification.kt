@@ -23,7 +23,7 @@ internal fun CnfLowering.reifyAllDifferentWitness(
     val q = freshInt(0L, lastPos)
     val witness = freshInt(domainMin, domainMin + (domainSize - 1))
     val cells = LongArray(n) { vars[it].toLong() }
-    factors.add(AllDifferent(vars, domainMin, domainSize, presents = IntArray(n) { dLit }))
+    factors.add(AllDifferent(vars, presents = IntArray(n) { dLit }))
     factors.add(Element(p, witness, cells, arrIsVars = true, indexOffset = 0))
     factors.add(Element(q, witness, cells, arrIsVars = true, indexOffset = 0))
     factors.add(Linear(intArrayOf(1, -1), intArrayOf(p, q), LinearOp.LE, 0))
@@ -34,7 +34,7 @@ internal fun CnfLowering.reifyAllDifferentWitness(
 // Below four terms, pairwise reification has a smaller search footprint.
 internal const val ALL_DIFFERENT_WITNESS_MIN_ARITY: Int = 4
 
-// The global's indexed value window must fit an Int; callers retain the pairwise encoding otherwise.
+// Callers retain the pairwise encoding for a value window wider than an Int.
 internal fun allDifferentWindowSize(min: Long, max: Long): Int? {
     if (min > max) return null
     if (min < 0L && max > Long.MAX_VALUE + min) return null

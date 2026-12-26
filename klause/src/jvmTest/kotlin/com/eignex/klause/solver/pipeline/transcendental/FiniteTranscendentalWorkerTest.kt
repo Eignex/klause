@@ -77,7 +77,7 @@ class FiniteTranscendentalWorkerTest(
         val input = if (function == TranscendentalFunction.LOG) BigFraction.ONE else BigFraction.ZERO
         val expected = if (function in listOf(TranscendentalFunction.EXP, TranscendentalFunction.COS)) 1L else 0L
         val global = if (scheduling) Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)
-        else AllDifferent(intArrayOf(0, 1), 0, 2)
+        else AllDifferent(intArrayOf(0, 1))
         val factors = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(global,
             Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.EQ, input)),
             numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),

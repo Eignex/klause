@@ -18,9 +18,9 @@ class ImplicitSeedingTest {
     fun `suspended implicit seeding should preserve pins and publish owners after every global`() {
         val problem = intProblem(
             Array(5) { IntDomain(0, 2) },
-            AllDifferent(intArrayOf(0, 1), 0, 3),
-            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-            AllDifferent(intArrayOf(3, 4), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
+            AllDifferent(intArrayOf(0, 1, 2)),
+            AllDifferent(intArrayOf(3, 4)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7), Assumptions(ints = mapOf(0 to 2L)))
         state.randomizeAssignment()
@@ -42,7 +42,7 @@ class ImplicitSeedingTest {
     @Test
     fun `only the owner should move an owned var`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = LocalSearchState(problem.bake(), Random(5))

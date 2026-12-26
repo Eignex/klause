@@ -94,7 +94,7 @@ class CblsTest {
     fun `default cbls should descend through an owned global among arithmetic rows`() {
         val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             *Array<Factor>(256) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2) },
         )
         val state = LocalSearchState(problem.bake(), Random(7))

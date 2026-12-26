@@ -404,7 +404,7 @@ class EncoderRoutingTest {
         val open = Bits(3).also { it.set(2) }
         val source = intProblem(
             IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 0), null, open),
-            AllDifferent(intArrayOf(0, 1), 0, 2),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1),
         )
         val providers = FactorProjectionProviders(
@@ -526,7 +526,7 @@ class EncoderRoutingTest {
     fun `real completion should respect holes beside a retained finite global`() {
         val holes = assertNotNull(IntDomain(0, 2).excludeValues(longArrayOf(1)))
         val source = realProblem(
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
             realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             intDomains = arrayOf(holes, IntDomain(0, 2)),

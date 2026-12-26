@@ -470,7 +470,7 @@ class EncoderTest {
             IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, open),
             arrayOf<Factor>(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
+                AllDifferent(intArrayOf(0, 1)),
             ),
         )
         var cancelled = false

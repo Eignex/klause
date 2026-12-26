@@ -209,7 +209,7 @@ class StructuralReductionTest {
     @Test
     fun `a two-variable all-different should become a binary disequality`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1)),
             IntDomain(0, 3), IntDomain(0, 3),
         )
         val out = reduced(problem)
@@ -223,7 +223,7 @@ class StructuralReductionTest {
     @Test
     fun `an all-different over value-disjoint groups should split into independent all-differents`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5), domainMin = 0, domainSize = 16),
+            AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5)),
             IntDomain(0, 5),
             IntDomain(0, 5),
             IntDomain(0, 5),

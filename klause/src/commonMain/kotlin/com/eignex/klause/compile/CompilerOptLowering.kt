@@ -77,7 +77,7 @@ internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
 }
 
 // Null unless the operands are distinct bare variables (the matching filter assumes distinct columns) over
-// a value window the global can index.
+// a value window that fits an Int.
 private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
     if (terms.size < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
     val ids = distinctColumnIdsOrNull(terms) ?: return null
