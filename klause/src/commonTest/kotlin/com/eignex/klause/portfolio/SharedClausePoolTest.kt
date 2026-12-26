@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
@@ -744,6 +745,58 @@ class SharedClausePoolTest {
             assertEquals(count, pool.publish(clustered, origin = 1, maxWork = publishBudget))
             assertEquals(1, pool.publish(overflow, maxWork = compactBudget))
         }
+    }
+
+    @Test
+    fun `maxExportBoolVars should drop clauses with auxiliary variables while keeping original clauses`() {
+        for (native in listOf(false, true)) {
+            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
+            val pool = SharedClausePool()
+            val exchange = PoolClauseExchange(
+                pool,
+                origin = 1,
+                skipPermanent = true,
+                shareGlobalNogoods = false,
+                maxExportBoolVars = 4,
+            )
+            val session = PropagationSession(problem, nativeSat = native)
+            val original = intArrayOf(Lit.make(0, true), Lit.make(3, false))
+            val auxiliary = intArrayOf(Lit.make(0, true), Lit.make(4, true))
+            val permanent = intArrayOf(Lit.make(1, true), Lit.make(2, true))
+            session.addLearnedClause(Clause(original), lbd = 2)
+            session.addLearnedClause(Clause(auxiliary), lbd = 2)
+            session.addLearnedClause(Clause(permanent), lbd = 1, permanent = true)
+
+            exchange.onSearchEnd(session)
+
+            val drained = pool.drainSince(0).clauses
+            assertEquals(listOf(original.toList()), drained.map { it.boolLits.toList() })
+        }
+    }
+
+    @Test
+    fun `maxExportBoolVars should filter global nogoods and preserve integer atom clauses over original booleans`() {
+        val problem = Problem(
+            4, 1, arrayOf(IntDomain(0, 5)),
+            listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        )
+        val pool = SharedClausePool()
+        val exchange = PoolClauseExchange(pool, origin = 1, shareGlobalNogoods = true, maxExportBoolVars = 2)
+        val session = PropagationSession(problem, nativeSat = false)
+        val atom = session.boundGeLit(0, 3, true)
+        val allowed = intArrayOf(Lit.make(1, false), atom)
+        val leaked = intArrayOf(Lit.make(2, true), atom)
+        session.addLearnedClause(Clause(allowed), lbd = 2)
+        session.addLearnedClause(Clause(leaked), lbd = 2)
+
+        exchange.publishGlobal(session.asSharedClause(intArrayOf(Lit.make(0, true), Lit.make(3, false)), lbd = 2))
+        exchange.publishGlobal(session.asSharedClause(intArrayOf(Lit.make(0, true), Lit.make(1, false)), lbd = 2))
+        exchange.onSearchEnd(session)
+
+        val drained = pool.drainSince(0).clauses
+        assertEquals(2, drained.size)
+        assertTrue(drained.all { clause -> clause.boolLits.all { Lit.variable(it) < 2 } })
+        assertTrue(drained.any { it.atomQuads.isNotEmpty() })
     }
 
     private fun nativePbRowCount(session: PropagationSession): Int =

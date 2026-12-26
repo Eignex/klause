@@ -159,7 +159,10 @@ object PortfolioBuilder {
         val selectedObjective = views?.objective ?: lsObjective
         val count = maxOf(configs.size, scenario.cores)
         val deferCore = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.btPool == null
-        val clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1
+        val clausePeers = (0 until count).count {
+            val config = configs[it % configs.size]
+            config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig
+        } > 1
         val hasCompletePeers = configs.any {
             it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
         }

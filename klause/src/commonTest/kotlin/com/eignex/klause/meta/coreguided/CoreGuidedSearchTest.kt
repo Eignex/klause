@@ -28,11 +28,13 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
+import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.result.MinimizeResult
@@ -247,7 +249,9 @@ class CoreGuidedSearchTest {
         assertEquals(0L, search.stats.coreGuided.continuationGrants)
         cancelled = false
         val result = search.runSlice(caller, Long.MAX_VALUE, -1L) {}
-        assertIs<MinimizeResult.Optimal>(result)
+        val exhausted = assertIs<MinimizeResult.Unknown>(result)
+        assertEquals(TerminationReason.SearchExhausted, exhausted.reason)
+        assertEquals("2", exhausted.stats.coreGuided.lowerBound.toString())
         assertEquals(1L, search.stats.coreGuided.continuationGrants)
         search.close()
     }
@@ -544,11 +548,12 @@ class CoreGuidedSearchTest {
         val paused = search.runSlice(caller, 2_000L, -1L) {}
         val result = paused ?: search.runSlice(caller, 2_000L, -1L) {}
 
-        assertIs<MinimizeResult.Optimal>(result)
+        val exhausted = assertIs<MinimizeResult.Unknown>(result)
+        assertEquals(TerminationReason.SearchExhausted, exhausted.reason)
         assertTrue(advanced)
         assertTrue(search.stats.coreGuided.activeMillisLimit!! > 2_000L)
         assertEquals(1L, search.stats.coreGuided.continuationGrants)
-        assertEquals(2L, LinearObjective(longArrayOf(1, 1, 1)).evaluateLong(result.sample))
+        assertEquals("2", exhausted.stats.coreGuided.lowerBound.toString())
         search.close()
     }
 
@@ -1073,6 +1078,188 @@ class CoreGuidedSearchTest {
         search.close()
 
         assertFailsWith<IllegalStateException> { search.runSlice(ExecutionControl.Never, 1, 1) {} }
+    }
+
+    @Test
+    fun `core search should exhaust against an external objective bound once its lower bound meets it`() {
+        val source = Problem(3, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        )).bake()
+        val objective = LinearObjective(longArrayOf(1, 1, 1))
+        val search = CoreGuidedSearch(
+            source,
+            objective,
+            BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 2.0 }),
+            LpSolveContext.Production,
+        )
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val exhausted = assertIs<MinimizeResult.Unknown>(result)
+        assertEquals(TerminationReason.SearchExhausted, exhausted.reason)
+        assertEquals("2", exhausted.stats.coreGuided.lowerBound.toString())
+        assertEquals(2L, search.queryCount)
+    }
+
+    @Test
+    fun `core search should still find a strictly better optimum below an external objective bound`() {
+        val source = Problem(3, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        )).bake()
+        val objective = LinearObjective(longArrayOf(1, 1, 1))
+        val search = CoreGuidedSearch(
+            source,
+            objective,
+            BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 3.0 }),
+            LpSolveContext.Production,
+        )
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(2L, objective.evaluateLong(optimal.sample))
+    }
+
+    @Test
+    fun `projected SAT candidates should publish to improvedSolutionSink with original coordinates`() {
+        val source = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        ).bake()
+        val objective = LinearObjective(longArrayOf(5, 1, 1))
+        val published = ArrayList<Pair<Int, Double>>()
+        val search = CoreGuidedSearch(
+            source,
+            objective,
+            BacktrackParams(randomSeed = 0L, improvedSolutionSink = { sample, value ->
+                published += sample.numBoolVars to value
+            }),
+            LpSolveContext.Production,
+            stratify = true,
+        )
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(2L, objective.evaluateLong(optimal.sample))
+        assertTrue(published.isNotEmpty())
+        assertTrue(published.all { (vars, _) -> vars == source.numBoolVars })
+        assertEquals(2.0, published.last().second)
+    }
+
+    @Test
+    fun `core queries should export only original variable clauses valid for the unconditioned base model`() {
+        for (conditional in listOf(false, true)) {
+            for (native in listOf(false, true)) {
+                val base = repeatedQueryProblem(conditional = conditional)
+                val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
+                val exported = ArrayList<SharedClause>()
+                var sawAugmented = false
+                val exchange = object : ClauseExchange {
+                    private fun drain(session: PropagationSession) {
+                        if (session.problem.numBoolVars > base.numBoolVars) {
+                            sawAugmented = true
+                            // Inject both an auxiliary-variable clause and a permanent clause to prove the query
+                            // boundary withholds both even if an unconfigured exchange asks for them.
+                            val aux = base.numBoolVars
+                            session.addLearnedClause(
+                                Clause(intArrayOf(Lit.make(0, true), Lit.make(aux, true))),
+                                lbd = 2,
+                            )
+                            session.addLearnedClause(
+                                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+                                lbd = 1,
+                                permanent = true,
+                            )
+                        }
+                        exported += checkNotNull(
+                            session.exportGlueClausesBounded(
+                                maxLbd = 4,
+                                maxLen = 8,
+                                skipPermanent = false,
+                                cancelled = { false },
+                            ),
+                        )
+                    }
+
+                    override fun onRestart(session: PropagationSession) = drain(session)
+                    override fun onSearchEnd(session: PropagationSession) = drain(session)
+                    override fun onSearchClose(session: PropagationSession) = drain(session)
+                    override fun publishGlobal(clause: SharedClause) {
+                        exported += clause
+                    }
+                }
+                val params = inputOrderParams().copy(nativeSat = native, clauseExchange = exchange)
+                val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production)
+
+                val optimal = assertIs<MinimizeResult.Optimal>(
+                    search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+                )
+
+                assertEquals(1.0, optimal.objective)
+                assertTrue(sawAugmented)
+                assertTrue(exported.isNotEmpty(), "conditional=$conditional native=$native")
+                assertTrue(
+                    exported.all { clause -> clause.boolLits.all { Lit.variable(it) < base.numBoolVars } },
+                    "leaked auxiliary bool var in $exported",
+                )
+                assertAllExportedClausesSound(base, exported)
+            }
+        }
+    }
+
+    @Test
+    fun `core queries should import peer clauses from the shared exchange`() {
+        for (native in listOf(false, true)) {
+            val base = repeatedQueryProblem(conditional = false)
+            val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
+            val peerClause = SharedClause(intArrayOf(Lit.make(3, true), Lit.make(4, true)), LongArray(0), lbd = 2)
+            var imported = 0
+            val exchange = object : ClauseExchange {
+                override fun onRestart(session: PropagationSession) = Unit
+                override fun onSearchStart(session: PropagationSession) {
+                    if (session.tryImportClause(peerClause, origin = 7)) imported++
+                }
+            }
+            val baseParams = inputOrderParams().copy(nativeSat = native)
+            val withImport = CoreGuidedSearch(
+                base, objective, baseParams.copy(clauseExchange = exchange), LpSolveContext.Production,
+            )
+            val control = CoreGuidedSearch(base, objective, baseParams, LpSolveContext.Production)
+
+            val sharedResult = assertIs<MinimizeResult.Optimal>(
+                withImport.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+            )
+            val controlResult = assertIs<MinimizeResult.Optimal>(
+                control.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+            )
+
+            assertEquals(controlResult.objective, sharedResult.objective)
+            assertTrue(imported > 0)
+            assertTrue(withImport.stats.search.nodes.sum < control.stats.search.nodes.sum)
+        }
+    }
+
+    private fun assertAllExportedClausesSound(base: BakedProblem, exported: List<SharedClause>) {
+        val clauses = base.factors.filterIsInstance<Clause>()
+        for (mask in 0 until (1 shl base.numBoolVars)) {
+            val feasible = clauses.all { c ->
+                c.literals.any { lit -> ((mask ushr Lit.variable(lit)) and 1 == 1) == Lit.isPositive(lit) }
+            }
+            if (!feasible) continue
+            for (shared in exported) {
+                assertTrue(
+                    shared.boolLits.any { lit -> ((mask ushr Lit.variable(lit)) and 1 == 1) == Lit.isPositive(lit) },
+                    "exported clause ${shared.boolLits.toList()} refuted feasible assignment $mask",
+                )
+            }
+        }
     }
 
     private fun pairCover(numBoolVars: Int = 0, channels: List<Factor> = emptyList()) = intProblem(
