@@ -469,7 +469,11 @@ internal class Alns(
                     val cpAlreadyCharged = repairOp is BacktrackRepair && backtrackParams?.nodeBudget === nodeBudget
                     // Global node budgets price CP search decisions consistently across engines; scaled
                     // propagation work is billed to nodeBudget only under deterministic work scheduling.
-                    val budgetCpWork = if (params.cancellation.workScheduled) totalCpWork else iterNodes.coerceAtLeast(1L)
+                    val budgetCpWork = if (params.cancellation.workScheduled) {
+                        totalCpWork
+                    } else {
+                        iterNodes.coerceAtLeast(1L)
+                    }
                     if (cpAlreadyCharged) {
                         val extra = (budgetCpWork - iterNodes).coerceAtLeast(0L)
                         if (extra > 0L) nodeBudget.allowance.spendWork(extra)
