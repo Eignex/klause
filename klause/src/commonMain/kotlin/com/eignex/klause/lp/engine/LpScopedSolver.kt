@@ -433,7 +433,7 @@ internal class LpScopedSolver(
             LpClaim.CONTRADICTION
         }
         if (claim == LpClaim.BOUND && floatRes != null && partialBoundDimensionDeclined()) {
-            return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, counterResults, observer, token)
+            return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, observer, token)
         }
         val working = requireNotNull(state.ownerWorkingModel())
         val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
@@ -507,7 +507,6 @@ internal class LpScopedSolver(
         solver: LpSolver,
         floatRes: FloatLpResult,
         strictMarginColumn: Int,
-        counterResults: LpCounterResults?,
         observer: LpCertificationObserver?,
         token: ExecutionControl,
     ): CertifiedLpResult? {
@@ -549,7 +548,7 @@ internal class LpScopedSolver(
         }
         val certified = CertifiedLpResult(floatRes, bound, null, null, null, working.hasIntegralObjective(), { null })
         if (bound != null) {
-            (counterResults ?: checkedResults).remember(working, certified, context.certificationPolicy)
+            checkedResults.remember(working, certified, context.certificationPolicy)
         }
         rememberPartialResult(state.model, strictMarginColumn, certified)
         lastResult = certified
