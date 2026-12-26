@@ -4,6 +4,8 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.assertGrades
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.intProblem
@@ -12,6 +14,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
@@ -114,6 +117,135 @@ class AffineAbsTest : RuntimeInitializedTest() {
         assertEquals(relation.remapStructuralHash(mapping), remapped.structuralKey().hashCode())
         assertTrue(remapped.isSatisfied { bigIntOf(if (it == 1) 2 else 99) })
         assertTrue(remapped.variables.ints.contentEquals(intArrayOf(1)))
+    }
+
+    @Test
+    fun `affine absolute value bound deductions should carry sound explanations`() {
+        val sumAbs = affineSumAbsProblem()
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "affine-abs-lower" to { state -> state.tightenIntMin(0, 1L) && state.tightenIntMin(1, 1L) },
+            "affine-abs-upper" to { state ->
+                state.tightenIntMin(0, -1L) && state.tightenIntMax(0, 1L) &&
+                    state.tightenIntMin(1, -1L) && state.tightenIntMax(1, 1L)
+            },
+        )
+
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.DEDUCTION, PropagationReasonOracle.assertReasonsImply(sumAbs, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `affine absolute value bound conflicts should carry sound explanations`() {
+        val sumAbs = affineSumAbsProblem()
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "affine-abs-lower-conflict" to { state ->
+                state.tightenIntMin(0, 1L) && state.tightenIntMin(1, 1L) && state.tightenIntMax(2, 1L)
+            },
+            "affine-abs-upper-conflict" to { state ->
+                state.tightenIntMin(0, -1L) && state.tightenIntMax(0, 1L) &&
+                    state.tightenIntMin(1, -1L) && state.tightenIntMax(1, 1L) && state.tightenIntMin(2, 3L)
+            },
+        )
+
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.CONFLICT, PropagationReasonOracle.assertReasonsImply(sumAbs, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `affine absolute value sign-selected branch deductions should carry sound explanations`() {
+        val sumAbs = affineSumAbsProblem()
+        val shared = affineSharedAbsProblem()
+        val cases = listOf<Triple<String, Problem, (PropagationState) -> Boolean>>(
+            Triple("affine-abs-positive-sign", sumAbs) { state ->
+                state.tightenIntMin(0, 1L) && state.tightenIntMin(1, 0L) && state.tightenIntMax(2, 2L)
+            },
+            Triple("affine-abs-negative-sign", sumAbs) { state ->
+                state.tightenIntMax(0, -1L) && state.tightenIntMax(1, 0L) && state.tightenIntMax(2, 2L)
+            },
+            Triple("affine-abs-refuted-negative-branch", shared) { state ->
+                state.tightenIntMin(0, 0L) && state.tightenIntMax(0, 2L) && state.tightenIntMin(1, -1L)
+            },
+            Triple("affine-abs-refuted-positive-branch", shared) { state ->
+                state.tightenIntMin(0, -2L) && state.tightenIntMax(0, 1L) &&
+                    state.tightenIntMin(1, -1L) && state.tightenIntMax(1, 1L)
+            },
+        )
+
+        for ((label, problem, narrow) in cases) {
+            assertEquals(Outcome.DEDUCTION, PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `affine absolute value branch conflicts should carry sound explanations`() {
+        val shared = affineSharedAbsProblem()
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "affine-abs-both-branches-refuted" to { state ->
+                state.tightenIntMin(0, 0L) && state.tightenIntMin(1, -1L) && state.tightenIntMax(1, 1L)
+            },
+            "affine-abs-branch-parity-conflict" to { state ->
+                state.tightenIntMin(0, -1L) && state.tightenIntMax(0, 0L) && state.setInt(1, -1L)
+            },
+        )
+
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.CONFLICT, PropagationReasonOracle.assertReasonsImply(shared, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `wide affine absolute value deductions should carry sound explanations`() {
+        val wideProblem = wideAffineAbsProblem()
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(wideProblem, "affine-abs-wide-deduction") { state ->
+            state.tightenIntMin(0, 1L) && state.tightenIntMax(1, 1L)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `wide affine absolute value conflicts should carry sound explanations`() {
+        val wideProblem = wideAffineAbsProblem()
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(wideProblem, "affine-abs-wide-conflict") { state ->
+            state.tightenIntMin(0, 2L) && state.tightenIntMax(1, 1L)
+        }
+
+        assertEquals(Outcome.CONFLICT, outcome)
+    }
+
+    private fun affineSumAbsProblem(): Problem = intProblem(
+        Abs(
+            WideAffineInt(mapOf(0 to BIG_ONE, 1 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
+        ),
+        IntDomain(-2, 2),
+        IntDomain(-2, 2),
+        IntDomain(0, 4),
+    )
+
+    private fun affineSharedAbsProblem(): Problem = intProblem(
+        Abs(
+            WideAffineInt(mapOf(0 to BIG_ONE, 1 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(0 to BIG_ONE), bigIntOf(2)),
+        ),
+        IntDomain(-3, 3),
+        IntDomain(-3, 3),
+    )
+
+    private fun wideAffineAbsProblem(): Problem {
+        val wide = parseBigInt("9223372036854775808")
+        return intProblem(
+            Abs(
+                WideAffineInt(mapOf(0 to wide), BIG_ZERO),
+                WideAffineInt(mapOf(1 to wide), BIG_ZERO),
+            ),
+            IntDomain(-2, 2),
+            IntDomain(0, 2),
+        )
     }
 
     @Test
