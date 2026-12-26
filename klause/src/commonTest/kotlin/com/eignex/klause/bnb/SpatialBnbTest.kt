@@ -976,41 +976,55 @@ class SpatialBnbTest {
     @Test
     fun `closesGap checks exact BigFraction optimality tolerance instead of binary64`() {
         val tol = OptimalityTolerance(
-            absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
+            absolute = SemanticRational.of(BIG_ONE, bigIntOf(100_000L)),
             relative = SemanticRational.of(BIG_ONE, bigIntOf(10_000L)),
         )
         val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 0.0, 1.0)),
+            columns = listOf(real("x", 0.0, 4.0)),
             linearRows = emptyList(),
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
         val config = SpatialBnbConfig(
             numericalMode = true,
-            feasibilityTolerance = 1e-7,
-            absoluteGap = 1e-7,
+            feasibilityTolerance = 1e-5,
+            absoluteGap = 1e-5,
             relativeGap = 1e-4,
             optimalityTolerance = tol,
         )
         openAdapter(graph, config, rejecting).use { adapter ->
-            // In binary64, 1e-7 rounds upward past 1/10_000_000, so -1e-7 must not close an incumbent of 0.
-            assertFalse(adapter.closesGap(0.0, BigFraction.ZERO, -1e-7, null))
-            assertTrue(adapter.closesGap(0.0, BigFraction.ZERO, (-1e-7).nextUp(), null))
+            // In binary64, 1e-5 and 3.0 * 1e-4 round outward past 1/100_000 and 3/10_000, so -1e-5 against 0
+            // and 3.0 - 3.0 * 1e-4 against 3 must fail exact BigFraction gap closure.
+            assertFalse(adapter.closesGap(0.0, BigFraction.ZERO, -1e-5, null))
+            assertTrue(adapter.closesGap(0.0, BigFraction.ZERO, (-1e-5).nextUp(), null))
+            val relEdge = 3.0 - 3.0 * 1e-4
+            assertFalse(adapter.closesGap(3.0, BigFraction.ofLong(3L), relEdge, null))
+            assertTrue(adapter.closesGap(3.0, BigFraction.ofLong(3L), relEdge.nextUp(), null))
         }
     }
 
     @Test
     fun `float OBBT compensates for row tolerance slack on open columns`() {
-        // 10 * x >= 0 with rowAbsTol = 1.0 allows tolerance-feasible points down to x = -0.1.
+        // 10*x - 10*z >= 0 and 10*x + 10*z >= 0 (each with rowAbsTol = 1.0) leave FBBT open on x and z,
+        // while LP OBBT gives unrelaxed x >= 0 with duals 0.05 each and slack penalty 0.1 -> x >= -0.1.
         val graph = SpatialExpressionGraph(
             columns = listOf(
                 real("x", Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
                 real("y", 0.0, Double.POSITIVE_INFINITY),
+                real("z", Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
             ),
             linearRows = listOf(
                 SpatialLinearRow(
-                    columns = intArrayOf(0),
-                    coefficients = doubleArrayOf(10.0),
+                    columns = intArrayOf(0, 2),
+                    coefficients = doubleArrayOf(10.0, -10.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    readsSlack = true,
+                    exactRowAbsTol = BigFraction.ONE,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(0, 2),
+                    coefficients = doubleArrayOf(10.0, 10.0),
                     lower = 0.0,
                     upper = Double.POSITIVE_INFINITY,
                     readsSlack = true,
@@ -1018,7 +1032,7 @@ class SpatialBnbTest {
                 ),
             ),
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 0.0)),
         )
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
@@ -1026,7 +1040,7 @@ class SpatialBnbTest {
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val branch = adapter.onUnboundedRelaxation(
                 root,
-                BnbNodeLpResult.Unbounded(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.0, -1.0)),
+                BnbNodeLpResult.Unbounded(doubleArrayOf(0.0, 0.0, 0.0), doubleArrayOf(0.0, -1.0, 0.0)),
                 ExecutionControl.Never,
             )
             val tightened = assertIs<BnbBranch>(branch)
@@ -1061,28 +1075,33 @@ class SpatialBnbTest {
             assertIs<BnbIncumbentCheck.UnresolvedLeaf>(outcome)
         }
 
-        val boundedHuge = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("n", BnbColumnKind.INTEGER, -4.0e18, 4.0e18),
-                real("y", 0.0, Double.POSITIVE_INFINITY),
-            ),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
-        )
-        openAdapter(boundedHuge, config, rejecting).use { adapter ->
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val outcome = adapter.checkPrimalPoint(
-                root,
-                relaxationOptimum(objective = 0.0, primal = doubleArrayOf(Double.NaN, 0.0)),
-                ExecutionControl.Never,
+        for ((lo, hi, primalVal) in listOf(
+            Triple(-6.0e18, 6.0e18, 6.0e18),
+            Triple(5.0e18, 6.0e18, 6.0e18),
+        )) {
+            val boundedHuge = SpatialExpressionGraph(
+                columns = listOf(
+                    SpatialColumnSpec("n", BnbColumnKind.INTEGER, lo, hi),
+                    real("y", 0.0, Double.POSITIVE_INFINITY),
+                ),
+                linearRows = emptyList(),
+                ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+                objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
             )
-            val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
-            val children = requireNotNull(branch).children
-            assertEquals(2, children.size)
-            val downBound = children[0].boundChanges.single().bound.value
-            val upBound = children[1].boundChanges.single().bound.value
-            assertTrue(downBound < upBound, "expected downBound < upBound, got $downBound and $upBound")
+            openAdapter(boundedHuge, config, rejecting).use { adapter ->
+                assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+                val outcome = adapter.checkPrimalPoint(
+                    root,
+                    relaxationOptimum(objective = 0.0, primal = doubleArrayOf(primalVal, 0.0)),
+                    ExecutionControl.Never,
+                )
+                val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
+                val children = requireNotNull(branch).children
+                assertEquals(2, children.size)
+                val downBound = children[0].boundChanges.single().bound.value
+                val upBound = children[1].boundChanges.single().bound.value
+                assertTrue(downBound < upBound, "expected downBound < upBound, got $downBound and $upBound")
+            }
         }
     }
 
@@ -1194,6 +1213,9 @@ class SpatialBnbTest {
             ),
         ).use { adapter ->
             val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
+            // First slice processes the root and applies tangent cuts; the second finishes empty-tree exhaustion.
+            engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
+            assertTrue(engine.globalDualBound >= 0.85, "expected globalDualBound >= 0.85, got ${engine.globalDualBound}")
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             val exhausted = assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
             assertEquals(0.85, exhausted.cutoff, 1e-12)

@@ -1433,16 +1433,21 @@ internal class SpatialBnbAdapter(
     }
 
     private fun boundedIntegerSplit(box: RealBox, primalValue: Double): Long? {
-        if (box.lower <= -MAX_INTEGER_PIVOT || box.upper >= MAX_INTEGER_PIVOT) {
+        val minLongD = Long.MIN_VALUE.toDouble()
+        val maxLongD = Long.MAX_VALUE.toDouble()
+        if (box.lower < minLongD || box.upper >= maxLongD) {
             return integerSplit(box, primalValue)
                 ?: integerSplit(box, box.midpoint())
                 ?: integerSplit(box, 0.0)
         }
-        val lo = ceil(box.lower - config.integralityTolerance).toLong()
-        val hi = floor(box.upper + config.integralityTolerance).toLong()
+        val loCeil = ceil(box.lower - config.integralityTolerance)
+        val hiFloor = floor(box.upper + config.integralityTolerance)
+        if (loCeil < minLongD || hiFloor >= maxLongD) return null
+        val lo = loCeil.toLong()
+        val hi = hiFloor.toLong()
         if (lo >= hi) return null
         val mid = (lo shr 1) + (hi shr 1) + (lo and hi and 1L)
-        val raw = if (primalValue.isFinite() && primalValue >= lo && primalValue < hi) {
+        val raw = if (primalValue.isFinite() && primalValue >= lo.toDouble() && primalValue < hi.toDouble()) {
             floor(primalValue).toLong()
         } else {
             mid
