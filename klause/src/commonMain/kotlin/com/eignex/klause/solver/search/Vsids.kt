@@ -15,18 +15,18 @@ import kotlin.random.Random
  * across [onRestart] and across dynamic Boolean growth when no integer variables are present. Lower
  * [decay] follows recent conflicts more aggressively.
  */
-class Vsids private constructor(
-    private val decay: Double,
-    private val rescaleThreshold: Double,
-    private val priorityBoolCutoff: Int,
-    private val tiered: Boolean,
+class Vsids(
+    private val decay: Double = 0.95,
+    private val rescaleThreshold: Double = 1e100,
 ) : VariableBranching<BranchingState> {
+    private var priorityBoolCutoff: Int = Int.MAX_VALUE
+    private var tiered: Boolean = false
 
-    /** Create single-tier VSIDS with the given [decay] and [rescaleThreshold]. */
-    constructor(decay: Double = 0.95, rescaleThreshold: Double = 1e100) :
-        this(decay, rescaleThreshold, Int.MAX_VALUE, false)
-
-    override fun fresh() = Vsids(decay, rescaleThreshold, priorityBoolCutoff, tiered)
+    override fun fresh(): Vsids = if (tiered) {
+        tiered(priorityBoolCutoff, decay, rescaleThreshold)
+    } else {
+        Vsids(decay, rescaleThreshold)
+    }
 
     internal fun configKey(): Any = if (!tiered) {
         listOf("Vsids", decay.toBits(), rescaleThreshold.toBits())
@@ -36,7 +36,6 @@ class Vsids private constructor(
 
     init {
         require(decay in 0.5..0.999) { "VSIDS decay must be in 0.5..0.999, got $decay" }
-        require(priorityBoolCutoff >= 0) { "VSIDS priorityBoolCutoff must be non-negative, got $priorityBoolCutoff" }
     }
 
     private var increment: Double = 1.0
@@ -372,6 +371,14 @@ class Vsids private constructor(
             priorityBoolCutoff: Int,
             decay: Double = 0.95,
             rescaleThreshold: Double = 1e100,
-        ): Vsids = Vsids(decay, rescaleThreshold, priorityBoolCutoff, true)
+        ): Vsids {
+            require(priorityBoolCutoff >= 0) {
+                "VSIDS priorityBoolCutoff must be non-negative, got $priorityBoolCutoff"
+            }
+            return Vsids(decay, rescaleThreshold).also {
+                it.priorityBoolCutoff = priorityBoolCutoff
+                it.tiered = true
+            }
+        }
     }
 }

@@ -13743,6 +13743,8 @@ public final class com/eignex/klause/solver/search/ComponentResult$Indeterminate
 }
 
 public final class com/eignex/klause/solver/search/HeuristicBooleanBranching : com/eignex/klause/solver/search/BooleanBranching, com/eignex/klause/solver/search/SearchRunObserver, com/eignex/klause/solver/search/SearchUnassignListener {
+	public fun <init> (Lcom/eignex/klause/solver/search/SearchAtomRegistry;ZLkotlin/random/Random;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/search/SearchAtomRegistry;ZLkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/eignex/klause/solver/search/VariableBranching;ILkotlin/random/Random;)V
 	public synthetic fun <init> (Lcom/eignex/klause/solver/search/VariableBranching;ILkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun alternatives (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
@@ -13907,6 +13909,20 @@ public final class com/eignex/klause/solver/search/SearchCandidateHints$None : c
 	public fun hashCode ()I
 	public fun preferredBool (I)Ljava/lang/Boolean;
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/solver/search/SearchClauseExchange {
+	public fun onClose ()V
+	public fun onExchangeAtRoot (Lkotlin/jvm/functions/Function1;)V
+	public fun onLearnedClause ([II)V
+	public fun onPause ()V
+}
+
+public final class com/eignex/klause/solver/search/SearchClauseExchange$DefaultImpls {
+	public static fun onClose (Lcom/eignex/klause/solver/search/SearchClauseExchange;)V
+	public static fun onExchangeAtRoot (Lcom/eignex/klause/solver/search/SearchClauseExchange;Lkotlin/jvm/functions/Function1;)V
+	public static fun onLearnedClause (Lcom/eignex/klause/solver/search/SearchClauseExchange;[II)V
+	public static fun onPause (Lcom/eignex/klause/solver/search/SearchClauseExchange;)V
 }
 
 public abstract interface class com/eignex/klause/solver/search/SearchComponent {
@@ -14759,6 +14775,7 @@ public final class com/eignex/klause/solver/search/SearchSession : com/eignex/kl
 	public fun addLemma (Lcom/eignex/klause/solver/search/SearchExplanation;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun allocateBoolean ()Ljava/lang/Integer;
 	public fun atomLiteral (Lcom/eignex/klause/solver/search/SearchDecision;)Ljava/lang/Integer;
+	public final fun attachClauseExchange (Lcom/eignex/klause/solver/search/SearchClauseExchange;)V
 	public fun boolValue (I)Ljava/lang/Boolean;
 	public fun cancelled ()Z
 	public final fun check ()Lcom/eignex/klause/solver/search/ComponentCheck;
@@ -14968,6 +14985,7 @@ public final class com/eignex/klause/solver/search/VariableBranching$DefaultImpl
 }
 
 public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/solver/search/VariableBranching {
+	public static final field Companion Lcom/eignex/klause/solver/search/Vsids$Companion;
 	public fun <init> ()V
 	public fun <init> (DD)V
 	public synthetic fun <init> (DDILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -14981,6 +14999,11 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 	public fun onUnassign (Lcom/eignex/klause/solver/search/VarRef;)V
 	public fun pick (Lcom/eignex/klause/solver/search/BranchingState;Lkotlin/random/Random;)Lcom/eignex/klause/solver/search/VarRef;
 	public synthetic fun pick (Ljava/lang/Object;Lkotlin/random/Random;)Lcom/eignex/klause/solver/search/VarRef;
+}
+
+public final class com/eignex/klause/solver/search/Vsids$Companion {
+	public final fun tiered (IDD)Lcom/eignex/klause/solver/search/Vsids;
+	public static synthetic fun tiered$default (Lcom/eignex/klause/solver/search/Vsids$Companion;IDDILjava/lang/Object;)Lcom/eignex/klause/solver/search/Vsids;
 }
 
 public abstract interface class com/eignex/klause/solver/source/DeferredSource : com/eignex/klause/ir/SourceSemanticsOwner {

@@ -1826,6 +1826,13 @@ abstract interface com.eignex.klause.solver.search/SearchBrancher : com.eignex.k
     abstract fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.solver.search/SearchBrancher.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
 }
 
+abstract interface com.eignex.klause.solver.search/SearchClauseExchange { // com.eignex.klause.solver.search/SearchClauseExchange|null[0]
+    open fun onClose() // com.eignex.klause.solver.search/SearchClauseExchange.onClose|onClose(){}[0]
+    open fun onExchangeAtRoot(kotlin/Function1<kotlin/IntArray, kotlin/Unit>) // com.eignex.klause.solver.search/SearchClauseExchange.onExchangeAtRoot|onExchangeAtRoot(kotlin.Function1<kotlin.IntArray,kotlin.Unit>){}[0]
+    open fun onLearnedClause(kotlin/IntArray, kotlin/Int) // com.eignex.klause.solver.search/SearchClauseExchange.onLearnedClause|onLearnedClause(kotlin.IntArray;kotlin.Int){}[0]
+    open fun onPause() // com.eignex.klause.solver.search/SearchClauseExchange.onPause|onPause(){}[0]
+}
+
 abstract interface com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.solver.search/SearchComponent|null[0]
     open val retainsOwnExplanations // com.eignex.klause.solver.search/SearchComponent.retainsOwnExplanations|{}retainsOwnExplanations[0]
         open fun <get-retainsOwnExplanations>(): kotlin/Boolean // com.eignex.klause.solver.search/SearchComponent.retainsOwnExplanations.<get-retainsOwnExplanations>|<get-retainsOwnExplanations>(){}[0]
@@ -15584,6 +15591,7 @@ final class com.eignex.klause.solver.search/ClauseSearchComponent : com.eignex.k
 }
 
 final class com.eignex.klause.solver.search/HeuristicBooleanBranching : com.eignex.klause.solver.search/BooleanBranching, com.eignex.klause.solver.search/SearchRunObserver, com.eignex.klause.solver.search/SearchUnassignListener { // com.eignex.klause.solver.search/HeuristicBooleanBranching|null[0]
+    constructor <init>(com.eignex.klause.solver.search/SearchAtomRegistry, kotlin/Boolean = ..., kotlin.random/Random = ...) // com.eignex.klause.solver.search/HeuristicBooleanBranching.<init>|<init>(com.eignex.klause.solver.search.SearchAtomRegistry;kotlin.Boolean;kotlin.random.Random){}[0]
     constructor <init>(com.eignex.klause.solver.search/VariableBranching<com.eignex.klause.solver.search/BranchingState>, kotlin/Int, kotlin.random/Random = ...) // com.eignex.klause.solver.search/HeuristicBooleanBranching.<init>|<init>(com.eignex.klause.solver.search.VariableBranching<com.eignex.klause.solver.search.BranchingState>;kotlin.Int;kotlin.random.Random){}[0]
 
     final fun alternatives(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.solver.search/HeuristicBooleanBranching.alternatives|alternatives(com.eignex.klause.solver.search.SearchContext){}[0]
@@ -15861,6 +15869,7 @@ final class com.eignex.klause.solver.search/SearchSession : com.eignex.klause.so
     final fun addLemma(com.eignex.klause.solver.search/SearchExplanation): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchSession.addLemma|addLemma(com.eignex.klause.solver.search.SearchExplanation){}[0]
     final fun allocateBoolean(): kotlin/Int? // com.eignex.klause.solver.search/SearchSession.allocateBoolean|allocateBoolean(){}[0]
     final fun atomLiteral(com.eignex.klause.solver.search/SearchDecision): kotlin/Int? // com.eignex.klause.solver.search/SearchSession.atomLiteral|atomLiteral(com.eignex.klause.solver.search.SearchDecision){}[0]
+    final fun attachClauseExchange(com.eignex.klause.solver.search/SearchClauseExchange?) // com.eignex.klause.solver.search/SearchSession.attachClauseExchange|attachClauseExchange(com.eignex.klause.solver.search.SearchClauseExchange?){}[0]
     final fun boolValue(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solver.search/SearchSession.boolValue|boolValue(kotlin.Int){}[0]
     final fun cancelled(): kotlin/Boolean // com.eignex.klause.solver.search/SearchSession.cancelled|cancelled(){}[0]
     final fun check(): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.solver.search/SearchSession.check|check(){}[0]
@@ -15990,6 +15999,10 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
     final fun onConflict(com.eignex.klause.solver.search/VarRef?, com.eignex.klause.solver.search/BranchingConflict) // com.eignex.klause.solver.search/Vsids.onConflict|onConflict(com.eignex.klause.solver.search.VarRef?;com.eignex.klause.solver.search.BranchingConflict){}[0]
     final fun onUnassign(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.solver.search/Vsids.onUnassign|onUnassign(com.eignex.klause.solver.search.VarRef){}[0]
     final fun pick(com.eignex.klause.solver.search/BranchingState, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.solver.search/Vsids.pick|pick(com.eignex.klause.solver.search.BranchingState;kotlin.random.Random){}[0]
+
+    final object Companion { // com.eignex.klause.solver.search/Vsids.Companion|null[0]
+        final fun tiered(kotlin/Int, kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.solver.search/Vsids // com.eignex.klause.solver.search/Vsids.Companion.tiered|tiered(kotlin.Int;kotlin.Double;kotlin.Double){}[0]
+    }
 }
 
 final class com.eignex.klause.solver.source/ExecutionOptions { // com.eignex.klause.solver.source/ExecutionOptions|null[0]
