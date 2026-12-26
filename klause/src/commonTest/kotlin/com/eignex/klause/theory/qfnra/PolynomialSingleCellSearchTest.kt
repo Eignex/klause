@@ -3,8 +3,18 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.exactInteger
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -229,5 +239,116 @@ class PolynomialSingleCellSearchTest {
         assertTrue(cachedAfterFirst > 0)
         assertIs<QfNraResult.Unsatisfiable>(runOnce())
         assertEquals(cachedAfterFirst, cache.size)
+    }
+
+    @Test
+    fun `single cell sampling prefers integers over premature half and fractional gaps`() {
+        val arithmetic = PolynomialArithmetic()
+        val x = Polynomial.variable(0)
+        val cases = listOf(
+            // Closed unit interval [32768, 32769] has no strictly interior integer; pick an integer endpoint.
+            listOf(
+                PolynomialAtom(
+                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(32768))),
+                    PolynomialRelation.GE,
+                ),
+                PolynomialAtom(
+                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(32769))),
+                    PolynomialRelation.LE,
+                ),
+            ),
+            // Positive interval excluding 1 must not settle on 1/2 when integers >= 2 are feasible.
+            listOf(
+                PolynomialAtom(x, PolynomialRelation.GT),
+                PolynomialAtom(arithmetic.subtract(x, Polynomial.ONE), PolynomialRelation.NE),
+                PolynomialAtom(
+                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(10))),
+                    PolynomialRelation.LE,
+                ),
+            ),
+            // Narrow fractional gap (1/10, 2/10) followed by integer-containing gap [2, 5).
+            listOf(
+                PolynomialAtom(
+                    arithmetic.subtract(
+                        arithmetic.scale(x, BigFraction.ofLong(10)),
+                        Polynomial.ONE,
+                    ),
+                    PolynomialRelation.GT,
+                ),
+                PolynomialAtom(
+                    arithmetic.multiply(
+                        arithmetic.subtract(
+                            arithmetic.scale(x, BigFraction.ofLong(5)),
+                            Polynomial.ONE,
+                        ),
+                        arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(2))),
+                    ),
+                    PolynomialRelation.GE,
+                ),
+                PolynomialAtom(
+                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(5))),
+                    PolynomialRelation.LT,
+                ),
+            ),
+        )
+        for (atoms in cases) {
+            val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+            val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+            val work = QfNraWork(QfNraParams())
+            val searchArithmetic = PolynomialArithmetic(work)
+            val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+            val cursor = prepareSingleCellCadSearch(
+                formula, region, 1, searchArithmetic, searchAlgebraic, work, emptyMap(),
+            )
+            var outcome: PolynomialSingleCellSearch? = null
+            while (outcome == null) outcome = cursor.next()
+            val value = assertNotNull(assertNotNull(outcome.point)[0])
+            assertNotNull(searchAlgebraic.exactInteger(value))
+        }
+    }
+
+    @Test
+    fun `signed widening equivalence over integers refutes within tight branch budget`() {
+        val smt = """
+            (set-logic QF_NIA)
+            (declare-fun P_2 () Int)
+            (declare-fun P_3 () Int)
+            (declare-fun P_4 () Int)
+            (declare-fun P_5 () Int)
+            (assert (<= 0 P_2))
+            (assert (<= P_2 255))
+            (assert (<= 0 P_3))
+            (assert (<= P_3 255))
+            (assert (<= 0 P_4))
+            (assert (<= P_4 255))
+            (assert (<= 0 P_5))
+            (assert (<= P_5 255))
+            (declare-fun dz () Int)
+            (declare-fun rz () Int)
+            (assert (let (
+              (?v_1 (ite (< P_2 128) P_2 (- P_2 256)))
+              (?v_0 (ite (< P_4 128) P_4 (- P_4 256)))
+              (?v_2 (+ (* P_2 256) P_3))
+              (?v_3 (+ (* P_4 256) P_5)))
+              (= (+ (* 4294967296 dz) rz)
+                 (- (+ (+ (* (* ?v_1 ?v_0) 65536) (* P_3 P_5))
+                       (* (+ (* P_3 ?v_0) (* ?v_1 P_5)) 256))
+                    (* (ite (< ?v_2 32768) ?v_2 (- ?v_2 65536))
+                       (ite (< ?v_3 32768) ?v_3 (- ?v_3 65536)))))))
+            (assert (> rz 0))
+            (assert (< rz 4294967296))
+            (check-sat)
+        """.trimIndent()
+        val source = assertIs<NonlinearIntegerProblem>(SmtLib.parse(smt).admit().source.originalSource)
+        val controls = NonlinearIntegerTheoryParams(nodeBudget = NodeBudget(40))
+
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            controls,
+            FiniteEngine.CP,
+            cores = 1,
+        )
+
+        assertIs<OpenTheoryResult.Unsatisfiable>(execution.result)
     }
 }
