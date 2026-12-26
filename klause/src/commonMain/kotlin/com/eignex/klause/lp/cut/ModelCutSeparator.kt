@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.integerTableauCuts
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.TWO_POW_63
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.BigFraction
@@ -912,8 +913,6 @@ internal object ModelCutSeparator {
             exactDoubleLong(ceil(d), maxIntCoeff)
         }
     }
-
-    private const val TWO_POW_63: Double = 9_223_372_036_854_775_808.0
 
     private fun floorDiv2(value: Long): Long = value shr 1
 

@@ -109,7 +109,7 @@ internal fun OpenTheoryPipeline.execute(
     }
     if (projection?.finiteOwnership != null) {
         return executeFiniteNonlinearInteger(
-            request, projection, params, engine, bnbTuning, backtrackTuning, lpTuning.engine,
+            request, projection, params, engine, bnbTuning, backtrackTuning, lpTuning,
         )
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }

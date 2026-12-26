@@ -540,10 +540,10 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
             t.copy(bounding = t.bounding.copy(separatorGateReprobeMax = v))
         },
         intTuningField("min-query-preparation-nodes", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(minQueryPreparationNodes = v))
+            t.copy(bounding = t.bounding.copy(minQueryPreparationNodesOverride = v))
         },
         intTuningField("max-query-delay", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxQueryDelay = v))
+            t.copy(bounding = t.bounding.copy(maxQueryDelayOverride = v))
         },
         longTuningField("min-node-work-ops", min = 1L) { t, v ->
             t.copy(bounding = t.bounding.copy(minNodeWorkOps = v))
