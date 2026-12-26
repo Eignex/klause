@@ -7,6 +7,14 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SourceCircularFunction
+import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceLogarithmFunction
+import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.SourceNumericalFunction
+import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.LpTuning
@@ -21,8 +29,9 @@ import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.solver.validation.checkLinearSourceRecession
+import com.eignex.klause.solver.validation.checkNumericalQuadraticSourceRecession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BigFraction
@@ -36,8 +45,8 @@ internal class CheckedQuadraticSourceRay(
 
 // Pure-numerical recession-ray search for quadratic and polynomial sources (QP, MIQP, QCQP, NLP, MINLP).
 // Proposes candidate rays from the unbounded relaxation ray, a linearized homogeneous float LP cone, and
-// negative-curvature probes over the linear homogeneous cone; every candidate is confirmed against the
-// original source by `checkLinearSourceRecession`.
+// work-funded negative-curvature probes over the linear homogeneous cone; every candidate is confirmed
+// numerically against the original source by `checkNumericalQuadraticSourceRecession`.
 @Suppress("LongParameterList", "TooManyFunctions")
 internal class NumericalQuadraticRays(
     private val source: PreparedLinearSource,
@@ -68,7 +77,14 @@ internal class NumericalQuadraticRays(
     private val hasUnboundedOriginal: Boolean = (0 until origCount).any { col ->
         allowedFall[col] || allowedRise[col]
     }
-    private var lastProbedAnchor: List<BigFraction>? = null
+
+    private var probedAnchor: DoubleArray? = null
+    private var coneHoldLargerDone: Boolean = false
+    private var coneHoldSmallerDone: Boolean = false
+    private var unitRaysDone: Boolean = false
+    private var nextCurvatureIndex: Int = 0
+    private var cachedCurvaturePlan: CurvaturePlan? = null
+    private var curvaturePlanPrepared: Boolean = false
 
     val mayDescend: Boolean get() = linearized.objective != null && hasUnboundedOriginal
 
@@ -109,15 +125,26 @@ internal class NumericalQuadraticRays(
             }
         }
 
-        val key = base.values.take(origCount)
-        if (lastProbedAnchor == key) return null
-        lastProbedAnchor = key
+        val anchorKey = DoubleArray(origCount) { col -> base.values[col].toDouble() }
+        if (probedAnchor?.contentEquals(anchorKey) != true) {
+            probedAnchor = anchorKey
+            coneHoldLargerDone = false
+            coneHoldSmallerDone = false
+            unitRaysDone = false
+            nextCurvatureIndex = 0
+        }
 
         // 2. Linearized homogeneous recession cone (holding one operand of each product).
-        probeLinearizedCone(anchorSample, base, holdLarger = true, stop)?.let { return it }
-        probeLinearizedCone(anchorSample, base, holdLarger = false, stop)?.let { return it }
+        if (!coneHoldLargerDone && !stop()) {
+            probeLinearizedCone(anchorSample, base, holdLarger = true, stop)?.let { return it }
+            if (!stop()) coneHoldLargerDone = true
+        }
+        if (!coneHoldSmallerDone && !stop()) {
+            probeLinearizedCone(anchorSample, base, holdLarger = false, stop)?.let { return it }
+            if (!stop()) coneHoldSmallerDone = true
+        }
 
-        // 3. Concave / indefinite quadratic curvature probes over the linear homogeneous cone.
+        // 3. Work-funded concave / indefinite quadratic curvature probes over the linear homogeneous cone.
         return probeQuadraticCurvature(anchorSample, base, stop)
     }
 
@@ -150,21 +177,28 @@ internal class NumericalQuadraticRays(
     private fun confirm(
         sample: Sample,
         base: LinearSourceWitness,
-        direction: List<BigFraction>,
+        direction: DoubleArray,
         stop: ExecutionControl,
     ): CheckedQuadraticSourceRay? {
-        if (direction.size != origCount || direction.all { it.isZero }) return null
+        if (direction.size != origCount || direction.all { it == 0.0 }) return null
         for (col in 0 until origCount) {
-            val sign = direction[col].signum()
-            if ((sign < 0 && !allowedFall[col]) || (sign > 0 && !allowedRise[col])) return null
+            val step = direction[col]
+            if (!step.isFinite()) return null
+            if ((step < 0.0 && !allowedFall[col]) || (step > 0.0 && !allowedRise[col])) return null
         }
         val obj = base.objective ?: return null
-        if (!checkLinearSourceRecession(base, direction, stop, withinRounding = true)) return null
-        return CheckedQuadraticSourceRay(sample, obj, direction)
+        if (!checkNumericalQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = true)) {
+            return null
+        }
+        val packed = ArrayList<BigFraction>(origCount)
+        for (col in 0 until origCount) {
+            packed.add(BigFraction.ofDouble(direction[col]) ?: return null)
+        }
+        return CheckedQuadraticSourceRay(sample, obj, packed)
     }
 
     @Suppress("ReturnCount")
-    private fun directOriginalDirection(direction: DoubleArray, stop: ExecutionControl): List<BigFraction>? {
+    private fun directOriginalDirection(direction: DoubleArray, stop: ExecutionControl): DoubleArray? {
         val raw = DoubleArray(origCount)
         var anyNonZero = false
         for (col in 0 until origCount) {
@@ -183,11 +217,11 @@ internal class NumericalQuadraticRays(
             anyNonZero = true
         }
         if (!anyNonZero) return null
-        return toSourceDirection(raw, stop)
+        return toNumericDirection(raw, stop)
     }
 
     @Suppress("ReturnCount")
-    private fun toSourceDirection(raw: DoubleArray, stop: ExecutionControl): List<BigFraction>? {
+    private fun toNumericDirection(raw: DoubleArray, stop: ExecutionControl): DoubleArray? {
         val realCols = ArrayList<Int>()
         val intCols = ArrayList<Int>()
         for (col in 0 until origCount) {
@@ -197,14 +231,18 @@ internal class NumericalQuadraticRays(
         for (i in realCols.indices) ordered[i] = raw[realCols[i]]
         for (i in intCols.indices) ordered[realCols.size + i] = raw[intCols[i]]
         val scaled = ordered.integralRay(realCols.size, stop) ?: return null
-        val out = Array(origCount) { BigFraction.ZERO }
+        val out = DoubleArray(origCount)
         for (i in realCols.indices) {
-            out[realCols[i]] = BigFraction.ofDouble(scaled.reals[i]) ?: return null
+            val step = scaled.reals[i]
+            if (!step.isFinite()) return null
+            out[realCols[i]] = step
         }
         for (i in intCols.indices) {
-            out[intCols[i]] = BigFraction.ofLong(scaled.integers[i])
+            val step = scaled.integers[i].toDouble()
+            if (!step.isFinite() || abs(step) >= INTEGRAL_DOUBLE_LIMIT) return null
+            out[intCols[i]] = step
         }
-        return out.asList()
+        return out
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
@@ -218,15 +256,17 @@ internal class NumericalQuadraticRays(
         val falls = allowedFall.copyOf()
         val rises = allowedRise.copyOf()
         fun hold(col: Int) {
-            falls[col] = false
-            rises[col] = false
+            if (col in 0 until totalCount) {
+                falls[col] = false
+                rises[col] = false
+            }
         }
-        fun moves(col: Int): Boolean = falls[col] || rises[col]
+        fun moves(col: Int): Boolean = col in 0 until totalCount && (falls[col] || rises[col])
 
         val baseDoubles = DoubleArray(totalCount) { col ->
             base.evaluatedCoordinate(col)?.toDouble() ?: 0.0
         }
-        val extraRows = ArrayList<Triple<IntArray, DoubleArray, Relation>>()
+        val extraRows = ArrayList<ConeRow>()
 
         for (definition in quadratic.definitions) {
             if (stop.stoppedAfter()) return null
@@ -257,35 +297,16 @@ internal class NumericalQuadraticRays(
                     } else {
                         val cols = intArrayOf(r, u, v)
                         val coeffs = doubleArrayOf(-1.0, vv, vu)
-                        extraRows.add(Triple(cols, coeffs, Relation.EQ))
+                        extraRows.add(ConeRow(cols, coeffs, Relation.EQ))
                     }
                 }
                 is QuadraticSourceDefinition.Affine -> {
-                    val cols = IntArray(definition.terms.size + 1)
-                    val coeffs = DoubleArray(definition.terms.size + 1)
-                    cols[0] = r
-                    coeffs[0] = -1.0
-                    var ok = true
-                    for ((i, term) in definition.terms.withIndex()) {
-                        val c = term.coefficient.toDouble()
-                        if (!c.isFinite()) {
-                            ok = false
-                            break
-                        }
-                        cols[i + 1] = term.column
-                        coeffs[i + 1] = c
-                    }
-                    if (ok) extraRows.add(Triple(cols, coeffs, Relation.EQ)) else hold(r)
+                    affineConeRow(definition)?.let { extraRows.add(it) } ?: hold(r)
                 }
-                else -> {
-                    holdDefinition(definition, ::hold)
-                }
+                else -> holdDefinition(definition, ::hold)
             }
         }
-        for (fr in quadratic.functionResults) {
-            hold(fr.result)
-            hold(fr.expected)
-        }
+        holdNonPolynomialColumns(::hold)
 
         val costs = DoubleArray(totalCount)
         val sign = if (maximize) -1.0 else 1.0
@@ -309,29 +330,33 @@ internal class NumericalQuadraticRays(
                 cost = costs[col],
             )
         }
-        for ((cols, coeffs, rel) in extraRows) {
-            builder.addRealRow(cols, coeffs, rel, 0.0)
+        for (row in extraRows) {
+            builder.addRealRow(row.cols, row.coeffs, row.relation, 0.0)
         }
-        if (!addEnforcedHomogeneousRows(builder, base, null, stop)) return null
+        val enforced = extractEnforcedHomogeneousRows(base, null, stop) ?: return null
+        for (row in enforced) {
+            builder.addRealRow(row.cols, row.coeffs, row.relation, 0.0)
+        }
 
         val solved = solveConeLp(builder, stop) ?: return null
-        if (!solved.first || solved.second.size < origCount) return null
-        val cand = toSourceDirection(solved.second.copyOf(origCount), stop) ?: return null
+        if (solved.size < origCount) return null
+        val cand = toNumericDirection(solved.copyOf(origCount), stop) ?: return null
         return confirm(sample, base, cand, stop)
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private fun probeQuadraticCurvature(
-        sample: Sample,
-        base: LinearSourceWitness,
-        stop: ExecutionControl,
-    ): CheckedQuadraticSourceRay? {
+    private fun prepareCurvaturePlan(stop: ExecutionControl): CurvaturePlan? {
+        if (curvaturePlanPrepared) return cachedCurvaturePlan
         val obj = linearized.objective ?: return null
         val prodByResult = HashMap<Int, QuadraticSourceDefinition.Product>()
         val linearColumns = BooleanArray(totalCount) { it < origCount }
-        val held = BooleanArray(totalCount) { col ->
-            col in linearized.binaryColumns
+        val held = BooleanArray(totalCount) { col -> col in linearized.binaryColumns }
+        val affineRows = ArrayList<ConeRow>()
+
+        fun hold(col: Int) {
+            if (col in 0 until totalCount) held[col] = true
         }
+
         for (definition in quadratic.definitions) {
             if (stop.stoppedAfter()) return null
             val r = definition.result
@@ -339,18 +364,20 @@ internal class NumericalQuadraticRays(
             when (definition) {
                 is QuadraticSourceDefinition.Product -> prodByResult[r] = definition
                 is QuadraticSourceDefinition.Affine -> {
-                    if (definition.terms.all { linearColumns[it.column] }) {
+                    if (definition.terms.all { it.column < totalCount && linearColumns[it.column] }) {
                         linearColumns[r] = true
+                        affineConeRow(definition)?.let { affineRows.add(it) } ?: hold(r)
                     }
                 }
-                else -> holdDefinition(definition) { held[it] = true }
+                else -> holdDefinition(definition, ::hold)
             }
         }
-        if (prodByResult.isEmpty()) return null
-        for (fr in quadratic.functionResults) {
-            held[fr.result] = true
-            held[fr.expected] = true
+        if (prodByResult.isEmpty()) {
+            curvaturePlanPrepared = true
+            cachedCurvaturePlan = null
+            return null
         }
+        holdNonPolynomialColumns(::hold)
 
         val sign = if (maximize) -1.0 else 1.0
         val objCost = DoubleArray(totalCount)
@@ -366,155 +393,177 @@ internal class NumericalQuadraticRays(
             val cR = objCost[r]
             if (cR == 0.0) continue
             for (term in definition.terms) {
+                if (term.column >= totalCount) continue
                 val c = term.coefficient.toDouble()
                 if (c.isFinite()) objCost[term.column] += cR * c
             }
         }
 
-        val falls = BooleanArray(totalCount) { col -> !held[col] && allowedFall[col] }
-        val rises = BooleanArray(totalCount) { col -> !held[col] && allowedRise[col] }
+        val falls = BooleanArray(totalCount) { col -> linearColumns[col] && !held[col] && allowedFall[col] }
+        val rises = BooleanArray(totalCount) { col -> linearColumns[col] && !held[col] && allowedRise[col] }
 
-        // Fast zero-LP check: coordinate rays +/- e_u for negative-curvature squares.
-        val probeTargets = ArrayList<Triple<Int, Int, Int>>() // (u, v, mode)
+        val unitCandidates = LinkedHashSet<Pair<Int, Double>>()
+        val targets = LinkedHashSet<CurvatureTarget>()
         for ((r, prod) in prodByResult) {
             if (stop.stoppedAfter()) return null
             val cost = objCost[r]
             if (cost == 0.0) continue
             val u = prod.left
             val v = prod.right
-            if (!linearColumns[u] || !linearColumns[v]) continue
+            if (u >= totalCount || v >= totalCount || !linearColumns[u] || !linearColumns[v]) continue
             if (u == v) {
                 if (cost >= 0.0) continue
                 if (rises[u]) {
-                    if (u < origCount) {
-                        unitRay(u, BigFraction.ONE)?.let { confirm(sample, base, it, stop)?.let { ok -> return ok } }
-                    }
-                    probeTargets.add(Triple(u, u, 1))
+                    if (u < origCount) unitCandidates.add(u to 1.0)
+                    targets.add(CurvatureTarget(u, u, 1))
                 }
                 if (falls[u]) {
-                    if (u < origCount) {
-                        unitRay(u, BigFraction.MINUS_ONE)?.let {
-                            confirm(sample, base, it, stop)?.let { ok -> return ok }
-                        }
-                    }
-                    probeTargets.add(Triple(u, u, -1))
+                    if (u < origCount) unitCandidates.add(u to -1.0)
+                    targets.add(CurvatureTarget(u, u, -1))
                 }
             } else {
                 val wantSameSign = cost < 0.0
                 if (wantSameSign) {
-                    if (rises[u] && rises[v]) probeTargets.add(Triple(u, v, 1))
-                    if (falls[u] && falls[v]) probeTargets.add(Triple(u, v, -1))
+                    if (rises[u] && rises[v]) targets.add(CurvatureTarget(u, v, 1))
+                    if (falls[u] && falls[v]) targets.add(CurvatureTarget(u, v, -1))
                 } else {
-                    if (rises[u] && falls[v]) probeTargets.add(Triple(u, v, 2))
-                    if (falls[u] && rises[v]) probeTargets.add(Triple(u, v, -2))
+                    if (rises[u] && falls[v]) targets.add(CurvatureTarget(u, v, 2))
+                    if (falls[u] && rises[v]) targets.add(CurvatureTarget(u, v, -2))
                 }
             }
         }
-        if (probeTargets.isEmpty()) return null
+        val plan = if (unitCandidates.isEmpty() && targets.isEmpty()) {
+            null
+        } else {
+            CurvaturePlan(linearColumns, falls, rises, affineRows, unitCandidates.toList(), targets.toList())
+        }
+        curvaturePlanPrepared = true
+        cachedCurvaturePlan = plan
+        return plan
+    }
 
-        var probed = 0
-        for ((u, v, mode) in probeTargets) {
-            if (probed >= MAX_CURVATURE_PROBES || stop()) break
-            probed++
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun probeQuadraticCurvature(
+        sample: Sample,
+        base: LinearSourceWitness,
+        stop: ExecutionControl,
+    ): CheckedQuadraticSourceRay? {
+        val plan = prepareCurvaturePlan(stop) ?: return null
+
+        // Fast zero-LP check: coordinate rays +/- e_u for negative-curvature squares.
+        if (!unitRaysDone && !stop()) {
+            for ((col, step) in plan.unitCandidates) {
+                if (stop.stoppedAfter()) return null
+                val dir = DoubleArray(origCount).also { it[col] = step }
+                confirm(sample, base, dir, stop)?.let { return it }
+            }
+            if (!stop()) unitRaysDone = true
+        }
+        if (nextCurvatureIndex >= plan.targets.size || stop()) return null
+
+        val enforced = extractEnforcedHomogeneousRows(base, plan.linearColumns, stop) ?: return null
+        while (nextCurvatureIndex < plan.targets.size && !stop()) {
+            val target = plan.targets[nextCurvatureIndex]
             val probeCosts = DoubleArray(totalCount)
-            when (mode) {
+            when (target.mode) {
                 1 -> {
-                    probeCosts[u] = -1.0
-                    if (v != u) probeCosts[v] = -1.0
+                    probeCosts[target.u] = -1.0
+                    if (target.v != target.u) probeCosts[target.v] = -1.0
                 }
                 -1 -> {
-                    probeCosts[u] = 1.0
-                    if (v != u) probeCosts[v] = 1.0
+                    probeCosts[target.u] = 1.0
+                    if (target.v != target.u) probeCosts[target.v] = 1.0
                 }
                 2 -> {
-                    probeCosts[u] = -1.0
-                    probeCosts[v] = 1.0
+                    probeCosts[target.u] = -1.0
+                    probeCosts[target.v] = 1.0
                 }
                 -2 -> {
-                    probeCosts[u] = 1.0
-                    probeCosts[v] = -1.0
+                    probeCosts[target.u] = 1.0
+                    probeCosts[target.v] = -1.0
                 }
             }
             val builder = LpBuilder()
             for (col in 0 until totalCount) {
-                val allowFall = linearColumns[col] && falls[col]
-                val allowRise = linearColumns[col] && rises[col]
                 builder.addRealVar(
-                    lower = if (allowFall) -1.0 else 0.0,
-                    upper = if (allowRise) 1.0 else 0.0,
+                    lower = if (plan.falls[col]) -1.0 else 0.0,
+                    upper = if (plan.rises[col]) 1.0 else 0.0,
                     cost = probeCosts[col],
                 )
             }
-            for (definition in quadratic.definitions) {
-                if (definition is QuadraticSourceDefinition.Affine && linearColumns[definition.result]) {
-                    val cols = IntArray(definition.terms.size + 1)
-                    val coeffs = DoubleArray(definition.terms.size + 1)
-                    cols[0] = definition.result
-                    coeffs[0] = -1.0
-                    var ok = true
-                    for ((i, term) in definition.terms.withIndex()) {
-                        val c = term.coefficient.toDouble()
-                        if (!c.isFinite()) {
-                            ok = false
-                            break
-                        }
-                        cols[i + 1] = term.column
-                        coeffs[i + 1] = c
-                    }
-                    if (ok) builder.addRealRow(cols, coeffs, Relation.EQ, 0.0)
-                }
+            for (row in plan.affineRows) {
+                builder.addRealRow(row.cols, row.coeffs, row.relation, 0.0)
             }
-            if (!addEnforcedHomogeneousRows(builder, base, linearColumns, stop)) return null
-            val solved = solveConeLp(builder, stop) ?: continue
-            if (!solved.first || solved.second.size < origCount) continue
-            val cand = toSourceDirection(solved.second.copyOf(origCount), stop) ?: continue
+            for (row in enforced) {
+                builder.addRealRow(row.cols, row.coeffs, row.relation, 0.0)
+            }
+            val solved = solveConeLp(builder, stop)
+            if (stop()) return null
+            nextCurvatureIndex++
+            if (solved == null || solved.size < origCount) continue
+            val cand = toNumericDirection(solved.copyOf(origCount), stop) ?: continue
             confirm(sample, base, cand, stop)?.let { return it }
         }
         return null
     }
 
-    private fun unitRay(col: Int, value: BigFraction): List<BigFraction>? {
-        if (col !in 0 until origCount) return null
-        return List(origCount) { if (it == col) value else BigFraction.ZERO }
+    private fun affineConeRow(definition: QuadraticSourceDefinition.Affine): ConeRow? {
+        val cols = IntArray(definition.terms.size + 1)
+        val coeffs = DoubleArray(definition.terms.size + 1)
+        cols[0] = definition.result
+        coeffs[0] = -1.0
+        for ((i, term) in definition.terms.withIndex()) {
+            val c = term.coefficient.toDouble()
+            if (term.column >= totalCount || !c.isFinite()) return null
+            cols[i + 1] = term.column
+            coeffs[i + 1] = c
+        }
+        return ConeRow(cols, coeffs, Relation.EQ)
     }
 
     @Suppress("ReturnCount")
-    private fun addEnforcedHomogeneousRows(
-        builder: LpBuilder,
+    private fun extractEnforcedHomogeneousRows(
         base: LinearSourceWitness,
         allowedColumns: BooleanArray?,
         stop: ExecutionControl,
-    ): Boolean {
+    ): List<ConeRow>? {
+        val rows = ArrayList<ConeRow>()
         for (row in linearized.rowValues) {
-            if (stop.stoppedAfter()) return false
+            if (stop.stoppedAfter()) return null
             val guard = row.indicator
             if (guard != null) {
-                val guardVal = base.evaluatedCoordinate(guard.column) ?: return false
+                val guardVal = base.evaluatedCoordinate(guard.column) ?: return null
                 val required = if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
                 if (guardVal != required) continue
             }
-            if (allowedColumns != null && row.termValues.any { !allowedColumns[it.column] }) continue
+            if (allowedColumns != null &&
+                row.termValues.any { it.column >= totalCount || !allowedColumns[it.column] }
+            ) {
+                continue
+            }
             val cols = IntArray(row.termValues.size)
             val coeffs = DoubleArray(row.termValues.size)
             for ((i, term) in row.termValues.withIndex()) {
                 val c = term.coefficient.toDouble()
-                if (!c.isFinite()) return false
+                if (!c.isFinite()) return null
                 cols[i] = term.column
                 coeffs[i] = c
             }
             val hasLo = row.lower != null
             val hasHi = row.upper != null
-            when {
-                hasLo && hasHi -> builder.addRealRow(cols, coeffs, Relation.EQ, 0.0)
-                hasLo -> builder.addRealRow(cols, coeffs, Relation.GE, 0.0)
-                hasHi -> builder.addRealRow(cols, coeffs, Relation.LE, 0.0)
+            val relation = when {
+                hasLo && hasHi -> Relation.EQ
+                hasLo -> Relation.GE
+                hasHi -> Relation.LE
+                else -> continue
             }
+            rows.add(ConeRow(cols, coeffs, relation))
         }
-        return true
+        return rows
     }
 
     @Suppress("ReturnCount")
-    private fun solveConeLp(builder: LpBuilder, stop: ExecutionControl): Pair<Boolean, DoubleArray>? {
+    private fun solveConeLp(builder: LpBuilder, stop: ExecutionControl): DoubleArray? {
         val model = builder.build(Sense.MINIMIZE)
         val feasibilityTolerance = policy.simplexFeasibilityTolerance()
         val result = newLpSolver(
@@ -529,52 +578,116 @@ internal class NumericalQuadraticRays(
             solved
         } ?: return null
         if (!result.optimal || !result.objective.isFinite() || result.objective >= 0.0) return null
-        return true to result.primal
+        return result.primal
     }
 
-    private fun holdDefinition(definition: QuadraticSourceDefinition, hold: (Int) -> Unit) {
-        hold(definition.result)
-        when (definition) {
-            is QuadraticSourceDefinition.Product -> {
-                hold(definition.left)
-                hold(definition.right)
-            }
-            is QuadraticSourceDefinition.Affine -> definition.terms.forEach { hold(it.column) }
-            is QuadraticSourceDefinition.PrincipalRoot -> hold(definition.radicand)
-            is QuadraticSourceDefinition.Reciprocal -> hold(definition.argument)
-            is QuadraticSourceDefinition.Exponential -> hold(definition.argument)
-            is QuadraticSourceDefinition.Logarithm -> hold(definition.argument)
-            is QuadraticSourceDefinition.Circular -> hold(definition.argument)
-            is QuadraticSourceDefinition.Elementary -> hold(definition.argument)
-            is QuadraticSourceDefinition.Atan2 -> {
-                hold(definition.ordinate)
-                hold(definition.abscissa)
-                definition.negativeZeroOrdinate?.let(hold)
-                definition.negativeZeroAbscissa?.let(hold)
-            }
-            is QuadraticSourceDefinition.Selection -> {
-                hold(definition.whenTrue)
-                hold(definition.whenFalse)
-                holdLogical(definition.condition, hold)
-            }
-            is QuadraticSourceDefinition.Extremum -> definition.operands.forEach(hold)
+    private fun holdNonPolynomialColumns(hold: (Int) -> Unit) {
+        for (extension in linearized.extensions) holdExtension(extension, hold)
+        for (function in quadratic.functions) holdFunction(function, hold)
+        for (fr in quadratic.functionResults) {
+            hold(fr.result)
+            hold(fr.expected)
         }
     }
 
-    private fun holdLogical(condition: LinearSourceExtension.Logical, hold: (Int) -> Unit) {
-        for (node in condition.nodes) {
-            when (node) {
-                is LinearSourcePredicate.Comparison -> node.difference.terms.forEach { hold(it.column) }
-                is LinearSourcePredicate.Distinct -> node.operands.forEach { a -> a.terms.forEach { hold(it.column) } }
-                is LinearSourcePredicate.Fixed,
-                is LinearSourcePredicate.Not,
-                is LinearSourcePredicate.Junction,
-                -> Unit
-            }
+    private class ConeRow(val cols: IntArray, val coeffs: DoubleArray, val relation: Relation)
+
+    private data class CurvatureTarget(val u: Int, val v: Int, val mode: Int)
+
+    private class CurvaturePlan(
+        val linearColumns: BooleanArray,
+        val falls: BooleanArray,
+        val rises: BooleanArray,
+        val affineRows: List<ConeRow>,
+        val unitCandidates: List<Pair<Int, Double>>,
+        val targets: List<CurvatureTarget>,
+    )
+}
+
+private fun holdDefinition(definition: QuadraticSourceDefinition, hold: (Int) -> Unit) {
+    hold(definition.result)
+    when (definition) {
+        is QuadraticSourceDefinition.Product -> {
+            hold(definition.left)
+            hold(definition.right)
+        }
+        is QuadraticSourceDefinition.Affine -> definition.terms.forEach { hold(it.column) }
+        is QuadraticSourceDefinition.PrincipalRoot -> hold(definition.radicand)
+        is QuadraticSourceDefinition.Reciprocal -> hold(definition.argument)
+        is QuadraticSourceDefinition.Exponential -> hold(definition.argument)
+        is QuadraticSourceDefinition.Logarithm -> hold(definition.argument)
+        is QuadraticSourceDefinition.Circular -> hold(definition.argument)
+        is QuadraticSourceDefinition.Elementary -> hold(definition.argument)
+        is QuadraticSourceDefinition.Atan2 -> {
+            hold(definition.ordinate)
+            hold(definition.abscissa)
+            definition.negativeZeroOrdinate?.let(hold)
+            definition.negativeZeroAbscissa?.let(hold)
+        }
+        is QuadraticSourceDefinition.Selection -> {
+            hold(definition.whenTrue)
+            hold(definition.whenFalse)
+            holdLogical(definition.condition, hold)
+        }
+        is QuadraticSourceDefinition.Extremum -> definition.operands.forEach(hold)
+    }
+}
+
+private fun holdExtension(extension: LinearSourceExtension, hold: (Int) -> Unit) {
+    when (extension) {
+        is LinearSourceExtension.OrderedSet -> extension.columns.forEach(hold)
+        is LinearSourceExtension.SemiRange -> hold(extension.column)
+        is LinearSourceExtension.Complementarity -> {
+            hold(extension.column)
+            hold(extension.body)
+        }
+        is LinearSourceExtension.Logical -> holdLogical(extension, hold)
+        is LinearSourceExtension.Extremum -> {
+            hold(extension.result)
+            extension.operands.forEach { hold(it.column) }
+        }
+        is LinearSourceExtension.BooleanFold -> {
+            hold(extension.result)
+            extension.operands.forEach(hold)
+        }
+        is LinearSourceExtension.AbsoluteSum -> {
+            hold(extension.result)
+            extension.operands.forEach(hold)
+        }
+        is LinearSourceExtension.NonzeroCount -> {
+            hold(extension.result)
+            extension.operands.forEach(hold)
+        }
+        is LinearSourceExtension.Piecewise -> {
+            hold(extension.input)
+            hold(extension.result)
         }
     }
 }
 
-// Per-anchor limit on negative-curvature linear-cone probes. Exceeding it stops further curvature probes on
-// that anchor and falls back to spatial branching/OBBT without ending the solve or losing soundness.
-private const val MAX_CURVATURE_PROBES: Int = 16
+private fun holdFunction(function: SourceNumericalFunction, hold: (Int) -> Unit) {
+    hold(function.result)
+    hold(function.expected)
+    when (function) {
+        is SourceEuclideanNorm -> function.inputs.forEach(hold)
+        is SourcePolynomialFunction -> function.input?.let(hold)
+        is SourceRationalPower -> hold(function.input)
+        is SourceExponentialFunction -> hold(function.input)
+        is SourceLogarithmFunction -> hold(function.input)
+        is SourceLogisticFunction -> hold(function.input)
+        is SourceCircularFunction -> hold(function.input)
+    }
+}
+
+private fun holdLogical(condition: LinearSourceExtension.Logical, hold: (Int) -> Unit) {
+    for (node in condition.nodes) {
+        when (node) {
+            is LinearSourcePredicate.Comparison -> node.difference.terms.forEach { hold(it.column) }
+            is LinearSourcePredicate.Distinct -> node.operands.forEach { a -> a.terms.forEach { hold(it.column) } }
+            is LinearSourcePredicate.Fixed,
+            is LinearSourcePredicate.Not,
+            is LinearSourcePredicate.Junction,
+            -> Unit
+        }
+    }
+}

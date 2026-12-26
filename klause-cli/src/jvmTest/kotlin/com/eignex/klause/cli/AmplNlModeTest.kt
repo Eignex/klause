@@ -761,7 +761,8 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical unbounded NL quadratic model should report unbounded`() {
-        val output = solveNl(
+        val output = solveSource(
+            ".nl",
             nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
             O0 0
             o16
@@ -771,7 +772,7 @@ class AmplNlModeTest {
             b
             2 0
             """.trimIndent(),
-            "--param", "node-limit=50",
+            "-p", "1", "-e", "cp", "--param", "node-limit=50",
         )
 
         assertTrue("s UNBOUNDED" in output.lines(), output)

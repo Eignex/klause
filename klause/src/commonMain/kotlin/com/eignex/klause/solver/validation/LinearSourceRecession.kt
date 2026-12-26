@@ -12,11 +12,22 @@ import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.finiteFloatInterval
+import com.eignex.klause.util.outwardInterval
+import com.eignex.klause.util.outwardProduct
+import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+import kotlin.math.truncate
 
 // Whether `direction`, in declaration order, is a ray of the original source through the accepted `base` along
 // which the original objective strictly improves. Every coefficient is read exactly. A moved column has no bound on
@@ -36,7 +47,16 @@ internal fun checkLinearSourceRecession(
 ): Boolean {
     val quadratic = base.quadraticSource
     if (quadratic != null && quadratic.linearized.variableValues.size > quadratic.originalColumnCount) {
-        return checkQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding)
+        if (withinRounding) {
+            if (direction.size != quadratic.originalColumnCount) return false
+            val numeric = DoubleArray(direction.size) { index ->
+                val value = direction[index].toDouble()
+                if (!value.isFinite() || BigFraction.ofDouble(value) != direction[index]) return false
+                value
+            }
+            return checkNumericalQuadraticSourceRecession(base, quadratic, numeric, stop, withinRounding = true)
+        }
+        return checkQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = false)
     }
     val source = quadratic?.takeIf { it.hasAffineForm }?.linearized ?: base.source
     val objective = source.objective ?: return false
@@ -79,9 +99,192 @@ internal fun checkLinearSourceRecession(
     return improves && !stop()
 }
 
-// Polynomial trajectory v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 (t >= 0) for a lifted quadratic source.
-// Every original and lifted variable bound and every enforced row stays monotonically non-worsening for all t >= 0,
-// while the objective tends to -Infinity (MINIMIZE) or +Infinity (MAXIMIZE).
+// Pure-numerical degree-2 trajectory verifier v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 (t >= 0) using
+// directed-rounding binary64 intervals. Confirms that every original/lifted bound and enforced row stays
+// monotonically non-worsening while the objective enclosure strictly improves; declines on overflow or ambiguity.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+internal fun checkNumericalQuadraticSourceRecession(
+    base: LinearSourceWitness,
+    quadratic: QuadraticSourceProblem,
+    direction: DoubleArray,
+    stop: ExecutionControl,
+    withinRounding: Boolean = true,
+): Boolean {
+    val source = quadratic.linearized
+    val objective = source.objective ?: return false
+    val origCount = quadratic.originalColumnCount
+    val totalCount = source.variableValues.size
+    if (direction.size != origCount || base.values.size < origCount || stop()) return false
+    val poll = Poll(stop)
+
+    val c0 = arrayOfNulls<FloatInterval>(totalCount)
+    val c1 = Array(totalCount) { ZERO_INTERVAL }
+    val c2 = Array(totalCount) { ZERO_INTERVAL }
+
+    for (index in 0 until origCount) {
+        if (poll()) return false
+        val variable = source.variableValues[index]
+        val step = direction[index]
+        if (!step.isFinite()) return false
+        val blocking = if (step < 0.0) variable.lower else variable.upper
+        if (step != 0.0 && (blocking != null || index in source.binaryColumns ||
+                (variable.integer && !step.isExactBinary64Integer()))
+        ) {
+            return false
+        }
+        c0[index] = base.values[index].outwardInterval()
+        c1[index] = FloatInterval(step, step)
+    }
+
+    fun stationary(col: Int): Boolean =
+        col >= totalCount || (c1[col] == ZERO_INTERVAL && c2[col] == ZERO_INTERVAL)
+
+    for (definition in quadratic.definitions) {
+        if (poll()) return false
+        val r = definition.result
+        if (r >= totalCount) break
+        when (definition) {
+            is QuadraticSourceDefinition.Product -> {
+                val u = definition.left
+                val v = definition.right
+                val uMoves = !stationary(u)
+                val vMoves = !stationary(v)
+                if (!uMoves && !vMoves) {
+                    val u0 = c0[u]
+                    val v0 = c0[v]
+                    if (u0 != null && v0 != null) c0[r] = u0.outwardProduct(v0)
+                } else {
+                    val u0 = c0[u] ?: return false
+                    val v0 = c0[v] ?: return false
+                    if ((c2[u] != ZERO_INTERVAL && vMoves) || (c2[v] != ZERO_INTERVAL && uMoves)) return false
+                    val p0 = u0.outwardProduct(v0) ?: return false
+                    val p1a = u0.outwardProduct(c1[v]) ?: return false
+                    val p1b = c1[u].outwardProduct(v0) ?: return false
+                    val p2a = u0.outwardProduct(c2[v]) ?: return false
+                    val p2b = c1[u].outwardProduct(c1[v]) ?: return false
+                    val p2c = c2[u].outwardProduct(v0) ?: return false
+                    c0[r] = p0
+                    c1[r] = p1a.intervalAdd(p1b) ?: return false
+                    c2[r] = p2a.intervalAdd(p2b)?.intervalAdd(p2c) ?: return false
+                }
+            }
+            is QuadraticSourceDefinition.Affine -> {
+                var s0: FloatInterval? = definition.constant.fraction().outwardInterval()
+                var s1 = ZERO_INTERVAL
+                var s2 = ZERO_INTERVAL
+                for (term in definition.terms) {
+                    if (poll()) return false
+                    val coeff = term.coefficient.fraction().outwardInterval() ?: return false
+                    val col = term.column
+                    val v0 = c0[col]
+                    s0 = if (s0 != null && v0 != null) {
+                        coeff.outwardProduct(v0)?.let { s0.intervalAdd(it) }
+                    } else null
+                    if (c1[col] != ZERO_INTERVAL) {
+                        val t1 = coeff.outwardProduct(c1[col]) ?: return false
+                        s1 = s1.intervalAdd(t1) ?: return false
+                    }
+                    if (c2[col] != ZERO_INTERVAL) {
+                        val t2 = coeff.outwardProduct(c2[col]) ?: return false
+                        s2 = s2.intervalAdd(t2) ?: return false
+                    }
+                }
+                c0[r] = s0
+                c1[r] = s1
+                c2[r] = s2
+            }
+            is QuadraticSourceDefinition.Reciprocal -> {
+                if (!stationary(definition.argument)) return false
+                c0[r] = base.evaluatedCoordinate(r)?.outwardInterval()
+            }
+            is QuadraticSourceDefinition.PrincipalRoot -> {
+                if (!stationary(definition.radicand)) return false
+            }
+            is QuadraticSourceDefinition.Exponential -> {
+                if (!stationary(definition.argument)) return false
+            }
+            is QuadraticSourceDefinition.Logarithm -> {
+                if (!stationary(definition.argument)) return false
+            }
+            is QuadraticSourceDefinition.Circular -> {
+                if (!stationary(definition.argument)) return false
+            }
+            is QuadraticSourceDefinition.Elementary -> {
+                if (!stationary(definition.argument)) return false
+            }
+            is QuadraticSourceDefinition.Atan2 -> {
+                if (!stationary(definition.ordinate) || !stationary(definition.abscissa)) return false
+                definition.negativeZeroOrdinate?.let { if (!stationary(it)) return false }
+                definition.negativeZeroAbscissa?.let { if (!stationary(it)) return false }
+            }
+            is QuadraticSourceDefinition.Selection -> {
+                if (!stationary(definition.whenTrue) || !stationary(definition.whenFalse)) return false
+                if (!logicalIsStationary(definition.condition, ::stationary)) return false
+            }
+            is QuadraticSourceDefinition.Extremum -> {
+                if (definition.operands.any { !stationary(it) }) return false
+            }
+        }
+    }
+
+    for (index in origCount until totalCount) {
+        if (poll()) return false
+        if (stationary(index)) continue
+        val variable = source.variableValues[index]
+        if (index in source.binaryColumns) return false
+        if (variable.integer && (!c1[index].isExactIntegerSingleton() || !c2[index].isExactIntegerSingleton())) {
+            return false
+        }
+        if (variable.lower != null && (c2[index].lo < 0.0 || c1[index].lo < 0.0)) return false
+        if (variable.upper != null && (c2[index].hi > 0.0 || c1[index].hi > 0.0)) return false
+    }
+
+    for (row in source.rowValues) {
+        if (poll()) return false
+        val guard = row.indicator
+        if (guard != null) {
+            if (!stationary(guard.column)) return false
+            val required = if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
+            val guardVal = base.evaluatedCoordinate(guard.column)
+            if (guardVal != null) {
+                if (guardVal != required) continue
+            } else {
+                val interval = c0[guard.column] ?: return false
+                val target = if (guard.whenOne) 1.0 else 0.0
+                if (!interval.isSingleton || interval.lo != target) continue
+            }
+        }
+        val slope1 = intervalSlope(row.termValues, c1, poll) ?: return false
+        val slope2 = intervalSlope(row.termValues, c2, poll) ?: return false
+        val r1 = if (withinRounding) slope1.roundingAllowance() else 0.0
+        val r2 = if (withinRounding) slope2.roundingAllowance() else 0.0
+        if (row.lower != null && (slope2.interval.lo < -r2 || slope1.interval.lo < -r1)) return false
+        if (row.upper != null && (slope2.interval.hi > r2 || slope1.interval.hi > r1)) return false
+    }
+
+    for (extension in source.extensions) {
+        if (poll() || !extensionIsStationary(extension, ::stationary)) return false
+    }
+    for (function in quadratic.functions) {
+        if (poll() || !functionIsStationary(function, ::stationary)) return false
+    }
+    for (fr in quadratic.functionResults) {
+        if (poll() || !stationary(fr.result) || !stationary(fr.expected)) return false
+    }
+
+    val obj1 = intervalSlope(objective.termValues, c1, poll)?.interval ?: return false
+    val obj2 = intervalSlope(objective.termValues, c2, poll)?.interval ?: return false
+    val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) {
+        obj2.lo > 0.0 || (obj2 == ZERO_INTERVAL && obj1.lo > 0.0)
+    } else {
+        obj2.hi < 0.0 || (obj2 == ZERO_INTERVAL && obj1.hi < 0.0)
+    }
+    return improves && !stop()
+}
+
+// Exact polynomial trajectory v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 (t >= 0) for exact-mode lifted quadratic
+// sources. Every original and lifted variable bound and every enforced row stays monotonically non-worsening for
+// all t >= 0, while the objective tends to -Infinity (MINIMIZE) or +Infinity (MAXIMIZE).
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
 private fun checkQuadraticSourceRecession(
     base: LinearSourceWitness,
@@ -118,7 +321,7 @@ private fun checkQuadraticSourceRecession(
         exactValue[index] = true
     }
 
-    fun stationary(col: Int): Boolean = c1[col].isZero && c2[col].isZero
+    fun stationary(col: Int): Boolean = col >= totalCount || (c1[col].isZero && c2[col].isZero)
 
     fun safeMul(a: BigFraction, b: BigFraction): BigFraction? {
         if (a.isZero || b.isZero) return BigFraction.ZERO
@@ -304,6 +507,35 @@ private fun checkQuadraticSourceRecession(
     return improves && !stop()
 }
 
+private fun extensionIsStationary(extension: LinearSourceExtension, stationary: (Int) -> Boolean): Boolean =
+    when (extension) {
+        is LinearSourceExtension.OrderedSet -> extension.columns.all(stationary)
+        is LinearSourceExtension.SemiRange -> stationary(extension.column)
+        is LinearSourceExtension.Complementarity -> stationary(extension.column) && stationary(extension.body)
+        is LinearSourceExtension.Logical -> logicalIsStationary(extension, stationary)
+        is LinearSourceExtension.Extremum ->
+            stationary(extension.result) && extension.operands.all { stationary(it.column) }
+        is LinearSourceExtension.BooleanFold ->
+            stationary(extension.result) && extension.operands.all(stationary)
+        is LinearSourceExtension.AbsoluteSum ->
+            stationary(extension.result) && extension.operands.all(stationary)
+        is LinearSourceExtension.NonzeroCount ->
+            stationary(extension.result) && extension.operands.all(stationary)
+        is LinearSourceExtension.Piecewise ->
+            stationary(extension.input) && stationary(extension.result)
+    }
+
+private fun functionIsStationary(function: SourceNumericalFunction, stationary: (Int) -> Boolean): Boolean =
+    stationary(function.result) && stationary(function.expected) && when (function) {
+        is SourceEuclideanNorm -> function.inputs.all(stationary)
+        is SourcePolynomialFunction -> function.input?.let(stationary) != false
+        is SourceRationalPower -> stationary(function.input)
+        is SourceExponentialFunction -> stationary(function.input)
+        is SourceLogarithmFunction -> stationary(function.input)
+        is SourceLogisticFunction -> stationary(function.input)
+        is SourceCircularFunction -> stationary(function.input)
+    }
+
 private fun logicalIsStationary(
     condition: LinearSourceExtension.Logical,
     stationary: (Int) -> Boolean,
@@ -325,8 +557,53 @@ private fun logicalIsStationary(
     return true
 }
 
-// Guard against pathological bit-length growth when evaluating deep nested Product definitions along a ray;
-// exceeding it declines recession confirmation and leaves the node to spatial branching.
+private class IntervalSlope(val interval: FloatInterval, val magnitude: Double, val terms: Int) {
+    fun roundingAllowance(): Double = (terms + 4) * UNIT_ROUNDOFF * magnitude
+}
+
+private fun intervalSlope(
+    terms: List<LinearSourceTerm>,
+    direction: Array<FloatInterval>,
+    poll: Poll,
+): IntervalSlope? {
+    var sum = ZERO_INTERVAL
+    var magnitude = 0.0
+    var moving = 0
+    for (term in terms) {
+        if (poll()) return null
+        val step = direction[term.column]
+        if (step == ZERO_INTERVAL) continue
+        val coeff = term.coefficient.fraction().outwardInterval() ?: return null
+        val rate = coeff.outwardProduct(step) ?: return null
+        sum = sum.intervalAdd(rate) ?: return null
+        val termMag = maxOf(abs(rate.lo), abs(rate.hi))
+        magnitude += termMag
+        if (!magnitude.isFinite()) return null
+        moving++
+    }
+    return IntervalSlope(sum, magnitude, moving)
+}
+
+// A representable singleton sum keeps its exact zero when opposite affine terms cancel.
+private fun FloatInterval.intervalAdd(other: FloatInterval): FloatInterval? {
+    if (!isSingleton || !other.isSingleton) return outwardSum(other)
+    val sum = lo + other.lo
+    if (!sum.isFinite()) return null
+    val part = sum - lo
+    val error = (lo - (sum - part)) + (other.lo - part)
+    if (!error.isFinite()) return outwardSum(other)
+    return finiteFloatInterval(if (error < 0.0) sum.nextDown() else sum, if (error > 0.0) sum.nextUp() else sum)
+}
+
+private fun Double.isExactBinary64Integer(): Boolean =
+    isFinite() && abs(this) < INTEGRAL_DOUBLE_LIMIT && this == truncate(this)
+
+private fun FloatInterval.isExactIntegerSingleton(): Boolean = isSingleton && lo.isExactBinary64Integer()
+
+private val ZERO_INTERVAL = FloatInterval(0.0, 0.0)
+
+// Guard against pathological bit-length growth when evaluating deep nested Product definitions along a ray in
+// exact mode; exceeding it declines recession confirmation and leaves the node to spatial branching.
 private const val MAX_RECESSION_PRODUCT_BITS: Int = 16_384
 
 // A row's slope along a ray, with the magnitudes and count of the products it sums.

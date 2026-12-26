@@ -304,6 +304,41 @@ class LinearSourceRecessionTest {
         assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
     }
 
+    @Test
+    fun `a lifted quadratic source should confirm and reject rays numerically within rounding`() {
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L), sourceVariable("y", false, 0L)),
+            listOf(LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
+                SemanticRational.ZERO, SemanticRational.ZERO)),
+            LinearSourceObjective(emptyList()),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(
+                sourceVariable("x", false, 0L),
+                sourceVariable("y", false, 0L),
+                LinearSourceVariable("xx", false),
+            ),
+            listOf(LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
+                SemanticRational.ZERO, SemanticRational.ZERO)),
+            LinearSourceObjective(listOf(term(2, -1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized, listOf(QuadraticSourceDefinition.Product(0, 0, 2)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertTrue(
+            checkLinearSourceRecession(
+                base, listOf(BigFraction.ONE, BigFraction.ONE), ExecutionControl.Never, withinRounding = true,
+            ),
+        )
+        assertFalse(
+            checkLinearSourceRecession(
+                base, listOf(BigFraction.ONE, BigFraction.ZERO), ExecutionControl.Never, withinRounding = true,
+            ),
+        )
+    }
+
     private fun quadraticWitness(quadratic: QuadraticSourceProblem, vararg values: BigFraction): LinearSourceWitness =
         assertIs<LinearSourceCheck.Accepted>(
             checkLinearSourceWitness(quadratic.linearized, values.toList(), ExecutionControl.Never, quadratic),
