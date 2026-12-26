@@ -135,35 +135,28 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `cold preparation is charged before query and continuation grants are read`() {
+    fun `cold preparation is charged before the query grant is read`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
             .build(PropagationSession(problem))
-        for (continuation in listOf(false, true)) {
-            val factory = RecordingLpEngineFactory()
-            var reported = 0L
-            var queryGrant = 0L
-            var continuationGrant = 0L
-            LpPropagator(
-                object : LpSearchPolicy {},
-                effort = { LpEffortProfile(work = 100_000L) },
-                solveContext = LpSolveContext(factory),
-                queryWorkAllowance = { (100_000L - reported).also { queryGrant = it } },
-                continuationAllowance = {
-                    (100_000L - reported).takeIf { continuation }?.also { continuationGrant = it }
-                },
-                onPreparation = { reported += it.workOps },
-            ).use { lp ->
-                assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+        val factory = RecordingLpEngineFactory()
+        var reported = 0L
+        var queryGrant = 0L
+        LpPropagator(
+            object : LpSearchPolicy {},
+            effort = { LpEffortProfile(work = 100_000L) },
+            solveContext = LpSolveContext(factory),
+            queryWorkAllowance = { (100_000L - reported).also { queryGrant = it } },
+            onPreparation = { reported += it.workOps },
+        ).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
 
-                val solved = assertNotNull(lp.solveFloat())
+            val solved = assertNotNull(lp.solveFloat())
 
-                assertTrue(reported > 0L)
-                assertEquals(100_000L - reported, queryGrant)
-                if (continuation) assertEquals(queryGrant, continuationGrant)
-                assertEquals(queryGrant, assertNotNull(factory.floatAllowances.single()).work)
-                assertEquals(solved.first.lastMetrics.workOps, lp.lastMetrics.workOps)
-            }
+            assertTrue(reported > 0L)
+            assertEquals(100_000L - reported, queryGrant)
+            assertEquals(queryGrant, assertNotNull(factory.floatAllowances.single()).work)
+            assertEquals(solved.first.lastMetrics.workOps, lp.lastMetrics.workOps)
         }
     }
 

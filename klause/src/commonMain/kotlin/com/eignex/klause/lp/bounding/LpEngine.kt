@@ -200,13 +200,6 @@ internal enum class LpRounding { NEAREST, UP, DOWN }
 
 internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 
-internal enum class LpRootQueryPolicy {
-    SHARED_WORK,
-    SEPARATE_PREPARATION,
-    INTERRUPTED_WORK,
-    CHECKPOINTED_WORK,
-}
-
 // Per-node relaxation-bounding runtime for branch-and-bound: owns the relaxer, cut separators and pool,
 // the combinatorial bounds, the effort ladder, warm-start bases, branching hints and the LP nogood pool.
 // Fields stay null or empty when their feature is off, so the prune cascade skips those arms.
@@ -221,7 +214,6 @@ internal class LpEngine(
     private val nodeWorkAllowance: () -> Long? = { null },
     private val rootWorkAllowance: () -> Long? = nodeWorkAllowance,
     private val containingWork: (Long) -> Unit = {},
-    private val rootQueryPolicy: LpRootQueryPolicy = LpRootQueryPolicy.SHARED_WORK,
     internal val sourcePreparation: LpSourcePreparation =
         params0.lpConfig?.sourcePreparation ?: params0.lpPlan.sourcePreparation,
     private val eagerSourcePreparation: Boolean = false,
@@ -232,8 +224,6 @@ internal class LpEngine(
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
-        require(rootQueryPolicy == LpRootQueryPolicy.SHARED_WORK || (params0.lpPlan.boundMaxDepth == 0 &&
-            lpWorkAllowance(params0.solveBudgetMillis, params0.lpPlan.lpWorkBudgetFraction) > 0L))
     }
 
     private var rootPointObserver = rootPointObserver
@@ -354,8 +344,7 @@ internal class LpEngine(
         get() {
             val guidance = rootRoundingWarmStart ?: return false
             if (guidance.primal != null) return false
-            return (ownsRootPrimalModel(guidance.relaxation.model) && propagator.floatPaused) ||
-                pendingRootSolve?.relaxation === guidance.relaxation
+            return pendingRootSolve?.relaxation === guidance.relaxation
         }
 
     internal fun deferRootHandoff(afterQuery: Boolean): Boolean {
@@ -533,14 +522,13 @@ internal class LpEngine(
         }
     }
 
-    internal fun endRootPointQuery(model: LpModel, result: FloatLpResult?, paused: Boolean? = null,
-        termination: LpFloatTermination? = null) {
+    internal fun endRootPointQuery(model: LpModel, result: FloatLpResult?, termination: LpFloatTermination? = null) {
         if (!rootPointObservationEnabled) return
         observeRootPoint(LpRootPointStage.QUERY_CALL, when {
             result?.optimal == true -> LpRootPointDisposition.OPTIMAL
             result != null -> LpRootPointDisposition.NON_OPTIMAL
             else -> LpRootPointDisposition.NO_RESULT
-        }, model, result?.primal, paused = paused, termination = termination)
+        }, model, result?.primal, termination = termination)
     }
 
     @Suppress("TooGenericExceptionCaught") // Observer failures must not interrupt the solve.
@@ -553,7 +541,6 @@ internal class LpEngine(
         auxiliary: Boolean = false,
         partial: Boolean = false,
         sourceRoot: Boolean? = null,
-        paused: Boolean? = null,
         termination: LpFloatTermination? = null,
         pointObjective: Any? = null,
         admission: LpRootAdmissionObservation? = null,
@@ -566,7 +553,7 @@ internal class LpEngine(
         }
         val event = LpRootPointObservation(checkNotNull(rootPointOwner), problem, objective,
             ++rootPointSequence, rootPointQuery, stage, disposition, model, point, previousPoint,
-            false, auxiliary, partial, sourceRoot, paused, termination, pointObjective, admission)
+            false, auxiliary, partial, sourceRoot, null, termination, pointObjective, admission)
         try {
             observer.onRootPoint(event)
         } catch (failure: CancellationException) {
@@ -1373,7 +1360,7 @@ internal class LpEngine(
         val root = settledRetainedRoot ?: return false
         val state = model.exactState
         if (root.owner !== automaticNodeComponentOwner(session) || state == null || state.depth != 0 ||
-            state !== propagator.state || propagator.floatPaused ||
+            state !== propagator.state ||
             root.cutoff != cutoff || root.fixingCutoffBits != fixingCutoff.toBits() ||
             root.objectiveVar != objectiveVar || root.objectiveAscending != objectiveAscending ||
             root.hasIncumbent != hasComponentHintIncumbent() ||
@@ -1405,7 +1392,7 @@ internal class LpEngine(
         }
         val owner = automaticNodeComponentOwner(session) ?: return
         val state = model.exactState?.takeIf { it.depth == 0 } ?: return
-        if (state !== propagator.state || propagator.floatPaused || params.cancellation()) return
+        if (state !== propagator.state || params.cancellation()) return
         val hasIncumbent = hasComponentHintIncumbent()
         if (!hasIncumbent && nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
         val fixingBits = fixingCutoff.toBits()
@@ -1519,8 +1506,7 @@ internal class LpEngine(
             offered <= 0L -> "OFFER_SPENT"
             else -> "OFFER_OPEN"
         }
-        val cursorState = if (propagator.floatPaused) "PAUSED" else "UNPAUSED"
-        return "${lpState}_${rootState}_${offerState}_$cursorState"
+        return "${lpState}_${rootState}_$offerState"
     }
 
     internal fun rootWorkSpent(): Boolean = workSpentExceeds(rootWorkLimit, sink.lp.standaloneWork)
@@ -1679,39 +1665,20 @@ internal class LpEngine(
     }
 
     internal fun observeNodeWorkStop(solver: LpSolver) {
-        if ((rootQueryPolicy == LpRootQueryPolicy.SHARED_WORK ||
-                rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK) &&
-            solver.lastTermination == LpFloatTermination.WORK && solver.lastPivots > 0
-        ) {
+        if (solver.lastTermination == LpFloatTermination.WORK && solver.lastPivots > 0) {
             lpWorkBudget.observeWorkStop()
             nodeWorkStoppedAfterProgress = true
         }
     }
 
-    internal fun observeNodePause() {
-        if ((retainedRootEnabled || rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK) &&
-            propagator.floatPaused && propagator.lastMetrics.pivots > 0
-        ) lpWorkBudget.observeWorkStop()
-    }
-
-    private val ordinarySeparateNodePreparation: Boolean get() = scopedSearch ||
-        requestedPlan.componentOwnership || rootQueryPolicy != LpRootQueryPolicy.SHARED_WORK
+    private val ordinarySeparateNodePreparation: Boolean get() = scopedSearch || requestedPlan.componentOwnership
 
     private val separateNodePreparation: Boolean get() =
         componentReuseFunded || ordinarySeparateNodePreparation
 
-    internal val measuresRootQueries: Boolean get() =
-        rootQueryPolicy == LpRootQueryPolicy.INTERRUPTED_WORK ||
-            rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK
     internal var measuredRootLowerBound: Double? = null
         private set
     internal var rootBoundBeforeSchedulingCuts: Pair<CpToLpRelaxation, Double>? = null
-
-    internal fun recordRootLowerBound(lower: Double) {
-        if (measuresRootQueries && lower.isFinite()) {
-            measuredRootLowerBound = maxOf(measuredRootLowerBound ?: Double.NEGATIVE_INFINITY, lower)
-        }
-    }
 
     internal fun recordOrdinaryRootLowerBound(lower: Double) {
         if (lower.isFinite()) {
@@ -1813,9 +1780,6 @@ internal class LpEngine(
         },
         onPreparation = if (separateNodePreparation) ::observeNodePreparation else null,
         structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
-        continuationAllowance = {
-            lpEffortGovernor.remainingWork()?.takeIf { rootQueryPolicy == LpRootQueryPolicy.CHECKPOINTED_WORK }
-        },
     )
 
     private fun observeNodePreparation(metrics: LpSolveMetrics) {
@@ -2331,7 +2295,7 @@ internal class LpEngine(
             // assemblies compete for a retry.
             val cold = usesNodeCredit && !scopedSearch && !rootCredit && session.decisionLevel > 0 &&
                 !params.lpPlan.componentOwnership && propagator.componentOwnerIdentity == null &&
-                !propagator.floatPaused && lpBasisByDepth.isEmpty()
+                lpBasisByDepth.isEmpty()
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||

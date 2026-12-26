@@ -458,7 +458,6 @@ internal fun LpEngine.sparseSafePrune(
     if (attempted == null) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
-        observeNodePause()
         return LpNodeOutcome(false, null)
     }
     val (simplex, floatResult) = attempted
@@ -513,7 +512,6 @@ internal fun LpEngine.sparseSafePrune(
         }
         return LpNodeOutcome(false, null)
     }
-    if (session.decisionLevel == 0) recordRootQueryBound(relaxation, result)
     sink.lp.observeLuFill(result.luMaxFill, result.luMaxDensity, result.luMaxDim)
     // The scoped owner carries appended-row bases itself; the hint is only for external fresh solves.
     var optimalBasis: Basis? = result.basis

@@ -1,6 +1,5 @@
 package com.eignex.klause.bench.profile
 
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -14,18 +13,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
 import java.lang.management.ManagementFactory
 import kotlin.time.Duration.Companion.seconds
 
 internal object MpsLpQuery {
-    private val defaultModes = listOf(
-        "full-cold", "full-retained", "prepared-cold", "prepared-retained", "prepared-session",
-        "feedback-cold", "feedback-session",
-        "query-session", "checkpoint-session",
-    )
+    private val defaultModes = listOf("full-cold", "full-retained")
 
     fun measure(
         problem: Problem,
@@ -67,26 +61,14 @@ internal object MpsLpQuery {
             override val accounting get() = callStop.accounting
         }
         var owner: Pair<AutoCloseable, Any>? = null
-        val sameRoot = mode.endsWith("-session")
-        val nodeOnly = mode == "query-session" || mode == "checkpoint-session"
-        val rootPolicy = when {
-            mode == "checkpoint-session" -> "CHECKPOINTED_WORK"
-            mode.startsWith("feedback-") || nodeOnly -> "INTERRUPTED_WORK"
-            mode.startsWith("prepared-") -> "SEPARATE_PREPARATION"
-            else -> "SHARED_WORK"
-        }
-        var retainedRoot: PropagationSession? = null
-        var rootDomains = emptyList<IntDomain>()
-        var rootBooleans = emptyList<Boolean?>()
         val thread = Thread.currentThread().threadId()
         try {
-            var repeat = 0
-            while (true) {
+            for (repeat in 0..2) {
                 callStop = containing or queryStop()
                 val startNs = System.nanoTime()
                 val startBytes = bean.getThreadAllocatedBytes(thread)
                 val reused = owner != null
-                val active = owner ?: newOwner(problem, objective, plan, token, rootPolicy).also {
+                val active = owner ?: newOwner(problem, objective, plan, token).also {
                     owner = it
                 }
                 val setupNs = System.nanoTime() - startNs
@@ -94,19 +76,13 @@ internal object MpsLpQuery {
                 val before = stats(active.first, active.second)
                 val boundNs = System.nanoTime()
                 val boundBytes = bean.getThreadAllocatedBytes(thread)
-                var lower = if (nodeOnly) Double.NaN else checkedRootBound(active.first, token)
-                val boundElapsed = if (nodeOnly) 0L else System.nanoTime() - boundNs
-                val boundAllocated = if (nodeOnly) 0L else bean.getThreadAllocatedBytes(thread) - boundBytes
+                val lower = checkedRootBound(active.first, token)
+                val boundElapsed = System.nanoTime() - boundNs
+                val boundAllocated = bean.getThreadAllocatedBytes(thread) - boundBytes
                 val afterBound = stats(active.first, active.second)
                 val pruneNs = System.nanoTime()
                 val pruneBytes = bean.getThreadAllocatedBytes(thread)
-                val session = retainedRoot ?: PropagationSession(problem, token).also {
-                    if (sameRoot) {
-                        retainedRoot = it
-                        rootDomains = List(problem.numIntVars, it::intDomain)
-                        rootBooleans = List(problem.numBoolVars, it::boolValue)
-                    }
-                }
+                val session = PropagationSession(problem, token)
                 val prune = active.first.javaClass.methods.single {
                     it.name == "pruneNode" && it.parameterCount == 5
                 }.invoke(
@@ -115,29 +91,10 @@ internal object MpsLpQuery {
                 val pruneElapsed = System.nanoTime() - pruneNs
                 val pruneAllocated = bean.getThreadAllocatedBytes(thread) - pruneBytes
                 val afterPrune = stats(active.first, active.second)
-                if (nodeOnly) {
-                    lower = active.first.javaClass.methods.single { it.name.startsWith("getMeasuredRootLowerBound") }
-                        .invoke(active.first) as Double? ?: Double.NaN
-                }
-                val rootUnchanged = !sameRoot || (
-                    rootDomains.indices.all { session.intDomain(it) === rootDomains[it] } &&
-                        rootBooleans.indices.all { session.boolValue(it) == rootBooleans[it] })
-                val floatTermination = (afterPrune["scopedPreparation"] as? JsonObject)
-                    ?.get("floatTermination")?.jsonPrimitive?.content
-                val completedRoot = nodeOnly && lower.isFinite() && floatTermination == "OPTIMAL_CANDIDATE"
-                val stopReason = when {
-                    !sameRoot && repeat == 2 -> "three-repeats"
-                    sameRoot && !rootUnchanged -> "root-deduction"
-                    sameRoot && prune -> "certified-prune"
-                    sameRoot && token() -> "cancelled"
-                    sameRoot && completedRoot -> "completed-root-with-checked-bound"
-                    sameRoot && afterPrune["workAllowanceSpent"].toString() == "true" -> "work-allowance"
-                    sameRoot && afterPrune["demoted"].toString() == "true" -> "governor-demotion"
-                    else -> null
-                }
+                val last = repeat == 2
                 val closeNs = System.nanoTime()
                 val closeBytes = bean.getThreadAllocatedBytes(thread)
-                if ((!mode.endsWith("retained") && !sameRoot) || stopReason != null) {
+                if (!mode.endsWith("retained") || last) {
                     active.first.close()
                     owner = null
                 }
@@ -151,12 +108,6 @@ internal object MpsLpQuery {
                     put("mode", mode)
                     put("repeat", repeat)
                     put("ownerReused", reused)
-                    put("freshRootSession", !sameRoot || repeat == 0)
-                    put("rootUnchanged", rootUnchanged)
-                    put("stopReason", stopReason)
-                    put("rootQueryPolicy", rootPolicy)
-                    put("checkedBoundOrigin", if (nodeOnly) "node-query" else "fresh-root")
-                    put("checkedRootBoundExecuted", !nodeOnly)
                     put("plan", plan.toString())
                     put("containingSeconds", 30)
                     put("querySeconds", 10)
@@ -178,8 +129,6 @@ internal object MpsLpQuery {
                     put("afterCheckedRootBound", afterBound)
                     put("afterNodePrune", afterPrune)
                 })
-                if (stopReason != null) break
-                repeat++
             }
         } finally {
             owner?.first?.close()
@@ -192,7 +141,6 @@ internal object MpsLpQuery {
         objective: LinearObjective,
         plan: LpPlan,
         token: ExecutionControl,
-        rootPolicy: String,
     ): Pair<AutoCloseable, Any> {
         val routeType = Class.forName("com.eignex.klause.stats.LpRoute")
         val route = routeType.enumConstants.single { it.toString() == "NODE" }
@@ -202,9 +150,6 @@ internal object MpsLpQuery {
         val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }
         val count = constructor.parameterCount - 2
         require(count in 5..31)
-        val policyType = Class.forName("com.eignex.klause.lp.bounding.LpRootQueryPolicy")
-        val policyIndex = constructor.parameterTypes.indexOf(policyType)
-        require(policyIndex in 4 until count)
         val values = arrayOfNulls<Any>(constructor.parameterCount)
         values[0] = problem
         values[1] = objective
@@ -219,8 +164,7 @@ internal object MpsLpQuery {
                 else -> null
             }
         }
-        values[policyIndex] = policyType.enumConstants.single { it.toString() == rootPolicy }
-        values[count] = ((1 shl 0) or (1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl policyIndex)).inv()
+        values[count] = ((1 shl 0) or (1 shl 1) or (1 shl 2) or (1 shl 3)).inv()
         return (constructor.newInstance(*values) as AutoCloseable) to sink
     }
 
@@ -277,7 +221,6 @@ internal object MpsLpQuery {
         return buildJsonObject {
             put("floatTermination", propagator.javaClass.getMethod("getFloatTermination")
                 .invoke(propagator)?.toString())
-            put("floatPaused", propagator.javaClass.getMethod("getFloatPaused").invoke(propagator) as Boolean)
             for (name in listOf(
                 "EditAttempts", "EditDeclines", "PreparationAttempts", "PreparationDeclines", "PreparationWork",
                 "CreatedOwners", "ClosedOwners", "RetainedRows", "ActiveRows", "ReservedConstructionWork",

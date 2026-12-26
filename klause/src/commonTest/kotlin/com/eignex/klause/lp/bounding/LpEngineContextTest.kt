@@ -48,7 +48,6 @@ class LpEngineContextTest {
     private fun budgetedEngine(
         sink: SolveStatsSink,
         plan: LpPlan = LpPlan(bounding = true),
-        policy: LpRootQueryPolicy = LpRootQueryPolicy.SHARED_WORK,
         budgetMillis: Long = 4L,
     ): LpEngine {
         val problem = boundedLpEngineProblem()
@@ -57,7 +56,6 @@ class LpEngineContextTest {
             LinearObjective(intCoefficients = LongArray(problem.numIntVars)),
             LpParams(lpPlan = plan, solveBudgetMillis = budgetMillis),
             sink,
-            rootQueryPolicy = policy,
         )
     }
 
@@ -160,25 +158,21 @@ class LpEngineContextTest {
     @Test
     fun `separate preparation should preserve the adaptive float query cap`() {
         val problem = boundedLpEngineProblem()
-        for (components in listOf(false, true)) {
-            val factory = RecordingLpEngineFactory()
-            LpEngine(
-                problem,
-                LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-                LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components),
-                    solveBudgetMillis = 30_000L),
-                SolveStatsSink(backend = "separate-preparation-cap"),
-                LpSolveContext(factory, decline),
-                rootQueryPolicy = if (components) LpRootQueryPolicy.SHARED_WORK else
-                    LpRootQueryPolicy.SEPARATE_PREPARATION,
-            ).use { engine ->
-                val queryCap = engine.nodeWorkBudget()
+        val factory = RecordingLpEngineFactory()
+        LpEngine(
+            problem,
+            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
+            LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = true),
+                solveBudgetMillis = 30_000L),
+            SolveStatsSink(backend = "separate-preparation-cap"),
+            LpSolveContext(factory, decline),
+        ).use { engine ->
+            val queryCap = engine.nodeWorkBudget()
 
-                engine.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true)
+            engine.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true)
 
-                assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > queryCap)
-                assertEquals(queryCap, assertNotNull(factory.floatAllowances.single()).work)
-            }
+            assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > queryCap)
+            assertEquals(queryCap, assertNotNull(factory.floatAllowances.single()).work)
         }
     }
 
@@ -194,8 +188,7 @@ class LpEngineContextTest {
                 LpParams(lpPlan = plan, solveBudgetMillis = budgetMillis),
                 SolveStatsSink(backend = "preparation-remaining"),
                 nodeWorkAllowance = { offered },
-                rootQueryPolicy = if (components) LpRootQueryPolicy.SHARED_WORK else
-                    LpRootQueryPolicy.SEPARATE_PREPARATION,
+                scopedSearch = !components && budgetMillis == 4L,
             ).use { engine ->
                 val spent = if (budgetMillis == 4L) 5_000L else 63_985_000L
                 engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = spent))
@@ -225,46 +218,21 @@ class LpEngineContextTest {
 
     @Test
     fun `adaptive node queries should grow only a pivoting work stop without a point`() {
-        for (policy in LpRootQueryPolicy.entries) {
-            for (termination in LpFloatTermination.entries + listOf(null)) {
-                for (pivots in listOf(0, 1)) {
-                    budgetedEngine(
-                        SolveStatsSink(backend = "interrupted-root"),
-                        LpPlan(bounding = true, boundMaxDepth = 0),
-                        policy,
-                        budgetMillis = 30_000L,
-                    ).use { engine ->
-                        val before = engine.nodeWorkBudget()
+        for (termination in LpFloatTermination.entries + listOf(null)) {
+            for (pivots in listOf(0, 1)) {
+                budgetedEngine(
+                    SolveStatsSink(backend = "interrupted-root"),
+                    LpPlan(bounding = true, boundMaxDepth = 0),
+                    budgetMillis = 30_000L,
+                ).use { engine ->
+                    val before = engine.nodeWorkBudget()
 
-                        engine.observeNodeWorkStop(metricSolver(termination = termination, pivots = pivots))
+                    engine.observeNodeWorkStop(metricSolver(termination = termination, pivots = pivots))
 
-                        val grows = (policy == LpRootQueryPolicy.SHARED_WORK ||
-                            policy == LpRootQueryPolicy.INTERRUPTED_WORK) &&
-                            termination == LpFloatTermination.WORK && pivots > 0
-                        assertEquals(if (grows) before * 2 else before, engine.nodeWorkBudget(),
-                            "$policy $termination pivots=$pivots")
-                    }
+                    val grows = termination == LpFloatTermination.WORK && pivots > 0
+                    assertEquals(if (grows) before * 2 else before, engine.nodeWorkBudget(),
+                        "$termination pivots=$pivots")
                 }
-            }
-        }
-    }
-
-    @Test
-    fun `measured root query bounds should honor certificate acceptance`() {
-        for (accept in listOf(true, false)) {
-            val problem = boundedLpEngineProblem()
-            val factory = RecordingLpEngineFactory()
-            LpEngine(
-                problem,
-                LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-                LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0), solveBudgetMillis = 30_000L),
-                SolveStatsSink(backend = "measured-root-bound"),
-                if (accept) LpSolveContext(factory) else LpSolveContext(factory, decline),
-                rootQueryPolicy = LpRootQueryPolicy.INTERRUPTED_WORK,
-            ).use { engine ->
-                engine.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true)
-
-                assertEquals(if (accept) 2.0 else null, engine.measuredRootLowerBound)
             }
         }
     }
