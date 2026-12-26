@@ -182,6 +182,8 @@ internal class SpatialBnbAdapter(
         (maxOrig * SPATIAL_FBBT_LP_BOUND_SCALE).coerceAtMost(SPATIAL_FBBT_LP_BOUND_CAP)
     }
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
+    private var yieldedNodeLp: BnbNode? = null
+    private var lastPauseCallback: (() -> Boolean)? = null
 
     var lastConflictColumn: Int? = null
         private set
@@ -251,6 +253,8 @@ internal class SpatialBnbAdapter(
         ) {
             return BnbPropagationOutcome.Consistent()
         }
+        yieldedNodeLp = null
+        lastPauseCallback = null
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -351,9 +355,33 @@ internal class SpatialBnbAdapter(
             sink.lp.observeSolve()
             return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
-        val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
+        val allowance = spatialNodeLpAllowance()
+        lastPauseCallback = shouldPause
+        val outcome = driver.solveNodeFloat(
+            node, warm, stop, sink.lp, shouldPause, allowance = allowance,
+        )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
+        yieldedNodeLp = node.takeIf {
+            allowance != null && (outcome.termination == LpFloatTermination.PIVOTS ||
+                outcome.termination == LpFloatTermination.WORK ||
+                outcome.termination == LpFloatTermination.NUMERICAL)
+        }
         return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
+    }
+
+    private fun spatialNodeLpAllowance(): LpFloatAllowance? {
+        val t = config.tuning
+        val stateModel = driver.solver.state.model
+        val iterations = if (t.spatialNodeLpPivotFactor == 0 && t.spatialNodeLpPivotBase == 0) {
+            0
+        } else {
+            val scaled = t.spatialNodeLpPivotFactor.toLong() * (stateModel.m.toLong() + stateModel.numVars) +
+                t.spatialNodeLpPivotBase.toLong()
+            scaled.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+        val restarts = t.spatialNodeLpMaxRestarts
+        if (iterations == 0 && restarts == 0) return null
+        return LpFloatAllowance(work = 0L, iterations = iterations, restarts = restarts)
     }
 
     private fun interpretNumericalLpResult(
@@ -564,6 +592,7 @@ internal class SpatialBnbAdapter(
             iterationLimit,
             stop,
             refutes = ::floatRayRefutesWithinTolerance,
+            restartLimit = config.tuning.spatialNodeLpMaxRestarts,
         )
     }
 
@@ -636,7 +665,7 @@ internal class SpatialBnbAdapter(
             }
         }
 
-        if (numericalMode && opensPastFiniteValues()) return unresolvedLeaf(node, currentRes)
+        if (numericalMode && opensPastFiniteValues()) return unresolvedOrRetryYieldedLp(node, currentRes, stop)
 
         // 3. Branch on any unfixed guarded-row activator whose guarded row is currently violated,
         //    so discrete guards (e.g. float_ne selectors) are never starved behind unrelated nonlinear splits.
@@ -675,7 +704,7 @@ internal class SpatialBnbAdapter(
             if (altBranch != null) return BnbIncumbentCheck.NeedsBranching(altBranch)
 
             // Rule 4: minimum box width or uncloseable open side -> mark unresolved leaf, NEVER silently prune.
-            return unresolvedLeaf(node, currentRes)
+            return unresolvedOrRetryYieldedLp(node, currentRes, stop)
         }
 
         if (!discreteInfo.allIntegral) {
@@ -695,7 +724,7 @@ internal class SpatialBnbAdapter(
         if (fallback != null) {
             return BnbIncumbentCheck.NeedsBranching(fallback)
         }
-        return unresolvedLeaf(node, currentRes)
+        return unresolvedOrRetryYieldedLp(node, currentRes, stop)
     }
 
     // Relaxation slack and rounding can keep the bound of a single remaining point below its value, or keep a point
@@ -717,6 +746,43 @@ internal class SpatialBnbAdapter(
             is SpatialWitnessOutcome.Accepted -> outcome.feasible(canCloseLeaf = true)
             SpatialWitnessOutcome.Refuted -> BnbIncumbentCheck.Infeasible
             SpatialWitnessOutcome.Rejected -> null
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun unresolvedOrRetryYieldedLp(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck {
+        if (!numericalMode || !result.isFallback || yieldedNodeLp !== node || stop()) {
+            return unresolvedLeaf(node, result)
+        }
+        yieldedNodeLp = null
+        val pause = lastPauseCallback
+        lastPauseCallback = null
+        // Before declaring an unsplittable leaf unresolved, finish the yielded LP under the
+        // containing solve budget so no deduction is dropped while solve work remains.
+        val outcome = driver.solveNodeFloat(
+            node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
+        )
+        if (outcome.paused) return BnbIncumbentCheck.Paused
+        return when (val escalated = interpretNumericalLpResult(
+            node, outcome.termination, outcome.result, outcome.pivots, stop,
+        )) {
+            is BnbNodeLpResult.Infeasible -> BnbIncumbentCheck.Infeasible
+            is BnbNodeLpResult.Indeterminate -> BnbIncumbentCheck.Indeterminate(escalated.reason)
+            is BnbNodeLpResult.Unbounded -> {
+                checkUnbounded(node, escalated, stop)?.let { return BnbIncumbentCheck.Unbounded(it) }
+                unboundedIncumbent(node, escalated, stop)?.let { return it }
+                onUnboundedRelaxation(node, escalated, stop)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+                unresolvedLeaf(node, result)
+            }
+            is BnbNodeLpResult.Optimal -> if (escalated.isFallback) {
+                unresolvedLeaf(node, escalated)
+            } else {
+                checkPrimalPoint(node, escalated, stop)
+            }
         }
     }
 
@@ -1086,7 +1152,13 @@ internal class SpatialBnbAdapter(
     private data class DiscreteFractionalInfo(val allIntegral: Boolean, val maxFractionality: Double)
 
     private fun inspectDiscreteFractionality(primal: DoubleArray): DiscreteFractionalInfo {
-        if (primal.size < graph.numColumns) return DiscreteFractionalInfo(false, 0.5)
+        if (primal.size < graph.numColumns) {
+            val hasUnfixedDiscrete = (0 until graph.numColumns).any { c ->
+                graph.columns[c].kind != BnbColumnKind.REAL &&
+                    (!nodeBoxes[c].isBounded || nodeBoxes[c].upper - nodeBoxes[c].lower > config.integralityTolerance)
+            }
+            return DiscreteFractionalInfo(!hasUnfixedDiscrete, if (hasUnfixedDiscrete) 0.5 else 0.0)
+        }
         var maxFrac = 0.0
         for (c in 0 until graph.numColumns) {
             if (graph.columns[c].kind == BnbColumnKind.REAL) continue
@@ -1719,7 +1791,11 @@ internal class SpatialBnbAdapter(
         val originalObj = solver.state.model.objective
         val numVars = solver.state.model.numVars
         val zero = ExactLpNumber.of(0L)
-        val allowance = LpFloatAllowance(work = 0L, iterations = config.obbtIterationLimit)
+        val allowance = LpFloatAllowance(
+            work = 0L,
+            iterations = config.obbtIterationLimit,
+            restarts = config.tuning.spatialNodeLpMaxRestarts,
+        )
 
         fun probeDirection(maximize: Boolean): Pair<Boolean, Double?> {
             val sign = if (maximize) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
@@ -1992,7 +2068,16 @@ internal class SpatialBnbAdapter(
         iters: Int,
         fallbackPrimal: DoubleArray? = null,
     ): BnbNodeLpResult.Optimal {
-        val bound = if (numericalMode) maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes)) else node.dualBound
+        val stoppedBound = if (numericalMode && floatRes != null && floatRes.duals.isNotEmpty()) {
+            computeNumericalDualBound(driver.solver.state.ownerWorkingModel(), floatRes)
+        } else {
+            Double.NEGATIVE_INFINITY
+        }
+        val bound = if (numericalMode) {
+            maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes), stoppedBound)
+        } else {
+            node.dualBound
+        }
         return BnbNodeLpResult.Optimal(
             objective = bound,
             certifiedBound = bound,

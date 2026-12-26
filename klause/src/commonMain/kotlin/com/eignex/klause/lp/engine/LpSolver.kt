@@ -334,9 +334,9 @@ internal interface TableauCutSolver : LpSolver {
     fun tableauCuts(request: TableauCutRequest): TableauCuts
 }
 
-internal data class LpFloatAllowance(val work: Long, val iterations: Int) {
+internal data class LpFloatAllowance(val work: Long, val iterations: Int, val restarts: Int = 0) {
     init {
-        require(work >= 0L && iterations >= 0)
+        require(work >= 0L && iterations >= 0 && restarts >= 0)
     }
 }
 

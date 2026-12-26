@@ -9,8 +9,22 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.engine.LpEngineFactory
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
+import com.eignex.klause.simplex.basis.BasisRepair
+import com.eignex.klause.simplex.basis.BasisRepairControl
+import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.BasisUpdate
+import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -818,4 +832,181 @@ class SpatialBnbTest {
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
     }
+
+    @Test
+    fun `numerical spatial node lp should yield on per-query restart allowance instead of spinning`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 4.0), real("y", 0.0, 16.0)),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 2.0, upper = 20.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpMaxRestarts = 2,
+                spatialNodeLpPivotFactor = 2,
+                spatialNodeLpPivotBase = 10,
+            ),
+        )
+        val context = LpSolveContext.finite(
+            true,
+            simplexToleranceFor(config.feasibilityTolerance),
+            tuning = config.lpEngineTuning,
+        ).copy(engineFactory = SingularRestartEngineFactory())
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 1_000 }
+        val root = rootNode(id = 0L)
+
+        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting, solveContext = context)).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
+            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+
+            assertTrue(result.isFallback)
+            assertFalse(stop())
+        }
+
+        val unboundedConfig = config.copy(
+            tuning = config.tuning.copy(
+                spatialNodeLpMaxRestarts = 0,
+                spatialNodeLpPivotFactor = 0,
+                spatialNodeLpPivotBase = 0,
+            ),
+        )
+        var unboundedPolls = 0
+        val unboundedStop = ExecutionControl { ++unboundedPolls > 1_000 }
+        requireNotNull(
+            SpatialBnbAdapter.open(graph, unboundedConfig, rejecting, solveContext = context),
+        ).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, unboundedStop))
+            assertIs<BnbNodeLpResult.Indeterminate>(adapter.solveNodeLp(root, null, unboundedStop))
+            assertTrue(unboundedStop())
+        }
+    }
+
+    @Test
+    fun `unsplittable numerical leaf should finish a yielded node lp under the containing solve budget`() {
+        // Pairwise bounds sum to 2(x + y + z) <= 3, contradicting x + y + z >= 2, while FBBT over [0, 1]^3
+        // cannot tighten any bound and proving infeasibility takes more than one simplex pivot.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", 0.0, 1.0), real("y", 0.0, 1.0), real("z", 0.0, 1.0)),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), lower = 2.0, upper = 3.0),
+            ),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0, 1.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpPivotFactor = 0,
+                spatialNodeLpPivotBase = 1,
+                spatialNodeLpMaxRestarts = 0,
+            ),
+        )
+        val root = rootNode(id = 0L)
+
+        openAdapter(graph, config, rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val initial = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            assertTrue(initial.isFallback)
+
+            assertEquals(BnbIncumbentCheck.Infeasible, adapter.checkPrimalPoint(root, initial, ExecutionControl.Never))
+        }
+    }
+
+    @Test
+    fun `unsplittable numerical leaf should preserve unbounded confirmation from escalated node lp`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", 0.0, Double.POSITIVE_INFINITY),
+                real("y", 0.0, Double.POSITIVE_INFINITY),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), lower = 8.0, upper = Double.POSITIVE_INFINITY,
+                ),
+                SpatialLinearRow(
+                    intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), lower = 7.0, upper = Double.POSITIVE_INFINITY,
+                ),
+            ),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(-1.0, -1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            absoluteGap = 1e-4,
+            tuning = BnbTuning.DEFAULT.copy(
+                spatialNodeLpPivotFactor = 0,
+                spatialNodeLpPivotBase = 1,
+                spatialNodeLpMaxRestarts = 0,
+            ),
+        )
+        val rayConfirmed = "unbounded-ray"
+
+        requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = config,
+                witnessChecker = rejecting,
+                checkUnboundedRay = { _, dir, _ -> if (dir.any { it > 0.0 }) rayConfirmed else null },
+            ),
+        ).use { adapter ->
+            val terminal = BnbEngine(adapter, tightPruning).run(ExecutionControl.Never)
+            val unbounded = assertIs<BnbTerminal.Unbounded>(terminal)
+            assertEquals(rayConfirmed, unbounded.witness)
+        }
+    }
+}
+
+private class SingularRestartEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
+    override fun newPersistentSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        refactorUpdateLimit: Int,
+        iterationLimit: Int,
+        workLimit: Long,
+        trackDegeneracy: Boolean,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): PersistentLpSolver = RevisedSimplex(
+        model = model,
+        cancellation = cancellation,
+        refactorUpdateLimit = refactorUpdateLimit,
+        iterationLimit = iterationLimit,
+        workLimit = workLimit,
+        trackDegeneracy = trackDegeneracy,
+        pricing = pricing,
+        feasibilityTolerance = feasibilityTolerance,
+        basisSolverFactory = { matrix ->
+            val delegate = KotlinBasisSolver(matrix)
+            object : BasisSolver by delegate {
+                override fun update(
+                    pivotRow: Int,
+                    entering: Int,
+                    spike: IndexedVector,
+                    pivotEta: IndexedVector?,
+                ): BasisUpdate = BasisUpdate.SINGULAR
+
+                override fun refactorize(basicIndex: IntArray): Boolean =
+                    if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
+
+                override fun refactorizeRepairing(
+                    basicIndex: IntArray,
+                    control: BasisRepairControl,
+                ): BasisRepair? =
+                    if (basicIndex.any { it < model.n }) null else {
+                        delegate.refactorizeRepairing(basicIndex, control)
+                    }
+            }
+        },
+    )
 }

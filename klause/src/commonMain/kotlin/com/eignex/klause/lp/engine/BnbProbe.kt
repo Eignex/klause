@@ -32,6 +32,7 @@ internal fun LpScopedSolver.probeColumn(
     warmBasis: (ExactLpModel) -> Basis?,
     workAllowance: () -> Long?,
     refutes: ((ExecutionControl) -> Boolean)? = null,
+    restartLimit: Int = 0,
     onSolved: (LpSolveMetrics) -> Unit,
 ): BnbProbeResult? {
     val savedDepth = state.depth
@@ -49,7 +50,7 @@ internal fun LpScopedSolver.probeColumn(
             if (state.conflict != null) return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
             val warm = warmBasis(state.model)
             val work = workAllowance() ?: return null
-            val attempt = solveRefinementFloat(warm, stop, LpFloatAllowance(work, iterationLimit))
+            val attempt = solveRefinementFloat(warm, stop, LpFloatAllowance(work, iterationLimit, restartLimit))
             val metrics = lastMetrics
             onSolved(metrics)
             when (lastFloatTermination) {

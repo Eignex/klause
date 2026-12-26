@@ -1132,7 +1132,11 @@ internal class RevisedSimplex(
 
     override fun promoteSolve(allowance: LpFloatAllowance): Boolean {
         val previous = solveControl.floatAllowance ?: return false
-        if (activeSolve == null || allowance.work < previous.work || allowance.iterations < previous.iterations) {
+        val restartsShrink = allowance.restarts > 0 &&
+            (previous.restarts == 0 || allowance.restarts < previous.restarts)
+        if (activeSolve == null || allowance.work < previous.work ||
+            allowance.iterations < previous.iterations || restartsShrink
+        ) {
             return false
         }
         solveControl.floatAllowance = allowance
@@ -1532,7 +1536,8 @@ internal class RevisedSimplex(
         return try {
             var result = numericalSolve(progress, block, allowUnscaledFallback = allowUnscaledFallback)
             if (result?.optimal != true &&
-                (progress.iterations >= solveControl.maxIterations || solveControl.workExhausted())
+                (progress.iterations >= solveControl.maxIterations || solveControl.workExhausted() ||
+                    solveControl.restartsExhausted(progress))
             ) {
                 observations.numericalMetrics.capExits++
             }
@@ -1575,7 +1580,8 @@ internal class RevisedSimplex(
         numericalFailure = false
         val candidate = block(reset)
         if (candidate == null && allowUnscaledFallback && numerical.applied &&
-            infeasibleRay == null && numericalFailure && resourcesRemain(progress)
+            infeasibleRay == null && numericalFailure && resourcesRemain(progress) &&
+            !solveControl.restartsExhausted(progress)
         ) {
             installUnscaledFallback(model)
             return numericalSolve(progress, block, false, reset = false)
@@ -1602,7 +1608,9 @@ internal class RevisedSimplex(
     } catch (primary: ArithmeticException) {
         val recoverable = primary is LpScalingArithmeticException || primary is BasisArithmeticException
         if (!recoverable || repairCallbackFailure === primary) closeAndRethrow(primary)
-        if (allowUnscaledFallback && numerical.applied && resourcesRemain(progress)) {
+        if (allowUnscaledFallback && numerical.applied && resourcesRemain(progress) &&
+            !solveControl.restartsExhausted(progress)
+        ) {
             installUnscaledFallback(model)
             numericalSolve(progress, block, false, reset = false)
         } else {
@@ -1973,6 +1981,10 @@ internal class RevisedSimplex(
 
     private fun beginRestart(progress: SolveProgress): Boolean {
         if (!resourcesRemain(progress)) return false
+        if (solveControl.restartsExhausted(progress)) {
+            observations.termination = LpFloatTermination.NUMERICAL
+            return false
+        }
         progress.restarts++
         basisLifecycle.kept = true
         return true

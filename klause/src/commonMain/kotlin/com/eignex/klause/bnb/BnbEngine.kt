@@ -495,6 +495,9 @@ internal class BnbEngine(
                         return NodeOutcome.Continue
                     }
 
+                    is BnbIncumbentCheck.Unbounded ->
+                        return NodeOutcome.Done(BnbTerminal.Unbounded(check.witness).also { terminal = it })
+
                     BnbIncumbentCheck.Paused -> return pauseNode(node)
 
                     is BnbIncumbentCheck.Indeterminate -> return interruptNode(node, check.reason, stop, sliceStop)

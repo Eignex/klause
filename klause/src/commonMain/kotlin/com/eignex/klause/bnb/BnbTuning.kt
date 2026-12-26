@@ -21,6 +21,19 @@ internal data class BnbTuning(
     val pseudocostScoreFloor: Double = 1e-6,
     // Retired rows at which the node LP is compacted on the next backtrack pop.
     val nodeLpCompactRetiredRows: Int = 32,
+    // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
+    // caps pivots at `spatialNodeLpPivotFactor * (m + numVars) + spatialNodeLpPivotBase` and
+    // numerical/singular restarts at `spatialNodeLpMaxRestarts` (0 leaves a side unbounded).
+    // The 50*(m + numVars) + 200 pivot budget scales linearly with relaxation size well above
+    // typical spatial node solves (~60 pivots on 500-variable QPs) while bounding degenerate
+    // cycling; 4 restarts bounds singular/numerical recovery loops (which otherwise spin through
+    // dozens of singular refactorizations per pass on `qplib/QPLIB_3337`). Exceeding either yields
+    // splittable nodes to fallback (retaining any dual-feasible stopped bound and splitting the
+    // node box); unsplittable leaves escalate to an unbounded solve funded by the containing budget
+    // before being declared unresolved.
+    val spatialNodeLpPivotFactor: Int = 50,
+    val spatialNodeLpPivotBase: Int = 200,
+    val spatialNodeLpMaxRestarts: Int = 4,
     // Bits of the widest exact number the spatial search puts in the LP; wider cuts, guarded rows, and
     // tightened bounds are omitted from the node LP, keeping a weaker but sound relaxation.
     val spatialMaxLpBits: Int = 4096,
@@ -79,6 +92,9 @@ internal data class BnbTuning(
         require(defaultPseudocost.isFinite() && defaultPseudocost > 0.0) { "defaultPseudocost must be > 0" }
         require(pseudocostScoreFloor.isFinite() && pseudocostScoreFloor > 0.0) { "pseudocostScoreFloor must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
+        require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
+        require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
+        require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }
         require(spatialMaxLpBits > 0) { "spatialMaxLpBits must be > 0" }
         require(spatialExactCutAnchorMaxBits > 0) { "spatialExactCutAnchorMaxBits must be > 0" }
         require(spatialExactBoundMaxBits > 0) { "spatialExactBoundMaxBits must be > 0" }

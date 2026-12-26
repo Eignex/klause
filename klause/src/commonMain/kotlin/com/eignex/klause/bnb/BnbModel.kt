@@ -209,6 +209,8 @@ internal sealed interface BnbIncumbentCheck {
 
     data object Infeasible : BnbIncumbentCheck
 
+    data class Unbounded(val witness: Any) : BnbIncumbentCheck
+
     data class NeedsBranching(val branch: BnbBranch? = null) : BnbIncumbentCheck
 
     /**

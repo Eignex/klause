@@ -747,7 +747,7 @@ internal class LpScopedSolver(
         shouldPause: () -> Boolean = { false },
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
-        require(quantum >= 0L && (allowance == null || allowance.work > 0L))
+        require(quantum >= 0L && (allowance == null || !retainFundingStop || allowance.work > 0L))
         floatInvocation = token
         lastResult = null
         lastMetrics = LpSolveMetrics()
@@ -768,8 +768,12 @@ internal class LpScopedSolver(
         val current = requireNotNull(solver)
         if (current !is ResumableLpSolver) {
             val active = token.includingStop(ExecutionControl { shouldPause() })
-            val limit = allowance?.let { if (quantum > 0L) it.copy(work = minOf(quantum, it.work)) else it }
-            return solveFloat(warm = warm, token = active, allowance = limit)
+            val limit = allowance?.let {
+                if (quantum > 0L) {
+                    it.copy(work = if (it.work > 0L) minOf(quantum, it.work) else quantum)
+                } else it
+            }
+            return solveFloatQuery(warm = warm, token = active, allowance = limit)
         }
         var pending = pendingFloat
         if (retainFundingStop && allowance != null && pending != null && pending.allowance != allowance) {

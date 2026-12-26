@@ -10,6 +10,7 @@ internal class SimplexSolveControl(
     private val iterationLimit: Int,
     private val workLimit: Long,
     token: ExecutionControl,
+    private val restartLimit: Int = 0,
 ) {
     val work = LpWork()
     var floatAllowance: LpFloatAllowance? = null
@@ -38,6 +39,12 @@ internal class SimplexSolveControl(
             return if (configured > 0) configured.toLong() else Long.MAX_VALUE
         }
 
+    val maxRestarts: Int
+        get() {
+            val configured = floatAllowance?.restarts ?: restartLimit
+            return if (configured > 0) configured else Int.MAX_VALUE
+        }
+
     val effectiveWorkLimit: Long get() = floatAllowance?.work ?: workLimit
 
     fun chargeWork() {
@@ -64,6 +71,8 @@ internal class SimplexSolveControl(
     fun workExhausted(): Boolean = effectiveWorkLimit > 0L && work.ops >= effectiveWorkLimit
 
     fun iterationsRemain(progress: SolveProgress): Boolean = retainFundingStop || progress.iterations < maxIterations
+
+    fun restartsExhausted(progress: SolveProgress): Boolean = progress.restarts >= maxRestarts
 }
 
 // Recovery may replace factors or headings, but it remains part of one logical solve. Keeping these
