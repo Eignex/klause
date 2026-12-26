@@ -70,6 +70,30 @@ class SourceLpTest {
     }
 
     @Test
+    fun `a short funding grant should leave funding paused instead of silently declining preparation`() {
+        val funding = SourceLpFunding(10_000_000L, Long.MAX_VALUE)
+        val budget = SourceLpBudget(funding = funding)
+        val rows = List(16) { i ->
+            ExactRationalInequality(
+                intArrayOf(i, (i + 1) % 16),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ofLong(10L),
+            )
+        }
+        funding.grant(SOURCE_LP_ADMISSION_WORK + 1L)
+
+        val first = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
+
+        assertNull(first)
+        assertTrue(funding.paused)
+        assertFalse(funding.exhausted)
+
+        funding.grant(1_000_000L)
+        val resumed = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
+        assertNotNull(resumed)
+    }
+
+    @Test
     fun `caller funded declines can continue past the legacy operation ceiling`() {
         val funding = SourceLpFunding(300_000, 10_000)
         val budget = SourceLpBudget(maxOperations = Int.MAX_VALUE, funding = funding)

@@ -97,17 +97,10 @@ internal class SourceLpBudget(
         }
     }
 
-    // Charges solve work directly against funding and cancellation; a stop for lack of work leaves funding paused.
+    // An unbounded operation has no work limit of its own, so a stop for lack of work always leaves the funding paused.
     fun solveToken(cancellation: ExecutionControl): ExecutionControl {
         prepaid = 0L
         return metered(cancellation) { prepaid += minOf(it, Long.MAX_VALUE - prepaid) }
-    }
-
-    // Remaining funded work for one direct solver call, or 0 for unlimited (bounded by the stop token).
-    fun solveWorkLimit(): Long {
-        val granted = funding ?: return 0L
-        val remaining = if (finishingExactQuery) granted.remainingWork else granted.availableWork
-        return if (remaining == Long.MAX_VALUE) 0L else remaining.coerceAtLeast(1L)
     }
 
     var operations: Int = 0
@@ -410,7 +403,7 @@ internal class SourceLp(
                     ownerToken,
                     context = budget.context,
                     iterationLimit = 0,
-                    workLimit = budget.solveWorkLimit(),
+                    workLimit = 0L,
                     maxRetainedRows = Int.MAX_VALUE,
                 ).also {
                     owner = it

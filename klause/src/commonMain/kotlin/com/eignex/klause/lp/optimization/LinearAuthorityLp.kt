@@ -173,7 +173,7 @@ internal class LinearAuthorityLp(
             } else {
                 val built = model() ?: return@runPrepared null
                 LpScopedSolver(LpExactState(built), active, context = budget.context,
-                    iterationLimit = 0, workLimit = budget.solveWorkLimit())
+                    iterationLimit = 0, workLimit = 0L)
             }
             val preparation = owner.metrics.preparationWork
             val refinement = owner.refinementCache.work

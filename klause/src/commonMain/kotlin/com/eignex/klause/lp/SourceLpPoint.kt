@@ -49,7 +49,7 @@ internal fun sourceLpPoint(
             }
         }
         val owner = LpScopedSolver(LpExactState(prepared.model), active, context = budget.context,
-            iterationLimit = 0, workLimit = budget.solveWorkLimit())
+            iterationLimit = 0, workLimit = 0L)
         try {
             val margin = prepared.pointMarginColumn
             val result = owner.solve(token = active, observer = observer, sparsePointRecovery = true,

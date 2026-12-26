@@ -94,7 +94,7 @@ internal class LinearAuthoritySession(
                 currentToken = cancellation
                 current = LpScopedSolver(LpExactState(model), token, context = budget.context,
                     iterationLimit = profile?.iterations ?: 0,
-                    workLimit = profile?.work ?: budget.solveWorkLimit())
+                    workLimit = profile?.work ?: 0L)
                 owner = current
                 preparations++
                 onLifecycle("OwnerPrepared", 1L)
