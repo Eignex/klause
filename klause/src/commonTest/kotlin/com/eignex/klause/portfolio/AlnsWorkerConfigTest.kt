@@ -22,10 +22,10 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -64,41 +64,26 @@ class AlnsWorkerConfigTest {
     }
 
     @Test
-    fun `matched portfolio clauses should reach ALNS repair without leaking conditioned clauses`() {
-        // Minimize b0 + 2*b1 + 2*b2 + 2*b3 subject to (b0 | b1 | b2 | b3) and a small unsatisfiable core
-        // whenever b0 is false and b4..b7 are forced into conflict via bridge literals.
+    fun `matched portfolio clauses should steer ALNS repair without leaking conditioned clauses`() {
+        // Minimize 1*b0 + 2*b1 + 3*b2 + 4*b3 subject to (b0 | b1 | b2 | b3).
+        // Seeding cost 4 (b3=true) enters repair directly; a peer unit (~b0) in the matched pool restricts
+        // repair to cost 2 (b1=true, b0=false) instead of reaching cost 1 (b0=true).
         val clauses = listOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
-            // Bridge chain implying (~b1 | ~b2) via b4, so a peer clause (~b1 | ~b2) is globally entailed.
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(4, false), Lit.make(2, false))),
-            // Forces conflicts during pinned fragments where b0=false, b1=false, b2=false, b3=true, b5..b7 vary.
-            Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true))),
-            Clause(intArrayOf(Lit.make(5, false), Lit.make(6, true))),
-            Clause(intArrayOf(Lit.make(5, true), Lit.make(6, false))),
-            Clause(intArrayOf(Lit.make(5, false), Lit.make(6, false), Lit.make(0, true), Lit.make(3, true))),
         )
-        val problem = Problem(7, 0, emptyArray(), clauses).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 2L, 2L, 0L, 0L, 0L))
+        val problem = Problem(4, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L, 4L))
         val identity = ModelIdentity.of(problem, objective)
         val pool = SharedClausePool(booleanOnly = true)
-        val peerClause = SharedClause(
-            intArrayOf(Lit.make(1, false), Lit.make(2, false)),
-            LongArray(0),
-            lbd = 1,
-        )
-        pool.publish(listOf(peerClause), origin = 7)
+        val peerUnit = SharedClause(intArrayOf(Lit.make(0, false)), LongArray(0), lbd = 1)
+        pool.publish(listOf(peerUnit), origin = 7)
         val afterPeer = pool.drainSince(0).cursor
         val solutions = IncumbentExchange.minimizing<Sample>()
-        // Seed a suboptimal feasible incumbent (b1=true, b3=true, b5=true, b6=true -> cost 4) so ALNS enters repair.
-        val seeded = Sample(booleanArrayOf(false, true, false, true, true, true, true), LongArray(0))
-        solutions.offer(seeded, 4.0)
-        val tally = ContributionTally()
+        solutions.offer(Sample(booleanArrayOf(false, false, false, true), LongArray(0)), 4.0)
         val pools = SharedPools(
             clauses = pool,
             cuts = null,
             solutions = solutions,
-            contributions = tally,
             identity = identity,
         )
         val worker = AlnsWorkerConfig(AlnsProfile.Default).materialize(
@@ -119,10 +104,9 @@ class AlnsWorkerConfigTest {
             } finally {
                 handle.close()
             }
-            val imported = assertNotNull(worker.sharingMeter)
-                .snapshot().channels.getValue(SharingChannel.Clauses).imported
-            assertTrue(imported >= 1L, "expected ALNS repair to import peer clause from matched pool")
-            // Multi-variable discrete cutoff row + fragment binding scope must withhold all repair exports.
+            val best = assertNotNull(solutions.current())
+            assertEquals(2.0, best.objective)
+            assertFalse(best.assignment.bools[0])
             assertTrue(
                 pool.drainSince(afterPeer).clauses.isEmpty(),
                 "expected ALNS repair under cutoff row and fragment pins not to export conditioned clauses",
@@ -218,9 +202,15 @@ class AlnsWorkerConfigTest {
             ).attachment.weightedClauses,
         )
         val sourcePool = SharedClausePool(booleanOnly = true)
-        // Publish a source-model clause that would be unsound on a mismatched relaxation if mistakenly imported.
-        val sourceClause = SharedClause(intArrayOf(Lit.make(0, false)), LongArray(0), lbd = 1)
-        sourcePool.publish(listOf(sourceClause), origin = 9)
+        // Blocking source-model units (~x2, ~x4) would trap repair at cost 5 if mistakenly imported into the
+        // weighted relaxation; with isolation, repair improves from the seeded cost-5 incumbent to cost 2.
+        sourcePool.publish(
+            listOf(
+                SharedClause(intArrayOf(Lit.make(1, false)), LongArray(0), lbd = 1),
+                SharedClause(intArrayOf(Lit.make(3, false)), LongArray(0), lbd = 1),
+            ),
+            origin = 9,
+        )
         val afterSeed = sourcePool.drainSince(0).cursor
         val solutions = IncumbentExchange.minimizing<Sample>()
         val workers = WeightedClauseWorkers(
@@ -229,20 +219,20 @@ class AlnsWorkerConfigTest {
             PortfolioScenario(kind = Kind.COP, arms = 1, engine = EngineMix.MIXED, cores = 1),
             hasCompletePeers = true,
             cancellation = ExecutionControl.Never,
-        ) {
+        ) { view ->
+            val suboptimalSource = Sample(booleanArrayOf(true, false, false, false, false), LongArray(0))
+            val extended = assertNotNull(view.extend(suboptimalSource, ExecutionControl.Never))
+            solutions.offer(extended, 5.0)
             SharedPools(clauses = sourcePool, cuts = null, solutions = solutions)
         }
         val worker = workers.materialize(AlnsWorkerConfig(), index = 0, armId = 0, seed = 1L, lsLambda = 1.0, null)
         try {
             val found = assertNotNull(
-                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 400L)
+                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 800L)
                     .filterIsInstance<MinimizeResult.WithSample>()
                     .lastOrNull(),
             )
-            assertTrue(found.objective.isFinite())
-            val imported = assertNotNull(worker.sharingMeter)
-                .snapshot().channels.getValue(SharingChannel.Clauses).imported
-            assertEquals(0L, imported)
+            assertEquals(2.0, found.objective)
             assertTrue(sourcePool.drainSince(afterSeed).clauses.isEmpty())
         } finally {
             worker.close()

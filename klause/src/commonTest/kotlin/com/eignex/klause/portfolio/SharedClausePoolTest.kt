@@ -240,26 +240,25 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `a cooperative pause at root should import peer clauses as well as export`() {
+    fun `a cooperative pause at root should export without importing unsettled peer clauses`() {
         for (native in listOf(false, true)) {
             val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool()
             val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native)
             exchange.onSearchStart(session)
-            val peer = SharedClause(intArrayOf(Lit.make(2, true), Lit.make(3, true)), LongArray(0), lbd = 1)
-            pool.publish(listOf(peer), origin = 2)
+            val peerUnit = SharedClause(intArrayOf(Lit.make(2, true)), LongArray(0), lbd = 1)
+            pool.publish(listOf(peerUnit), origin = 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
 
             exchange.onSearchPause(session)
 
-            assertEquals(2, session.learnedClauseCount)
+            assertEquals(1, session.learnedClauseCount)
+            assertNull(session.boolValue(2))
             assertEquals(
-                listOf(peer.boolLits.toList(), listOf(0, 2)),
+                listOf(peerUnit.boolLits.toList(), listOf(0, 2)),
                 pool.drainSince(0).clauses.map { it.boolLits.toList() },
             )
-            assertIs<PropagationResult.Implied>(session.pinBool(2, false))
-            assertEquals(true, session.boolValue(3))
         }
     }
 

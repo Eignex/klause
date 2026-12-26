@@ -141,8 +141,8 @@ interface ClauseExchange {
     fun onSearchEnd(session: PropagationSession) {}
 
     /**
-     * Exchange at a cooperative slice pause without retiring worker state: drains peer use credit and exports glue
-     * clauses at any decision level, and imports only when the trail is at root.
+     * Export-only hook at a cooperative slice pause without retiring worker state: drains peer use credit and exports
+     * glue clauses at any decision level without importing.
      */
     fun onSearchPause(session: PropagationSession) {}
 
