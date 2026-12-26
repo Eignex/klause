@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.evidence.SourceTransformation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
@@ -31,7 +30,6 @@ internal class SourceMapping(
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     val objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
     chain: List<SourceMapping> = emptyList(),
-    val justification: SourceTransformation? = null,
     liftDescribedByRebuild: Boolean = false,
     lift: ((Sample) -> Sample)? = null,
 ) {
