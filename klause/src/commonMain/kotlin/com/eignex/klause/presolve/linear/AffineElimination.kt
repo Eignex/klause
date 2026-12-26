@@ -109,7 +109,7 @@ internal object AffineSingletons {
                 val replacement = objectiveRewrite?.let { checkNotNull(it.substitute(cand)) }
                 val holed = options.isFinite && columns.intDomainOrNull(cand.x) != null
                 val partnerDomain = if (holed) {
-                    holedPivotPartner(columns, cand, scan, tuning.residueDomainSpanCap)
+                    holedPivotPartner(columns, cand, scan, tuning.domainCarveSpanCap)
                 } else {
                     null
                 }
@@ -202,7 +202,7 @@ internal object AffineSingletons {
         val fBound = row.lower
         if (fBound == Long.MIN_VALUE || row.coeffs[0] == Long.MIN_VALUE || row.coeffs[1] == Long.MIN_VALUE) return null
         val columns = state.matrix.columns
-        val residueSpanCap = state.matrix.tuning.residueDomainSpanCap
+        val domainCarveSpanCap = state.matrix.tuning.domainCarveSpanCap
         for (xi in 0..1) {
             val x = Term.intVar(row.refs[xi])
             val y = Term.intVar(row.refs[1 - xi])
@@ -214,7 +214,7 @@ internal object AffineSingletons {
             val domY = columns.closedIntDomainOrNull(y) ?: continue
             val domX = columns.closedIntDomainOrNull(x) ?: continue
             val span = domY.max - domY.min
-            if (span < 0L || span > residueSpanCap) continue
+            if (span < 0L || span > domainCarveSpanCap) continue
             val restricted = restrictPartnerDomain(domY, domX, a, b, fBound, scan) ?: continue
             return ResidueCandidate(
                 defIdx = di,
@@ -233,13 +233,13 @@ internal object AffineSingletons {
         columns: MatrixColumns,
         c: AffineCandidate,
         scan: PresolveScan,
-        residueSpanCap: Int,
+        domainCarveSpanCap: Long,
     ): IntDomain? {
         if (c.termVars.size != 1) return null
         val domY = columns.closedIntDomainOrNull(c.termVars[0]) ?: return null
         val domX = columns.closedIntDomainOrNull(c.x) ?: return null
         val span = domY.max - domY.min
-        if (span < 0L || span > residueSpanCap) return null
+        if (span < 0L || span > domainCarveSpanCap) return null
         return restrictPartnerDomain(domY, domX, 1L, -c.termCoeffs[0], c.constTerm, scan)
     }
 

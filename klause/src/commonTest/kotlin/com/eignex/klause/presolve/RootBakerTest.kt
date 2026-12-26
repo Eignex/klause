@@ -585,4 +585,22 @@ class RootBakerTest {
         assertEquals(true, solved.assignment.bools[0])
         assertEquals(true, solved.assignment.bools[2])
     }
+
+    @Test
+    fun `pipeline reseed should fund SAC from a presolve budget slice and leave remaining budget`() {
+        val domains = Array(12) { IntDomain(0, 3) }
+        val problem = intProblem(
+            domains,
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )
+        val budget = PresolveBudget(16_000L)
+        val token = budget.orSpent(ExecutionControl.Never)
+        val root = problem.bake(token)
+
+        val reseeded = RootBaker.reseed(root, BakeConfig(probeIntBounds = true), token, PresolveTuning.DEFAULT)
+
+        assertTrue(reseeded.rootIntDomain(0).min >= 1L)
+        assertTrue(budget.remaining() > 0L)
+    }
 }

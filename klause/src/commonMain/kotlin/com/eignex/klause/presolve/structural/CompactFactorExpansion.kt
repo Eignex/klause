@@ -46,7 +46,7 @@ internal object CompactFactorExpansion {
         val status = when (factor) {
             is BinPacking -> buildBinPacking(matrix, factor, emitted, expansion::visit, expansion::freshBool)
             is ConflictTable -> buildConflictTable(matrix, factor, emitted, expansion::visit)
-            is SparseRegular -> buildSparseRegular(factor, tuning.denseRegularCap, emitted, expansion::visit)
+            is SparseRegular -> buildSparseRegular(factor, tuning.compactExpansionTableCap, emitted, expansion::visit)
             else -> BuildStatus.SKIPPED
         }
         when (status) {
@@ -169,14 +169,14 @@ internal object CompactFactorExpansion {
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
     ): BuildStatus {
-        val complementExpandCap = matrix.tuning.complementExpandCap
+        val tableCap = matrix.tuning.compactExpansionTableCap
         val arity = factor.arity
         val doms = arrayOfNulls<LongArray>(arity)
         var product = 1L
         for (c in 0 until arity) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val dom = matrix.columns.closedIntDomainOrNull(factor.xs[c]) ?: return BuildStatus.SKIPPED
-            val span = dom.spanOrNull(complementExpandCap / product) ?: return BuildStatus.SKIPPED
+            val span = dom.spanOrNull(tableCap / product) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
             for (k in 0 until span.size) {
                 if (!visit()) return BuildStatus.INTERRUPTED
@@ -282,7 +282,7 @@ internal object CompactFactorExpansion {
 
     private fun buildSparseRegular(
         factor: SparseRegular,
-        denseRegularCap: Long,
+        tableCap: Long,
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
     ): BuildStatus {
@@ -290,13 +290,13 @@ internal object CompactFactorExpansion {
         for (k in factor.symbols.indices) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val sym = factor.symbols[k]
-            if (sym < 1L || sym > denseRegularCap) return BuildStatus.SKIPPED
+            if (sym < 1L || sym > tableCap) return BuildStatus.SKIPPED
             if (sym > maxSym) maxSym = sym
         }
         val alphabetSize = maxSym.toInt()
         if (alphabetSize <= 0) return BuildStatus.SKIPPED
         val tableCells = factor.numStates.toLong() * alphabetSize.toLong()
-        if (tableCells > denseRegularCap) return BuildStatus.SKIPPED
+        if (tableCells > tableCap) return BuildStatus.SKIPPED
         val table = LongArray(tableCells.toInt())
         for (k in factor.symbols.indices) {
             if (!visit()) return BuildStatus.INTERRUPTED

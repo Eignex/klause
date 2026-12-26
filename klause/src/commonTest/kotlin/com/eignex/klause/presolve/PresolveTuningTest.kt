@@ -2,9 +2,13 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.presolve.structural.CompactFactorExpansion
+import com.eignex.klause.presolve.structural.ExpansionOutcome
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -26,13 +30,11 @@ import kotlin.test.assertTrue
 
 class PresolveTuningTest {
     @Test
-    fun `presolve config should apply tuning overrides and keep them across derived copies`() {
-        val tuning = PresolveTuning.DEFAULT.copy(
-            maxPresolveRounds = 6,
-            cappedProbeBudgetPerVar = 12,
-            cappedProbeTotalBudget = 300,
-        )
-        val tuned = PresolveConfig.DEFAULT.withTuning(tuning)
+    fun `presolve config should apply tuning and effort overrides and keep them across derived copies`() {
+        val tuning = PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6)
+        val tuned = PresolveConfig.DEFAULT
+            .withEffort(probeBudgetPerVar = 12, probeTotalBudget = 300)
+            .withTuning(tuning)
 
         assertEquals(6, tuned.maxRounds)
         assertEquals(12, tuned.probeBudgetPerVar())
@@ -79,7 +81,7 @@ class PresolveTuningTest {
     }
 
     @Test
-    fun `matrix row sweep should skip diophantine hole carving when span cap is zero`() {
+    fun `matrix row sweep should skip diophantine hole carving when domain carve span cap is zero`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 4), IntDomain(0, 2)),
             Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 0),
@@ -87,7 +89,7 @@ class PresolveTuningTest {
         val noCarve = assertNotNull(
             PresolveMatrixCodec.loadFinite(
                 problem,
-                tuning = PresolveTuning.DEFAULT.copy(diophantineDomainSpanCap = 0L),
+                tuning = PresolveTuning.DEFAULT.copy(domainCarveSpanCap = 0L),
             ),
         )
         MatrixRowSweep.sweep(noCarve, noCarve.newCursor(), control = ExecutionControl.Never)
@@ -100,6 +102,42 @@ class PresolveTuningTest {
         assertTrue(1L in noCarveDom && 3L in noCarveDom)
         assertTrue(1L !in defaultDom && 3L !in defaultDom)
         assertTrue(0L in defaultDom && 2L in defaultDom && 4L in defaultDom)
+    }
+
+    @Test
+    fun `compact factor expansion should honor compact expansion table cap for conflict tables and sparse regular`() {
+        val conflict = ConflictTable(intArrayOf(0, 1), longArrayOf(1, 2), longArrayOf(1, 2))
+        val regular = SparseRegular(
+            intArrayOf(0, 1), 2, intArrayOf(1, 1, 2), longArrayOf(1, 2, 1), intArrayOf(1, 2, 2), 1, intArrayOf(2),
+        )
+        val problem = intProblem(arrayOf(IntDomain(1, 2), IntDomain(1, 2)), conflict, regular).bake()
+
+        val capped = assertNotNull(
+            PresolveMatrixCodec.loadFinite(
+                problem,
+                tuning = PresolveTuning.DEFAULT.copy(compactExpansionTableCap = 0L),
+            ),
+        )
+        val cappedScan = PresolveScan(ExecutionControl.Never)
+        assertEquals(
+            ExpansionOutcome.SKIPPED,
+            CompactFactorExpansion.expandOnMatrix(capped, 0, conflict, cappedScan),
+        )
+        assertEquals(
+            ExpansionOutcome.SKIPPED,
+            CompactFactorExpansion.expandOnMatrix(capped, 1, regular, cappedScan),
+        )
+
+        val expanded = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
+        val expandedScan = PresolveScan(ExecutionControl.Never)
+        assertEquals(
+            ExpansionOutcome.EXPANDED,
+            CompactFactorExpansion.expandOnMatrix(expanded, 0, conflict, expandedScan),
+        )
+        assertEquals(
+            ExpansionOutcome.EXPANDED,
+            CompactFactorExpansion.expandOnMatrix(expanded, 1, regular, expandedScan),
+        )
     }
 
     @Test
@@ -121,7 +159,8 @@ class PresolveTuningTest {
             listOf(
                 "presolve.max-presolve-rounds=4",
                 "presolve.rerun-change-fraction=0.05",
-                "presolve.diophantine-domain-span-cap=16",
+                "presolve.domain-carve-span-cap=16",
+                "presolve.compact-expansion-table-cap=1024",
             ),
         )
         val request = SourceExecutionRequest(invocation, options)

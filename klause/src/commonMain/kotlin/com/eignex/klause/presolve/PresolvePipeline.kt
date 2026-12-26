@@ -287,7 +287,7 @@ object PresolvePipeline {
                 }
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
-            else RootBaker.reseed(root, bakeConfig)
+            else RootBaker.reseed(root, bakeConfig, token, tuning)
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null

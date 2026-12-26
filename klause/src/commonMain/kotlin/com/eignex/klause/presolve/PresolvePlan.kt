@@ -23,8 +23,8 @@ enum class PresolveEmphasis(
         "off",
         emptySet(),
         0,
-        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
-        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
+        256,
+        20_000,
         aliases = listOf("none"),
     ),
 
@@ -33,8 +33,8 @@ enum class PresolveEmphasis(
         "conservative",
         setOf(PresolveTiming.FAST),
         1,
-        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
-        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
+        256,
+        20_000,
         aliases = listOf("fast"),
     ),
 
@@ -43,8 +43,8 @@ enum class PresolveEmphasis(
         "default",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM),
         PresolveTuning.DEFAULT.maxPresolveRounds,
-        PresolveTuning.DEFAULT.cappedProbeBudgetPerVar,
-        PresolveTuning.DEFAULT.cappedProbeTotalBudget,
+        256,
+        20_000,
         aliases = listOf("auto"),
     ),
 
@@ -53,8 +53,8 @@ enum class PresolveEmphasis(
         "aggressive",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM, PresolveTiming.EXHAUSTIVE),
         PresolveTuning.DEFAULT.maxPresolveRounds,
-        PresolveTuning.DEFAULT.aggressiveProbeBudgetPerVar,
-        PresolveTuning.DEFAULT.aggressiveProbeTotalBudget,
+        4_096,
+        250_000,
     ),
     ;
 
@@ -108,16 +108,10 @@ class PresolveConfig(
     }
 
     /** Per-variable cap on bake-time SAC `propagate` calls. */
-    fun probeBudgetPerVar(): Int = probeBudgetPerVarOverride ?: when (emphasis) {
-        PresolveEmphasis.AGGRESSIVE -> tuningValue.aggressiveProbeBudgetPerVar
-        else -> tuningValue.cappedProbeBudgetPerVar
-    }
+    fun probeBudgetPerVar(): Int = probeBudgetPerVarOverride ?: emphasis.probeBudgetPerVar
 
     /** Total cap on bake-time SAC `propagate` calls. */
-    fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: when (emphasis) {
-        PresolveEmphasis.AGGRESSIVE -> tuningValue.aggressiveProbeTotalBudget
-        else -> tuningValue.cappedProbeTotalBudget
-    }
+    fun probeTotalBudget(): Int = probeTotalBudgetOverride ?: emphasis.probeTotalBudget
 
     internal fun withTuning(tuning: PresolveTuning): PresolveConfig {
         if (tuning == tuningValue) return this
