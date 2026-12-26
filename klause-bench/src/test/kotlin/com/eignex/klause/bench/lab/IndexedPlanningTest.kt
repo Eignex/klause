@@ -734,6 +734,49 @@ class IndexedPlanningTest {
         }
 
     @Test
+    fun `materialize inputs unpacks compressed corpus bytes even when declared inputs are enabled`() =
+        withCache { cache ->
+            val workspace = File(cache, "workspace")
+            val tree = File(cache, collection.id)
+            val modelText = """
+                p cnf 1 1
+                1 0
+            """.trimIndent() + "\n"
+            val plain = File(tree, "set/model.cnf").apply {
+                parentFile.mkdirs()
+                writeText(modelText)
+            }
+            CorpusFiles.compress(plain)
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
+            val ref = ProblemRef(
+                "set/model",
+                Format.DIMACS,
+                ProblemSource.External(collection, "set/model.cnf"),
+                Category.SAT,
+                Expected.Unknown,
+            )
+
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.materializeInputs" to "false",
+            ) { LabInputs.resolve(ref, inputOnly = true) }
+            assertFalse(plain.exists())
+
+            val inputs = withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.materializeInputs" to "true",
+            ) { LabInputs.resolve(ref, inputOnly = true) }
+
+            assertTrue(plain.isFile)
+            assertEquals(modelText, plain.readText())
+            assertEquals(sha256(modelText), inputs.single().sha256)
+        }
+
+    @Test
     fun `declared tree checksum matches sibling-prefix directories independently of hyphen sort order`() =
         withCache { cache ->
             val corpus = File(cache, "corpus")

@@ -29,7 +29,11 @@ internal object LabInputs {
         ref: ProblemRef,
         inputOnly: Boolean = false,
         accounting: CorpusCache.Batch? = null,
-    ): List<BenchInput> = indexed(ref, inputOnly) ?: materialized(ref, inputOnly, accounting)
+    ): List<BenchInput> = if (CorpusFetcher.materializeInputs) {
+        materialized(ref, inputOnly, accounting)
+    } else {
+        indexed(ref, inputOnly) ?: materialized(ref, inputOnly, accounting)
+    }
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
     // MiniZinc models declare their include directories as checksummed trees only when the lab enables declared trees.
