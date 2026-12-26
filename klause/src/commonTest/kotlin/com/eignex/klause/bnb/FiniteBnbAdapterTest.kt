@@ -1190,12 +1190,14 @@ class FiniteBnbAdapterTest {
             val expiredSlice = ExecutionControl { true }
             val deferred = assertIs<BnbNodeLpResult.Indeterminate>(it.separateRootCuts(root, lp, expiredSlice))
             assertTrue(deferred.paused, "expected root cuts to pause for next slice when slice budget expired")
-            assertEquals(0, it.rootCutsAddedCount)
 
-            // Slice 2 runs with fresh budget -> separates root cuts and tightens the root LP.
-            val tightened = it.separateRootCuts(root, lp, ExecutionControl.Never)
-            assertTrue(it.rootCutsAddedCount > 0, "expected deferred root cuts to run on next slice")
-            assertTrue(tightened !== lp)
+            // Slice 2 runs with fresh budget -> deferred root cuts strictly tighten the root LP bound.
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, lp, ExecutionControl.Never))
+            assertTrue(
+                tightened.objective > lp.objective + 1e-6,
+                "expected deferred root cuts to tighten root LP bound above ${lp.objective}, " +
+                    "got ${tightened.objective}",
+            )
         }
     }
 }
