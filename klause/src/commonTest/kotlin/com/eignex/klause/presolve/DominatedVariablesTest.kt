@@ -7,9 +7,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
-import com.eignex.klause.realProblem
-import com.eignex.klause.realRow
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -20,6 +17,9 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -17,8 +17,8 @@ import com.eignex.klause.util.bindStopControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 
 /**
  * Cost tier of a presolve pass. A [PresolveEmphasis] enables a set of tiers, so the level dial is "how

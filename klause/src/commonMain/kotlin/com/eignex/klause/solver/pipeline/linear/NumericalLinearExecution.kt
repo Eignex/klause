@@ -197,7 +197,7 @@ private fun numericalLinearSearch(
         }
     }
     fun liftDirection(sample: Sample, direction: List<BigFraction>): List<BigFraction>? {
-        if (!hasPresolveChange || activePrepared?.rebuild?.isEmpty != false) return direction
+        if (!hasPresolveChange || activePrepared.rebuild.isEmpty) return direction
         val reals = sample.exactReals ?: return null
         val nReal = problem.numRealVars
         val nInt = problem.numIntVars
