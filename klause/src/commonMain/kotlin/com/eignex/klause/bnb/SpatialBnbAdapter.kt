@@ -188,6 +188,7 @@ internal class SpatialBnbAdapter(
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
     private var yieldedNodeLp: BnbNode? = null
     private var lastPauseCallback: (() -> Boolean)? = null
+    private var preCutWitness: BnbIncumbentCheck.Feasible? = null
 
     var lastConflictColumn: Int? = null
         private set
@@ -270,6 +271,7 @@ internal class SpatialBnbAdapter(
         }
         yieldedNodeLp = null
         lastPauseCallback = null
+        preCutWitness = null
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -629,6 +631,15 @@ internal class SpatialBnbAdapter(
         var currentExactPrimal =
             (initial.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
                 ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
+        // In exact satisfaction mode, test the initial LP primal point before spending tangent work.
+        if (!numericalMode && config.satisfactionOnly && currentExactPrimal != null &&
+            inspectDiscreteFractionality(currentPrimal).allIntegral
+        ) {
+            tryWitness(currentPrimal, currentExactPrimal, stop)?.let { accepted ->
+                preCutWitness = buildFeasibleOutcome(node, accepted, initial, isExactPoint = true)
+                return initial
+            }
+        }
         var bestBound = initial.certifiedBound
         var bestExactBound = initial.exactBound
         var extraIterations = 0
@@ -711,6 +722,10 @@ internal class SpatialBnbAdapter(
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
+        preCutWitness?.let {
+            preCutWitness = null
+            return it
+        }
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
         checkFixedDiscretePoint(stop)?.let { return it }
         val currentPrimal = result.primal
