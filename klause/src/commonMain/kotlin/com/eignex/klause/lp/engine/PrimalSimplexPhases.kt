@@ -296,7 +296,7 @@ internal class PrimalSimplexPhases(
         val blandStall = (2L * (m + numVars) + tuning.blandStallBase).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val reducedCosts = workspace.enteringRatios
         val carryDuals = m > 1
-        val useDevex = m > 1
+        val useDevex = m >= tuning.primalDevexMinRows
         val primalWeights = if (useDevex) DoubleArray(numVars) { 1.0 } else null
         val primalRef = if (useDevex) BooleanArray(numVars) { status[it] != VarStatus.BASIC } else null
         val devexResetCadence = maxOf(tuning.devexPrimalResetMinPivots, m)
@@ -422,7 +422,7 @@ internal class PrimalSimplexPhases(
             var leavingToUpper = false
             var leavingVar = Int.MAX_VALUE
             var minTrueStep = boundRange
-            if (bland) {
+            if (bland || !useDevex) {
                 spike.forEachStored { i, alphaI ->
                     val rate = -alphaI * dir // dβ_i/dt
                     var t = Double.MAX_VALUE
@@ -438,7 +438,7 @@ internal class PrimalSimplexPhases(
                     if (t < minTrueStep) minTrueStep = t
                     val accept =
                         t < tMax - tolerance ||
-                            (leaving != -1 && t <= tMax + tolerance && v < leavingVar)
+                            (leaving != -1 && t <= tMax + tolerance && if (bland) v < leavingVar else i < leaving)
                     if (accept) {
                         if (t < tMax) tMax = t
                         leaving = i

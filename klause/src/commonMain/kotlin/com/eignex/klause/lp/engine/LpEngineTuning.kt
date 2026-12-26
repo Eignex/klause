@@ -41,9 +41,11 @@ internal data class LpEngineTuning(
     // Relative residual tolerance triggering adaptive basis refactorization (default in `FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
     // Primal phases: blandStallBase activates Bland anti-cycling pivot order on stalls; primalRefreshInterval clears
-    // carried basic values and duals and recomputes from basis factors.
+    // carried basic values and duals and recomputes from basis factors; primalDevexMinRows skips Devex weight
+    // allocation and updates on tiny models where plain pricing already finishes in a few pivots.
     val blandStallBase: Int = 50,
     val primalRefreshInterval: Int = 8,
+    val primalDevexMinRows: Int = 8,
     // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); theorySampleLimit
     // caps zero-objective entering candidates probed for minimum bound support.
     val dualStallThreshold: Int = 48,
@@ -158,6 +160,7 @@ internal data class LpEngineTuning(
         }
         require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
         require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
+        require(primalDevexMinRows >= 1) { "primalDevexMinRows must be positive" }
         require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
         require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
         require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }

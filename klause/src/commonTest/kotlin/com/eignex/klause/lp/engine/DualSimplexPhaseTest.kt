@@ -459,7 +459,7 @@ class DualSimplexPhaseTest {
     @Test
     fun `carried dual pricing should survive large cost scales across pivots`() {
         val builder = LpBuilder()
-        val shared = builder.addVar(0L, 10L, cost = 100_000L)
+        val shared = builder.addVar(0L, 10L, cost = 500_000L)
         repeat(8) { i ->
             val dedicated = builder.addVar(0L, 10L, cost = (i + 1) * 10_000L)
             builder.addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)

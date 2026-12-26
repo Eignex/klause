@@ -332,7 +332,7 @@ private class LuConstruction(
         return true
     }
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     fun build(): LuAttemptResult {
         if (!load()) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
         var inKernel = false
@@ -347,20 +347,25 @@ private class LuConstruction(
                 }
                 pivotRow = row
                 pivotCol = col
-            } else if (singleton()) {
-                isSingleton = true
             } else {
-                val remaining = n - pivots
-                if (!inKernel) {
-                    inKernel = true
-                    kernelDimension = remaining
+                val peeled = peelColumnSingletons()
+                if (peeled < 0) return rejected(stopReason(LuBuildRejection.WORK))
+                if (peeled > 0) continue
+                if (singleton()) {
+                    isSingleton = true
+                } else {
+                    val remaining = n - pivots
+                    if (!inKernel) {
+                        inKernel = true
+                        kernelDimension = remaining
+                    }
+                    if (shouldSwitchToDenseSchur(remaining)) {
+                        val failure = finishDenseSchur(remaining)
+                        if (failure != null) return rejected(failure)
+                        break
+                    }
+                    if (!markowitz()) return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
                 }
-                if (shouldSwitchToDenseSchur(remaining)) {
-                    val failure = finishDenseSchur(remaining)
-                    if (failure != null) return rejected(failure)
-                    break
-                }
-                if (!markowitz()) return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
             }
             if (!eliminate(pivotRow, pivotCol)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
             if (isSingleton) singletonPivots++
@@ -375,6 +380,73 @@ private class LuConstruction(
         val (lt, l) = lowerTranspose.buildPair(n, symbolic.rowPosition, counts)
         val (u, ut) = upper.buildPair(n, symbolic.columnPosition, counts)
         return LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
+    }
+
+    // Peels a full wave of length-1 columns at once so each touched column is compacted in a single
+    // O(nnz(col)) pass instead of O(nnz(col)^2) repeated linear scans when dense columns intersect
+    // thousands of unit/singleton rows.
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    private fun peelColumnSingletons(): Int {
+        if (columnBuckets.first(1) < 0) return 0
+        val waveStart = pivots
+        var touchedCols = 0
+        val epoch = nextSeenEpoch()
+        try {
+            var j = columnBuckets.first(1)
+            while (j >= 0) {
+                val nextJ = columnBuckets.next(j)
+                val pos = storage.colStart[j]
+                val row = storage.colRows[pos]
+                if (pivotMark[row] < 0) {
+                    val value = storage.colVals[pos]
+                    val magnitude = abs(value)
+                    candidates++
+                    if (magnitude > 0.0 && magnitude >= policy.absoluteTolerance) {
+                        if (!permitted() || !reserveEntry()) return -1
+                        val p = pivots
+                        pivotMark[row] = p
+                        rowOrder[p] = row
+                        columnOrder[p] = j
+                        retirePivot(row, j)
+                        upper.add(p, j, value)
+                        storage.clearColumn(j)
+                        val rEnd = storage.rowEnd[row]
+                        val rCols = storage.rowCols
+                        for (k in storage.rowStart[row] until rEnd) {
+                            val col = rCols[k]
+                            if (col != j && seenEpoch[col] != epoch) {
+                                seenEpoch[col] = epoch
+                                affectedColumns[touchedCols++] = col
+                            }
+                        }
+                        storage.clearRow(row)
+                        singletonPivots++
+                        pivots++
+                    }
+                }
+                j = nextJ
+            }
+            if (pivots == waveStart) return 0
+            for (idx in 0 until touchedCols) {
+                val col = affectedColumns[idx]
+                if (!columnBuckets.isActive(col)) continue
+                if (!permitted()) return -1
+                val ok = storage.removeMarkedRowsFromColumn(col, pivotMark) { piv, value ->
+                    if (!reserveEntry()) {
+                        false
+                    } else {
+                        upper.add(piv, col, value)
+                        true
+                    }
+                }
+                if (!ok) return -1
+                columnBuckets.move(col, storage.colLength(col))
+                columnMax[col] = -1.0
+            }
+            return pivots - waveStart
+        } finally {
+            for (p in waveStart until pivots) pivotMark[rowOrder[p]] = -1
+        }
     }
 
     private fun shouldSwitchToDenseSchur(remaining: Int): Boolean {
@@ -1004,11 +1076,15 @@ private class LuEntries {
     private var rows = IntArray(16)
     private var columns = IntArray(16)
     private var values = DoubleArray(16)
+    private var rowsOrdered = true
+    private var lastRow = -1
     var size: Int = 0
         private set
 
     fun clear() {
         size = 0
+        rowsOrdered = true
+        lastRow = -1
     }
 
     fun add(row: Int, column: Int, value: Double) {
@@ -1019,14 +1095,16 @@ private class LuEntries {
             columns = columns.copyOf(next)
             values = values.copyOf(next)
         }
+        if (row < lastRow) rowsOrdered = false
+        lastRow = row
         rows[at] = row
         columns[at] = column
         values[at] = value
         size = at + 1
     }
 
-    // Returns (byTarget, byPivot) where `byTarget` has columns `targetPosition[columns[e]]` and rows `rows[e]`,
-    // and `byPivot` is its transpose. Requires `rows` to be non-decreasing with distinct `(rows[e], columns[e])`.
+    // Returns (byTarget, byPivot) where `byTarget` has columns `targetPosition[columns[e]]` and strictly
+    // ascending rows `rows[e]`, and `byPivot` is its transpose with strictly ascending column indices.
     fun buildPair(n: Int, targetPosition: IntArray, counts: IntArray): Pair<SparseMatrix, SparseMatrix> {
         val count = size
         counts.fill(0, 0, n + 1)
@@ -1041,7 +1119,6 @@ private class LuEntries {
             byTargetRows[at] = rows[e]
             byTargetVals[at] = values[e]
         }
-        val byTarget = SparseMatrix.wrap(n, n, byTargetPointers, byTargetRows, byTargetVals)
 
         counts.fill(0, 0, n + 1)
         for (e in 0 until count) counts[byTargetRows[e] + 1]++
@@ -1057,6 +1134,18 @@ private class LuEntries {
                 byPivotVals[at] = byTargetVals[k]
             }
         }
+        if (!rowsOrdered) {
+            byTargetPointers.copyInto(counts, 0, 0, n + 1)
+            for (p in 0 until n) {
+                for (k in byPivotPointers[p] until byPivotPointers[p + 1]) {
+                    val c = byPivotRows[k]
+                    val at = counts[c]++
+                    byTargetRows[at] = p
+                    byTargetVals[at] = byPivotVals[k]
+                }
+            }
+        }
+        val byTarget = SparseMatrix.wrap(n, n, byTargetPointers, byTargetRows, byTargetVals)
         val byPivot = SparseMatrix.wrap(n, n, byPivotPointers, byPivotRows, byPivotVals)
         return byTarget to byPivot
     }
