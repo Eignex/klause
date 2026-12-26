@@ -5,43 +5,47 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 // Flat primitive-array learned-clause store with 2-watched literals, blocker literals, binary-clause fast paths,
-// O(1) LBD-tier reduction buckets, and trail-synchronized permanent-clause tracking.
+// O(1) LBD-tier reduction buckets, trail-synchronized permanent-clause tracking, and incremental 3-phase reclamation.
 internal class FlatLearnedClauseStore(
     private val glueLbd: Int,
     private val charge: (Long) -> Unit,
 ) {
     private val midLbd = maxOf(glueLbd, DEFAULT_MID_LBD)
 
-    private var literalPool = IntArray(INITIAL_LITERAL_CAPACITY)
+    // Each clause entry in literalPool is stored as [length, clauseId, lit_0, ..., lit_{length-1}];
+    // clauseStart[id] points to lit_0. The 2-int header allows resumable in-place left-to-right arena compaction.
+    private var literalPool = IntArray(LEARNED_INITIAL_LITERAL_CAPACITY)
     private var literalSize = 0
 
-    private var clauseStart = IntArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseLength = IntArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseLbd = IntArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseTier = ByteArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseFlags = ByteArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseUsedEpoch = LongArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseReasonCount = IntArray(INITIAL_CLAUSE_CAPACITY)
-    private var clauseHash = IntArray(INITIAL_CLAUSE_CAPACITY)
+    private var clauseStart = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseLength = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseLbd = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseTier = ByteArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseFlags = ByteArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseUsedEpoch = LongArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseSerial = LongArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseReasonCount = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+    private var clauseHash = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
 
     // Order-independent signature hash table for clause deduplication.
-    private var sigHead = IntArray(INITIAL_SIG_CAPACITY) { -1 }
-    private var sigNext = IntArray(INITIAL_CLAUSE_CAPACITY) { -1 }
+    private var sigHead = IntArray(LEARNED_INITIAL_SIG_CAPACITY) { -1 }
+    private var sigNext = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
     private var sigCount = 0
 
     // Intrusive doubly-linked LBD-tier buckets over reducible clause ids (oldest at head, newest at tail).
-    // Bands: 0 = MID_USED, 1 = MID_IDLE, 2 = LOCAL. Higher band/LBD/id are evicted first.
+    // Bands: 0 = MID_USED, 1 = MID_IDLE, 2 = LOCAL. Higher band/LBD/age are evicted first.
     private val bucketHead = IntArray(NUM_BUCKETS) { -1 }
     private val bucketTail = IntArray(NUM_BUCKETS) { -1 }
-    private var bucketPrev = IntArray(INITIAL_CLAUSE_CAPACITY) { -1 }
-    private var bucketNext = IntArray(INITIAL_CLAUSE_CAPACITY) { -1 }
-    private var bucketOfClause = IntArray(INITIAL_CLAUSE_CAPACITY) { -1 }
+    private var bucketPrev = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
+    private var bucketNext = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
+    private var bucketOfClause = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
 
     // Watched-literal postings storing packed (blocker: Int, binaryFlag + clauseId: Int) entries.
     private var denseWatches: Array<LongArrayList?> = emptyArray()
     private var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
 
     private val unitClauses = IntArrayList()
+    private val freeClauseIds = IntArrayList()
 
     // Permanent non-unit clauses with a trail-synchronized cursor so unassignedPermanentLiteral is amortized O(1).
     private val permanentClauses = IntArrayList()
@@ -59,13 +63,27 @@ internal class FlatLearnedClauseStore(
     internal var capActive = false
     internal var capBucket = -1
     internal var capCursor = -1
-    internal var capBoundary = -1
+    internal var capBoundary = -1L
     internal var capRemaining = 0
     internal var capUseEpoch = 0L
     internal var capDropped = false
     private var prevReductionEpoch = -1L
 
+    // Incremental 3-phase reclamation state (resumable across bounded reclamation windows).
+    private var reclaimPhase = RECLAIM_IDLE
+    private var reclaimIdBoundary = 0
+    private var reclaimRetireCutoff = 0L
+    private var reclaimWatchIdx = 0
+    private var reclaimSparseKeys: IntArray? = null
+    private var reclaimSparseIdx = 0
+    private var reclaimUnitsSwept = false
+    private var reclaimClauseCursor = 0
+    private var reclaimReadLit = 0
+    private var reclaimWriteLit = 0
+
     private var nextClauseId = 0
+    private var nextSerial = 0L
+    private var nextRetireSerial = 0L
     var size = 0
         private set
     var retiredSlots = 0
@@ -77,12 +95,14 @@ internal class FlatLearnedClauseStore(
     var watchVisits = 0L
         private set
 
-    val lastClauseId: Int get() = nextClauseId - 1
     val allocatedSlots: Int get() = nextClauseId
+    val usedLiteralInts: Int get() = literalSize
     val hasPermanent: Boolean get() = permanentClauses.size > 0
+    val reclaimActive: Boolean get() = reclaimPhase != RECLAIM_IDLE
     val scratchBytes: Long get() = 64L
 
     fun isRetired(id: Int): Boolean = (clauseFlags[id].toInt() and FLAG_RETIRED) != 0
+    fun isFreed(id: Int): Boolean = (clauseFlags[id].toInt() and FLAG_FREED) != 0
     fun isPermanent(id: Int): Boolean = (clauseFlags[id].toInt() and FLAG_PERMANENT) != 0
     fun isAttached(id: Int): Boolean = (clauseFlags[id].toInt() and FLAG_ATTACHED) != 0
     fun isPendingAttach(id: Int): Boolean = (clauseFlags[id].toInt() and FLAG_PENDING_ATTACH) != 0
@@ -167,19 +187,28 @@ internal class FlatLearnedClauseStore(
             existing = sigNext[existing]
         }
 
-        val id = nextClauseId++
-        ensureClauseCapacity(nextClauseId)
-        ensureLiteralCapacity(literalSize + literals.size)
+        val id = if (reclaimPhase == RECLAIM_IDLE && freeClauseIds.size > 0) {
+            val popped = freeClauseIds[freeClauseIds.size - 1]
+            freeClauseIds.truncateTo(freeClauseIds.size - 1)
+            popped
+        } else {
+            nextClauseId++
+        }
+        ensureClauseCapacity(id + 1)
+        ensureLiteralCapacity(literalSize + literals.size + LITERAL_HEADER_INTS)
         charge(literals.size.toLong() + 16L)
-        val start = literalSize
+        literalPool[literalSize] = literals.size
+        literalPool[literalSize + 1] = id
+        val start = literalSize + LITERAL_HEADER_INTS
         literals.copyInto(literalPool, start)
-        literalSize += literals.size
+        literalSize = start + literals.size
 
         clauseStart[id] = start
         clauseLength[id] = literals.size
         clauseLbd[id] = lbd
         clauseFlags[id] = if (permanent) FLAG_PERMANENT.toByte() else 0
         clauseUsedEpoch[id] = -1L
+        clauseSerial[id] = nextSerial++
         clauseReasonCount[id] = 0
         clauseHash[id] = hash
         bucketPrev[id] = -1
@@ -234,7 +263,7 @@ internal class FlatLearnedClauseStore(
 
     fun retire(id: Int, budget: SharedReclamationBudget) {
         check(!isRetired(id) && clauseReasonCount[id] == 0 && !isPendingAttach(id))
-        budget.pay(RETIRE_WORK, scratchBytes)
+        budget.pay(LEARNED_RETIRE_WORK, scratchBytes)
         retireUnchecked(id)
     }
 
@@ -251,12 +280,39 @@ internal class FlatLearnedClauseStore(
         clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_RETIRED).toByte()
         clauseStart[id] = -1
         clauseLength[id] = 0
+        // Retired clauses no longer track usage epochs; reuse the slot to record retirement order for safe recycling.
+        clauseUsedEpoch[id] = nextRetireSerial++
         size--
         retiredSlots++
     }
 
+    // Resets all storage when no live clauses remain (for example after retiring a binding scope with empty base).
+    fun clearAll() {
+        check(size == 0)
+        literalSize = 0
+        nextClauseId = 0
+        retiredSlots = 0
+        unitCount = 0
+        sigCount = 0
+        sigHead.fill(-1)
+        bucketHead.fill(-1)
+        bucketTail.fill(-1)
+        unitClauses.clear()
+        permanentClauses.clear()
+        permanentWitness.clear()
+        permanentCursor = 0
+        permanentCursorAtLevel.clear()
+        permanentCursorAtLevel.add(0)
+        freeClauseIds.clear()
+        for (i in denseWatches.indices) denseWatches[i]?.clear()
+        sparseWatches?.clear()
+        capActive = false
+        reclaimPhase = RECLAIM_IDLE
+        reclaimSparseKeys = null
+    }
+
     // Steps the LBD-tier reduction pass within [budget], retiring eligible clauses worst-tier / highest-LBD /
-    // newest-id first. Returns the number of newly retired clauses.
+    // newest-first. Returns true when this call started a new reduction that retired at least one clause.
     fun reduceToCap(
         cap: Int,
         budget: SharedReclamationBudget,
@@ -270,7 +326,7 @@ internal class FlatLearnedClauseStore(
             budget.pay(8L, scratchBytes)
             capActive = true
             capBucket = NUM_BUCKETS - 1
-            capBoundary = lastClauseId
+            capBoundary = nextSerial - 1L
             capRemaining = size - cap
             capUseEpoch = beginUseWindow()
             capDropped = false
@@ -290,7 +346,7 @@ internal class FlatLearnedClauseStore(
             val id = capCursor
             budget.pay(1L, scratchBytes)
             val prev = bucketPrev[id]
-            if (id <= capBoundary && !isProtected(id) && clauseUsedEpoch[id] < capUseEpoch) {
+            if (clauseSerial[id] <= capBoundary && !isProtected(id) && clauseUsedEpoch[id] < capUseEpoch) {
                 retire(id, budget)
                 onRetired(id)
                 if (!capDropped) {
@@ -401,6 +457,7 @@ internal class FlatLearnedClauseStore(
     }
 
     fun propagate(falsified: Int, host: ClauseWatchHost): ComponentResult {
+        charge(1L)
         val watching = watchesOf(falsified) ?: return ComponentResult.Consistent
         var source = 0
         var target = 0
@@ -567,94 +624,127 @@ internal class FlatLearnedClauseStore(
         return -1
     }
 
-    fun shouldCompact(): Boolean = !capActive && retiredSlots > size && retiredSlots >= LEARNED_COMPACTION_MIN_RETIRED
+    fun shouldReclaim(): Boolean = reclaimActive ||
+        (!capActive && retiredSlots > size && retiredSlots >= LEARNED_COMPACTION_MIN_RETIRED)
 
-    // Compacts live clauses into dense [0 until size] slots, reclaiming retired literal pool space and stale watches.
-    // Returns the old->new id remap table, or null if the budget is too small to fund the compaction.
-    fun compact(budget: SharedReclamationBudget): IntArray? {
-        if (!shouldCompact()) return null
-        val estimatedWork = nextClauseId.toLong() + literalSize.toLong() / 8L + 64L
-        val remapBytes = nextClauseId.toLong() * Int.SIZE_BYTES + 64L
-        if (!budget.canAfford(estimatedWork, remapBytes)) return null
-        budget.pay(estimatedWork, remapBytes)
-
-        val oldCount = nextClauseId
-        val remap = IntArray(oldCount) { -1 }
-        var writeId = 0
-        var writeLit = 0
-        for (oldId in 0 until oldCount) {
-            if (isRetired(oldId)) continue
-            val newId = writeId++
-            remap[oldId] = newId
-            val oldStart = clauseStart[oldId]
-            val len = clauseLength[oldId]
-            if (writeLit != oldStart) {
-                literalPool.copyInto(literalPool, writeLit, oldStart, oldStart + len)
+    // Incremental 3-phase reclamation that progresses across bounded budgets regardless of total slot count:
+    // Phase 1 sweeps retired entries from watch lists, unit clauses, and caller queues.
+    // Phase 2 recycles clause ids retired prior to Phase 1 onto freeClauseIds.
+    // Phase 3 slides live clause entries left-to-right in literalPool using each entry's 2-int header.
+    fun advanceReclamation(budget: SharedReclamationBudget, sweepExternalQueues: () -> Unit) {
+        if (reclaimPhase == RECLAIM_IDLE) {
+            if (!shouldReclaim()) return
+            budget.pay(8L, scratchBytes)
+            reclaimPhase = RECLAIM_SWEEP_WATCHES
+            reclaimIdBoundary = nextClauseId
+            reclaimRetireCutoff = nextRetireSerial
+            reclaimWatchIdx = 0
+            reclaimSparseKeys = sparseWatches?.let { map ->
+                IntArrayList(map.size).also { keys -> map.forEach { k, _ -> keys.add(k) } }.toIntArray()
             }
-            clauseStart[newId] = writeLit
-            clauseLength[newId] = len
-            clauseLbd[newId] = clauseLbd[oldId]
-            clauseTier[newId] = clauseTier[oldId]
-            clauseFlags[newId] = clauseFlags[oldId]
-            clauseUsedEpoch[newId] = clauseUsedEpoch[oldId]
-            clauseReasonCount[newId] = clauseReasonCount[oldId]
-            clauseHash[newId] = clauseHash[oldId]
-            writeLit += len
+            reclaimSparseIdx = 0
+            reclaimUnitsSwept = false
         }
-        nextClauseId = writeId
-        literalSize = writeLit
-        retiredSlots = 0
-
-        // Rebuild signature chains and LBD buckets in ascending newId order (preserving insertion order).
-        sigHead.fill(-1)
-        sigCount = 0
-        bucketHead.fill(-1)
-        bucketTail.fill(-1)
-        for (id in 0 until writeId) {
-            sigNext[id] = -1
-            bucketPrev[id] = -1
-            bucketNext[id] = -1
-            bucketOfClause[id] = -1
-            linkSignature(id, clauseHash[id])
-            val tier = clauseTier[id]
-            if (tier != TIER_CORE && !isPermanent(id) && clauseLength[id] > 1) {
-                linkBucket(id, bucketIndex(tier, clauseLbd[id]))
-            }
+        if (reclaimPhase == RECLAIM_SWEEP_WATCHES) {
+            sweepWatchesStep(budget, sweepExternalQueues)
         }
-
-        // Sweep and remap all watch postings.
-        for (i in denseWatches.indices) {
-            val list = denseWatches[i] ?: continue
-            remapWatchList(list, remap)
+        if (reclaimPhase == RECLAIM_COLLECT_IDS) {
+            collectFreeIdsStep(budget)
         }
-        sparseWatches?.forEach { _, list -> remapWatchList(list, remap) }
-
-        remapClauseList(unitClauses, remap)
-        for (i in 0 until permanentClauses.size) {
-            permanentClauses[i] = remap[permanentClauses[i]]
+        if (reclaimPhase == RECLAIM_SLIDE_LITERALS) {
+            slideLiteralsStep(budget)
         }
-        return remap
     }
 
-    private fun remapWatchList(list: LongArrayList, remap: IntArray) {
-        var target = 0
-        for (i in 0 until list.size) {
-            val entry = list[i]
-            val newId = remap[watchClauseId(entry)]
-            if (newId >= 0) {
-                list[target++] = packWatch(watchBlocker(entry), newId, watchIsBinary(entry))
+    private fun sweepWatchesStep(budget: SharedReclamationBudget, sweepExternalQueues: () -> Unit) {
+        while (reclaimWatchIdx < denseWatches.size) {
+            val list = denseWatches[reclaimWatchIdx]
+            if (list != null && list.size > 0) {
+                sweepWatchList(list, budget)
+            } else if ((reclaimWatchIdx and 63) == 0) {
+                budget.pay(1L, scratchBytes)
             }
+            reclaimWatchIdx++
         }
-        list.truncateTo(target)
+        val sparseKeys = reclaimSparseKeys
+        if (sparseKeys != null) {
+            while (reclaimSparseIdx < sparseKeys.size) {
+                val list = sparseWatches?.get(sparseKeys[reclaimSparseIdx])
+                if (list != null && list.size > 0) sweepWatchList(list, budget)
+                reclaimSparseIdx++
+            }
+            reclaimSparseKeys = null
+        }
+        if (!reclaimUnitsSwept) {
+            budget.pay(1L, scratchBytes)
+            var write = 0
+            for (i in 0 until unitClauses.size) {
+                val id = unitClauses[i]
+                if (!isRetired(id)) unitClauses[write++] = id
+            }
+            unitClauses.truncateTo(write)
+            sweepExternalQueues()
+            reclaimUnitsSwept = true
+        }
+        reclaimPhase = RECLAIM_COLLECT_IDS
+        reclaimClauseCursor = 0
     }
 
-    private fun remapClauseList(list: IntArrayList, remap: IntArray) {
+    private fun sweepWatchList(list: LongArrayList, budget: SharedReclamationBudget) {
+        budget.pay(1L, scratchBytes)
+        var source = 0
         var target = 0
-        for (i in 0 until list.size) {
-            val newId = remap[list[i]]
-            if (newId >= 0) list[target++] = newId
+        try {
+            while (source < list.size) {
+                val entry = list[source++]
+                if (isRetired(watchClauseId(entry))) {
+                    budget.pay(1L, scratchBytes)
+                    continue
+                }
+                list[target++] = entry
+            }
+            list.truncateTo(target)
+        } catch (stopped: SharedReclamationBudget.Stopped) {
+            while (source < list.size) list[target++] = list[source++]
+            list.truncateTo(target)
+            throw stopped
         }
-        list.truncateTo(target)
+    }
+
+    private fun collectFreeIdsStep(budget: SharedReclamationBudget) {
+        while (reclaimClauseCursor < reclaimIdBoundary) {
+            val id = reclaimClauseCursor
+            budget.pay(1L, scratchBytes)
+            if (isRetired(id) && !isFreed(id) && clauseUsedEpoch[id] < reclaimRetireCutoff) {
+                clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_FREED).toByte()
+                freeClauseIds.add(id)
+                retiredSlots--
+            }
+            reclaimClauseCursor++
+        }
+        reclaimPhase = RECLAIM_SLIDE_LITERALS
+        reclaimReadLit = 0
+        reclaimWriteLit = 0
+    }
+
+    private fun slideLiteralsStep(budget: SharedReclamationBudget) {
+        while (reclaimReadLit < literalSize) {
+            val len = literalPool[reclaimReadLit]
+            val id = literalPool[reclaimReadLit + 1]
+            val litStart = reclaimReadLit + LITERAL_HEADER_INTS
+            val entryInts = len + LITERAL_HEADER_INTS
+            budget.pay(1L, scratchBytes)
+            if (!isRetired(id) && clauseStart[id] == litStart) {
+                if (reclaimWriteLit != reclaimReadLit) {
+                    literalPool.copyInto(literalPool, reclaimWriteLit, reclaimReadLit, reclaimReadLit + entryInts)
+                    clauseStart[id] = reclaimWriteLit + LITERAL_HEADER_INTS
+                }
+                reclaimWriteLit += entryInts
+            }
+            reclaimReadLit += entryInts
+        }
+        literalSize = reclaimWriteLit
+        reclaimPhase = RECLAIM_IDLE
     }
 
     private fun computeLbd(id: Int, host: ClauseWatchHost): Int {
@@ -688,7 +778,7 @@ internal class FlatLearnedClauseStore(
         charge(2L)
         val list = if (literal in 0 until MAX_DENSE_CLAUSE_LITERAL) {
             if (literal >= denseWatches.size) {
-                val nextSize = maxOf(literal + 1, denseWatches.size * 2, INITIAL_WATCH_TABLE_SIZE)
+                val nextSize = maxOf(literal + 1, denseWatches.size * 2, LEARNED_INITIAL_WATCH_TABLE_SIZE)
                     .coerceAtMost(MAX_DENSE_CLAUSE_LITERAL)
                 denseWatches = denseWatches.copyOf(nextSize)
             }
@@ -821,15 +911,15 @@ internal class FlatLearnedClauseStore(
         var maxLit = -1
         for (i in 0 until len) {
             val l = literalPool[start + i]
-            if (l < 0 || l >= MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right)
+            if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right)
             if (l > maxLit) maxLit = l
         }
         for (l in right) {
-            if (l < 0 || l >= MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right)
+            if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right)
             if (l > maxLit) maxLit = l
         }
         if (maxLit >= eqStamps.size) {
-            eqStamps = IntArray(maxOf(maxLit + 1, eqStamps.size * 2 + 32).coerceAtMost(MAX_DENSE_EQ_LITERAL))
+            eqStamps = IntArray(maxOf(maxLit + 1, eqStamps.size * 2 + 32).coerceAtMost(LEARNED_MAX_DENSE_EQ_LITERAL))
             eqStamp = 0
         }
         var stamp = ++eqStamp
@@ -884,6 +974,7 @@ internal class FlatLearnedClauseStore(
         clauseTier = clauseTier.copyOf(next)
         clauseFlags = clauseFlags.copyOf(next)
         clauseUsedEpoch = clauseUsedEpoch.copyOf(next)
+        clauseSerial = clauseSerial.copyOf(next)
         clauseReasonCount = clauseReasonCount.copyOf(next)
         clauseHash = clauseHash.copyOf(next)
         sigNext = sigNext.copyOf(next).also { it.fill(-1, old, next) }
@@ -911,11 +1002,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private companion object {
-        const val INITIAL_LITERAL_CAPACITY = 64
-        const val INITIAL_CLAUSE_CAPACITY = 16
-        const val INITIAL_SIG_CAPACITY = 32
-        const val INITIAL_WATCH_TABLE_SIZE = 32
-        const val MAX_DENSE_EQ_LITERAL = 1 shl 20
+        const val LITERAL_HEADER_INTS = 2
 
         const val TIER_CORE: Byte = 0
         const val TIER_MID_USED: Byte = 1
@@ -934,11 +1021,16 @@ internal class FlatLearnedClauseStore(
         const val FLAG_PENDING_RECHECK = 16
         const val FLAG_ASSERTED = 32
         const val FLAG_CONSUMED = 64
+        const val FLAG_FREED = 128
+
+        const val RECLAIM_IDLE = 0
+        const val RECLAIM_SWEEP_WATCHES = 1
+        const val RECLAIM_COLLECT_IDS = 2
+        const val RECLAIM_SLIDE_LITERALS = 3
 
         const val EXISTING_BIT = Int.MIN_VALUE
         const val BINARY_WATCH_BIT = Int.MIN_VALUE
         const val CLAUSE_ID_MASK = Int.MAX_VALUE
-        const val RETIRE_WORK = 16L
 
         fun packWatch(blocker: Int, clauseId: Int, binary: Boolean): Long {
             val low = if (binary) clauseId or BINARY_WATCH_BIT else clauseId
@@ -958,9 +1050,6 @@ internal class SharedReclamationBudget(
     private val charge: () -> Unit,
 ) {
     private var work = 0L
-
-    fun canAfford(amount: Long, scratchBytes: Long = 64L): Boolean =
-        !cancelled() && scratchBytes <= scratchAllowance && amount <= allowance - work
 
     fun pay(amount: Long, scratchBytes: Long = 64L) {
         poll()

@@ -88,45 +88,28 @@ internal class SearchLearning(
                 }
                 if (startedReduction) reductions++
             }
-            if (!inBindingScope && store.shouldCompact()) {
-                store.compact(budget)?.let(::remapAfterCompaction)
+            if (!inBindingScope && store.shouldReclaim()) {
+                store.advanceReclamation(budget, ::sweepExternalQueues)
             }
         } catch (_: SharedReclamationBudget.Stopped) {
-            // Partial reduction keeps its bucket cursor; subsequent restarts resume cleanly.
+            // Partial reduction or reclamation keeps its cursor; subsequent restarts resume cleanly.
         } finally {
             restarts++
             reductionNanos += started.elapsedNow().inWholeNanoseconds
         }
     }
 
-    private fun remapAfterCompaction(remap: IntArray) {
-        for (v in denseReasons.indices) {
-            val old = denseReasons[v]
-            if (old >= 0) denseReasons[v] = remap[old]
-        }
-        sparseReasons?.let { sparse ->
-            val keys = IntArrayList(sparse.size)
-            val vals = IntArrayList(sparse.size)
-            sparse.forEach { k, old ->
-                val mapped = remap[old]
-                if (mapped >= 0) {
-                    keys.add(k)
-                    vals.add(mapped)
-                }
-            }
-            sparse.clear()
-            for (i in 0 until keys.size) sparse.put(keys[i], vals[i])
-        }
-        remapQueue(pendingAttach, pendingAttachHead, remap)
+    private fun sweepExternalQueues() {
+        sweepQueue(pendingAttach, pendingAttachHead)
         pendingAttachHead = 0
-        remapQueue(pendingRecheck, pendingRecheckHead, remap)
+        sweepQueue(pendingRecheck, pendingRecheckHead)
         pendingRecheckHead = 0
         var write = 0
         for (i in 0 until deferredRecheckClauses.size) {
-            val mapped = remap[deferredRecheckClauses[i]]
-            if (mapped >= 0) {
+            val id = deferredRecheckClauses[i]
+            if (!store.isRetired(id)) {
                 deferredRecheckLevels[write] = deferredRecheckLevels[i]
-                deferredRecheckClauses[write] = mapped
+                deferredRecheckClauses[write] = id
                 write++
             }
         }
@@ -134,11 +117,11 @@ internal class SearchLearning(
         deferredRecheckClauses.truncateTo(write)
     }
 
-    private fun remapQueue(queue: IntArrayList, head: Int, remap: IntArray) {
+    private fun sweepQueue(queue: IntArrayList, head: Int) {
         var write = 0
         for (i in head until queue.size) {
-            val mapped = remap[queue[i]]
-            if (mapped >= 0) queue[write++] = mapped
+            val id = queue[i]
+            if (!store.isRetired(id)) queue[write++] = id
         }
         queue.truncateTo(write)
     }
@@ -215,7 +198,22 @@ internal class SearchLearning(
         }
         bindingScopedClauses.clear()
         unitsPending = store.unitCount > 0
+        if (store.size == 0) {
+            store.clearAll()
+            pendingAttach.clear()
+            pendingAttachHead = 0
+            pendingRecheck.clear()
+            pendingRecheckHead = 0
+            deferredRecheckLevels.clear()
+            deferredRecheckClauses.clear()
+        } else if (store.shouldReclaim()) {
+            val unbounded = SharedReclamationBudget(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+            store.advanceReclamation(unbounded, ::sweepExternalQueues)
+        }
     }
+
+    internal val allocatedClauseSlots: Int get() = store.allocatedSlots
+    internal val usedLiteralInts: Int get() = store.usedLiteralInts
 
     fun learn(literals: IntArray, host: ClauseWatchHost) {
         lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)

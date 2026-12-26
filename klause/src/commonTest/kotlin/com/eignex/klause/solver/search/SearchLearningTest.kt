@@ -514,4 +514,59 @@ class SearchLearningTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(13)))
         assertEquals(true, session.boolValue(7))
     }
+
+    @Test
+    fun `incremental reclamation should recycle clause slots and literal pool across small budgets`() {
+        val grant = 256L
+        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 2, glueLbd = 2, reclamationWork = grant))
+        val host = SearchSession(emptyList())
+        learning.learn(intArrayOf(0, 2), host)
+        learning.learn(intArrayOf(4), host)
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(6)))
+        assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(8)))
+        for (i in 0 until 1200) {
+            learning.learn(intArrayOf(7, 9, (i + 10) * 2), host)
+        }
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        host.popTo(0)
+
+        repeat(200) {
+            var charged = 0L
+            learning.onRestart({ false }) { charged++ }
+            assertTrue(charged <= grant)
+        }
+
+        assertEquals(2, learning.size)
+        val slotsAfterReclaim = learning.allocatedClauseSlots
+        val literalsAfterReclaim = learning.usedLiteralInts
+        assertTrue(literalsAfterReclaim < 64)
+
+        // Newly learned clauses must reuse recycled slots instead of growing allocatedClauseSlots.
+        for (i in 0 until 50) {
+            learning.learn(intArrayOf((i + 2000) * 2, (i + 2001) * 2), host)
+        }
+        assertEquals(slotsAfterReclaim, learning.allocatedClauseSlots)
+    }
+
+    @Test
+    fun `repeated binding scopes should reclaim retired storage between neighborhoods`() {
+        val learning = SearchLearning(SearchLearnedDbParams())
+        val host = SearchSession(emptyList())
+        learning.learn(intArrayOf(0, 2), host)
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+
+        repeat(15) { round ->
+            learning.beginBindingScope()
+            for (i in 0 until 100) {
+                val base = (round * 100 + i + 4) * 2
+                learning.learn(intArrayOf(base, base + 2), host)
+            }
+            assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+            learning.endBindingScope()
+        }
+
+        assertEquals(1, learning.size)
+        assertTrue(learning.usedLiteralInts < 2000)
+    }
 }

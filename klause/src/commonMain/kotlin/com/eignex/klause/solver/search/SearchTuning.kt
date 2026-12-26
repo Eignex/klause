@@ -48,3 +48,16 @@ internal const val MAX_TRACKED_LBD: Int = 64
 // Minimum retired slots before compacting the flat learned-clause pool and watch lists at a restart boundary when
 // retired slots exceed live clauses. Skipped when the restart's reclamation budget is insufficient and retried later.
 internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024
+
+// Initial capacities of the flat learned-clause store arrays; each doubles dynamically on demand.
+internal const val LEARNED_INITIAL_LITERAL_CAPACITY: Int = 64
+internal const val LEARNED_INITIAL_CLAUSE_CAPACITY: Int = 16
+internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
+internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
+
+// Highest literal id eligible for dense O(k) stamp equality checks in learned-clause deduplication; larger literal
+// ids fall back to the O(k^2) multiset comparison without allocating a large stamp array.
+internal const val LEARNED_MAX_DENSE_EQ_LITERAL: Int = 1 shl 20
+
+// Reclamation work charged per retired learned clause during budgeted count-cap reduction.
+internal const val LEARNED_RETIRE_WORK: Long = 16L
