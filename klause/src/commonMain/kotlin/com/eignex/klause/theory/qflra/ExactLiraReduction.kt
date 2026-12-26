@@ -115,13 +115,6 @@ internal class ExactLiraReductionCache(
     lpTuning: LpTuning = LpTuning.DEFAULT,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
-    private val completionBudget = SourceLpBudget(
-        Int.MAX_VALUE,
-        solveContext = solveContext,
-        onWork = onWork,
-        boundedInput = false,
-        lpTuning = lpTuning,
-    )
     private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
 
     override fun close() {
@@ -130,13 +123,6 @@ internal class ExactLiraReductionCache(
         closeSourceLpOwners(owners)
     }
     private val results = HashMap<ExactLiraReductionKey, ExactLiraReduction>()
-
-    fun completeReals(
-        columns: Int,
-        rows: List<ExactRationalInequality>,
-        stop: ExecutionControl,
-        onStage: (String) -> Unit,
-    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, completionBudget, stop, onStage)
 
     fun observeSearch(work: Long) = funding.observeSearch(work)
 

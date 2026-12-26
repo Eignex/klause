@@ -397,4 +397,37 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `tableau GMI cut in term session should refute guarded fractional integer system with minimal core`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+            val y = smt.declareConst("y", SmtTermSort.Int)
+            val z = smt.declareConst("z", SmtTermSort.Int)
+            val u = smt.declareConst("u", SmtTermSort.Int)
+            val first = smt.add(
+                listOf(
+                    smt.mul(bigIntOf(4), x),
+                    y,
+                    smt.mul(bigIntOf(-5), z),
+                ),
+            )
+            val second = smt.add(
+                listOf(
+                    smt.mul(bigIntOf(4), x),
+                    smt.mul(bigIntOf(-1), y),
+                    smt.mul(bigIntOf(-3), z),
+                ),
+            )
+            smt.assertFormula(smt.eq(u, smt.intConst(7)), name = "unrelated")
+            smt.assertFormula(smt.le(first, smt.intConst(2)), name = "upper_first")
+            smt.assertFormula(smt.ge(second, smt.intConst(1)), name = "lower_second")
+            smt.assertFormula(smt.le(second, smt.intConst(2)), name = "upper_second")
+
+            val guard = smt.ge(first, smt.intConst(1))
+            val unsat = assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat(assumptions = listOf(guard)))
+            assertEquals(listOf(0), unsat.unsatAssumptionIndices)
+            assertFalse("unrelated" in unsat.unsatCore)
+        }
+    }
 }

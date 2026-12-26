@@ -7,9 +7,12 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowTermPool
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
+import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -21,6 +24,7 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.ExactLpWitness
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpClaim
@@ -32,6 +36,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
@@ -125,16 +130,24 @@ internal sealed interface LatticeReductionOutcome {
     data object Unavailable : LatticeReductionOutcome
 }
 
+internal sealed interface MixedRecoveryOutcome {
+    data class FoundPoint(val point: List<BigFraction>) : MixedRecoveryOutcome
+    data class Conflict(val explanation: SearchExplanation?, val stage: String) : MixedRecoveryOutcome
+    data class Split(val alternatives: List<SearchDecision>) : MixedRecoveryOutcome
+    data object Unavailable : MixedRecoveryOutcome
+}
+
 // Shared exact linear-arithmetic core backing both IncrementalLiraComponent and ExactLiraSearchComponent.
 // Owns structural and slack column layout, canonical term interning and fixed-column substitution,
 // strict-margin / symbolic-strict bound assertion, batched LP flushing, Farkas conflict explanations,
-// active disequality derivation and splitting, retained-point rechecks, trail retraction, and
-// double-bounded lattice reduction.
+// active disequality derivation and splitting, retained-point rechecks, trail retraction,
+// tableau GMI cuts, mixed-point completion, and double-bounded lattice reduction.
 internal class IncrementalLiraCore(
     val lp: LpPropagator,
     private val modelKey: Any = Any(),
     private val marginPosition: MarginPosition = MarginPosition.Leading,
-    solveContext: () -> LpSolveContext = { LpSolveContext.Production },
+    private val solveContext: () -> LpSolveContext = { LpSolveContext.Production },
+    lpTuning: LpTuning = LpTuning.DEFAULT,
     onWork: (SourceLpWorkStats) -> Unit = {},
 ) : AutoCloseable {
     private val realColumns = IntArrayList()
@@ -163,6 +176,21 @@ internal class IncrementalLiraCore(
     var dirty: Boolean = true
     var latticeInfeasible: Boolean = false
     var candidatePoint: List<BigFraction>? = null
+        set(value) {
+            field = value
+            gmiAttempted = false
+        }
+
+    var mixedPointCompletionEnabled: Boolean = false
+        private set
+    private var gmiTrialGate: LpSeparatorGate? = null
+    private var retainedGmiBasis: SmtGmiBasis? = null
+    private var gmiAttempted: Boolean = false
+    private var floatCandidate: DoubleArray? = null
+
+    val hasFloatCandidate: Boolean get() = floatCandidate != null
+    val currentFloatCandidate: DoubleArray? get() = floatCandidate
+    val gmiEnabled: Boolean get() = gmiTrialGate != null
 
     private val canonicalTerms = ExactRowTermPool()
     private val normalized = HashMap<ExactOrderedTerms, SmtTermSlot>()
@@ -182,7 +210,14 @@ internal class IncrementalLiraCore(
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
 
-    private val latticeFunding = LatticeReductionFunding(solveContext, onWork = onWork)
+    private val latticeFunding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
+    private val completionBudget = SourceLpBudget(
+        Int.MAX_VALUE,
+        solveContext = solveContext,
+        onWork = onWork,
+        boundedInput = false,
+        lpTuning = lpTuning,
+    )
 
     init {
         if (marginPosition == MarginPosition.Leading) {
@@ -200,6 +235,41 @@ internal class IncrementalLiraCore(
 
     fun observeSearchWork(work: Long) {
         latticeFunding.observeSearch(work)
+    }
+
+    fun enableMixedPointCompletion() {
+        mixedPointCompletionEnabled = true
+    }
+
+    fun enableTableauGmi() {
+        val ctx = solveContext()
+        if (!ctx.numericalDeductions && ctx.certificationPolicy === ProductionLpCertificationPolicy) {
+            gmiTrialGate = LpSeparatorGate(count = 1, warmup = 1, window = 1)
+        }
+    }
+
+    fun captureGmiBasis(floatResult: FloatLpResult?) {
+        if (gmiTrialGate != null && floatResult != null) {
+            retainedGmiBasis = SmtGmiBasis.capture(floatResult)
+        }
+    }
+
+    fun clearFloatCandidate() {
+        floatCandidate = null
+    }
+
+    fun captureFloatCandidate(floatRes: FloatLpResult?, stop: ExecutionControl): Boolean {
+        if (!mixedPointCompletionEnabled || floatRes == null || !floatRes.optimal || intVarCount == 0) return false
+        if (solveContext().certificationPolicy !== ProductionLpCertificationPolicy) return false
+        val coordinates = if (marginPosition == MarginPosition.None) realVarCount + intVarCount else structuralCount
+        stop.charge(coordinates.toLong())
+        if (stop() || floatRes.primal.size < coordinates) return false
+        floatCandidate = floatRes.primal.copyOf(coordinates)
+        return true
+    }
+
+    fun resetGmiAttempt() {
+        gmiAttempted = false
     }
 
     // Pre-register every real and integer coordinate of a static Problem in source column order.
@@ -281,6 +351,8 @@ internal class IncrementalLiraCore(
     ) {
         if (!installed || declined) return
         releasePoint()
+        retainedGmiBasis = null
+        floatCandidate = null
         val column = ExactLpColumn(
             ExactLpBounds(
                 lower?.let { ExactLpSide(ExactLpNumber.of(it)) },
@@ -426,17 +498,23 @@ internal class IncrementalLiraCore(
             if (!lp.atLevel(decisionLevel)) declined = true
         }
         candidatePoint = null
+        floatCandidate = null
+        gmiAttempted = false
         latticeInfeasible = false
         dirty = true
     }
 
     fun onRestart() {
         candidatePoint = null
+        floatCandidate = null
+        gmiAttempted = false
         latticeInfeasible = false
         dirty = true
     }
 
     fun releasePoint() {
+        retainedGmiBasis = null
+        floatCandidate = null
         checkedPoint = null
         checkedState = null
         pendingPointProof = null
@@ -447,6 +525,8 @@ internal class IncrementalLiraCore(
     override fun close() {
         if (closed) return
         closed = true
+        retainedGmiBasis = null
+        floatCandidate = null
         releasePoint()
         lp.close()
     }
@@ -916,6 +996,7 @@ internal class IncrementalLiraCore(
             }
         }
         if (stop()) return RelaxationSolveOutcome.Indeterminate(result)
+        captureGmiBasis(result.float)
         val marginConflict = usesStrictMargin && requirePositiveMargin &&
             result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
@@ -1211,6 +1292,265 @@ internal class IncrementalLiraCore(
             )
         }
         return SourceBoundAtom.integerSplit(context, terms, value)?.alternatives()
+    }
+
+    fun sourceIntegerSplit(
+        point: List<BigFraction>,
+        context: SearchContext,
+        finiteIntVars: IntArray = IntArray(0),
+        onStage: ((String) -> Unit)? = null,
+    ): List<SearchDecision>? {
+        val requiredSize = if (marginPosition == MarginPosition.Leading) structuralCount else realVarCount + intVarCount
+        if (point.size < requiredSize) return null
+        for (integer in 0 until intColumns.size) {
+            val value = point[intColumns[integer]]
+            if (value.isInteger) continue
+            if (finiteIntVars.isNotEmpty() && integer in finiteIntVars) {
+                val threshold = value.floorLongOrNull()?.takeIf { it < Long.MAX_VALUE } ?: return null
+                val lower = context.intLowerBound(integer) ?: return null
+                val upper = context.intUpperBound(integer) ?: return null
+                if (threshold < lower || threshold >= upper) return null
+                onStage?.invoke("INTEGER_SPLIT_FINITE")
+                return listOf(
+                    SearchDecision.IntAtMost(integer, threshold),
+                    SearchDecision.IntAtLeast(integer, threshold + 1),
+                )
+            }
+            return SourceBoundAtom.integerSplit(
+                context,
+                listOf(SourceBoundTerm(SearchIntValue(integer), BigFraction.ONE)),
+                value,
+            )?.alternatives()?.also { onStage?.invoke("INTEGER_SPLIT_SOURCE") }
+        }
+        return null
+    }
+
+    fun prepareCompleteGmi(
+        context: SearchContext,
+        point: List<BigFraction>,
+        stop: ExecutionControl,
+        onStage: (String, Long) -> Unit = { _, _ -> },
+    ): SmtGmiFeasibility? {
+        val basis = retainedGmiBasis ?: return null
+        if (gmiTrialGate == null || gmiAttempted || intColumns.isEmpty()) return null
+        gmiAttempted = true
+        stop.charge(intColumns.size.toLong())
+        var hasFractional = false
+        for (i in 0 until intColumns.size) {
+            val col = intColumns[i]
+            if (col < point.size && !point[col].isInteger) {
+                hasFractional = true
+                break
+            }
+        }
+        if (!hasFractional) return null
+        val result = prepareSmtGmi(lp, basis, point, context, solveContext(), stop.shorten(0.25), onStage)
+        if (result == null) onStage("GMI_FALLBACK", 1L)
+        return result
+    }
+
+    fun runGmiTrial(
+        trial: SmtGmiFeasibility.Trial,
+        context: SearchContext,
+        stop: ExecutionControl,
+        onStage: (String, Long) -> Unit = { _, _ -> },
+    ): SmtGmiFeasibility.Decision? {
+        val gate = gmiTrialGate ?: return null
+        if (stop() || !context.executionControls.canCommitDecision()) return null
+        if (!gate.shouldRun(0)) {
+            onStage("GMI_TRIAL_BACKOFF", 1L)
+            return null
+        }
+        val decision = trial.solve()
+        gate.record(0, productive = decision != null)
+        return decision
+    }
+
+    fun recordGmiTrialProductive(productive: Boolean) {
+        gmiTrialGate?.record(0, productive = productive)
+    }
+
+    fun shouldRunGmiTrial(): Boolean = gmiTrialGate?.shouldRun(0) == true
+
+    // One-shot tableau GMI separation and gated trial for incremental callers.
+    fun tryTableauGmi(
+        context: SearchContext,
+        point: List<BigFraction>,
+        stop: ExecutionControl,
+        onStage: (String, Long) -> Unit = { _, _ -> },
+    ): SmtGmiFeasibility.Decision? = when (val prepared = prepareCompleteGmi(context, point, stop, onStage)) {
+        is SmtGmiFeasibility.Decision -> prepared
+        is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop, onStage)
+        null -> null
+    }
+
+    fun completeReals(
+        columns: Int,
+        rows: List<ExactRationalInequality>,
+        stop: ExecutionControl,
+        onStage: (String) -> Unit = {},
+    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, completionBudget, stop, onStage)
+
+    // Recover an exact mixed witness, relaxation point, explained conflict, or integer split from
+    // the retained optimal float LP primal when exact LP reconstruction declined.
+    fun recoverFromFloatCandidate(
+        rows: List<ExactRationalInequality>,
+        context: SearchContext,
+        stop: ExecutionControl,
+        onStage: (String) -> Unit = {},
+    ): MixedRecoveryOutcome {
+        val retained = floatCandidate ?: return MixedRecoveryOutcome.Unavailable
+        floatCandidate = null
+        val compactPrimal = structuralFloatToCompact(retained)
+        var refuted: RefutedIntegerGuess? = null
+        val completed = completeMixedPoint(
+            realVarCount,
+            intVarCount,
+            compactPrimal,
+            rows,
+            stop,
+            onStage = onStage,
+            realCompletion = { cols, residual, token -> completeReals(cols, residual, token, onStage) },
+            onRefuted = { refuted = it },
+        )
+        if (completed != null) {
+            return MixedRecoveryOutcome.FoundPoint(compactToStructural(completed))
+        }
+        refuted?.let { guess ->
+            refutedLeaf(guess, rows, context, stop)?.let { conflict ->
+                return MixedRecoveryOutcome.Conflict(conflict.explanation, "INTEGER_GUESS_CONFLICT")
+            }
+        }
+        if (!stop()) {
+            var contradiction: RefutedIntegerGuess? = null
+            val relaxed = recoverRelaxationPoint(
+                realVarCount + intVarCount,
+                compactPrimal,
+                rows,
+                stop,
+                onStage,
+            ) { contradiction = it }
+            contradiction?.let { guess ->
+                refutedLeaf(guess, rows, context, stop)?.let { conflict ->
+                    return MixedRecoveryOutcome.Conflict(conflict.explanation, "RELAXATION_CONFLICT")
+                }
+            }
+            if (relaxed != null) {
+                return MixedRecoveryOutcome.FoundPoint(compactToStructural(relaxed))
+            }
+        }
+        val activeRefuted = refuted
+        if (activeRefuted != null && !stop()) {
+            excludeGuess(activeRefuted, context, onStage)?.let { split ->
+                return MixedRecoveryOutcome.Split(split)
+            }
+        }
+        return MixedRecoveryOutcome.Unavailable
+    }
+
+    // The guessed integers are not premises. The leaf is refuted only when its live integer bounds alone keep the
+    // consequence false; a cited row without a live premise leaves that refutation valid but unexplained.
+    private fun refutedLeaf(
+        refuted: RefutedIntegerGuess,
+        rows: List<ExactRationalInequality>,
+        context: SearchContext,
+        stop: ExecutionControl,
+    ): ComponentCheck.Infeasible? {
+        val state = lp.state ?: return null
+        val arithmetic = MixedPointArithmetic(stop)
+        val row = refuted.consequence
+        val premises = ArrayList<SearchAtomPremise>(row.columns.size + refuted.sourceRows.size)
+        var slack = row.rhs
+        for (index in row.columns.indices) {
+            val coefficient = row.coefficients[index]
+            val upper = coefficient < BigFraction.ZERO
+            val lpColumn = compactToStructuralColumn(row.columns[index])
+            val value = state.activeSide(lpColumn, upper)?.side?.number?.value ?: return null
+            slack = arithmetic.subtractProduct(slack, coefficient, value) ?: return null
+            premises += lp.activeBoundPremise(lpColumn, upper) ?: SearchAtomPremise.Unavailable
+        }
+        if (if (row.strict) slack > BigFraction.ZERO else slack >= BigFraction.ZERO) return null
+        for (source in refuted.sourceRows) {
+            premises += entailingPremise(compactRowToStructural(rows[source])) ?: SearchAtomPremise.Unavailable
+        }
+        if (stop()) return null
+        return ComponentCheck.Infeasible(context.explainAtoms(SearchAtomPremise.All(premises)))
+    }
+
+    // Splitting beside a guessed coordinate is exhaustive for any value. Each split seats one bound of the consequence
+    // at the guess, so a guess repeated down the branch reaches refutedLeaf after its cited coordinates run out.
+    private fun excludeGuess(
+        refuted: RefutedIntegerGuess,
+        context: SearchContext,
+        onStage: (String) -> Unit,
+    ): List<SearchDecision>? {
+        val state = lp.state ?: return null
+        if (!context.executionControls.canCommitDecision()) return null
+        val row = refuted.consequence
+        for (index in row.columns.indices) {
+            val compactColumn = row.columns[index]
+            val intVar = compactColumn - realVarCount
+            val lpColumn = intColumns[intVar]
+            val value = refuted.guess[intVar]
+            val lower = state.activeSide(lpColumn, false)?.side?.number?.value
+            val upper = state.activeSide(lpColumn, true)?.side?.number?.value
+            val decreasing = row.coefficients[index] > BigFraction.ZERO
+            val threshold = if (decreasing) value - BigFraction.ONE else value
+            if ((lower != null && threshold < lower) || (upper != null && threshold >= upper)) continue
+            val split = SourceBoundAtom.integerSplit(
+                context,
+                listOf(SourceBoundTerm(SearchIntValue(intVar), BigFraction.ONE)),
+                threshold,
+            ) ?: return null
+            onStage("INTEGER_GUESS_SPLIT")
+            return if (decreasing) split.alternatives() else split.alternatives().reversed()
+        }
+        return null
+    }
+
+    fun collectActiveCompactInequalities(): List<ExactRationalInequality> {
+        val totalReals = realColumns.size
+        val totalInts = intColumns.size
+        val colToCompact = IntArray(declaredBounds.size) { -1 }
+        for (r in 0 until totalReals) colToCompact[realColumns[r]] = r
+        for (i in 0 until totalInts) colToCompact[intColumns[i]] = totalReals + i
+        return collectActiveInequalities(colToCompact)
+    }
+
+    private fun compactToStructuralColumn(compact: Int): Int =
+        if (compact < realVarCount) realColumns[compact] else intColumns[compact - realVarCount]
+
+    private fun compactRowToStructural(row: ExactRationalInequality): ExactRationalInequality {
+        if (marginPosition != MarginPosition.Leading) return row
+        val pairs = row.columns.indices
+            .map { compactToStructuralColumn(row.columns[it]) to row.coefficients[it] }
+            .sortedBy { it.first }
+        return ExactRationalInequality(
+            IntArray(pairs.size) { pairs[it].first },
+            List(pairs.size) { pairs[it].second },
+            row.rhs,
+            row.strict,
+        )
+    }
+
+    private fun structuralFloatToCompact(primal: DoubleArray): DoubleArray {
+        if (marginPosition != MarginPosition.Leading) {
+            val total = realVarCount + intVarCount
+            return if (primal.size == total) primal else primal.copyOf(total)
+        }
+        val compact = DoubleArray(realVarCount + intVarCount)
+        for (r in 0 until realVarCount) compact[r] = primal[realColumns[r]]
+        for (i in 0 until intVarCount) compact[realVarCount + i] = primal[intColumns[i]]
+        return compact
+    }
+
+    private fun compactToStructural(compact: List<BigFraction>): List<BigFraction> {
+        if (marginPosition == MarginPosition.None) return compact
+        val structural = MutableList(declaredBounds.size) { BigFraction.ZERO }
+        if (usesStrictMargin) structural[marginColumnIndex] = BigFraction.ONE
+        for (r in 0 until realVarCount) structural[realColumns[r]] = compact[r]
+        for (i in 0 until intVarCount) structural[intColumns[i]] = compact[realVarCount + i]
+        return structural
     }
 
     // Run double-bounded lattice reduction over all active inequalities in this core.
