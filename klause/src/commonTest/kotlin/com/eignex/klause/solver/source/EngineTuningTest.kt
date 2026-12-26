@@ -312,7 +312,7 @@ class EngineTuningTest {
         assertEquals(8, parsed.lp.bounding.minQueryPreparationNodes)
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(145, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(144, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
         val explicitPreparation = EngineTuning.parse(
             listOf("lp.ladder-warmup=32", "lp.min-query-preparation-nodes=20", "lp.max-query-delay=512"),

@@ -545,7 +545,9 @@ class LinearAuthorityTest {
         assertTrue(assertNotNull(assertNotNull(result.incumbent).exactReals).first() > BigFraction.ZERO)
         assertEquals(SourceValue.Rational(BigFraction.ZERO), assertIs<SourceClaim.Bound>(
             assertNotNull(result.bound).claim).value)
-        assertNull(result.evidence)
+        val terminal = assertNotNull(result.evidence)
+        assertEquals(SourceValue.Rational(BigFraction.ZERO), assertIs<SourceClaim.Limit>(terminal.claim).value)
+        source.assertAccepts(terminal)
     }
 
     @Test

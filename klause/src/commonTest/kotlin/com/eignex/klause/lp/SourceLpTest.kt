@@ -55,7 +55,7 @@ class SourceLpTest {
 
     @Test
     fun `source lp should solve beyond legacy dimension and scalar width ceilings`() {
-        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wide = BigFraction.of((BIG_ONE shl 4200) + BIG_ONE, BIG_ONE shl 4200)
         val rows = listOf(exactColumnLower(0, wide)) + List(129) { column ->
             exactColumnLower(column + 1, BigFraction.ZERO)
         }
@@ -74,8 +74,9 @@ class SourceLpTest {
         val funding = SourceLpFunding(10_000_000L, Long.MAX_VALUE)
         val budget = SourceLpBudget(funding = funding)
         val rows = List(16) { i ->
+            val next = (i + 1) % 16
             ExactRationalInequality(
-                intArrayOf(i, (i + 1) % 16),
+                intArrayOf(minOf(i, next), maxOf(i, next)),
                 listOf(BigFraction.ONE, BigFraction.ONE),
                 BigFraction.ofLong(10L),
             )

@@ -98,10 +98,11 @@ class LinearResidualCompletionTest {
     fun `sparse completion should verify an exact basis beyond 512 rows when funded`() {
         val dimension = 514
         val prime = BigFraction.ofLong(3_037_000_499L)
+        val scale = BigFraction.ofLong(1_000_000_000L)
+        val target = BigFraction.ofLong(2_000_000_000L)
         val rows = buildList {
-            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime, BigFraction.ONE), BigFraction.ofLong(2L)))
-            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime.negated(), BigFraction.MINUS_ONE),
-                BigFraction.ofLong(-2L)))
+            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime, scale), target))
+            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime.negated(), scale.negated()), target.negated()))
             for (column in 1 until dimension - 1) {
                 add(ExactRationalInequality(intArrayOf(column, column + 1),
                     listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO))
@@ -120,7 +121,7 @@ class LinearResidualCompletionTest {
 
         val recovered = assertNotNull(point)
         assertEquals(dimension, recovered.size)
-        assertEquals(prime.reciprocal(), recovered[0])
+        assertEquals(scale * prime.reciprocal(), recovered[0])
         assertTrue(recovered.satisfiesSourceRows(rows))
     }
 

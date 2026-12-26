@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 class LinearAuthorityLpTest {
     @Test
     fun `exact solve should admit wide scalars and more than 128 variables when funded`() {
-        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wide = BigFraction.of((BIG_ONE shl 4200) + BIG_ONE, BIG_ONE shl 4200)
         val variables = 135
         val rows = listOf(
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), wide.negated()),
