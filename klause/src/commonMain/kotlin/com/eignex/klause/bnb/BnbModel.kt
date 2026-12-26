@@ -463,4 +463,10 @@ internal interface BnbNodeAdapter {
 
     // Called when a node is split into children.
     fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
+
+    // Called at restart boundaries to exchange global state (cuts, clauses, root bounds) at level 0.
+    fun onRestart(stop: ExecutionControl = ExecutionControl.Never) {}
+
+    // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
+    fun isRootInfeasible(): Boolean = false
 }

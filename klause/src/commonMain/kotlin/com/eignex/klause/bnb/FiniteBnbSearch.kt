@@ -55,6 +55,7 @@ internal class FiniteBnbSearch(
     private var engine: BnbEngine? = null
     private var fallback: ResumableSearch? = null
     private var initialized = false
+    private var hasRunSlice = false
     private var closed = false
     private var result: MinimizeResult? = null
     private var bestSample: Sample? = null
@@ -177,6 +178,10 @@ internal class FiniteBnbSearch(
             if (nodesBefore > 0L && params.nodeBudget?.exhausted() == true) {
                 return finish(stopResult(TerminationReason.BudgetExhausted))
             }
+            if (hasRunSlice) {
+                adapter?.onSliceResume(stop)
+            }
+            hasRunSlice = true
             var chargedNodes = nodesBefore
             fun flushNodes() {
                 val delta = eng.stats.nodesProcessed - chargedNodes
@@ -220,6 +225,7 @@ internal class FiniteBnbSearch(
                 if (params.nodeBudget?.exhausted() == true) {
                     return finish(stopResult(TerminationReason.BudgetExhausted))
                 }
+                adapter?.onSlicePause()
                 return null
             }
 
@@ -291,6 +297,7 @@ internal class FiniteBnbSearch(
     }
 
     private fun finish(verdict: MinimizeResult): MinimizeResult {
+        adapter?.onSearchEnd()
         sink.stop()
         val qualified = verdict.withSourceSemantics(problem.semantics)
         result = qualified

@@ -65,7 +65,7 @@ internal class BnbEngine(
 
     // Stops the current plunge, returns any pending plunge child to the open-node heap without
     // discarding any open node, and preserves the persistent global dual bound.
-    fun restart() {
+    fun restart(stop: ExecutionControl = ExecutionControl.Never) {
         plungeNode?.let {
             tree.push(it)
             plungeNode = null
@@ -73,6 +73,7 @@ internal class BnbEngine(
         plungeDepth = 0
         nodesSinceRestart = 0L
         stats.restarts++
+        adapter.onRestart(stop)
         refreshDualBound()
     }
 
@@ -164,7 +165,13 @@ internal class BnbEngine(
             }
 
             if (config.restartNodeInterval > 0L && nodesSinceRestart >= config.restartNodeInterval) {
-                restart()
+                restart(sliceStop)
+            }
+
+            if (adapter.isRootInfeasible()) {
+                plungeNode = null
+                tree.clear()
+                return finishExhausted()
             }
 
             val cutoffBeforePop = effectiveCutoffInfo()

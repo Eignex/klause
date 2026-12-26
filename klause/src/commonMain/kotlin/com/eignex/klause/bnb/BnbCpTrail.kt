@@ -57,6 +57,14 @@ internal class BnbCpTrail(
         if (!levels.isEmpty()) levels[levels.size - 1] = session.decisionLevel
     }
 
+    // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
+    fun popToRoot() {
+        nodes.clear()
+        levels.clear()
+        sharedNodes = 0
+        session.popToLevel(rootLevel)
+    }
+
     fun clear() {
         nodes.clear()
         levels.clear()
