@@ -12,6 +12,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -241,85 +242,31 @@ class PolynomialSingleCellSearchTest {
         assertEquals(cachedAfterFirst, cache.size)
     }
 
-    private fun assertSingleCellSamplesInteger(atoms: List<PolynomialAtom>) {
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
-        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
-        val work = QfNraWork(QfNraParams())
-        val searchArithmetic = PolynomialArithmetic(work)
-        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
-        val cursor = prepareSingleCellCadSearch(
-            formula, region, 1, searchArithmetic, searchAlgebraic, work, emptyMap(),
-        )
-        var outcome: PolynomialSingleCellSearch? = null
-        while (outcome == null) outcome = cursor.next()
-        val value = assertNotNull(assertNotNull(outcome.point)[0])
-        assertNotNull(searchAlgebraic.exactInteger(value))
-    }
-
     @Test
     fun `single cell sampling picks an integer endpoint on a closed unit interval`() {
-        val arithmetic = PolynomialArithmetic()
-        val x = Polynomial.variable(0)
-        assertSingleCellSamplesInteger(
-            listOf(
-                PolynomialAtom(
-                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(32768))),
-                    PolynomialRelation.GE,
-                ),
-                PolynomialAtom(
-                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(32769))),
-                    PolynomialRelation.LE,
-                ),
-            ),
-        )
+        val sat = unprobedSource(
+            "(assert (and (>= x0 32768) (<= x0 32769) (>= (* x0 x0) 1)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
 
     @Test
     fun `single cell sampling avoids premature half when integers are feasible`() {
-        val arithmetic = PolynomialArithmetic()
-        val x = Polynomial.variable(0)
-        assertSingleCellSamplesInteger(
-            listOf(
-                PolynomialAtom(x, PolynomialRelation.GT),
-                PolynomialAtom(arithmetic.subtract(x, Polynomial.ONE), PolynomialRelation.NE),
-                PolynomialAtom(
-                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(10))),
-                    PolynomialRelation.LE,
-                ),
-            ),
-        )
+        val sat = unprobedSource(
+            "(assert (and (> x0 0) (distinct x0 1) (<= x0 10)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
 
     @Test
     fun `single cell sampling prefers an integer gap over an earlier fractional gap`() {
-        val arithmetic = PolynomialArithmetic()
-        val x = Polynomial.variable(0)
-        assertSingleCellSamplesInteger(
-            listOf(
-                PolynomialAtom(
-                    arithmetic.subtract(
-                        arithmetic.scale(x, BigFraction.ofLong(10)),
-                        Polynomial.ONE,
-                    ),
-                    PolynomialRelation.GT,
-                ),
-                PolynomialAtom(
-                    arithmetic.multiply(
-                        arithmetic.subtract(
-                            arithmetic.scale(x, BigFraction.ofLong(5)),
-                            Polynomial.ONE,
-                        ),
-                        arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(2))),
-                    ),
-                    PolynomialRelation.GE,
-                ),
-                PolynomialAtom(
-                    arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(5))),
-                    PolynomialRelation.LT,
-                ),
-            ),
-        )
+        val sat = unprobedSource(
+            "(assert (and (> (* 10 x0) 1) (>= (* (- (* 5 x0) 1) (- x0 2)) 0) (< x0 5)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
 
     @Test
