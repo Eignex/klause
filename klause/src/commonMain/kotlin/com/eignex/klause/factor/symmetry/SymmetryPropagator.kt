@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntIntMap
 
 // At every search node enforces the lex-leader predicate `V ≤lex σ(V)` for each generator. The lex-minimum of
 // every orbit satisfies it for every group element, so each predicate is a sound symmetry break and at least one
@@ -18,6 +19,7 @@ import com.eignex.util.collections.IntArrayList
 // Frisch, Hnich, Kiziltan, Miguel and Walsh, "Propagation algorithms for lexicographic ordering constraints",
 // Artificial Intelligence 170(10), 2006, https://doi.org/10.1016/j.artint.2006.03.002, generalised over typed
 // positions: a Boolean reads as the domain `[0,1]`, so a bound tightening at a Boolean position is a pin.
+@Suppress("TooManyFunctions")
 internal class SymmetryPropagator(
     private val generators: List<Generator>,
     private val unified: List<IntArray>,
@@ -28,21 +30,11 @@ internal class SymmetryPropagator(
     // Position k compares leftVar(k) against its image rightVar(k), both Boolean when isBool(k).
     class Generator(val leftVar: IntArray, val rightVar: IntArray, val isBool: BooleanArray)
 
-    private class CosetFrame(
-        val depth: Int,
-        val coset: IntArray?,
-        var tightenIdx: Int = 0,
-        var childIdx: Int = 0,
-        var cachedPrefix: IntArray? = null,
-    )
-
-    // Value-aware suffix signature over `supportOrder[depth .. m-1]`: unfixed targets keep their compact support index
-    // while fixed targets collapse to their fixed value, so cosets permuting equal-value fixed variables collide.
-    private class SuffixKey(private val words: LongArray) {
-        override fun hashCode(): Int = words.contentHashCode()
+    private class PermKey(private val images: IntArray) {
+        override fun hashCode(): Int = images.contentHashCode()
 
         override fun equals(other: Any?): Boolean =
-            this === other || (other is SuffixKey && words.contentEquals(other.words))
+            this === other || (other is PermKey && images.contentEquals(other.images))
     }
 
     private class OrbitCache(
@@ -52,9 +44,34 @@ internal class SymmetryPropagator(
     ) {
         val chain = SymmetryStabilizerChain(unified, supportOrder)
 
-        // Resumable DFS cursor for work-funded dynamic coset traversal across interruptions.
-        val stack = ArrayList<CosetFrame>()
-        val seenSuffix = arrayOfNulls<HashSet<SuffixKey>>(supportOrder.size)
+        // Resumable single-pass sweep state across `depth = 0 until m`.
+        var depth = 0
+        var stage = SWEEP_INIT
+        var initIdx = 0
+        var cursorIdx = 0
+        var innerIdx = 0
+        var filterReadIdx = 0
+        var filterWriteIdx = 0
+        var seedGenIdx = 0
+        var seedOrbitIdx = 1
+
+        // Permutations passing `0 until depth`: for each `i`, `activeMaxFixedImg(i)` is the largest image of a fixed
+        // prefix position `< depth` (or `-1` if none). Entries with `activeMaxFixedImg(i) < depth` generate a
+        // prefix-preserving subgroup `K_depth`; remaining entries lie in `A_depth \ K_depth`.
+        val activePerms = ArrayList<IntArray>()
+        val activeMaxFixedImg = IntArrayList()
+        val seenActive = HashSet<PermKey>()
+
+        // Dynamic subgroup Schreier tree for `Orb_{<K_depth ∪ H_depth>}(depth)`.
+        val dynSubgroupGens = ArrayList<IntArray>()
+        val aOnlyIndices = IntArrayList()
+        val dynOrbit = IntArrayList()
+        val dynParentSlot = IntArrayList()
+        val dynEdgeGen = IntArrayList()
+        val dynSlotOf = MutableIntIntMap()
+        var dynBfsSlot = 0
+        var dynBfsGen = 0
+
         var pendingExtend: SymmetryStabilizerChain.PendingExtend? = null
         private val ticket = RevInt(state, 0)
         private var lastTicket = 0
@@ -74,8 +91,26 @@ internal class SymmetryPropagator(
         }
 
         fun resetTraversal() {
-            stack.clear()
-            for (i in seenSuffix.indices) seenSuffix[i]?.clear()
+            depth = 0
+            stage = SWEEP_INIT
+            initIdx = 0
+            cursorIdx = 0
+            innerIdx = 0
+            filterReadIdx = 0
+            filterWriteIdx = 0
+            seedGenIdx = 0
+            seedOrbitIdx = 1
+            activePerms.clear()
+            activeMaxFixedImg.clear()
+            seenActive.clear()
+            dynSubgroupGens.clear()
+            aOnlyIndices.clear()
+            dynOrbit.clear()
+            dynParentSlot.clear()
+            dynEdgeGen.clear()
+            dynSlotOf.clear()
+            dynBfsSlot = 0
+            dynBfsGen = 0
             pendingExtend = null
             paused = false
         }
@@ -91,13 +126,13 @@ internal class SymmetryPropagator(
         return orbitalFix(state, factorId, resuming)
     }
 
-    // Dynamic orbital fixing along the active branch trail: at every position `k = supportOrder(depth)`, any group
-    // element `σ = t ∘ u` that fixes every unfixed prefix position pointwise and maps every fixed prefix position
-    // `p` to a variable fixed to the same trail value equalises the prefix under those trail bounds, so `V ≤lex σ(V)`
-    // implies `x_k ≤ x_{σ(k)}`. Exploration runs depth-first along the incremental Schreier-tree stabiliser chain,
-    // deduplicates cosets by their remaining suffix action, charges the solve's finite work budget, and resumes after
-    // interruption whenever no support bound changed while parked. After Margot, "Exploiting orbits in symmetric ILP",
-    // Math. Program. 98, 2003, https://doi.org/10.1007/s10107-003-0394-6.
+    // Dynamic orbital fixing along the active branch trail in a single polynomial sweep over `supportOrder`:
+    // at every depth `d`, enforces `x_d ≤ x_j` over both the static pointwise-stabiliser orbit `Orb_{H_d}(d)` and
+    // the dynamic prefix-preserving subgroup orbit `Orb_{<K_d ∪ H_d>}(d)` extended by active trail elements
+    // `A_d \ K_d`. Permutations are materialised only when a bound actually tightens or conflicts, or when a
+    // Schreier path steps outside a fixed value and returns to it. Work is charged to `state.checkFiniteWork()`
+    // and resumes across interruptions whenever no support bound changed while parked. After Margot, "Exploiting
+    // orbits in symmetric ILP", Math. Program. 98, 2003, https://doi.org/10.1007/s10107-003-0394-6.
     @Suppress("ReturnCount")
     private fun orbitalFix(state: PropagationState, factorId: Int, resuming: Boolean): Boolean {
         if (unified.isEmpty() || supportOrder.isEmpty()) return true
@@ -106,10 +141,9 @@ internal class SymmetryPropagator(
         if (!resuming) {
             cache.resetTraversal()
             if (isMonotoneFixed(state)) return true
-            cache.stack.add(CosetFrame(depth = 0, coset = null))
         }
         return try {
-            val feasible = runCosetDfs(state, cache)
+            val feasible = runOrbitalSweep(state, cache)
             cache.resetTraversal()
             feasible
         } catch (interrupted: FinitePropagationInterrupted) {
@@ -144,199 +178,375 @@ internal class SymmetryPropagator(
         return true
     }
 
-    @Suppress("ReturnCount")
-    private fun runCosetDfs(state: PropagationState, cache: OrbitCache): Boolean {
-        val stack = cache.stack
-        val chain = cache.chain
-        while (stack.isNotEmpty()) {
-            val frame = stack[stack.size - 1]
-            val depth = frame.depth
-            val coset = frame.coset
-            if (coset == null && depth >= chain.emptyFrom) {
-                stack.removeAt(stack.size - 1)
-                continue
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun runOrbitalSweep(state: PropagationState, cache: OrbitCache): Boolean {
+        while (cache.stage != SWEEP_DONE) {
+            val ok = when (cache.stage) {
+                SWEEP_INIT -> stepSweepInit(state, cache)
+                SWEEP_LEVEL -> stepSweepLevel(state, cache)
+                SWEEP_STATIC_TIGHTEN -> stepStaticTighten(state, cache)
+                SWEEP_DYN_SETUP -> stepDynSetup(state, cache)
+                SWEEP_DYN_BFS -> stepDynBfs(state, cache)
+                SWEEP_DYN_TIGHTEN_K -> stepDynTightenK(state, cache)
+                SWEEP_DYN_TIGHTEN_A -> stepDynTightenA(state, cache)
+                SWEEP_FILTER_ACTIVE -> stepFilterActive(state, cache)
+                SWEEP_SEED_GENS -> stepSeedGens(state, cache)
+                SWEEP_SEED_ORBIT -> stepSeedOrbit(state, cache)
+                else -> true
             }
-            if (isValueInvariantFixedSuffix(state, depth, coset)) {
-                stack.removeAt(stack.size - 1)
-                continue
-            }
-            val level = chain.level(state, depth)
-            if (coset == null && depth >= chain.emptyFrom) {
-                stack.removeAt(stack.size - 1)
-                continue
-            }
+            if (!ok) return false
+        }
+        return true
+    }
+
+    private fun stepSweepInit(state: PropagationState, cache: OrbitCache): Boolean {
+        val seeds = cache.chain.seedGenerators(state)
+        while (cache.initIdx < seeds.size) {
+            state.checkFiniteWork()
+            addActivePerm(cache, seeds[cache.initIdx], -1)
+            cache.initIdx++
+        }
+        cache.depth = 0
+        cache.stage = SWEEP_LEVEL
+        return true
+    }
+
+    private fun stepSweepLevel(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        if (depth >= supportOrder.size || (depth >= cache.chain.emptyFrom && cache.activePerms.isEmpty())) {
+            cache.stage = SWEEP_DONE
+            return true
+        }
+        if (depth < cache.chain.emptyFrom) cache.chain.level(state, depth)
+        cache.cursorIdx = 0
+        cache.stage = SWEEP_STATIC_TIGHTEN
+        return true
+    }
+
+    private fun stepStaticTighten(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        if (depth < cache.chain.emptyFrom) {
+            val level = cache.chain.level(state, depth)
+            val orbit = level.orbit
             val kUnified = supportOrder[depth]
             val kBool = kUnified >= nInt
             val kVar = if (kBool) kUnified - nInt else kUnified
-            if (!tightenFrame(state, frame, kVar, kBool, level.orbit)) return false
-            if (depth + 1 >= supportOrder.size) {
-                stack.removeAt(stack.size - 1)
-                continue
+            while (cache.cursorIdx < orbit.size) {
+                state.checkFiniteWork()
+                val jCompact = orbit[cache.cursorIdx]
+                if (jCompact != depth && !tightenPair(state, kVar, kBool, jCompact, null)) return false
+                cache.cursorIdx++
             }
-            val pushed = pushNextChild(state, cache, frame, kVar, kBool, level)
-            if (!pushed) stack.removeAt(stack.size - 1)
+        }
+        if (depth == 0 || cache.activePerms.isEmpty()) {
+            beginAdvanceDepth(cache)
+        } else {
+            cache.cursorIdx = 0
+            cache.innerIdx = 0
+            cache.dynSubgroupGens.clear()
+            cache.aOnlyIndices.clear()
+            cache.stage = SWEEP_DYN_SETUP
         }
         return true
     }
 
-    @Suppress("ReturnCount")
-    private fun tightenFrame(
-        state: PropagationState,
-        frame: CosetFrame,
-        kVar: Int,
-        kBool: Boolean,
-        orbit: IntArrayList,
-    ): Boolean {
-        val coset = frame.coset
-        val depth = frame.depth
-        while (frame.tightenIdx < orbit.size) {
+    private fun stepDynSetup(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        while (cache.cursorIdx < cache.activePerms.size) {
             state.checkFiniteWork()
-            val gamma = orbit[frame.tightenIdx]
-            val jCompact = if (coset == null) gamma else coset[gamma]
-            if (jCompact != depth) {
-                val jUnified = supportOrder[jCompact]
-                val jBool = jUnified >= nInt
-                val jVar = if (jBool) jUnified - nInt else jUnified
-                val jHi = hi(state, jVar, jBool)
-                if (jHi < hi(state, kVar, kBool)) {
-                    val prefix = framePrefix(state, frame, depth)
-                    if (!tightenHi(
-                            state,
-                            kVar,
-                            kBool,
-                            jHi,
-                            orbitalBoundReason(state, prefix, jVar, jBool, upper = true),
-                        )
-                    ) {
-                        state.propagatorFailures[this] =
-                            orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
-                        return false
-                    }
+            val idx = cache.cursorIdx
+            if (cache.activeMaxFixedImg[idx] < depth) {
+                cache.dynSubgroupGens.add(cache.activePerms[idx])
+            } else {
+                cache.aOnlyIndices.add(idx)
+            }
+            cache.cursorIdx++
+        }
+        if (depth < cache.chain.emptyFrom) {
+            val levelGens = cache.chain.level(state, depth).gens
+            while (cache.innerIdx < levelGens.size) {
+                state.checkFiniteWork()
+                cache.dynSubgroupGens.add(levelGens[cache.innerIdx++])
+            }
+        }
+        cache.dynOrbit.clear()
+        cache.dynParentSlot.clear()
+        cache.dynEdgeGen.clear()
+        cache.dynSlotOf.clear()
+        cache.dynOrbit.add(depth)
+        cache.dynParentSlot.add(-1)
+        cache.dynEdgeGen.add(-1)
+        cache.dynSlotOf.put(depth, 0)
+        cache.dynBfsSlot = 0
+        cache.dynBfsGen = 0
+        cache.stage = SWEEP_DYN_BFS
+        return true
+    }
+
+    private fun stepDynBfs(state: PropagationState, cache: OrbitCache): Boolean {
+        val gens = cache.dynSubgroupGens
+        while (cache.dynBfsSlot < cache.dynOrbit.size) {
+            val gamma = cache.dynOrbit[cache.dynBfsSlot]
+            while (cache.dynBfsGen < gens.size) {
+                state.checkFiniteWork()
+                val gIdx = cache.dynBfsGen
+                val image = gens[gIdx][gamma]
+                if (!cache.dynSlotOf.containsKey(image)) {
+                    val slot = cache.dynOrbit.size
+                    cache.dynOrbit.add(image)
+                    cache.dynParentSlot.add(cache.dynBfsSlot)
+                    cache.dynEdgeGen.add(gIdx)
+                    cache.dynSlotOf.put(image, slot)
                 }
-                val kLo = lo(state, kVar, kBool)
-                if (kLo > lo(state, jVar, jBool)) {
-                    val prefix = framePrefix(state, frame, depth)
-                    if (!tightenLo(
-                            state,
-                            jVar,
-                            jBool,
-                            kLo,
-                            orbitalBoundReason(state, prefix, kVar, kBool, upper = false),
-                        )
-                    ) {
-                        state.propagatorFailures[this] =
-                            orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
-                        return false
-                    }
+                cache.dynBfsGen++
+            }
+            cache.dynBfsGen = 0
+            cache.dynBfsSlot++
+        }
+        cache.cursorIdx = 1
+        cache.stage = SWEEP_DYN_TIGHTEN_K
+        return true
+    }
+
+    private fun stepDynTightenK(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        val kUnified = supportOrder[depth]
+        val kBool = kUnified >= nInt
+        val kVar = if (kBool) kUnified - nInt else kUnified
+        while (cache.cursorIdx < cache.dynOrbit.size) {
+            val slot = cache.cursorIdx
+            val jCompact = cache.dynOrbit[slot]
+            if (cache.pendingExtend == null) {
+                state.checkFiniteWork()
+                if (!canTightenPair(state, kVar, kBool, jCompact)) {
+                    cache.cursorIdx++
+                    continue
                 }
             }
-            frame.tightenIdx++
+            val witness = materializeDynWitness(state, cache, slot, null)
+            val prefix = prefixLits(state, witness, depth)
+            if (!tightenPair(state, kVar, kBool, jCompact, prefix)) return false
+            cache.cursorIdx++
+        }
+        if (cache.aOnlyIndices.isEmpty()) {
+            beginAdvanceDepth(cache)
+        } else {
+            cache.cursorIdx = 0
+            cache.innerIdx = 0
+            cache.stage = SWEEP_DYN_TIGHTEN_A
         }
         return true
     }
 
-    private fun framePrefix(state: PropagationState, frame: CosetFrame, depth: Int): IntArray? {
-        val coset = frame.coset ?: return null
-        return frame.cachedPrefix ?: prefixLits(state, coset, depth).also { frame.cachedPrefix = it }
-    }
-
-    // Pushes the next unseen child coset frame at `depth + 1` onto `cache.stack`, returning true if one was pushed.
-    // Because `orbit(0) == depth`, the identity spine descends first with zero-premise tightenings before exploring
-    // equal-value non-identity cosets.
-    @Suppress("LongParameterList", "ReturnCount")
-    private fun pushNextChild(
-        state: PropagationState,
-        cache: OrbitCache,
-        frame: CosetFrame,
-        kVar: Int,
-        kBool: Boolean,
-        level: SymmetryStabilizerChain.SchreierLevel,
-    ): Boolean {
-        val orbit = level.orbit
-        val depth = frame.depth
-        val coset = frame.coset
-        val nextDepth = depth + 1
-        val kLo = lo(state, kVar, kBool)
-        val kFixed = kLo == hi(state, kVar, kBool)
-        if (!kFixed && coset == null) {
-            if (frame.childIdx > 0) return false
-            frame.childIdx = orbit.size
-            if (nextDepth >= cache.chain.emptyFrom) return false
-            cache.stack.add(CosetFrame(depth = nextDepth, coset = null))
-            return true
-        }
-        while (frame.childIdx < orbit.size) {
-            val r = frame.childIdx
-            val pending = cache.pendingExtend
-            if (pending != null && pending.depth == depth && pending.slot == r) {
-                val extended = cache.chain.advanceExtend(state, level, coset, pending)
-                cache.pendingExtend = null
-                frame.childIdx = r + 1
-                if (tryPushExtended(state, cache, nextDepth, extended)) return true
-                continue
-            }
-            state.checkFiniteWork()
-            val gamma = orbit[r]
-            if (coset == null && gamma == depth) {
-                frame.childIdx = r + 1
-                if (nextDepth < cache.chain.emptyFrom) {
-                    cache.stack.add(CosetFrame(depth = nextDepth, coset = null))
-                    return true
+    private fun stepDynTightenA(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        val kUnified = supportOrder[depth]
+        val kBool = kUnified >= nInt
+        val kVar = if (kBool) kUnified - nInt else kUnified
+        while (cache.cursorIdx < cache.aOnlyIndices.size) {
+            val g = cache.activePerms[cache.aOnlyIndices[cache.cursorIdx]]
+            while (cache.innerIdx < cache.dynOrbit.size) {
+                val slot = cache.innerIdx
+                val jCompact = g[cache.dynOrbit[slot]]
+                if (cache.pendingExtend == null) {
+                    state.checkFiniteWork()
+                    if (jCompact == depth || !canTightenPair(state, kVar, kBool, jCompact)) {
+                        cache.innerIdx++
+                        continue
+                    }
                 }
-                continue
+                val witness = if (slot == 0) g else materializeDynWitness(state, cache, slot, g)
+                val prefix = prefixLits(state, witness, depth)
+                if (!tightenPair(state, kVar, kBool, jCompact, prefix)) return false
+                cache.innerIdx++
             }
-            val imgCompact = if (coset == null) gamma else coset[gamma]
-            if (!matchesNextChild(state, depth, kLo, kFixed, imgCompact)) {
-                frame.childIdx = r + 1
-                continue
-            }
-            val extended = extendCoset(state, cache, level, depth, coset, r, gamma)
-            frame.childIdx = r + 1
-            if (tryPushExtended(state, cache, nextDepth, extended)) return true
+            cache.innerIdx = 0
+            cache.cursorIdx++
         }
-        return false
+        beginAdvanceDepth(cache)
+        return true
     }
 
-    private fun matchesNextChild(
-        state: PropagationState,
-        depth: Int,
-        kLo: Long,
-        kFixed: Boolean,
-        imgCompact: Int,
-    ): Boolean {
-        if (!kFixed) return imgCompact == depth
-        val imgUnified = supportOrder[imgCompact]
-        val imgBool = imgUnified >= nInt
-        val imgVar = if (imgBool) imgUnified - nInt else imgUnified
-        return lo(state, imgVar, imgBool) == kLo && hi(state, imgVar, imgBool) == kLo
-    }
-
-    @Suppress("LongParameterList")
-    private fun extendCoset(
+    private fun materializeDynWitness(
         state: PropagationState,
         cache: OrbitCache,
-        level: SymmetryStabilizerChain.SchreierLevel,
-        depth: Int,
-        coset: IntArray?,
         slot: Int,
-        gamma: Int,
+        postPerm: IntArray?,
     ): IntArray {
-        if (coset != null && gamma == depth) return coset
-        val ext = SymmetryStabilizerChain.PendingExtend(depth, slot, cache.chain.m)
-        cache.pendingExtend = ext
-        val built = cache.chain.advanceExtend(state, level, coset, ext)
+        val ext = cache.pendingExtend
+            ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
+        val built = cache.chain.advanceTreeProduct(
+            state,
+            cache.dynParentSlot,
+            cache.dynEdgeGen,
+            cache.dynSubgroupGens,
+            postPerm,
+            ext,
+        )
         cache.pendingExtend = null
         return built
     }
 
-    private fun tryPushExtended(
+    private fun beginAdvanceDepth(cache: OrbitCache) {
+        if (cache.depth + 1 >= supportOrder.size) {
+            cache.stage = SWEEP_DONE
+            return
+        }
+        cache.filterReadIdx = 0
+        cache.filterWriteIdx = 0
+        cache.stage = SWEEP_FILTER_ACTIVE
+    }
+
+    private fun stepFilterActive(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        val kUnified = supportOrder[depth]
+        val kBool = kUnified >= nInt
+        val kVar = if (kBool) kUnified - nInt else kUnified
+        val kLo = lo(state, kVar, kBool)
+        val kFixed = kLo == hi(state, kVar, kBool)
+        while (cache.filterReadIdx < cache.activePerms.size) {
+            state.checkFiniteWork()
+            val g = cache.activePerms[cache.filterReadIdx]
+            val oldMax = cache.activeMaxFixedImg[cache.filterReadIdx]
+            cache.filterReadIdx++
+            val img = g[depth]
+            val keep = if (!kFixed) img == depth else isFixedTo(state, img, kLo)
+            if (keep) {
+                val newMax = if (kFixed) maxOf(oldMax, img) else oldMax
+                val w = cache.filterWriteIdx++
+                cache.activePerms[w] = g
+                cache.activeMaxFixedImg[w] = newMax
+            } else {
+                cache.seenActive.remove(PermKey(g))
+            }
+        }
+        while (cache.activePerms.size > cache.filterWriteIdx) {
+            cache.activePerms.removeAt(cache.activePerms.size - 1)
+        }
+        cache.activeMaxFixedImg.truncateTo(cache.filterWriteIdx)
+        if (kFixed && depth < cache.chain.emptyFrom) {
+            cache.seedGenIdx = 0
+            cache.stage = SWEEP_SEED_GENS
+        } else {
+            cache.depth = depth + 1
+            cache.stage = SWEEP_LEVEL
+        }
+        return true
+    }
+
+    private fun stepSeedGens(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        val kUnified = supportOrder[depth]
+        val kBool = kUnified >= nInt
+        val kVar = if (kBool) kUnified - nInt else kUnified
+        val kLo = lo(state, kVar, kBool)
+        val level = cache.chain.level(state, depth)
+        val gens = level.gens
+        while (cache.seedGenIdx < gens.size) {
+            state.checkFiniteWork()
+            val g = gens[cache.seedGenIdx++]
+            val img = g[depth]
+            if (img != depth && isFixedTo(state, img, kLo)) {
+                addActivePerm(cache, g, img)
+            }
+        }
+        cache.seedOrbitIdx = 1
+        cache.stage = SWEEP_SEED_ORBIT
+        return true
+    }
+
+    // Materialises a Schreier transversal element only when its tree path leaves the fixed value `kLo` and lands
+    // back on `kLo` (e.g. a composed row-column swap whose individual factors violate `kLo`). Equal-value chains
+    // are already generated by the prefix subgroup `K_depth`.
+    private fun stepSeedOrbit(state: PropagationState, cache: OrbitCache): Boolean {
+        val depth = cache.depth
+        val kUnified = supportOrder[depth]
+        val kBool = kUnified >= nInt
+        val kVar = if (kBool) kUnified - nInt else kUnified
+        val kLo = lo(state, kVar, kBool)
+        val level = cache.chain.level(state, depth)
+        while (cache.seedOrbitIdx < level.orbit.size) {
+            val slot = cache.seedOrbitIdx
+            val gamma = level.orbit[slot]
+            if (cache.pendingExtend == null) {
+                state.checkFiniteWork()
+                val parent = level.parentSlot[slot]
+                if (parent <= 0 || !isFixedTo(state, gamma, kLo) || isFixedTo(state, level.orbit[parent], kLo)) {
+                    cache.seedOrbitIdx++
+                    continue
+                }
+            }
+            val ext = cache.pendingExtend
+                ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
+            val u = cache.chain.advanceTreeProduct(state, level.parentSlot, level.edgeGen, level.gens, null, ext)
+            cache.pendingExtend = null
+            addActivePerm(cache, u, gamma)
+            cache.seedOrbitIdx++
+        }
+        cache.depth = depth + 1
+        cache.stage = SWEEP_LEVEL
+        return true
+    }
+
+    private fun addActivePerm(cache: OrbitCache, perm: IntArray, maxFixedImg: Int) {
+        if (!cache.seenActive.add(PermKey(perm))) return
+        cache.activePerms.add(perm)
+        cache.activeMaxFixedImg.add(maxFixedImg)
+    }
+
+    private fun isFixedTo(state: PropagationState, compactIdx: Int, value: Long): Boolean {
+        val unifiedIdx = supportOrder[compactIdx]
+        val isBool = unifiedIdx >= nInt
+        val v = if (isBool) unifiedIdx - nInt else unifiedIdx
+        return lo(state, v, isBool) == value && hi(state, v, isBool) == value
+    }
+
+    private fun canTightenPair(state: PropagationState, kVar: Int, kBool: Boolean, jCompact: Int): Boolean {
+        val jUnified = supportOrder[jCompact]
+        val jBool = jUnified >= nInt
+        val jVar = if (jBool) jUnified - nInt else jUnified
+        return hi(state, jVar, jBool) < hi(state, kVar, kBool) || lo(state, kVar, kBool) > lo(state, jVar, jBool)
+    }
+
+    @Suppress("ReturnCount")
+    private fun tightenPair(
         state: PropagationState,
-        cache: OrbitCache,
-        nextDepth: Int,
-        extended: IntArray,
+        kVar: Int,
+        kBool: Boolean,
+        jCompact: Int,
+        prefix: IntArray?,
     ): Boolean {
-        if (!admitSuffixAction(state, cache, nextDepth, extended)) return false
-        cache.stack.add(CosetFrame(depth = nextDepth, coset = extended))
+        val jUnified = supportOrder[jCompact]
+        val jBool = jUnified >= nInt
+        val jVar = if (jBool) jUnified - nInt else jUnified
+        val jHi = hi(state, jVar, jBool)
+        if (jHi < hi(state, kVar, kBool)) {
+            if (!tightenHi(
+                    state,
+                    kVar,
+                    kBool,
+                    jHi,
+                    orbitalBoundReason(state, prefix, jVar, jBool, upper = true),
+                )
+            ) {
+                state.propagatorFailures[this] = orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
+                return false
+            }
+        }
+        val kLo = lo(state, kVar, kBool)
+        if (kLo > lo(state, jVar, jBool)) {
+            if (!tightenLo(
+                    state,
+                    jVar,
+                    jBool,
+                    kLo,
+                    orbitalBoundReason(state, prefix, kVar, kBool, upper = false),
+                )
+            ) {
+                state.propagatorFailures[this] = orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
+                return false
+            }
+        }
         return true
     }
 
@@ -363,80 +573,6 @@ internal class SymmetryPropagator(
             }
         }
         return true
-    }
-
-    // True when every variable in the remaining suffix `R = supportOrder[depth..m-1]` and its image `coset(R)` is
-    // fixed to a single value per kind; every deeper comparison is `c <= c`, so the entire subtree is vacuous.
-    @Suppress("ReturnCount")
-    private fun isValueInvariantFixedSuffix(state: PropagationState, depth: Int, coset: IntArray?): Boolean {
-        var hasInt = false
-        var intVal = 0L
-        var hasBool = false
-        var boolVal = 0L
-        fun fixedMatches(idx: Int): Boolean {
-            val isBool = idx >= nInt
-            val v = if (isBool) idx - nInt else idx
-            val vLo = lo(state, v, isBool)
-            if (vLo != hi(state, v, isBool)) return false
-            if (isBool) {
-                if (!hasBool) {
-                    boolVal = vLo
-                    hasBool = true
-                }
-                return vLo == boolVal
-            }
-            if (!hasInt) {
-                intVal = vLo
-                hasInt = true
-            }
-            return vLo == intVal
-        }
-        for (r in depth until supportOrder.size) {
-            if (!fixedMatches(supportOrder[r])) return false
-            if (coset != null) {
-                val imgCompact = coset[r]
-                if (imgCompact != r && !fixedMatches(supportOrder[imgCompact])) return false
-            }
-        }
-        return true
-    }
-
-    // Skips value-invariant fixed suffixes, cosets indistinguishable from the identity on `supportOrder[depth..m-1]`
-    // (mapping every fixed position to a variable fixed to the same value and fixing every unfixed position), and
-    // cosets whose value-aware suffix signature was already explored at `depth`.
-    @Suppress("ReturnCount")
-    private fun admitSuffixAction(state: PropagationState, cache: OrbitCache, depth: Int, perm: IntArray): Boolean {
-        if (isValueInvariantFixedSuffix(state, depth, perm)) return false
-        val suffixLen = supportOrder.size - depth
-        val words = LongArray(2 * suffixLen)
-        var differsFromIdentity = false
-        for (i in 0 until suffixLen) {
-            val r = depth + i
-            val imgCompact = perm[r]
-            val imgUnified = supportOrder[imgCompact]
-            val imgBool = imgUnified >= nInt
-            val imgVar = if (imgBool) imgUnified - nInt else imgUnified
-            val imgLo = lo(state, imgVar, imgBool)
-            if (imgLo == hi(state, imgVar, imgBool)) {
-                words[2 * i] = 1L
-                words[2 * i + 1] = imgLo
-                if (!differsFromIdentity && imgCompact != r) {
-                    val vUnified = supportOrder[r]
-                    val vBool = vUnified >= nInt
-                    val vVar = if (vBool) vUnified - nInt else vUnified
-                    if (lo(state, vVar, vBool) != imgLo || hi(state, vVar, vBool) != imgLo) {
-                        differsFromIdentity = true
-                    }
-                }
-            } else {
-                words[2 * i] = 0L
-                words[2 * i + 1] = imgCompact.toLong()
-                if (imgCompact != r) differsFromIdentity = true
-            }
-        }
-        if (!differsFromIdentity) return false
-        val seen = cache.seenSuffix[depth] ?: HashSet<SuffixKey>().also { cache.seenSuffix[depth] = it }
-        return seen.add(SuffixKey(words))
     }
 
     // For each moved prefix position `p = supportOrder(r)` with `r < index`, `x_p >= val` and `x_{perm(p)} <= val`
@@ -642,5 +778,19 @@ internal class SymmetryPropagator(
             out.add(Lit.make(v, !value))
         }
         return if (out.size == 0) null else out.toIntArray()
+    }
+
+    private companion object {
+        const val SWEEP_INIT = 0
+        const val SWEEP_LEVEL = 1
+        const val SWEEP_STATIC_TIGHTEN = 2
+        const val SWEEP_DYN_SETUP = 3
+        const val SWEEP_DYN_BFS = 4
+        const val SWEEP_DYN_TIGHTEN_K = 5
+        const val SWEEP_DYN_TIGHTEN_A = 6
+        const val SWEEP_FILTER_ACTIVE = 7
+        const val SWEEP_SEED_GENS = 8
+        const val SWEEP_SEED_ORBIT = 9
+        const val SWEEP_DONE = 10
     }
 }

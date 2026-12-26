@@ -345,6 +345,75 @@ class SymmetryHandlingTest {
         for (v in 1 until n) assertEquals(1L, state.intDomains[v].min)
     }
 
+    @Test
+    fun `dynamic orbital fixing should stay polynomial when symmetric columns share fixed prefixes`() {
+        val cols = 10
+        val n = 2 * cols
+        val generators = ((cols - 2) downTo 0).map { c ->
+            IntArray(n) { v ->
+                when (v) {
+                    c -> c + 1
+                    c + 1 -> c
+                    cols + c -> cols + c + 1
+                    cols + c + 1 -> cols + c
+                    else -> v
+                }
+            } to intArrayOf()
+        }
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) }, listOf(SymmetryHandling(generators)))
+        val state = recordingState(problem, level = 1)
+        for (c in 0 until cols) assertTrue(state.setInt(c, 0L))
+        assertTrue(state.setInt(cols, 1L))
+        state.currentFactor = 0
+        state.workLimit = state.work + 250_000L
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        for (c in 1 until cols) assertEquals(1L, state.intDomains[cols + c].min)
+
+        val small = symmetricColumnsProblem(cols = 3)
+        val outcome = PropagationReasonOracle.assertReasonsImply(small, "column-subgroup-orbit") { s ->
+            s.setInt(0, 0L) && s.setInt(1, 0L) && s.setInt(2, 0L) && s.setInt(3, 1L)
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    private fun symmetricColumnsProblem(cols: Int): Problem {
+        val n = 2 * cols
+        val id = IntArray(n) { it }
+        val swaps = ((cols - 2) downTo 0).map { c ->
+            IntArray(n) { v ->
+                when (v) {
+                    c -> c + 1
+                    c + 1 -> c
+                    cols + c -> cols + c + 1
+                    cols + c + 1 -> cols + c
+                    else -> v
+                }
+            }
+        }
+        val factors = ArrayList<Factor>()
+        factors.add(SymmetryHandling(swaps.map { it to intArrayOf() }))
+        // Include all column permutations for the oracle's exact ground-truth lex-leader semantics.
+        val perms = ArrayList<IntArray>()
+        fun genPerms(cur: IntArray, idx: Int) {
+            if (idx == cols) {
+                val full = IntArray(n) { v -> if (v < cols) cur[v] else cols + cur[v - cols] }
+                if (!full.contentEquals(id)) perms.add(full)
+                return
+            }
+            for (i in idx until cols) {
+                val tmp = cur[idx]
+                cur[idx] = cur[i]
+                cur[i] = tmp
+                genPerms(cur, idx + 1)
+                cur[i] = cur[idx]
+                cur[idx] = tmp
+            }
+        }
+        genPerms(IntArray(cols) { it }, 0)
+        for (p in perms) factors.add(LexLess(id, p, strict = false))
+        return Problem(0, n, Array(n) { IntDomain(0, 1) }, factors)
+    }
+
     // 3x3 row-and-column symmetry generated solely by swaps moving cell 0 so Stab(0) must be built via Schreier.
     private fun threeByThreeRowColProblem(): Problem {
         val r01 = intArrayOf(3, 4, 5, 0, 1, 2, 6, 7, 8)

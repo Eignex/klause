@@ -21,10 +21,15 @@ internal class SymmetryStabilizerChain(
 
     private var posOf: MutableIntIntMap? = null
     private val compactGens = ArrayList<IntArray>()
+    private val seedGens = ArrayList<IntArray>()
     private var compactPosIdx = 0
     private var compactGenIdx = 0
     private var compactElemIdx = 0
     private var compactWorkPerm: IntArray? = null
+    private var invGenIdx = 0
+    private var invElemIdx = 0
+    private var invIsInvolution = true
+    private var invWorkPerm: IntArray? = null
     private var compactReady = false
 
     private val levels = arrayOfNulls<SchreierLevel>(m)
@@ -55,9 +60,8 @@ internal class SymmetryStabilizerChain(
         }
     }
 
-    // Resumable cursor materialising `coset ∘ u(slot)` into a single `IntArray(m)` along a Schreier tree path.
+    // Resumable cursor materialising `postPerm ∘ u(slot)` into a single `IntArray(m)` along a Schreier tree path.
     internal class PendingExtend(
-        val depth: Int,
         val slot: Int,
         m: Int,
     ) {
@@ -67,6 +71,11 @@ internal class SymmetryStabilizerChain(
         var stage: Int = EXT_PATH
         var step: Int = 0
         var elem: Int = 0
+    }
+
+    fun seedGenerators(state: PropagationState): List<IntArray> {
+        ensureCompactGenerators(state)
+        return seedGens
     }
 
     fun level(state: PropagationState, depth: Int): SchreierLevel {
@@ -83,17 +92,20 @@ internal class SymmetryStabilizerChain(
         return checkNotNull(levels[depth])
     }
 
-    fun advanceExtend(
+    @Suppress("LongParameterList")
+    fun advanceTreeProduct(
         state: PropagationState,
-        level: SchreierLevel,
-        coset: IntArray?,
+        parentSlot: IntArrayList,
+        edgeGen: IntArrayList,
+        gens: List<IntArray>,
+        postPerm: IntArray?,
         ext: PendingExtend,
     ): IntArray {
         if (ext.stage == EXT_PATH) {
             while (ext.pathSlot > 0) {
                 state.checkFiniteWork()
-                ext.path.add(level.edgeGen[ext.pathSlot])
-                ext.pathSlot = level.parentSlot[ext.pathSlot]
+                ext.path.add(edgeGen[ext.pathSlot])
+                ext.pathSlot = parentSlot[ext.pathSlot]
             }
             ext.elem = 0
             ext.stage = EXT_INIT
@@ -110,7 +122,7 @@ internal class SymmetryStabilizerChain(
         }
         if (ext.stage == EXT_APPLY_PATH) {
             while (ext.step >= 0) {
-                val g = level.gens[ext.path[ext.step]]
+                val g = gens[ext.path[ext.step]]
                 while (ext.elem < m) {
                     state.checkFiniteWork()
                     ext.perm[ext.elem] = g[ext.perm[ext.elem]]
@@ -119,13 +131,13 @@ internal class SymmetryStabilizerChain(
                 ext.elem = 0
                 ext.step--
             }
-            ext.stage = if (coset != null) EXT_APPLY_COSET else EXT_DONE
+            ext.stage = if (postPerm != null) EXT_APPLY_COSET else EXT_DONE
         }
         if (ext.stage == EXT_APPLY_COSET) {
-            val c = checkNotNull(coset)
+            val post = checkNotNull(postPerm)
             while (ext.elem < m) {
                 state.checkFiniteWork()
-                ext.perm[ext.elem] = c[ext.perm[ext.elem]]
+                ext.perm[ext.elem] = post[ext.perm[ext.elem]]
                 ext.elem++
             }
             ext.stage = EXT_DONE
@@ -151,9 +163,29 @@ internal class SymmetryStabilizerChain(
                 compactElemIdx++
             }
             compactGens.add(cur)
+            seedGens.add(cur)
             compactWorkPerm = null
             compactElemIdx = 0
             compactGenIdx++
+        }
+        while (invGenIdx < compactGens.size) {
+            val g = compactGens[invGenIdx]
+            val inv = invWorkPerm ?: IntArray(m).also {
+                invWorkPerm = it
+                invIsInvolution = true
+            }
+            while (invElemIdx < m) {
+                state.checkFiniteWork()
+                val idx = invElemIdx
+                val img = g[idx]
+                inv[img] = idx
+                if (g[img] != idx) invIsInvolution = false
+                invElemIdx++
+            }
+            if (!invIsInvolution) seedGens.add(inv)
+            invWorkPerm = null
+            invElemIdx = 0
+            invGenIdx++
         }
         compactReady = true
     }
