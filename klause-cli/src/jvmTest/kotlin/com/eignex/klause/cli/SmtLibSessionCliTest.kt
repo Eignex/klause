@@ -313,7 +313,10 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `cli node limit bounds incremental smtlib session search`() {
-        val script = "(push 1)\n" + fourPigeonsInThreeHoles() + "(check-sat)\n(pop 1)\n"
+        val script = "(push 1)\n" + fourPigeonsInThreeHoles() + """
+            (check-sat)
+            (pop 1)
+        """.trimIndent() + "\n"
 
         val output = solveSource(".smt2", script, "-e", "cp", "--param", "node-limit=1")
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
