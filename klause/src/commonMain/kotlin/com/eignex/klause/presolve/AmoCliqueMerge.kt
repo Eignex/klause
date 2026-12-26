@@ -89,13 +89,21 @@ internal object AmoCliqueMerge {
             return MatrixPassResult.INTERRUPTED
         }
 
+        var mergeStopped = false
+        val trackedFund: ((Long) -> Boolean)? = fundWork?.let { base ->
+            { work ->
+                val ok = base(work)
+                if (!ok) mergeStopped = true
+                ok
+            }
+        }
         val cliques = maximalPersistentAmoCliquesFromBase(
             cliques = baseCliques,
             cancellation = control,
-            fundWork = fundWork,
+            fundWork = trackedFund,
             slotCountForCharge = matrix.liveSlotCount,
         ).filter { it.size >= MIN_CLIQUE_SIZE }
-        if (control()) return MatrixPassResult.INTERRUPTED
+        if (mergeStopped || control()) return MatrixPassResult.INTERRUPTED
         if (cliques.isEmpty()) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED

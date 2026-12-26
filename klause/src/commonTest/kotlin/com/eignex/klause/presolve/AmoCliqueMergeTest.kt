@@ -164,7 +164,7 @@ class AmoCliqueMergeTest {
     }
 
     @Test
-    fun `finite clique merging should honor budget funding without overshooting`() {
+    fun `finite clique merging should honor budget funding and remain retryable when merge is unfunded`() {
         val n = 12
         val clauses = ArrayList<Clause>()
         for (i in 0 until n) {
@@ -173,18 +173,24 @@ class AmoCliqueMergeTest {
             }
         }
         val baked = Problem(n, 0, emptyArray(), clauses).bake()
-        val budget = PresolveBudget(600L)
-        val config = PresolveConfig.parse("off,+amo-clique").withEffort(maxRounds = 1)
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        // Enough to collect all 66 binary clauses, but too tight for conflict-graph construction and merging.
+        val budget = PresolveBudget(12_000L)
 
-        val presolved = Presolver.run(
-            baked,
-            config,
-            PresolveContext.EMPTY.withPresolveBudget(budget),
-            budget.orSpent(ExecutionControl.Never),
+        val stopped = AmoCliqueMerge.mergeOnMatrix(
+            matrix, cursor, source = false, control = budget.orSpent(ExecutionControl.Never),
         )
 
+        assertTrue(stopped.interrupted)
+        assertTrue(!stopped.changed)
         assertTrue(budget.spent() <= budget.allowance)
-        assertTrue(presolved.passesFired.isEmpty())
-        assertEquals(clauses.size, presolved.problem.factors.size)
+        assertEquals(clauses.size, matrix.liveSlotCount)
+
+        // Because the cursor was not synchronized on funding refusal, a funded retry merges the clique.
+        val resumed = AmoCliqueMerge.mergeOnMatrix(matrix, cursor, source = false)
+        assertTrue(resumed.changed)
+        assertTrue(!resumed.interrupted)
+        assertEquals(1, matrix.liveSlotCount)
     }
 }
