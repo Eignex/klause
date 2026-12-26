@@ -262,6 +262,105 @@ class MpsQuadraticModeTest {
         assertTrue(kotlin.math.abs(objective - (-3.0)) < 1e-4, output)
     }
 
+    @Test
+    fun `a numerical quadratic LP with a linear recession ray should report unbounded`() {
+        val output = solveMip(
+            """
+            Minimize
+                obj: - x + [ y^2 ] / 2
+            Subject To
+            Bounds
+                0 <= x
+                -1 <= y <= 1
+            End
+            """.trimIndent(),
+            "--param", "node-limit=50",
+            suffix = ".lp",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical concave quadratic LP should report unbounded along a coupled ray`() {
+        val output = solveMip(
+            """
+            Minimize
+                obj: [ - 2 x^2 ] / 2
+            Subject To
+                c1: x - y = 0
+            Bounds
+                0 <= x
+                0 <= y
+            End
+            """.trimIndent(),
+            "--param", "node-limit=50",
+            suffix = ".lp",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical indefinite bilinear LP should report unbounded`() {
+        val output = solveMip(
+            """
+            Minimize
+                obj: [ 2 x * y ] / 2
+            Subject To
+            Bounds
+                0 <= x
+                -inf <= y <= 0
+            End
+            """.trimIndent(),
+            "--param", "node-limit=50",
+            suffix = ".lp",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical concave MIQP should report unbounded`() {
+        val output = solveMip(
+            """
+            Minimize
+                obj: [ - 2 x^2 ] / 2
+            Subject To
+            Bounds
+                0 <= x
+            Generals
+                x
+            End
+            """.trimIndent(),
+            "--param", "node-limit=50",
+            suffix = ".lp",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical quadratic LP with a quadratic bound blocking recession should stay bounded`() {
+        val output = solveMip(
+            """
+            Minimize
+                obj: - x
+            Subject To
+                q1: [ x^2 ] <= 4
+            Bounds
+                0 <= x
+            End
+            """.trimIndent(),
+            "--param", "node-limit=200",
+            suffix = ".lp",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = reportedObjective(output)
+        assertTrue(kotlin.math.abs(objective - (-2.0)) < 1e-3, output)
+    }
+
     private val combinedObjective = """
         NAME QP
         ROWS

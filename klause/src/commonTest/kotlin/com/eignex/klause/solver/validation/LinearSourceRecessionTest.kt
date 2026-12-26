@@ -9,6 +9,8 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceDefinition
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
@@ -216,6 +218,96 @@ class LinearSourceRecessionTest {
                 withinRounding = true),
         )
     }
+
+    @Test
+    fun `a lifted quadratic source should accept a linear improving ray`() {
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L), sourceVariable("y", false, -1L, 1L)),
+            emptyList(),
+            LinearSourceObjective(listOf(term(0, -1, 1))),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(
+                sourceVariable("x", false, 0L),
+                sourceVariable("y", false, -1L, 1L),
+                LinearSourceVariable("yy", false),
+            ),
+            emptyList(),
+            LinearSourceObjective(listOf(term(0, -1, 1), term(2, 1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized, listOf(QuadraticSourceDefinition.Product(1, 1, 2)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ONE, BigFraction.ZERO), ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a lifted quadratic source should accept a negative curvature improving ray`() {
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L)),
+            emptyList(),
+            LinearSourceObjective(emptyList()),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L), LinearSourceVariable("xx", false)),
+            emptyList(),
+            LinearSourceObjective(listOf(term(1, -1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized, listOf(QuadraticSourceDefinition.Product(0, 0, 1)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a lifted quadratic source should reject a ray blocked by a quadratic row`() {
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L)),
+            emptyList(),
+            LinearSourceObjective(listOf(term(0, -1, 1))),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(sourceVariable("x", false, 0L), LinearSourceVariable("xx", false)),
+            listOf(LinearSourceRow(listOf(term(1, 1, 1)), upper = SemanticRational.ofLong(4))),
+            LinearSourceObjective(listOf(term(0, -1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized, listOf(QuadraticSourceDefinition.Product(0, 0, 1)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertFalse(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a lifted quadratic source should reject a fractional step on an integer column`() {
+        val affine = LinearSourceProblem(
+            listOf(sourceVariable("n", true, 0L)),
+            emptyList(),
+            LinearSourceObjective(emptyList()),
+        )
+        val linearized = LinearSourceProblem(
+            listOf(sourceVariable("n", true, 0L), LinearSourceVariable("nn", false)),
+            emptyList(),
+            LinearSourceObjective(listOf(term(1, -1, 1))),
+        )
+        val quadratic = QuadraticSourceProblem(
+            affine, linearized, listOf(QuadraticSourceDefinition.Product(0, 0, 1)),
+        )
+        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertFalse(checkLinearSourceRecession(base, listOf(fraction(1, 2)), ExecutionControl.Never))
+        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
+    }
+
+    private fun quadraticWitness(quadratic: QuadraticSourceProblem, vararg values: BigFraction): LinearSourceWitness =
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(quadratic.linearized, values.toList(), ExecutionControl.Never, quadratic),
+        ).witness
 
     private fun binary64LevelRay(): Pair<LinearSourceWitness, List<BigFraction>> {
         val source = LinearSourceProblem(
