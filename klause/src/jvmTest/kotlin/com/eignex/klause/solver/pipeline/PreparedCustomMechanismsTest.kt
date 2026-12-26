@@ -76,7 +76,7 @@ class PreparedCustomMechanismsTest(
         fun initializeRuntime() {
             FiniteTranscendentalWorkerTest.initializeRuntime()
             val source = Problem(1, 2, Array(2) { IntDomain(0, 1) },
-                arrayOf(Clause(intArrayOf(0)), AllDifferent(intArrayOf(0, 1), 0, 2)))
+                arrayOf(Clause(intArrayOf(0)), AllDifferent(intArrayOf(0, 1))))
             val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
             val invocation = prepareSource(SourceAttachment(source), engine = FiniteEngine.FIXED, providers = providers)
             SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
@@ -101,7 +101,7 @@ class PreparedCustomMechanismsTest(
                 override val linearForm: LinearForm? = null
             }
         } else clause
-        val native = arrayOf(relation, AllDifferent(intArrayOf(0, 1), 0, 2))
+        val native = arrayOf(relation, AllDifferent(intArrayOf(0, 1)))
         val factors = if (route == "polynomial") native + Product.real(0, 0, 0) else native
         val source = Problem(1, 2, Array(2) { IntDomain(0, 1) }, factors,
             numRealVars = if (route == "polynomial") 1 else 0,

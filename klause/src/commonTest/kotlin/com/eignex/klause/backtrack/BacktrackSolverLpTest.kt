@@ -69,7 +69,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
     fun `root Hall cuts should preserve an all-different satisfaction witness`() {
         val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
         )
 

@@ -314,7 +314,7 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 2),
             ),
             NValue(0, intArrayOf(1, 2, 3, 4)),
-            AllDifferent(intArrayOf(5, 7), domainMin = 0, domainSize = 3),
+            AllDifferent(intArrayOf(5, 7)),
             Linear(intArrayOf(1, -1, 1), intArrayOf(0, 5, 6), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))

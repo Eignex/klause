@@ -53,7 +53,7 @@ class ProblemProfileTest {
             "an open integer side" to Problem(
                 numBoolVars = 0,
                 intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(9, 0), null, openUpper),
-                factors = arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10)),
+                factors = arrayOf(AllDifferent(intArrayOf(0, 1))),
             ) to ProblemClass.Open,
         )
 

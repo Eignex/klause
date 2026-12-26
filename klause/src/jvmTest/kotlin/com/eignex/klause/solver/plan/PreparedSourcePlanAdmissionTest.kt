@@ -62,7 +62,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
     fun `admitted strategy should solve a finite source`() {
         val source = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val plan = source.prepareExecutionPlan(preferFinite = true)

@@ -42,7 +42,7 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
     fun `finite strategies should compose exact irrational constraints with scheduling and all different`() {
         val source = realProblem(
             Product.real(0, 0, 2),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
             Product.mixed(0, 0, 1),
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),

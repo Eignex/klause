@@ -213,7 +213,7 @@ private fun mixedReifiedCase(): LocalSearchStateCase {
 private fun permutationCase(): LocalSearchStateCase {
     val intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
     val factors = arrayOf<Factor>(
-        AllDifferent(vars = intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 4),
+        AllDifferent(vars = intArrayOf(0, 1, 2, 3)),
         Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
         Linear(intArrayOf(1), intArrayOf(3), LinearOp.GE, 1),
     )

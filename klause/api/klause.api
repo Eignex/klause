@@ -2791,8 +2791,6 @@ public final class com/eignex/klause/factor/codec/MissingFactorCodecException : 
 public final class com/eignex/klause/factor/global/AllDifferent : com/eignex/klause/factor/OptionalFactor, com/eignex/klause/ir/Factor {
 	public fun <init> (Ljava/util/List;I)V
 	public synthetic fun <init> (Ljava/util/List;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> ([IJI[I[JZ)V
-	public synthetic fun <init> ([IJI[I[JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> ([I[I[JZ)V
 	public synthetic fun <init> ([I[I[JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z

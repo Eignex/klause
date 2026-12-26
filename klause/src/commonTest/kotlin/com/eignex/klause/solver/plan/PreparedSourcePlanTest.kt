@@ -99,7 +99,7 @@ class PreparedSourcePlanTest {
             arrayOf(domain, IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf(
                 Product.real(0, 0, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
+                AllDifferent(intArrayOf(0, 1)),
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
             ),
             openIntHi = booleanArrayOf(false, false, true),
@@ -153,7 +153,7 @@ class PreparedSourcePlanTest {
             arrayOf(
                 Product.real(0, 0, 0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                AllDifferent(intArrayOf(0, 1), 0, 4),
+                AllDifferent(intArrayOf(0, 1)),
             ),
             openIntHi = booleanArrayOf(true, false),
             numRealVars = 1,
@@ -177,7 +177,7 @@ class PreparedSourcePlanTest {
     fun `bounded mixed products should keep finite completion under default routing`() {
         val source = realProblem(
             Product.mixed(0, 0, 1),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -606,7 +606,7 @@ class PreparedSourcePlanTest {
     @Test
     fun `open source preparation should keep selected deduction on its compact finite view`() {
         val open = Bits(3).also { it.set(1) }
-        val row = AllDifferent(intArrayOf(0, 2), 0, 3)
+        val row = AllDifferent(intArrayOf(0, 2))
         val source = Problem(
             0,
             intBounds = IntBounds.fromModelBounds(
@@ -719,7 +719,7 @@ class PreparedSourcePlanTest {
     fun `polynomial decomposition should keep original factor indices and integer embedding`() {
         val source = realProblem(
             Product.real(0, 0, 2),
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             Product.mixed(1, 0, 1),
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),
@@ -758,7 +758,7 @@ class PreparedSourcePlanTest {
     @Test
     fun `conditioned linear preparation should preserve finite owners beside exact real completion`() {
         val source = realProblem(
-            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1)),
             realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),

@@ -272,7 +272,7 @@ class DuplicateColumnsTest {
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 2)),
         )
         checkRoundTrip("var-in-global", problem, expectMerged = false, expectSat = true)
     }

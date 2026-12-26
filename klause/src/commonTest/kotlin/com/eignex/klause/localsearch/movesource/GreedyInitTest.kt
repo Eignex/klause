@@ -74,7 +74,7 @@ class GreedyInitTest {
     fun `a greedy pass should preserve an implicitly seeded permutation`() {
         val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             numBoolVars = 1,

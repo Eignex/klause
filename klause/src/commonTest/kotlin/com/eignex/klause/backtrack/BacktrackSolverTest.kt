@@ -425,7 +425,7 @@ class BacktrackSolverTest {
         // A truncated span here would walk 2^31 values and answer from the wrong set.
         val problem = intProblem(
             arrayOf(IntDomain(0, Long.MAX_VALUE), IntDomain(0, Long.MAX_VALUE)),
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
         )
 

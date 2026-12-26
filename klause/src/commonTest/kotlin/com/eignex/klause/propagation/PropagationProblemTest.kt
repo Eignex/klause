@@ -106,8 +106,8 @@ class PropagationProblemTest {
 
     @Test
     fun `the event-filtered int list should drop a factor only for the variables it watches`() {
-        val watching = AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 3, boundsConsistent = true)
-        val plain = AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 3)
+        val watching = AllDifferent(intArrayOf(0, 1), boundsConsistent = true)
+        val plain = AllDifferent(intArrayOf(1, 2))
         val domains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
         val problem = Problem(0, 3, domains, listOf(watching, plain))
         for (occ in listOf(PropagationProblem(problem), preparedProjection(problem))) {

@@ -27,7 +27,7 @@ class VariablePartitionTest {
 
     @Test
     fun `an encoded global should admit all its columns to arithmetic representation`() {
-        val alldiff = AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 11)
+        val alldiff = AllDifferent(intArrayOf(0, 1))
         val partition = problemOf(3, alldiff, row(2)).variablePartition()
         assertEquals(3, partition.theoryEligibleCount)
         assertTrue(partition.isTheoryEligible(2))

@@ -551,7 +551,7 @@ class OpenTheorySolverTest {
             if (column == 3) IntDomain(0, 0) else IntDomain(0, 3).excludeValues(longArrayOf(1, 2))!!
         },
         factors = arrayOf(
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 1, 2)),
             Linear(intArrayOf(1), intArrayOf(3), LinearOp.LE, 4),
         ),
         openIntHi = booleanArrayOf(false, false, false, true),

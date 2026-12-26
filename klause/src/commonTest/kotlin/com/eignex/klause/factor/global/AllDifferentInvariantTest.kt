@@ -63,7 +63,7 @@ class AllDifferentInvariantTest {
     @Test
     fun `matching seed should succeed where first-fit greedy fails on tight domains`() {
         val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
             IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 2),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
@@ -74,7 +74,7 @@ class AllDifferentInvariantTest {
 
     @Test
     fun `repair should propose multiple unused targets when the domain has spare values`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
+        val factor = AllDifferent(intArrayOf(0, 1, 2))
         val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignment.setInt(0, 5)
@@ -96,7 +96,7 @@ class AllDifferentInvariantTest {
 
     @Test
     fun `repair should emit value-swap candidates when the domain is saturated`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 3)
+        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(0, 1, 2, 0)

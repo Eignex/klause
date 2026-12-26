@@ -223,7 +223,7 @@ class SourceCutPresenceTest {
         val problem = intProblem(
             arrayOf(IntDomain(0, 4), IntDomain(0, 5), IntDomain(0, 4)),
             Table(intArrayOf(0, 1), longArrayOf(0, 5, 2, 2, 4, 0)),
-            AllDifferent(intArrayOf(0, 2), 0, 5),
+            AllDifferent(intArrayOf(0, 2)),
         )
         val session = PropagationSession(problem)
         val relaxer = CpToLpRelaxation(problem, null, tableHull = true)

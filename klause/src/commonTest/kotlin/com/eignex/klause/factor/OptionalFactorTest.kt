@@ -67,8 +67,6 @@ class OptionalFactorTest {
     private fun allDifferentCases(): List<Pair<Problem, (Sample) -> Int>> = listOf(false, true).map { exceptZero ->
         val factor = AllDifferent(
             intArrayOf(0, 1),
-            0,
-            2,
             presents = signedPresence(),
             exceptSet = if (exceptZero) longArrayOf(0) else longArrayOf(),
         )
@@ -86,8 +84,6 @@ class OptionalFactorTest {
             Array(2) { IntDomain(0, 1) },
             AllDifferent(
                 intArrayOf(0, 0, 1),
-                0,
-                2,
                 presents = intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(1, false)),
             ),
             numBoolVars = 2,

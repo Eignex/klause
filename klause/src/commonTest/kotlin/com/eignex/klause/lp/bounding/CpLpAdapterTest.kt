@@ -212,7 +212,7 @@ class CpLpAdapterTest {
     fun `retained cut infeasibility should be certified and explained against the augmented model`() {
         val problem = intProblem(
             Array(4) { IntDomain(2, 3) },
-            AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 2, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1, 2, 3)),
         )
         val sink = SolveStatsSink(backend = "retained-cut-conflict")
         LpEngine(
@@ -244,7 +244,7 @@ class CpLpAdapterTest {
     fun `retained local cut bound reasons should cite their source interval premises`() {
         val problem = intProblem(
             Array(2) { IntDomain(2, 6) },
-            AllDifferent(intArrayOf(0, 1), domainMin = 2, domainSize = 5),
+            AllDifferent(intArrayOf(0, 1)),
         )
         boundingEngine(
             problem,
@@ -470,7 +470,7 @@ class CpLpAdapterTest {
             0,
             3,
             Array(3) { IntDomain(0, 5) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6)),
+            arrayOf(AllDifferent(intArrayOf(0, 1, 2))),
             openIntHi = booleanArrayOf(true, false, false),
         )
         assertFalse(problem.intBounds.hasUpper(0))

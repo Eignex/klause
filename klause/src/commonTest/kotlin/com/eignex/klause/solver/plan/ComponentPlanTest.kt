@@ -120,7 +120,7 @@ class ComponentPlanTest {
     fun `an ineligible whole source should install its eligible connected fragment without a prefix`() {
         for (reverse in listOf(false, true)) {
             val row = Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1)
-            val global = AllDifferent(intArrayOf(0, 1), 0, 2)
+            val global = AllDifferent(intArrayOf(0, 1))
             val factors = if (reverse) arrayOf<Factor>(global, row) else arrayOf<Factor>(row, global)
             val source = Problem(0, 3, Array(3) { IntDomain(0, 1) }, factors,
                 openIntHi = booleanArrayOf(false, false, true))
@@ -192,7 +192,7 @@ class ComponentPlanTest {
     @Test
     fun `arithmetic eligible globals should retain enumerated coordinate ownership`() {
         val spec = Problem(0, boundsUpTo(9, 9, 9), arrayOf(
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10),
+            AllDifferent(intArrayOf(0, 1)),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
         ))
 
@@ -208,7 +208,7 @@ class ComponentPlanTest {
     @Test
     fun `component plan should keep open theory columns out of the CP projection`() {
         val spec = Problem(0, boundsUpTo(3, null, 3), arrayOf(
-            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+            AllDifferent(intArrayOf(0, 2)),
             Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
         ))
 
@@ -236,7 +236,7 @@ class ComponentPlanTest {
             numIntVars = 3,
             intDomains = arrayOf(holey, IntDomain(0, 1L shl 40), holey),
             factors = arrayOf(
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+                AllDifferent(intArrayOf(0, 2)),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
             ),
             openIntHi = booleanArrayOf(false, true, false),

@@ -129,7 +129,7 @@ class IteratedLocalSearchRestartTest {
         policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(2)), 12.0)
         val n = 6
         val problem = intProblem(
-            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+            AllDifferent(IntArray(n) { it }),
             *Array(n) { IntDomain(0, (n - 1).toLong()) },
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L, 4L, 5L, 6L))

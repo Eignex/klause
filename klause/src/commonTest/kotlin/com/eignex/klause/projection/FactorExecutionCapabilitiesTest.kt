@@ -93,10 +93,10 @@ class FactorExecutionCapabilitiesTest {
             SparseRegular(
                 intArrayOf(0), 2, intArrayOf(1, 1), longArrayOf(10, 20), intArrayOf(1, 2), 1, intArrayOf(2),
             ) to domain,
-            AllDifferent(intArrayOf(0, 1), 0, 2) to domainLp,
+            AllDifferent(intArrayOf(0, 1)) to domainLp,
             AllDifferentTuples(listOf(intArrayOf(0, 1), intArrayOf(2, 3))) to filtering,
             BinPacking(intArrayOf(0, 1), longArrayOf(2, 3), 4) to filtering,
-            AllDifferent(intArrayOf(0, 1), 0, 2, presents = literals, boundsConsistent = true) to domainLp,
+            AllDifferent(intArrayOf(0, 1), presents = literals, boundsConsistent = true) to domainLp,
             GlobalCardinality(
                 intArrayOf(0, 1),
                 longArrayOf(0, 1),

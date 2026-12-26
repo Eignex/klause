@@ -41,6 +41,6 @@ class RegressionVariableSelectorTest {
 
     private fun permutation(n: Int) = intProblem(
         Array(n) { IntDomain(0, (n - 1).toLong()) },
-        AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+        AllDifferent(IntArray(n) { it }),
     )
 }

@@ -73,7 +73,7 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `hall interval should prune the bounds of other vars`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 6)
+        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(2, 5))
         val session = PropagationSession(problem)
         val v3Domain = session.intDomain(3)
@@ -83,7 +83,7 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `hall interval should detect pigeonhole infeasibility`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 4)
+        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3))
         val baked = problem.propagate()
         assertTrue(baked is PropagationResult.Unsat, "$baked")
@@ -91,7 +91,7 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `hall interval with a spanning intruder should punch every interior value`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 8)
+        val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(3, 5), IntDomain(3, 5), IntDomain(3, 5), IntDomain(1, 7))
         val session = PropagationSession(problem)
         val d3 = session.intDomain(3)
@@ -137,7 +137,7 @@ class AllDifferentPropagatorTest {
     @Test
     fun `a non-contiguous Hall set should prune an interior value`() {
         val d01 = IntDomain(1, 3).excludeValue(2)
-        val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 1, domainSize = 3)
+        val factor = AllDifferent(intArrayOf(0, 1, 2))
         val state = stateWithAD(factor, arrayOf(d01, d01, IntDomain(1, 3)))
         assertTrue(state.problem.propagators[0].propagate(state, factorId = 0))
         val d2 = state.intDomains[2]
@@ -155,7 +155,7 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `interleaved sessions should keep independent alldifferent conflict reasons`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
+        val factor = AllDifferent(intArrayOf(0, 1, 2))
         val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
 
         val control = PropagationState(problem, Assumptions.None)
@@ -194,7 +194,7 @@ class AllDifferentPropagatorTest {
 
     private fun alldiffAfter(boundsConsistent: Boolean): PropagationState {
         val problem = intProblem(
-            AllDifferent(IntArray(4) { it }, domainMin = 0, domainSize = 6, boundsConsistent = boundsConsistent),
+            AllDifferent(IntArray(4) { it }, boundsConsistent = boundsConsistent),
             *Array(4) { IntDomain(0, 5) },
         )
         val state = recordingState(problem, level = 1)
@@ -214,7 +214,7 @@ class AllDifferentPropagatorTest {
             repeat(2) { iter ->
                 val n = 4
                 val problem = intProblem(
-                    AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, exceptSet = excepted),
+                    AllDifferent(IntArray(n) { it }, exceptSet = excepted),
                     *Array(n) { IntDomain(0, 4) },
                 )
                 val hall = (lowest..4L).shuffled(rng).take(2)
@@ -235,7 +235,7 @@ class AllDifferentPropagatorTest {
         repeat(2) { iter ->
             val n = 4
             val problem = intProblem(
-                AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, boundsConsistent = true),
+                AllDifferent(IntArray(n) { it }, boundsConsistent = true),
                 *Array(n) { IntDomain(0, 4) },
             )
             val lo = rng.nextInt(3).toLong()

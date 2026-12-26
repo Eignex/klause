@@ -41,7 +41,7 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
     @Test
     fun `changed assumptions and affine objectives should keep finite global and source namespace semantics`() {
         val source = realProblem(
-            AllDifferent(intArrayOf(0, 1), 0, 2),
+            AllDifferent(intArrayOf(0, 1)),
             Product.real(0, 0, 1),
             numBoolVars = 1,
             intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),

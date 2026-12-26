@@ -20,7 +20,7 @@ class LagrangianBoundTest {
     fun `bound should be a valid lower bound on a weighted all different`() {
         val p = intProblem(
             Array(3) { IntDomain(0, 4) },
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
+            AllDifferent(intArrayOf(0, 1, 2)),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 2, 3))
         val lb = LagrangianBound(p, obj)
@@ -35,7 +35,7 @@ class LagrangianBoundTest {
     fun `bound should prune an infeasible all different`() {
         val p = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1, 2)),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val lb = LagrangianBound(p, obj)
@@ -49,7 +49,7 @@ class LagrangianBoundTest {
     fun `large assignment costs should not prune a feasible all different`() {
         val problem = intProblem(
             arrayOf(IntDomain(1, 1), IntDomain(2, 2)),
-            AllDifferent(intArrayOf(0, 1), domainMin = 1, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 54, 0L))
         val bound = LagrangianBound(problem, objective)
@@ -71,8 +71,8 @@ class LagrangianBoundTest {
     fun `bound should stay valid over two coupled all different blocks`() {
         val p = intProblem(
             Array(6) { IntDomain(0, 4) },
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
-            AllDifferent(intArrayOf(3, 4, 5), domainMin = 0, domainSize = 5),
+            AllDifferent(intArrayOf(0, 1, 2)),
+            AllDifferent(intArrayOf(3, 4, 5)),
             Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.GE, 6),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 1, 1))
@@ -89,7 +89,7 @@ class LagrangianBoundTest {
     fun `deflected ascent should lift the bound above the undualized base and stay valid`() {
         val problem = intProblem(
             Array(3) { IntDomain(0, 5) },
-            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
+            AllDifferent(intArrayOf(0, 1, 2)),
             Linear(intArrayOf(2, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
         )
         val lb = LagrangianBound(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)))
@@ -112,7 +112,7 @@ class LagrangianBoundTest {
         val n = 70
         val p = intProblem(
             Array(n) { IntDomain(0, (n - 1).toLong()) },
-            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+            AllDifferent(IntArray(n) { it }),
         )
         val obj = LinearObjective(intCoefficients = LongArray(n) { 1L })
         val lb = LagrangianBound(p, obj)
@@ -134,7 +134,7 @@ class LagrangianBoundTest {
             IntDomain(0L, max)
         }
         val factors = Array(blocks) { b ->
-            AllDifferent(IntArray(blockSize) { k -> b * blockSize + k }, domainMin = 0, domainSize = blockSize)
+            AllDifferent(IntArray(blockSize) { k -> b * blockSize + k })
         }
         val p = intProblem(domains, *factors)
         val lb = LagrangianBound(p, LinearObjective(intCoefficients = LongArray(total) { 1L }))
@@ -150,7 +150,7 @@ class LagrangianBoundTest {
         val n = 12
         val p = intProblem(
             Array(n) { IntDomain(0, (n - 1).toLong()) },
-            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+            AllDifferent(IntArray(n) { it }),
         )
         val lb = LagrangianBound(p, LinearObjective(intCoefficients = LongArray(n) { 1L }))
         val outcome = lb.evaluateBound(
@@ -168,7 +168,7 @@ class LagrangianBoundTest {
     fun `bound should exit wide domain traversal promptly when cancelled`() {
         val p = intProblem(
             arrayOf(IntDomain(0, 1_000_000L), IntDomain(0, 1_000_000L)),
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 1_000_001),
+            AllDifferent(intArrayOf(0, 1)),
         )
         val lb = LagrangianBound(p, LinearObjective(intCoefficients = longArrayOf(1L, 1L)))
         var polls = 0

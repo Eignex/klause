@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class MoveTest {
 
     private fun setupAllDifferentConflict(): Pair<Problem, LocalSearchState> {
-        val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
+        val factor = AllDifferent(intArrayOf(0, 1, 2))
         val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(5, 5, 0)

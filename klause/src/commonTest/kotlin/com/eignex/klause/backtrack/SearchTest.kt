@@ -178,9 +178,9 @@ class SearchTest {
         // Each probe of v0 forces v1 = v2 and fails, so Impact offers no value.
         val problem = intProblem(
             Array(3) { IntDomain(0, 1) },
-            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-            AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
-            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 1)),
+            AllDifferent(intArrayOf(1, 2)),
+            AllDifferent(intArrayOf(0, 2)),
         )
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(variableSelector = SmallestDomain, valueSelector = Impact(), randomSeed = 0L),
