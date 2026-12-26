@@ -441,4 +441,83 @@ class PbConflictResolventTest {
         )
         assertEquals(false, session.boolValue(0))
     }
+
+    @Test
+    fun `a level-zero PB contradiction derived during search should report contradiction`() {
+        val session = PropagationSession(Problem(3, 0, emptyArray(), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 3),
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false)), min = 2, max = 3),
+        )), pbLearning = true)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertTrue(learned.isContradiction)
+        assertTrue(learned.asserting)
+        assertEquals(0, learned.backjumpLevel)
+    }
+
+    @Test
+    fun `a multi-literal lower-level PB conflict should backjump instead of declining`() {
+        val session = PropagationSession(Problem(7, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            PseudoBoolean(
+                longArrayOf(2, 3, 3, 3, 1),
+                intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(3, true), Lit.make(4, true),
+                    Lit.make(5, true)),
+                PbOp.GE,
+                6L,
+            ),
+            PseudoBoolean(
+                longArrayOf(2, 3, 3, 3, 1),
+                intArrayOf(Lit.make(1, false), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false),
+                    Lit.make(6, true)),
+                PbOp.GE,
+                6L,
+            ),
+        )), pbLearning = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertTrue(learned.asserting)
+        assertEquals(1, learned.backjumpLevel)
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Unsat>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+    }
+
+    @Test
+    fun `PB resolution should stop as soon as the resolvent becomes asserting`() {
+        // Level 1: p=true (var 0), q=true (var 1). Level 2: d=true (var 2) forces a=false (var 3), b=false (var 4),
+        // c=false (var 5); var 6 is unassigned. Cancelling c then b produces 2*a + 4*!d + 2*!q + z >= 4, already
+        // asserting !d at level 1 while both a and d remain live at level 2, so p is not pulled in.
+        val session = PropagationSession(Problem(7, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(1, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, false))),
+            PseudoBoolean(
+                longArrayOf(2, 2, 2, 1),
+                intArrayOf(Lit.make(3, true), Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)),
+                PbOp.GE,
+                4L,
+            ),
+        )), pbLearning = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertTrue(learned.asserting)
+        assertEquals(2, learned.backjumpLevel)
+        assertFalse(learned.literals.any { Lit.variable(it) == 0 }, "over-resolved into var 0")
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+        assertEquals(false, session.boolValue(2))
+    }
 }

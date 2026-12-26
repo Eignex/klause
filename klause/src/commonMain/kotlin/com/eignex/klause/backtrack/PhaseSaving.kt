@@ -127,6 +127,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
         if (conflictsSinceRephase >= params.rephaseInterval) {
             conflictsSinceRephase = 0
             rephaseMode = rephaseMode.next()
+            bestTrailSize = -1
         }
     }
 }

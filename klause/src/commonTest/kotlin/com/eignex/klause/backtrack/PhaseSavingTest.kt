@@ -99,6 +99,60 @@ class PhaseSavingTest {
     }
 
     @Test
+    fun `rephase rotation should reset the target depth threshold`() {
+        val session = boolSession(1)
+        session.pinBool(0, true)
+        val phase = PhaseSaving(1, 0, BacktrackParams(randomSeed = 0L, targetPhasing = true, rephaseInterval = 1))
+        phase.captureTargetIfDeeper(session, trailSize = 10)
+
+        repeat(RephaseMode.entries.size) { phase.onConflictTick() }
+        session.popLast()
+        session.pinBool(0, false)
+        phase.captureTargetIfDeeper(session, trailSize = 2)
+
+        assertEquals(listOf(0L, 1L), phase.applyPhase(VarRef.Bool(0), sequenceOf(1, 0)).toList())
+    }
+
+    @Test
+    fun `target phasing should compare assigned trail size rather than decision level`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+        )
+        val native = PropagationSession(problem, nativeSat = true)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(4))
+        val selector = object : VariableSelector by InputOrder {
+            override fun fresh(): VariableSelector = this
+            override fun pick(session: PropagationSession, rng: Random): VarRef = VarRef.Bool(1)
+        }
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = selector,
+                valueSelector = IndomainMin,
+                phaseSaving = true,
+                targetPhasing = true,
+            ),
+            null,
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+        brancher.onConflict(null)
+        session.popTo(0)
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        brancher.onConflict(null)
+        session.popTo(0)
+
+        assertEquals(SearchDecision.Bool(Lit.make(1, false)), brancher.nextBranch(session)?.first())
+    }
+
+    @Test
     fun `phase saving should keep saved values across a backtrack`() {
         val problem = boolProblem(3)
         val params = BacktrackParams(

@@ -463,14 +463,14 @@ private fun PropagationState.channelingReasonAtWake(atomId: Int, newT: Boolean):
             if (newT) {
                 if (k >= d.min) atoms.pendingMoveAnt else frontier(AtomKind.GE, d.min)
             } else {
-                if (k - 1 <= d.max) atoms.pendingMoveAnt else frontier(AtomKind.LE, d.max)
+                frontier(AtomKind.LE, d.max)
             }
 
         AtomKind.LE ->
             if (newT) {
                 if (k <= d.max) atoms.pendingMoveAnt else frontier(AtomKind.LE, d.max)
             } else {
-                if (k + 1 >= d.min) atoms.pendingMoveAnt else frontier(AtomKind.GE, d.min)
+                frontier(AtomKind.GE, d.min)
             }
 
         // A value the move swept past without a carve is excluded by the bound it now lies beyond, a reason
@@ -527,15 +527,20 @@ internal fun PropagationState.boundAtomEstablishment(atomId: Int, truth: Boolean
     val v = atoms.intVar[atomId]
     val k = atoms.threshold[atomId]
     return when (atoms.kind[atomId]) {
-        AtomKind.GE -> boundEstablishment(v, if (truth) k else k - 1, lower = truth)
-        AtomKind.LE -> boundEstablishment(v, if (truth) k else k + 1, lower = !truth)
+        AtomKind.GE -> boundEstablishment(v, if (truth) k else k - 1, lower = truth, dual = !truth)
+        AtomKind.LE -> boundEstablishment(v, if (truth) k else k + 1, lower = !truth, dual = !truth)
         AtomKind.EQ -> null
     }
 }
 
 // Read back from the undo log. Citing the live bound's later move would date the atom after literals that cite
 // it, a back edge that leaves 1UIP stranded on an unexplained literal.
-internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean): BoundEstablishment? {
+internal fun PropagationState.boundEstablishment(
+    v: Int,
+    k: Long,
+    lower: Boolean,
+    dual: Boolean = false,
+): BoundEstablishment? {
     if (!undoLogging) return null
     val history = boundHistory
     val next = history.movesBefore(v, k, lower)
@@ -555,7 +560,13 @@ internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean
     }
     val postReason = reasonOf(rawReason)
     if (rawReason != null && postReason == null) return BoundEstablishment(postLevel.coerceAtLeast(0), null)
-    return established(v, k, lower, postLevel.coerceAtLeast(0), postReason, postBound)
+    val level = postLevel.coerceAtLeast(0)
+    // A move with no reason is a decision. The decided bound itself has none either, but a weaker one or a dual
+    // bound atom (`[v ≥ bound] → ¬[v ≤ bound - 1]`, likewise `≤`) follows from it, so its reason is the decision's
+    // literal; without one it would sit at the decision's level as a second unexplained literal.
+    if (postReason != null || level == 0 || (!dual && postBound == k)) return BoundEstablishment(level, postReason)
+    val decided = if (lower) atomVarGe(v, postBound) else atomVarLe(v, postBound)
+    return BoundEstablishment(level, intArrayOf(Lit.make(decided, false)))
 }
 
 // Reason-free variant of `boundEstablishment` for the learned-clause level read on the propagation path.
@@ -571,20 +582,4 @@ internal fun PropagationState.boundEstablishmentLevel(v: Int, k: Long, lower: Bo
         if (lower) intMinLevel[v] else intMaxLevel[v]
     }
     return level.coerceAtLeast(0)
-}
-
-// A move with no reason is a decision. The decided bound itself has none either, but a weaker one follows from
-// it, `[v ≥ bound] → [v ≥ k]` (likewise `≤`), so its reason is the decision's literal; without one it would sit
-// at the decision's level as a second unexplained literal.
-private fun PropagationState.established(
-    v: Int,
-    k: Long,
-    lower: Boolean,
-    level: Int,
-    reason: IntArray?,
-    bound: Long,
-): BoundEstablishment {
-    if (reason != null || level == 0 || bound == k) return BoundEstablishment(level, reason)
-    val decided = if (lower) atomVarGe(v, bound) else atomVarLe(v, bound)
-    return BoundEstablishment(level, intArrayOf(Lit.make(decided, false)))
 }

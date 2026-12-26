@@ -213,7 +213,7 @@ class CpSearchComponent(
                 if (freed && w > maxFree) maxFree = w
             }
             val slack = available - learned.compactDegree
-            return slack >= 0L && maxFree > slack
+            return slack < 0L || maxFree > slack
         }
         val exactWeights = learned.weights
         var available = BIG_ZERO
@@ -228,7 +228,7 @@ class CpSearchComponent(
             if (freed) maxFree = maxOf(maxFree, exactWeights[i])
         }
         val slack = available - learned.degree
-        return slack >= BIG_ZERO && maxFree > slack
+        return slack < BIG_ZERO || maxFree > slack
     }
 
     /** Align shared decision level zero with CP's post-seed root. */

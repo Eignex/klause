@@ -725,6 +725,9 @@ class PropagationSession private constructor(
         explanationState.assignments.forEachAssigned(action)
     }
 
+    internal val assignedBoolCount: Int
+        get() = retainedState?.assignments?.assignedCount ?: 0
+
     /** Current int domain after propagation. Always non-empty unless the session is Unsat. */
     fun intDomain(v: Int): IntDomain = state.intDomains[v]
 
@@ -1355,16 +1358,24 @@ class PropagationSession private constructor(
         return published
     }
 
-    // A general store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees
+    // A store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees
     // at least half the slots, so funding it whole costs work in proportion to the slots it frees plus one pass over
     // the model's watch lists and reasons, and that pass recurs only after as many retirements as there are live rows.
     internal val learnedCompactionDue: Boolean
         get() {
             val state = retainedState ?: return false
-            if (state.nativeEngine != null) return false
+            if (decisionLevel != 0 || fixpointCancelled || inprocessingRootPending ||
+                state.rootFixpointPending || state.pendingFiniteMutation != null
+            ) {
+                return false
+            }
+            val native = state.nativeEngine
+            if (native != null) {
+                val live = native.activeCount
+                return native.count - live > live && !native.capWindowPending && native.isQuiescentAtRoot
+            }
             val live = state.learned.activeCount
-            return state.learned.size - live > live && decisionLevel == 0 && !fixpointCancelled &&
-                !inprocessingRootPending && !state.rootFixpointPending && state.pendingFiniteMutation == null &&
+            return state.learned.size - live > live &&
                 !state.factorQueue.pending && state.dirtyBools.isEmpty() && state.dirtyInts.isEmpty() &&
                 state.atoms.dirtyFactors.isEmpty()
         }
