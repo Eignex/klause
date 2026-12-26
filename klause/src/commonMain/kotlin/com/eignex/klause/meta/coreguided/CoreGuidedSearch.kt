@@ -82,7 +82,7 @@ internal class CoreGuidedSearch(
     private val stratify: Boolean = true,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
