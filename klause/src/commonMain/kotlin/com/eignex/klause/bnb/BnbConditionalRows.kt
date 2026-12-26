@@ -9,6 +9,7 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
@@ -72,22 +73,27 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
             }
         }
 
-        fun scoped(): BnbLocalRow = row(op, bound)
+        fun scoped(): BnbLocalRow = row(op, bound, guard)
 
-        fun below(): BnbLocalRow = row(LinearOp.LE, bound - BigFraction.ONE)
+        fun below(): BnbLocalRow = row(LinearOp.LE, bound - BigFraction.ONE, Lit.NONE)
 
-        fun above(): BnbLocalRow = row(LinearOp.GE, bound + BigFraction.ONE)
+        fun above(): BnbLocalRow = row(LinearOp.GE, bound + BigFraction.ONE, Lit.NONE)
 
         // The driver assigns the row id.
-        private fun row(op: LinearOp, rhs: BigFraction): BnbLocalRow {
+        private fun row(op: LinearOp, rhs: BigFraction, premiseGuard: Int): BnbLocalRow {
             val flip = op == LinearOp.GE
             val terms = ExactLpRowTerms.fromColumns(columns) {
                 ExactLpNumber.of(if (flip) coefficients[it].negated() else coefficients[it])
             }
             val zero = ExactLpSide(ExactLpNumber.of(0L))
             val slack = ExactLpBounds(lower = zero, upper = if (op == LinearOp.EQ) zero else null)
+            val premises = if (premiseGuard != Lit.NONE) {
+                ExactLpPremises(emptyList(), listOf(premiseGuard))
+            } else {
+                null
+            }
             return BnbLocalRow(LpScopedRow(0L, terms, ExactLpNumber.of(if (flip) rhs.negated() else rhs),
-                ExactLpColumn(slack, integral = false), ExactLpRow(global = false)))
+                ExactLpColumn(slack, integral = false), ExactLpRow(global = false, premises = premises)))
         }
     }
 

@@ -670,6 +670,15 @@ internal class LpScopedSolver(
         return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
     }
 
+    // Pure binary64 Farkas certificate from the last infeasible float solve, without exact elimination
+    // or re-checking. Null when the binary64 ray cannot establish its premises against the live box.
+    fun floatFarkasCertificate(token: ExecutionControl = cancellation): FloatFarkasCertificate? {
+        requireAvailable()
+        val ray = solver?.infeasibleRay ?: return null
+        val model = state.ownerWorkingModel() ?: return null
+        return FloatFarkasCertificate.of(model, ray, token, context.feasibilityTolerance)
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,

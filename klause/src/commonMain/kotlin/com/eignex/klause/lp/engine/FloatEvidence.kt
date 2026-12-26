@@ -843,6 +843,104 @@ private fun reducedCost(
     return d to (operations * UNIT_ROUNDOFF * magnitude + underflow)
 }
 
+// Numerical counterpart of `certifyLpFarkas` using binary64 arithmetic alone (no exact rational
+// elimination or re-checking). Oriented multipliers are folded in binary64 and verified directly
+// against the live box with rounding error charged; columns whose sign binary64 cannot decide cite
+// both finite sides, and any needed open side withholds the certificate.
+internal class FloatFarkasCertificate private constructor(
+    private val model: LpModel,
+    val citedRows: IntArray,
+    // Bit 0: lower bound cited; bit 1: upper bound cited.
+    val citedSides: ByteArray,
+) {
+    fun belongsTo(model: LpModel): Boolean = model === this.model
+
+    companion object {
+        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+        fun of(
+            model: LpModel,
+            ray: DoubleArray,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+        ): FloatFarkasCertificate? {
+            if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
+            val evidenceTolerance = floatEvidenceTolerance(feasibilityTolerance)
+            val normalized = normalizedRay(ray) ?: return null
+            if (cancellation()) return null
+            val view = FloatEvidenceModel(model)
+            val rows = lazy { RowView(view) }
+            val sign = farkasSign(view, normalized, rows, evidenceTolerance = evidenceTolerance) ?: return null
+            if (cancellation()) return null
+            val oriented = DoubleArray(ray.size) { sign * normalized[it] }
+            foldOpenColumns(view, oriented, rows, openColumns(view))
+            if (cancellation()) return null
+
+            var activity = 0.0
+            var magnitude = 0.0
+            val citedRowList = IntArrayList()
+            for (i in 0 until view.m) {
+                val w = oriented[i]
+                if (!w.isFinite()) return null
+                if (w == 0.0) continue
+                citedRowList.add(i)
+                val rhs = view.rhs(i)
+                if (!rhs.isFinite()) return null
+                val term = w * rhs
+                activity += term
+                magnitude += abs(term)
+            }
+            if (citedRowList.isEmpty() || !activity.isFinite()) return null
+
+            val citedSides = ByteArray(view.numVars)
+            val arithmetic = ExactDoubleArithmetic()
+            var most = 0.0
+            var mostError = 0.0
+            for (j in 0 until view.numVars) {
+                if (j >= view.n) {
+                    val r = oriented[j - view.n]
+                    if (r == 0.0) continue
+                    val side = if (r > 0.0) view.upper(j) else view.lower(j)
+                    if (!side.isFinite()) return null
+                    val term = r * side
+                    most += term
+                    magnitude += abs(term)
+                    citedSides[j] = if (r > 0.0) 2 else 1
+                    continue
+                }
+                var r = 0.0
+                view.forEachInColumn(j) { row, a -> r += oriented[row] * a }
+                val error = view.combinationError(j, oriented, arithmetic)
+                if (r == 0.0 && error == 0.0) continue
+                if (!r.isFinite() || !error.isFinite()) return null
+                if (abs(r) > error) {
+                    val side = if (r > 0.0) view.upper(j) else view.lower(j)
+                    if (!side.isFinite()) return null
+                    val term = r * side
+                    most += term
+                    mostError += error * abs(side)
+                    magnitude += abs(term)
+                    citedSides[j] = if (r > 0.0) 2 else 1
+                } else {
+                    val low = view.lower(j)
+                    val high = view.upper(j)
+                    if (!low.isFinite() || !high.isFinite()) return null
+                    val reach = (abs(r) + error) * max(abs(low), abs(high))
+                    if (!reach.isFinite()) return null
+                    mostError += reach
+                    magnitude += reach
+                    citedSides[j] = 3
+                }
+            }
+            val sumRounding = (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude +
+                (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
+            if (!most.isFinite() || !magnitude.isFinite() || !mostError.isFinite()) return null
+            if (activity - most <= evidenceTolerance * magnitude + mostError + sumRounding) return null
+            if (cancellation()) return null
+            return FloatFarkasCertificate(model, citedRowList.toIntArray(), citedSides)
+        }
+    }
+}
+
 // Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `floatEvidenceTolerance`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
