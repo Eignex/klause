@@ -344,17 +344,18 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should interrupt during lowering instead of falling back`() {
+        val depth = 500
         val chain = buildString {
-            repeat(200) { i ->
+            repeat(depth) { i ->
                 val prev = if (i == 0) "x" else "v${i - 1}"
                 append("(let ((v$i (+ $prev 1))) ")
             }
-            append("(= v199 200)")
-            repeat(200) { append(')') }
+            append("(= v${depth - 1} $depth)")
+            repeat(depth) { append(')') }
         }
-        val script = "(set-logic QF_LIA) (declare-const x Int) (assert $chain) (check-sat)"
+        var armed = false
         var polls = 0
-        val stop = ExecutionControl(Cancellation { ++polls > 30 })
+        val stop = ExecutionControl(Cancellation { armed && ++polls > 250 })
         var fallbackCalls = 0
         val replies = ArrayList<String>()
         var interrupted = false
@@ -366,7 +367,11 @@ class SmtLibIncrementalSessionTest {
                 },
                 respond = replies::add,
                 cancellation = stop,
-            ).use { it.execute(SExprReader(script)) }
+            ).use { session ->
+                session.execute(SExprReader("(set-logic QF_LIA) (declare-const x Int)"))
+                armed = true
+                session.execute(SExprReader("(assert $chain) (check-sat)"))
+            }
         } catch (_: CancellationException) {
             interrupted = true
         }

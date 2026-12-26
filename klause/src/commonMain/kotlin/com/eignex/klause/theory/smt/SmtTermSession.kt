@@ -47,6 +47,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Persistent incremental CDCL(T) SMT term session over ground uninterpreted functions, exact linear
@@ -188,7 +189,14 @@ class SmtTermSession(
             cancellation = combinedControl,
             atoms = atoms,
         )
-        check(search.initialize() is ComponentResult.Consistent) { "failed to initialize SMT search session" }
+        when (search.initialize()) {
+            ComponentResult.Consistent -> Unit
+            ComponentResult.Indeterminate -> {
+                if (combinedControl()) throw CancellationException("SMT session interrupted")
+                error("failed to initialize SMT search session")
+            }
+            is ComponentResult.Conflict -> error("failed to initialize SMT search session")
+        }
 
         allocatedBoolCount = 0
         pendingBoolCcNodes.clear()
@@ -982,7 +990,10 @@ class SmtTermSession(
     }
 
     private fun allocateBoolLit(): Int {
-        val variable = search.allocateBoolean() ?: error("failed to allocate dynamic Boolean variable")
+        val variable = search.allocateBoolean() ?: run {
+            if (combinedControl()) throw CancellationException("SMT session interrupted")
+            error("failed to allocate dynamic Boolean variable")
+        }
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
         return variable shl 1
     }
