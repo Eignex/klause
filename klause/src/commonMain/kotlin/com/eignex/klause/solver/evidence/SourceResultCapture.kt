@@ -60,12 +60,10 @@ class SourceResultCapture private constructor(
         }
         if (cancellation() || result.capturedScopes().any { it != context.scope } ||
             result.capturedInvocations().any { !accepts(it) } ||
-            result.capturedEvidencePackages().any { it.engineScope != context.scope }
+            result.capturedEvidencePackages().any { it.scope != context.scope }
         ) return result
         val expected = result::class
-        val mappings = result.capturedEvidencePackages().flatMap { it.mappings }.distinct()
-        val captured = SourceQuadraticResultCapture(context, producer, derivation, boundDerivation, mappings)
-            .capture(result)
+        val captured = SourceQuadraticResultCapture(context, producer, derivation, boundDerivation).capture(result)
         check(captured::class == expected) {
             "quadratic capture changed $expected to ${captured::class}; input is ${result::class}"
         }
@@ -74,7 +72,7 @@ class SourceResultCapture private constructor(
 
     /** Capture exact source assignments and explicitly classify missing complete-search proof data. */
     fun solve(result: SolveResult, producer: String, derivation: SourceDerivation? = null): SolveResult {
-        if (result.evidence?.let { it.scope != context.scope || it.engineScope != context.scope } == true) return result
+        if (result.evidence?.let { it.scope != context.scope } == true) return result
         val claim = when (result) {
             is SolveResult.Sat -> SourceClaim.Witness(result.assignment)
             is SolveResult.Unsat -> SourceClaim.Refutation
@@ -83,9 +81,7 @@ class SourceResultCapture private constructor(
         val proof = derivation ?: if (claim is SourceClaim.Witness) SourceDerivation.SourceWitness
         else SourceDerivation.Unavailable("complete traversal derivation not captured")
         val payload = SourceResultEvidence(context.scope, listOf(SourceEvidence(context.scope, claim, proof)),
-            listOf(SourceEngineAttestation(producer, claim))).withMappings(
-            context.scope, result.evidence?.mappings.orEmpty(),
-        )
+            listOf(SourceEngineAttestation(producer, claim)))
         return when (result) {
             is SolveResult.Sat -> result.copy(evidence = payload)
             is SolveResult.Unsat -> result.copy(evidence = payload)
@@ -103,7 +99,7 @@ class SourceResultCapture private constructor(
     ): MinimizeResult {
         require(context.scope.objective != null) { "objective result capture requires an objective scope" }
         if (cancellation() || result is MinimizeResult.Unknown ||
-            result.evidence?.let { it.scope != context.scope || it.engineScope != context.scope } == true
+            result.evidence?.let { it.scope != context.scope } == true
         ) return result
         val sample = result.assignment
         val witness = sample?.let { SourceClaim.Witness(it) }
@@ -142,9 +138,7 @@ class SourceResultCapture private constructor(
             add(SourceEvidence(context.scope, claim, proof))
         }
         val payload = SourceResultEvidence(context.scope, evidence,
-            listOf(SourceEngineAttestation(producer, claim))).withMappings(
-            context.scope, result.evidence?.mappings.orEmpty(),
-        )
+            listOf(SourceEngineAttestation(producer, claim)))
         return when (result) {
             is MinimizeResult.Optimal -> result.copy(evidence = payload)
             is MinimizeResult.BestFound -> result.copy(evidence = payload)

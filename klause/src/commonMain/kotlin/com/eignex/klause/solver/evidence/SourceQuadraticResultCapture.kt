@@ -9,7 +9,6 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEngineAttestation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceMappingEvidence
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceScope
@@ -28,7 +27,6 @@ internal class SourceQuadraticResultCapture(
     private val producer: String,
     private val derivation: SourceDerivation?,
     private val boundDerivation: SourceDerivation?,
-    private val mappings: List<SourceMappingEvidence>,
 ) {
     fun capture(result: QuadraticOptimizationResult): QuadraticOptimizationResult = when (result) {
         is QuadraticOptimizationResult.Optimal -> optimal(result)
@@ -113,7 +111,6 @@ internal class SourceQuadraticResultCapture(
         }
         derivations.add(SourceEvidence(context.scope, claim, proof))
         return SourceResultEvidence(context.scope, derivations, listOf(SourceEngineAttestation(producer, claim)))
-            .withMappings(context.scope, mappings)
     }
 
     private fun bound(value: QuadraticObjectiveBound, sample: Sample?): QuadraticObjectiveBound {

@@ -277,11 +277,6 @@ internal class QuadraticPortfolioInvocation(
         ) {
             return Verification.Rejected("quadratic certificate belongs to another source, condition or objective")
         }
-        certificate.evidence?.let { captured ->
-            if (captured.engineScope == null || captured.engineScope != captured.scope) {
-                return Verification.Indeterminate("quadratic mapped terminal has no original-source admission")
-            }
-        }
         return null
     }
 

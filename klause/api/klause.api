@@ -1637,13 +1637,6 @@ public final class com/eignex/klause/evidence/LinearSourceSemanticsChecker : com
 	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
-public final class com/eignex/klause/evidence/SourceAffineImage {
-	public fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCoefficients ()Ljava/util/Map;
-	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
-}
-
 public abstract interface class com/eignex/klause/evidence/SourceClaim {
 }
 
@@ -2011,15 +2004,6 @@ public final class com/eignex/klause/evidence/SourceInequality {
 	public fun hashCode ()I
 }
 
-public final class com/eignex/klause/evidence/SourceMappingEvidence {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceResultEvidence;Ljava/util/List;)V
-	public final fun getSource ()Lcom/eignex/klause/evidence/SourceScope;
-	public final fun getTarget ()Lcom/eignex/klause/evidence/SourceResultEvidence;
-	public final fun getTransformations ()Ljava/util/List;
-	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceMappingEvidence;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-}
-
 public final class com/eignex/klause/evidence/SourceObjective {
 	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -2065,8 +2049,6 @@ public final class com/eignex/klause/evidence/SourceResultEvidence {
 	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAttestations ()Ljava/util/List;
 	public final fun getDerivations ()Ljava/util/List;
-	public final fun getEngineScope ()Lcom/eignex/klause/evidence/SourceScope;
-	public final fun getMappings ()Ljava/util/List;
 	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
 	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
@@ -2111,17 +2093,6 @@ public abstract interface class com/eignex/klause/evidence/SourceSemanticsChecke
 public final class com/eignex/klause/evidence/SourceSemanticsChecker$DefaultImpls {
 	public static fun derivation (Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 	public static fun objectiveEquals (Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/evidence/SourceTransformation {
-	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getImages ()Ljava/util/Map;
-	public final fun getObjectiveOffset ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getObjectiveScale ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getPremiseDerivations ()Ljava/util/Map;
-	public final fun getSource ()Lcom/eignex/klause/evidence/SourceScope;
-	public final fun getTarget ()Lcom/eignex/klause/evidence/SourceScope;
 }
 
 public abstract interface class com/eignex/klause/evidence/SourceValue {
@@ -13643,7 +13614,6 @@ public final class com/eignex/klause/solver/search/BooleanSearchResult$Satisfied
 }
 
 public final class com/eignex/klause/solver/search/BooleanTaskCheck : java/lang/Enum {
-	public static final field IndependentlyCheckedRefutation Lcom/eignex/klause/solver/search/BooleanTaskCheck;
 	public static final field NativeRefutation Lcom/eignex/klause/solver/search/BooleanTaskCheck;
 	public static final field Unresolved Lcom/eignex/klause/solver/search/BooleanTaskCheck;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
