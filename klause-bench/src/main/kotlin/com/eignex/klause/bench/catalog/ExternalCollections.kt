@@ -9,6 +9,7 @@ internal object ExternalCollections {
         license = "MIT (recent years); per-problem LICENSE files for older years where known",
         reason = "the actively-maintained per-year MiniZinc Challenge archive",
         fetch = FetchMethod.GitClone(depth = 1),
+        includesWithinDeclaredDirs = true,
     )
     val libminizincTests = ExternalCollection(
         id = "libminizinc-tests",
@@ -16,6 +17,7 @@ internal object ExternalCollections {
         license = "MPL-2.0",
         reason = "owned by MiniZinc CI; tracked upstream rather than copied",
         fetch = FetchMethod.GitClone(depth = 1),
+        includesWithinDeclaredDirs = true,
     )
     val hakank = ExternalCollection(
         id = "hakank",
@@ -26,6 +28,7 @@ internal object ExternalCollections {
             "current MiniZinc live in this derived copy",
         fetch = FetchMethod.GitClone(depth = 1),
         includeDirs = listOf("minizinc/lib"),
+        includesWithinDeclaredDirs = true,
     )
     val miplib2017MittelmannLarge = setOf(
         "neos-2075418-temuka.mps",

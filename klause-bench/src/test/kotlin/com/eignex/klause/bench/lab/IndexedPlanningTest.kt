@@ -593,6 +593,7 @@ class IndexedPlanningTest {
             "mzn indexed fixture",
             FetchMethod.GitClone(depth = 1),
             includeDirs = listOf("shared/lib"),
+            includesWithinDeclaredDirs = true,
         )
         val materialized = File(cache, "materialized/${mznCollection.id}")
         val files = mapOf(
@@ -682,7 +683,55 @@ class IndexedPlanningTest {
                 cacheDirectory = null,
             )
         }
+        File(materialized, "pkg/sub/globals.mzn").writeText("predicate extra();\n")
+        assertFailsWith<IllegalArgumentException> {
+            LabInputs.verify(
+                BenchCase("extra-file", inputs = inputs),
+                context,
+                cacheDirectory = null,
+            )
+        }
     }
+
+    @Test
+    fun `MiniZinc indexed planning declines collections with unverified cross-directory includes`() =
+        withCache { cache ->
+            val workspace = File(cache, "workspace")
+            val mznCollection = ExternalCollection(
+                "mzn-cross-dir",
+                "unused",
+                "test",
+                "mzn cross-dir fixture",
+                FetchMethod.GitClone(depth = 1),
+            )
+            val materialized = File(cache, "materialized/${mznCollection.id}")
+            File(materialized, "pkg/sub/model.mzn").apply { parentFile.mkdirs() }
+                .writeText(
+                    """
+                        include "../shared/helper.mzn";
+                        solve satisfy;
+                    """.trimIndent() + "\n",
+                )
+            File(materialized, "pkg/shared/helper.mzn").apply { parentFile.mkdirs() }
+                .writeText("int: h = 1;\n")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(mznCollection.id, materialized), workspace)
+            val ref = ProblemRef(
+                "pkg/sub/model",
+                Format.MINIZINC,
+                ProblemSource.External(mznCollection, "pkg/sub/model.mzn"),
+                Category.CSP,
+                Expected.Unknown,
+            )
+
+            val result = withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to File(cache, "fresh").path,
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.declaredTrees" to "true",
+            ) { LabInputs.indexed(ref, inputOnly = true) }
+
+            assertEquals(null, result)
+        }
 
     @Test
     fun `declared tree checksum matches sibling-prefix directories independently of hyphen sort order`() =

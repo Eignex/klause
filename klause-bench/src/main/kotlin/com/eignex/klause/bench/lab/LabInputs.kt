@@ -47,6 +47,7 @@ internal object LabInputs {
     private fun indexedMiniZinc(ref: ProblemRef, inputOnly: Boolean): List<BenchInput>? {
         if (!CorpusFetcher.declaredInputs || !CorpusFetcher.declaredTrees) return null
         val modelSource = ref.source as? ProblemSource.External ?: return null
+        if (!modelSource.collection.includesWithinDeclaredDirs) return null
         val modelEntry = knownEntry(modelSource) ?: return null
         val modelPath = "${modelSource.collection.id}/${modelEntry.path}"
         if (!portable(modelPath)) return null
@@ -388,7 +389,9 @@ internal object LabInputs {
                 input.sha256?.let { expected ->
                     val members = declaredTrees[input]
                     val matches = if (members != null) {
-                        Files.isDirectory(file) && treeSha256(members) == expected
+                        Files.isDirectory(file) &&
+                            treeSha256(members) == expected &&
+                            actualTreeSha256(file, checksums) == expected
                     } else {
                         Files.isRegularFile(file) && checksums.canonicalChecksum(file) == expected
                     }
@@ -496,6 +499,19 @@ internal object LabInputs {
             }
             slash = entry.path.lastIndexOf('/', slash - 1)
         }
+    }
+
+    private fun actualTreeSha256(directory: Path, checksums: WorkspaceChecksums): String {
+        val canonical = directory.toRealPath()
+        val files = LinkedHashMap<String, String>()
+        Files.walk(directory).use { stream ->
+            stream.filter(Files::isRegularFile).forEach { file ->
+                val actual = file.toRealPath()
+                require(actual.startsWith(canonical)) { "Input tree contains an escaping link" }
+                files[directory.relativize(file).toString().replace('\\', '/')] = checksums.canonicalChecksum(actual)
+            }
+        }
+        return treeSha256(files)
     }
 
     internal fun treeSha256(files: Map<String, String>): String {
