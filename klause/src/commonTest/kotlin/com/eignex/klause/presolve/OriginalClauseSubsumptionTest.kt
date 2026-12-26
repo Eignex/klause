@@ -231,4 +231,49 @@ class OriginalClauseSubsumptionTest {
         }
         assertTrue(partial)
     }
+
+    @Test
+    fun `initial subsumption should avoid scanning high-degree hub literals while staying complete`() {
+        val hubCount = 120
+        val clauses = ArrayList<Clause>(hubCount + 4)
+        for (i in 0 until hubCount) {
+            clauses.add(clause(0, 2 * (i + 1), 2 * (i + 2)))
+        }
+        val a = hubCount + 5
+        val b = hubCount + 6
+        val c = hubCount + 7
+        val d = hubCount + 8
+        clauses.add(clause(0, 2 * a))
+        clauses.add(clause(0, 2 * a, 2 * b))
+        clauses.add(clause(0, 2 * c))
+        clauses.add(clause(0, 2 * c + 1, 2 * d))
+        val problem = Problem(d + 1, 0, emptyArray(), clauses)
+        // Scanning all peers of hub variable 0 for every clause would require > 120 * 120 * 10 = 144_000 work.
+        val budget = PresolveBudget(35_000L)
+
+        val run = simplify(problem, budget.orSpent(ExecutionControl.Never))
+
+        assertTrue(run.changed)
+        assertFalse(run.interrupted)
+        assertEquals(clauses.size - 1, run.problem.factors.size)
+        assertTrue(run.problem.factors.filterIsInstance<Clause>().any { it.literals.toSet() == setOf(0, 2 * d) })
+    }
+
+    @Test
+    fun `incremental newly added clause should be subsumed by an existing shorter clause`() {
+        val initial = Problem(3, 0, emptyArray(), listOf(clause(0, 2)))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(initial, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
+
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertFalse(first.changed)
+
+        val addedSlot = matrix.addFactor(clause(0, 2, 4))
+        val second = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+
+        assertTrue(second.changed)
+        assertFalse(matrix.isLive(addedSlot))
+        assertTrue(matrix.isLive(0))
+    }
 }

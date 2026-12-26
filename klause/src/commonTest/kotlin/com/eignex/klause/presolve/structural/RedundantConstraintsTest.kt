@@ -74,7 +74,7 @@ class RedundantConstraintsTest {
         val p35 = RedundantConstraints.applyPhases3To5OnMatrix(
             matrix, SubsetDomination(), matrix.newCursor(), matrix.newCursor(), control,
         )
-        return SubsumeOutcome(matrix, changed = p12.changed || p35, infeasible = matrix.infeasible)
+        return SubsumeOutcome(matrix, changed = p12.changed || p35.changed, infeasible = matrix.infeasible)
     }
 
     private fun checkPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
@@ -554,5 +554,69 @@ class RedundantConstraintsTest {
             IntDomain(0, 1), IntDomain(0, 1),
         )
         checkPreserved("real-alldiff", problem, expectDrop = false)
+    }
+
+    @Test
+    fun `clique implied knapsack check should stop within tight budget and skip unchanged rounds`() {
+        val n = 10
+        val factors = ArrayList<Factor>()
+        for (i in 0 until n) {
+            for (j in i + 1 until n) {
+                factors.add(Clause(intArrayOf(Lit.make(i, false), Lit.make(j, false))))
+            }
+        }
+        factors.add(PseudoBoolean(LongArray(n) { 2L }, IntArray(n) { pos(it) }, PbOp.LE, 2L))
+        val problem = Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tightCliqueCursor = tightMatrix.newCursor()
+        // Enough to collect base cliques (~7_342 work) while declining conflict-graph funding (+2_880 work).
+        val tightBudget = PresolveBudget(8_500L)
+        val tightResult = RedundantConstraints.applyPhases3To5OnMatrix(
+            tightMatrix,
+            SubsetDomination(),
+            tightMatrix.newCursor(),
+            tightCliqueCursor,
+            tightMatrix.newCursor(),
+            tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(tightResult.changed)
+        assertTrue(tightResult.interrupted)
+        assertTrue(tightBudget.spent() <= tightBudget.allowance)
+
+        // Because the cursor was not synchronized on funding refusal, a funded retry drops the knapsack.
+        val retryResult = RedundantConstraints.applyPhases3To5OnMatrix(
+            tightMatrix,
+            SubsetDomination(),
+            tightMatrix.newCursor(),
+            tightCliqueCursor,
+            tightMatrix.newCursor(),
+            ExecutionControl.Never,
+        )
+        assertTrue(retryResult.changed)
+        assertFalse(retryResult.interrupted)
+
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cliqueCursor = fullMatrix.newCursor()
+        val subsetCursor = fullMatrix.newCursor()
+        val globalCursor = fullMatrix.newCursor()
+        val fullBudget = PresolveBudget(1_000_000L)
+        val token = fullBudget.orSpent(ExecutionControl.Never)
+        val first = RedundantConstraints.applyPhases3To5OnMatrix(
+            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
+        )
+        assertTrue(first.changed)
+        assertFalse(first.interrupted)
+
+        // Narrowing an unrelated integer column should let the clique cursor skip without spending clique work.
+        fullMatrix.tightenIntUpper(0, 5L, ExecutionControl.Never)
+        val tinyBudget = PresolveBudget(16L)
+        val tinyToken = tinyBudget.orSpent(ExecutionControl.Never)
+        val second = RedundantConstraints.applyPhases3To5OnMatrix(
+            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, tinyToken,
+        )
+        assertFalse(second.changed)
+        assertFalse(second.interrupted)
+        assertFalse(tinyToken())
     }
 }

@@ -749,11 +749,12 @@ internal object SymmetryBreaking {
             sorted.forEachIndexed { i, g -> index.put(g, i) }
             val orbit = IntDisjointSet(sorted.size)
             for (v in sorted) {
-                if (v == r || cancellation()) continue
+                if (cancellation()) break
+                if (v == r) continue
                 if (orbit.connected(index.getOrDefault(r, 0), index.getOrDefault(v, 0))) continue
                 val leaf = refineToDiscrete(
                     problem, incidence, intColour, boolColour, v, cancellation,
-                ) ?: continue
+                ) ?: if (cancellation()) break else continue
                 val perm = buildPerm(refLeaf, leaf, nInt, nBool) ?: continue
                 // A permutation maps solutions to solutions only if it also maps every column's values onto
                 // its image's, which the factor check below does not see; the seeds are those values.

@@ -51,6 +51,12 @@ internal data class PresolveTuning(
     // Caps any single elective pass to at most 1/N of remaining phase budget while N+ passes remain due; exceeding
     // interrupts that pass slice and leaves unspent budget in the pool.
     val maxPassSliceDivisor: Int = 4,
+    // Consecutive rounds without complexity reduction before exiting the round loop under a positive
+    // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
+    val maxNonShrinkingRounds: Int = 2,
+    // A non-improving `PresolveTiming.FAST` pass enters `changeForCost` cooldown when it spends at least
+    // 1/N of its round slice, preventing heavy uncooled passes from repeating after minor model edits.
+    val fastPassCooldownDivisor: Int = 2,
     // Outer presolve + LP-harvest loop: exits after maxPresolveHarvestRounds even if harvest still tightens;
     // preProbingLpBudgetDivisor sizes pre-probing LP component proofs as 1/N of remaining presolve budget;
     // maxFruitlessPreBakeColumns stops pre-bake OBBT after that many fruitless columns.
@@ -102,6 +108,8 @@ internal data class PresolveTuning(
             "rerunChangeFraction must be in [0, 1]"
         }
         require(maxPassSliceDivisor > 0) { "maxPassSliceDivisor must be positive" }
+        require(maxNonShrinkingRounds > 0) { "maxNonShrinkingRounds must be positive" }
+        require(fastPassCooldownDivisor > 0) { "fastPassCooldownDivisor must be positive" }
         require(maxPresolveHarvestRounds >= 0) { "maxPresolveHarvestRounds must be non-negative" }
         require(preProbingLpBudgetDivisor > 0L) { "preProbingLpBudgetDivisor must be positive" }
         require(maxFruitlessPreBakeColumns > 0) { "maxFruitlessPreBakeColumns must be positive" }

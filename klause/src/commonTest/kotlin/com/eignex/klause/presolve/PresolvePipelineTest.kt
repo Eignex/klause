@@ -538,4 +538,43 @@ class PresolvePipelineTest {
         assertEquals(PresolveInvocationOutcome.CHANGED, firstCall.outcome)
         assertTrue(budget.spent() in 1L..100L)
     }
+
+    @Test
+    fun `a heavy source clause subsumption pass should leave finite root bake funded`() {
+        val chainLen = 40
+        val extraVars = 20
+        val totalVars = chainLen + extraVars
+        val factors = ArrayList<Clause>()
+        factors.add(Clause(intArrayOf(Lit.make(0, true))))
+        for (i in 0 until chainLen - 1) {
+            factors.add(Clause(intArrayOf(Lit.make(i, false), Lit.make(i + 1, true))))
+        }
+        // Dense overlapping clauses over extraVars that keep source clause-subsume busy past its slice.
+        for (i in 0 until extraVars) {
+            for (j in i + 1 until extraVars) {
+                for (k in j + 1 until minOf(j + 4, extraVars)) {
+                    factors.add(
+                        Clause(
+                            intArrayOf(
+                                Lit.make(chainLen + i, true),
+                                Lit.make(chainLen + j, true),
+                                Lit.make(chainLen + k, true),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+        val problem = Problem(totalVars, 0, emptyArray(), factors)
+        val bakeEstimate = (totalVars.toLong() + factors.size * 4L) * ROOT_CONSTRUCTION_WEIGHT
+        val budget = PresolveBudget(bakeEstimate * 3L)
+        val config = PresolveConfig.parse("off,+clause-subsume")
+
+        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+
+        val implied = assertIs<PropagationResult.Implied>(outcome.problem.baked)
+        for (i in 0 until chainLen) {
+            assertEquals(true, implied.boolValueOrNull(i), "root fixing missing for bool $i")
+        }
+    }
 }

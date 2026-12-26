@@ -15,7 +15,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
-import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
@@ -27,7 +26,6 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.saturatedMul
 import kotlin.time.TimeSource
 
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
@@ -92,16 +90,10 @@ object PresolvePipeline {
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = phaseCancellation(cancellation, presolveBudget)
         val sourceControl = if (finiteLane && presolveBudget != null) {
-            val minBakeWork = saturatedMul(
-                problem.rootConstructionEntries(problem.numFactors.toLong()),
-                ROOT_CONSTRUCTION_WEIGHT,
-            )
             val remaining = presolveBudget.remaining()
-            val sourceAllowance = when {
-                remaining <= 0L -> 0L
-                remaining > minBakeWork -> maxOf(remaining - minBakeWork, remaining / 2)
-                else -> maxOf(1L, remaining / 2)
-            }
+            // Reserve at least half the presolve budget for the finite root bake and finite rounds so a
+            // heavy source pass cannot starve root propagation; unspent source allowance remains available.
+            val sourceAllowance = if (remaining <= 0L) 0L else maxOf(1L, remaining / 2)
             presolveBudget.sliceWithoutStopObservation(sourceAllowance) or phaseControl
         } else {
             phaseControl

@@ -13,6 +13,7 @@ internal class ClauseSubsumptionState {
     var initialScanDone: Boolean = false
     val queue = IntArrayList()
     val inQueue = DynamicBits()
+    val needsReverse = DynamicBits()
     var nextQueueIdx: Int = 0
     var activeSlot: Int = -1
     var activeClauseRef: Clause? = null
@@ -27,8 +28,10 @@ internal class ClauseSubsumptionState {
             (pendingTouched != null && pendingTouchedIdx < pendingTouched!!.size) ||
             nextQueueIdx < queue.size
 
-    fun enqueue(slot: Int) {
+    fun enqueue(slot: Int, reverse: Boolean = false) {
         while (inQueue.size <= slot) inQueue.add(false)
+        while (needsReverse.size <= slot) needsReverse.add(false)
+        if (reverse) needsReverse.set(slot, true)
         if (inQueue[slot]) return
         inQueue.set(slot, true)
         queue.add(slot)
@@ -144,7 +147,7 @@ internal object OriginalClauseSubsumption {
                         return MatrixPassResult.INTERRUPTED
                     }
                     val slot = existingTouched[state.pendingTouchedIdx++]
-                    if (ensureSignature(slot) != 0L) state.enqueue(slot)
+                    if (ensureSignature(slot) != 0L) state.enqueue(slot, reverse = true)
                 }
                 state.pendingTouched = null
                 state.pendingTouchedIdx = 0
@@ -165,7 +168,7 @@ internal object OriginalClauseSubsumption {
                         return MatrixPassResult.INTERRUPTED
                     }
                     val slot = touched[state.pendingTouchedIdx++]
-                    if (ensureSignature(slot) != 0L) state.enqueue(slot)
+                    if (ensureSignature(slot) != 0L) state.enqueue(slot, reverse = true)
                 }
                 state.pendingTouched = null
                 state.pendingTouchedIdx = 0
@@ -195,16 +198,33 @@ internal object OriginalClauseSubsumption {
                 continue
             }
             val resumingThisSlot = state.activeSlot == slot && state.activeClauseRef === clauseObj
-            val startLitIdx = if (resumingThisSlot) state.activeLitIdx else 0
+            val checkReverse = slot < state.needsReverse.size && state.needsReverse[slot]
+            val startLitIdx: Int
+            val endLitIdx: Int
+            if (checkReverse) {
+                startLitIdx = if (resumingThisSlot) state.activeLitIdx else 0
+                endLitIdx = clause.size
+            } else {
+                // Every initial and shortened clause runs forward from its single rarest variable; a
+                // clause that could subsume or self-subsume this one runs forward from its own rarest
+                // variable, so scanning high-degree literals is unnecessary.
+                val rarestIdx = if (resumingThisSlot) {
+                    state.activeLitIdx
+                } else {
+                    rarestLiteralIndex(clause, matrix)
+                }
+                startLitIdx = rarestIdx
+                endLitIdx = rarestIdx + 1
+            }
             val startPeerIdx = if (resumingThisSlot) state.activePeerIdx else 0
 
             clauseSet.clear()
             for (lit in clause) clauseSet.add(lit)
 
-            val seen = IntHashSet()
+            val seen = if (checkReverse) IntHashSet() else null
             var slotShortenedOrDropped = false
             var pausedMidSlot = false
-            scan@ for (li in startLitIdx until clause.size) {
+            scan@ for (li in startLitIdx until endLitIdx) {
                 val literal = clause[li]
                 val v = Lit.variable(literal)
                 val peers = matrix.liveBoolSlots(v, ExecutionControl.Never)
@@ -219,14 +239,14 @@ internal object OriginalClauseSubsumption {
                         break@scan
                     }
                     val other = peers[pi]
-                    if (other == slot || !seen.add(other)) continue
+                    if (other == slot || (seen != null && !seen.add(other))) continue
                     val peerSig = ensureSignature(other)
                     if (peerSig == 0L) continue
                     val peerObj = eligibleClauseOrNull(other) ?: continue
                     val peer = peerObj.literals
 
                     val mayForward = clause.size <= peer.size && (slotSig and peerSig.inv()) == 0L
-                    val mayReverse = peer.size <= clause.size && (peerSig and slotSig.inv()) == 0L
+                    val mayReverse = checkReverse && peer.size <= clause.size && (peerSig and slotSig.inv()) == 0L
                     if (!mayForward && !mayReverse) continue
 
                     val outcome = matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
@@ -269,6 +289,9 @@ internal object OriginalClauseSubsumption {
             if (pausedMidSlot) break
             if (!slotShortenedOrDropped && slot < state.inQueue.size) {
                 state.inQueue.set(slot, false)
+            }
+            if (slot < state.needsReverse.size) {
+                state.needsReverse.set(slot, false)
             }
             state.clearActive()
             state.nextQueueIdx++
@@ -402,19 +425,49 @@ internal object OriginalClauseSubsumption {
         return out
     }
 
+    private fun rarestLiteralIndex(clause: IntArray, matrix: PresolveMatrix): Int {
+        val occ = matrix.occurrences
+        var bestIdx = 0
+        var bestDeg = occ.boolDegree(Lit.variable(clause[0]))
+        for (i in 1 until clause.size) {
+            val deg = occ.boolDegree(Lit.variable(clause[i]))
+            if (deg < bestDeg) {
+                bestDeg = deg
+                bestIdx = i
+                if (bestDeg <= 1) break
+            }
+        }
+        return bestIdx
+    }
+
     private class Work(private val cancellation: ExecutionControl) {
         private val meter = cancellation.accounting
+        private val admission = cancellation.admission
+        private val budget = cancellation.presolveBudget()
         private var visits = 0L
         private var stopped = false
 
         fun visit(): Boolean {
             if (stopped) return false
-            if ((meter != null || visits and 63L == 0L) && cancellation()) {
+            if (meter != null) {
+                val available = admission?.quotaAvailable ?: budget?.remaining()
+                if (available != null && DEFAULT_PASS_WORK_WEIGHT > available) {
+                    stop()
+                    return false
+                }
+                if ((visits and 63L) == 0L && cancellation()) {
+                    stop()
+                    return false
+                }
+                visits++
+                meter.charge(DEFAULT_PASS_WORK_WEIGHT)
+                return true
+            }
+            if ((visits and 63L) == 0L && cancellation()) {
                 stop()
                 return false
             }
             visits++
-            meter?.charge(1L)
             return true
         }
 
@@ -422,7 +475,7 @@ internal object OriginalClauseSubsumption {
 
         private fun stop() {
             stopped = true
-            cancellation.presolveBudget()?.activeInvocation?.interrupted = true
+            budget?.activeInvocation?.interrupted = true
         }
     }
 
