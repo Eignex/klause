@@ -201,6 +201,51 @@ internal class SourceRebuilds(
 
     val touchesReals: Boolean get() = steps.any { it is RebuildStep.RealAffineValue }
 
+    // Lifts a reduced recession direction through linear and clamped real elimination steps.
+    // For a one-sided clamp (e.g. a projected singleton inequality or slack column), a direction moving
+    // toward the finite bound stays at zero on that coordinate while remaining feasible along the ray.
+    fun liftRealDirection(
+        realDirection: List<BigFraction>,
+        intDirection: List<BigFraction> = emptyList(),
+        numSourceReals: Int = sourceRealVars ?: realDirection.size,
+    ): List<BigFraction>? {
+        val reals = Array(maxOf(numSourceReals, realDirection.size)) { i ->
+            if (i < realDirection.size) realDirection[i] else BigFraction.ZERO
+        }
+        for (step in steps) {
+            if (step !is RebuildStep.RealAffineValue) continue
+            val divisor = BigFraction.ofDouble(step.divisor) ?: return null
+            if (divisor.isZero) return null
+            var numerator = BigFraction.ZERO
+            for (k in step.termRefs.indices) {
+                val ref = step.termRefs[k]
+                val coeff = BigFraction.ofDouble(step.termCoeffs[k]) ?: return null
+                val dirVal = when {
+                    Term.isBool(ref) -> BigFraction.ZERO
+                    Term.isInt(ref) -> {
+                        val v = Term.intVar(ref)
+                        if (v < intDirection.size) intDirection[v] else BigFraction.ZERO
+                    }
+                    else -> {
+                        val r = Term.realVar(ref)
+                        if (r < reals.size) reals[r] else BigFraction.ZERO
+                    }
+                }
+                numerator += coeff * dirVal
+            }
+            val raw = numerator * divisor.reciprocal()
+            val loFinite = step.clampLower.isFinite()
+            val hiFinite = step.clampUpper.isFinite()
+            val lifted = when {
+                loFinite && !hiFinite -> if (raw.signum() < 0) BigFraction.ZERO else raw
+                !loFinite && hiFinite -> if (raw.signum() > 0) BigFraction.ZERO else raw
+                else -> raw
+            }
+            if (step.variable in reals.indices) reals[step.variable] = lifted
+        }
+        return List(numSourceReals) { reals[it] }
+    }
+
     fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) {
         for (step in steps) {
             if (step is RebuildStep.IntegerFromLiteral) {

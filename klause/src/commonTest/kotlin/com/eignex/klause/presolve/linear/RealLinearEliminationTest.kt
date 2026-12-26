@@ -187,6 +187,33 @@ class RealLinearEliminationTest {
     }
 
     @Test
+    fun `recession ray lifting clamps projected real singleton moving into its finite bound`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(0.5, 1.0), LinearOp.GE, 0.5),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertTrue(prepared.changed)
+        assertEquals(0, prepared.problem.factors.size)
+        val liftedDir = assertNotNull(
+            prepared.rebuild.liftRealDirection(
+                listOf(BigFraction.ONE, BigFraction.ZERO),
+                numSourceReals = 2,
+            ),
+        )
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), liftedDir)
+    }
+
+    @Test
     fun `exact mode leaves real equalities untouched`() {
         val problem = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 6.0),

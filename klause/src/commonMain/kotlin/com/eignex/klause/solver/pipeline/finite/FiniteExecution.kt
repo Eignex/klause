@@ -11,6 +11,7 @@ import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
+import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
@@ -291,6 +292,7 @@ internal fun FinitePipeline.solve(
             preparation.reconstruct,
             request.shape.preparedPlan.finiteSourceMapping?.source ?: request.shape.finiteProblem,
             request.shape.linearObjective,
+            preparation.sourceMapping,
         )
             .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
             .withPresolve(preparation.presolve?.let { stats ->
@@ -419,13 +421,14 @@ private fun FiniteExecutionResult.reconstructed(
     reconstruct: (Sample) -> Sample,
     problem: Problem,
     objective: LinearObjective?,
+    mapping: SourceMapping? = null,
 ): FiniteExecutionResult = when (this) {
     is FiniteExecutionResult.DryRun -> this
 
     is FiniteExecutionResult.Completed -> {
         val point = bestSample?.let(reconstruct)
         val direction = if (verdict == FiniteExecutionVerdict.UNBOUNDED && point != null && objective != null) {
-            liftedDirection(reconstruct, point)?.takeIf { direction ->
+            liftedDirection(reconstruct, point, mapping)?.takeIf { direction ->
                 val policy = problem.semantics.effective.feasibilityTolerance
                 if (policy == null || policy.isExact) problem.provesUnbounded(objective, point, direction)
                 else problem.provesUnboundedWithinTolerance(objective, point, direction, policy)
@@ -456,11 +459,19 @@ private fun FiniteExecutionResult.reconstructed(
 private fun FiniteExecutionResult.Completed.liftedDirection(
     reconstruct: (Sample) -> Sample,
     point: Sample,
+    mapping: SourceMapping? = null,
 ): List<BigFraction>? {
+    val direction = unboundedDirection ?: return null
+    if (mapping != null &&
+        !mapping.stages.any { it.opaqueReconstruction } &&
+        mapping.rebuild.touchesReals &&
+        !mapping.rebuild.touchesInts
+    ) {
+        return mapping.rebuild.liftRealDirection(direction, numSourceReals = mapping.source.numRealVars)
+    }
     val origin = bestSample ?: return null
     val located = if (origin.exactReals == null) origin.exactly() ?: return null else origin
     val reals = checkNotNull(located.exactReals)
-    val direction = unboundedDirection ?: return null
     if (direction.size != reals.size) return null
     val shifted = List(reals.size) { reals[it] + direction[it] }
     val stepped = reconstruct(
