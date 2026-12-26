@@ -728,6 +728,78 @@ class AlnsResumableTest {
         }
     }
 
+    @Test
+    fun `zero node cp repairs should account for propagation work within the slice allowance`() {
+        val problem = selectProblem()
+        val suboptimal = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
+        var cpCalls = 0
+        val stubBacktrack = object : Optimizer<BacktrackParams> by BacktrackSolver(problem) {
+            override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
+                cpCalls++
+                return MinimizeResult.Unknown(
+                    TerminationReason.BudgetExhausted,
+                    SolveStats(search = SearchStats(propagationWork = SumResult(2_000_000.0))),
+                )
+            }
+        }
+        val alns = Alns(
+            inner = bootstrapAt(problem, suboptimal),
+            backtrack = stubBacktrack,
+            backtrackParams = BacktrackParams(randomSeed = 0L),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(BacktrackRepair(label = "deep", maxDecisions = 10_000L)),
+            minDestroyFraction = 1.0,
+            maxDestroyFraction = 1.0,
+            flipsPerIteration = 1_000L,
+        )
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, initialAssignment = suboptimal)),
+        )
+        // Each 0-node repair reports 2,000,000 propagation work (= 500 CP work = 400 instructions), so an
+        // 800-instruction slice stops after 2 repairs instead of spinning hundreds of times.
+        handle.use {
+            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) {})
+            assertEquals(2, cpCalls)
+        }
+    }
+
+    @Test
+    fun `time bounded slice cancelled early should not bill full offered instructions`() {
+        val problem = selectProblem()
+        val suboptimal = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
+        var repairs = 0
+        val alns = Alns(
+            inner = bootstrapAt(problem, suboptimal),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(
+                RepairOperator {
+                    repairs++
+                    null
+                },
+            ),
+            minDestroyFraction = 1.0,
+            maxDestroyFraction = 1.0,
+            flipsPerIteration = 10L,
+        )
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, initialAssignment = suboptimal)),
+        )
+        // Stop after the first repair via logical cancellation inside a large wall-clock slice.
+        handle.use {
+            assertNull(
+                it.runScheduledSlice(
+                    ExecutionControl { repairs >= 1 },
+                    sliceMillis = 60_000L,
+                    sliceInstructions = 120_000L,
+                    sliceWork = 150_000L,
+                    instructionsPerWork = 0.8,
+                ) {},
+            )
+            assertEquals(1, repairs)
+            assertTrue(it.work < 1_000L, "early-cancelled wall-clock slice should not bill full 150k offer: ${it.work}")
+        }
+    }
+
     private fun selectFound(sample: Sample, stats: SolveStats) =
         MinimizeResult.BestFound(sample, selectObjective.evaluate(sample), TerminationReason.BudgetExhausted, stats)
 }

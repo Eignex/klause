@@ -32,7 +32,7 @@ internal data class PortfolioInvocationControls(
     val baseSliceMillis: Long = 2_000,
     val maxSliceMillis: Long = 60_000,
     val probeSliceMillis: Long = DEFAULT_PROBE_SLICE_MILLIS,
-    val probeSliceWork: Long = (baseSliceWork / INITIAL_PROBE_WORK_DIVISOR).coerceAtLeast(1L),
+    val probeSliceWork: Long = baseSliceWork,
     val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
