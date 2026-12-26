@@ -99,9 +99,10 @@ constraints, cliques of mutually exclusive Booleans, fixed-charge flows, and som
 constraints such as all-different, circuit and cumulative. Candidates come from many
 places, so a common pool removes duplicates and picks rows that cut deep and point in
 different directions. More cuts give better bounds but make every later solve slower. By
-default the work is therefore concentrated in root cut rounds funded from the solve's LP
-work budget, and source LPs, ray searches and primal recovery draw from the same work
-budget rather than stopping at fixed internal caps.
+default cut separation is therefore concentrated in a bounded number of root rounds under
+a per-root work cap charged to the solve's LP budget. Operations needed to decide a model
+— source LPs, ray searches, primal recovery and exact certification — draw directly from
+the solve's work budget rather than stopping at fixed internal ceilings.
 
 A cut carries a record of what it assumed. One derived from the original model holds
 everywhere. One that used a bound from the current branch is dropped when the search

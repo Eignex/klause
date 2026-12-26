@@ -43,10 +43,10 @@ has changed since, so later rounds are cheap. Edits that belong together are app
 transaction. If the budget runs out halfway through, the finished reductions are kept and
 the unfinished one is rolled back.
 
-Rounds stop when the model barely shrinks over consecutive rounds or when the presolve
-share of the [budget](12-budgets-and-sessions.md) is spent. Each pass receives a slice of
-work and remembers where it stopped, so an interrupted pass resumes in the next round
-rather than losing deductions permanently. Costlier techniques run less often, and passes
+Rounds stop when the model barely shrinks over consecutive rounds, after a round limit, or
+when the presolve share of the [budget](12-budgets-and-sessions.md) is spent. Within that
+share, each pass receives a slice of work and remembers where it stopped, so an
+interrupted pass resumes in the next round rather than losing deductions permanently. Costlier techniques run less often, and passes
 that find little enter a cooldown until something relevant changes. A presolve level
 chooses how ambitious to be, from off and conservative through the default (cheap and
 moderate techniques) to aggressive, which adds exhaustive probing and Boolean variable
