@@ -291,6 +291,7 @@ private class LuConstruction(
     private var bestMerit = Long.MAX_VALUE
     private var bestMagnitude = 0.0
     private var inputEntries = 0
+    private var maxLoadedColumnLength = 0
     private var pivots = 0
     private var singletonPivots = 0
     private var kernelDimension = 0
@@ -348,7 +349,11 @@ private class LuConstruction(
                 pivotRow = row
                 pivotCol = col
             } else {
-                val peeled = peelColumnSingletons()
+                val peeled = if (maxLoadedColumnLength >= BATCH_COLUMN_SINGLETON_MIN_COL_LEN) {
+                    peelColumnSingletons()
+                } else {
+                    0
+                }
                 if (peeled < 0) return rejected(stopReason(LuBuildRejection.WORK))
                 if (peeled > 0) continue
                 if (singleton()) {
@@ -628,6 +633,7 @@ private class LuConstruction(
                     }
                 }
                 colCounts[j] = count
+                if (count > maxLoadedColumnLength) maxLoadedColumnLength = count
                 totalNnz += count
             }
             if (storageStopped || !permitted()) return -1

@@ -23,3 +23,8 @@ internal const val REUSED_ORDER_MIN_BASIS_DIM: Int = 16
 // symbolic pivot order is replayed. Exceeding skips directly to fresh Markowitz to avoid a wasted
 // fallback factorization.
 internal const val MAX_REUSED_ORDER_COLUMN_CHANGES: Int = 4
+
+// Minimum loaded column length at which column singletons are peeled in O(nnz) waves instead of one-by-one.
+// Prevents quadratic O(L^2) linear scans in `PackedLuIncidence.removeRowFromColumn` when dense columns
+// intersect thousands of unit/singleton rows, while preserving LIFO singleton bucket order on sparse bases.
+internal const val BATCH_COLUMN_SINGLETON_MIN_COL_LEN: Int = 64

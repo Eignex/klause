@@ -447,9 +447,9 @@ internal class PrimalSimplexPhases(
                     }
                 }
             } else {
-                // Harris two-pass ratio test: pass 1 finds the relaxed step ceiling allowing 0.5*feasibilityTolerance
+                // Harris two-pass ratio test: pass 1 finds the relaxed step ceiling allowing simplexHarrisTolerance
                 // slip; pass 2 selects the largest pivot among blockers within that ceiling (or flips q if free).
-                val harrisTol = 0.5 * feasibilityTolerance
+                val harrisTol = simplexHarrisTolerance(feasibilityTolerance)
                 var harrisMax = boundRange
                 spike.forEachStored { i, alphaI ->
                     val rate = -alphaI * dir

@@ -1716,7 +1716,7 @@ internal class RevisedSimplex(
         }
         var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
         basisLifecycle.kept = false
-        if ((pricing.crashViolatedLogicals || numericalMode) && reset && kept && warm == null && enforced == null &&
+        if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
             !preparedCrashAttempted && model.exactState?.depth == 0 &&
             basicValueCache.model == null &&
             basicVar.indices.all { basicVar[it] == model.slackCol(it) }
