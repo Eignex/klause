@@ -150,7 +150,7 @@ internal class SmtLibIncrementalBackend(
         val datatypeEpochs: MutableMap<String, Int> = LinkedHashMap(),
     )
 
-    private fun isActive(): Boolean = logicalDepth < disabledAtDepth
+    internal fun isActive(): Boolean = logicalDepth < disabledAtDepth
 
     private fun disableCurrentScope() {
         if (logicalDepth < disabledAtDepth) disabledAtDepth = logicalDepth

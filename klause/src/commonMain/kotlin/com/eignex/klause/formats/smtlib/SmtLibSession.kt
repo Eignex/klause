@@ -453,7 +453,9 @@ class SmtLibSession private constructor(
             if (prepared != null && prepared.definitions.isNotEmpty()) {
                 target.entries += prepared.definitions.map { Entry(it, global, named = true) }
             }
-            val incrementalOutcome = if (incremental != null && objectiveSource == null && isDefaultValidator()) {
+            val incrementalOutcome = if (incremental != null && incremental.isActive() &&
+                objectiveSource == null && isDefaultValidator()
+            ) {
                 val controls = incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
                 incremental.checkSat(
                     assumptions = prepared?.terms.orEmpty(),
