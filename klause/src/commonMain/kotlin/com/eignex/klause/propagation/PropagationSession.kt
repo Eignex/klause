@@ -1372,8 +1372,7 @@ class PropagationSession private constructor(
             val native = state.nativeEngine
             if (native != null) {
                 val live = native.activeCount
-                return native.count - live > live && !native.capWindowPending &&
-                    !native.hasPendingUnits && native.isQuiescentAtRoot
+                return native.count - live > live && !native.capWindowPending && native.isQuiescentAtRoot
             }
             val live = state.learned.activeCount
             return state.learned.size - live > live &&

@@ -412,7 +412,10 @@ class ClauseDbTest {
     fun `native compaction should reclaim retired slots above the default window budget`() {
         val base = Array<Factor>(2_100) { Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))) }
         val session = PropagationSession(Problem(4, 0, emptyArray(), base), nativeSat = true)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), 1)
         repeat(6) { session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))), 9) }
+        session.pinBool(1, true)
+        session.popLast()
 
         forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2))
 
