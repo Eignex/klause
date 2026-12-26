@@ -110,21 +110,11 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         },
         intTuningField("rounding-heuristic-full-depth", min = 0) { t, v -> t.copy(roundingHeuristicFullDepth = v) },
         longTuningField("rounding-heuristic-cadence", min = 1L) { t, v -> t.copy(roundingHeuristicCadence = v) },
-        doubleTuningField("default-pseudocost", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(defaultPseudocost = v)
-        },
-        doubleTuningField("pseudocost-score-floor", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(pseudocostScoreFloor = v)
-        },
         intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },
         intTuningField("spatial-node-lp-pivot-factor", min = 0) { t, v -> t.copy(spatialNodeLpPivotFactor = v) },
         intTuningField("spatial-node-lp-pivot-base", min = 0) { t, v -> t.copy(spatialNodeLpPivotBase = v) },
         intTuningField("spatial-node-lp-max-restarts", min = 0) { t, v -> t.copy(spatialNodeLpMaxRestarts = v) },
         intTuningField("spatial-max-lp-bits", min = 1) { t, v -> t.copy(spatialMaxLpBits = v) },
-        intTuningField("spatial-exact-cut-anchor-max-bits", min = 1) { t, v ->
-            t.copy(spatialExactCutAnchorMaxBits = v)
-        },
-        intTuningField("spatial-exact-bound-max-bits", min = 1) { t, v -> t.copy(spatialExactBoundMaxBits = v) },
         intTuningField("spatial-exact-rounding-bits", min = 1, max = 62) { t, v ->
             t.copy(spatialExactRoundingBits = v)
         },
@@ -133,24 +123,11 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
             t.copy(spatialMaxExactPropagationSteps = v)
         },
         doubleTuningField("spatial-min-improvement", min = 0.0) { t, v -> t.copy(spatialMinImprovement = v) },
-        doubleTuningField("spatial-min-exact-improvement", min = 0.0) { t, v ->
-            t.copy(spatialMinExactImprovement = v)
-        },
         intTuningField("polish-max-rounds", min = 0) { t, v -> t.copy(polishMaxRounds = v) },
         intTuningField("polish-max-iterations", min = 0) { t, v -> t.copy(polishMaxIterations = v) },
         doubleTuningField("polish-required-decrease", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(polishRequiredDecrease = v)
         },
-        doubleTuningField(
-            "polish-gradient-decrease",
-            min = 0.0,
-            max = 1.0,
-            minInclusive = false,
-            maxInclusive = false,
-        ) { t, v -> t.copy(polishGradientDecrease = v) },
-        intTuningField("polish-initial-entries", min = 1) { t, v -> t.copy(polishInitialEntries = v) },
-        intTuningField("polish-initial-rows", min = 1) { t, v -> t.copy(polishInitialRows = v) },
-        intTuningField("polish-entries-per-charge", min = 1) { t, v -> t.copy(polishEntriesPerCharge = v) },
         longTuningField("max-guard-coefficient", min = 1L) { t, v -> t.copy(maxGuardCoefficient = v) },
         intTuningField("frontier-refutation-max-entries", min = 1) { t, v ->
             t.copy(frontierRefutationMaxEntries = v)
@@ -244,12 +221,7 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
     default = BacktrackTuning.DEFAULT,
     fields = listOf(
         intTuningField("learned-cap-admission-divisor", min = 1) { t, v -> t.copy(learnedCapAdmissionDivisor = v) },
-        longTuningField("learned-first-reduction-conflicts", min = 1L) { t, v ->
-            t.copy(learnedFirstReductionConflicts = v)
-        },
-        longTuningField("learned-reduction-interval-increment", min = 0L) { t, v ->
-            t.copy(learnedReductionIntervalIncrement = v)
-        },
+        longTuningField("learned-reduction-interval", min = 1L) { t, v -> t.copy(learnedReductionInterval = v) },
         intTuningField("learned-idle-retired-per-mille", min = 0, max = 1000) { t, v ->
             t.copy(learnedIdleRetiredPerMille = v)
         },
@@ -259,20 +231,15 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         intTuningField("probe-implication-limit", min = 0) { t, v -> t.copy(probeImplicationLimit = v) },
         intTuningField("subsumption-index-clauses", min = 1) { t, v -> t.copy(subsumptionIndexClauses = v) },
         longTuningField("parity-work-cap", min = 0L) { t, v -> t.copy(parityWorkCap = v) },
-        longTuningField("parity-max-scratch-bytes", min = 0L) { t, v -> t.copy(parityMaxScratchBytes = v) },
-        longTuningField("parity-max-attach-bytes", min = 0L) { t, v -> t.copy(parityMaxAttachBytes = v) },
+        longTuningField("parity-max-bytes", min = 0L) { t, v -> t.copy(parityMaxBytes = v) },
         intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
         longTuningField("lp-verify-budget-millis", min = 0L) { t, v -> t.copy(lpVerifyBudgetMillis = v) },
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
-        doubleTuningField("lp-branch-min-score", min = 0.0) { t, v -> t.copy(lpBranchMinScore = v) },
-        intTuningField("lp-branch-scan-cap", min = 0) { t, v -> t.copy(lpBranchScanCap = v) },
+        intTuningField("lp-guidance-max-candidates", min = 0) { t, v -> t.copy(lpGuidanceMaxCandidates = v) },
         longTuningField("lb-tree-budget", min = 0L) { t, v -> t.copy(lbTreeBudget = v) },
         longTuningField("root-crash-work-limit", min = 1L) { t, v -> t.copy(rootCrashWorkLimit = v) },
         intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
-        intTuningField("directional-history-max-candidates", min = 0) { t, v ->
-            t.copy(directionalHistoryMaxCandidates = v)
-        },
         longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
         longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
         longTuningField("checked-history-max-work", min = 0L) { t, v -> t.copy(checkedHistoryMaxWork = v) },

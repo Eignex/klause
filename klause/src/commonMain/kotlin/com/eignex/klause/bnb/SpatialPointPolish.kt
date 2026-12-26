@@ -22,10 +22,6 @@ internal class SpatialPointPolish(
     private val maxRounds = tuning.polishMaxRounds
     private val maxIterations = tuning.polishMaxIterations
     private val requiredDecrease = tuning.polishRequiredDecrease
-    private val gradientDecrease = tuning.polishGradientDecrease
-    private val initialEntries = tuning.polishInitialEntries
-    private val initialRows = tuning.polishInitialRows
-    private val entriesPerCharge = tuning.polishEntriesPerCharge
     private val lower = DoubleArray(graph.numColumns) {
         graph.columns[it].exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY
     }
@@ -106,8 +102,8 @@ internal class SpatialPointPolish(
         private val scale = DoubleArray(point.size) { if (movable[it]) max(1.0, abs(point[it])) else 0.0 }
         private val starts = IntArrayList().apply { add(0) }
         private val columns = IntArrayList()
-        private var slopes = DoubleArray(initialEntries)
-        private var gaps = DoubleArray(initialRows)
+        private var slopes = DoubleArray(POLISH_INITIAL_ENTRIES)
+        private var gaps = DoubleArray(POLISH_INITIAL_ROWS)
 
         var error = 0.0
             private set
@@ -185,10 +181,10 @@ internal class SpatialPointPolish(
             val gradient = transposed(residual, frozen)
             val direction = gradient.copyOf()
             var energy = gradient.squared()
-            val settled = energy * gradientDecrease * gradientDecrease
+            val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
             for (iteration in 0 until minOf(rows, maxIterations)) {
                 if (energy <= settled) break
-                stop.charge(1L + columns.size / entriesPerCharge)
+                stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
                 val image = applied(direction, rows)
                 val curvature = image.squared()

@@ -192,7 +192,7 @@ internal class LpDirectionalHistory(
     }
 
     private fun index(history: Gains) {
-        val maxCandidates = tuning.directionalHistoryMaxCandidates
+        val maxCandidates = tuning.lpGuidanceMaxCandidates
         if (history.indexed || candidateCount >= maxCandidates) return
         val version = generation
         var entries = candidates

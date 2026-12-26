@@ -23,7 +23,7 @@ internal class LearnedStoreSchedule(
     private var passAdmissions = 0L
     private var resumeAt = 0L
     private var sweepPending = false
-    private var interval = tuning.learnedFirstReductionConflicts
+    private var interval = tuning.learnedReductionInterval
     private var nextReduction = -1L
 
     // Native cap windows also start at restarts, with their own retention rule, and continue there; the schedule
@@ -35,7 +35,7 @@ internal class LearnedStoreSchedule(
         passAdmissions = 0L
         resumeAt = 0L
         sweepPending = false
-        interval = tuning.learnedFirstReductionConflicts
+        interval = tuning.learnedReductionInterval
         nextReduction = -1L
         ownsNativeWindow = false
     }
@@ -60,7 +60,7 @@ internal class LearnedStoreSchedule(
 
                 conflicts >= nextReduction -> {
                     started = true
-                    interval = saturatedAdd(interval, tuning.learnedReductionIntervalIncrement)
+                    interval = saturatedAdd(interval, tuning.learnedReductionInterval)
                     nextReduction = saturatedAdd(conflicts, interval)
                     reduce(session, params, cap, tuning.learnedIdleRetiredPerMille)
                 }

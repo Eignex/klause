@@ -23,7 +23,6 @@ internal class BnbEngine(
     val pseudocosts: PseudocostStore = PseudocostStore(
         config.reliabilityThreshold,
         config.integralityTolerance,
-        config.tuning,
     ),
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {

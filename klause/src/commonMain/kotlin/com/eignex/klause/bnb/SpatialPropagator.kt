@@ -391,7 +391,6 @@ internal object SpatialPropagator {
         tuning: BnbTuning = BnbTuning.DEFAULT,
     ): SpatialPropagationResult {
         val maxSteps = tuning.spatialMaxExactPropagationSteps
-        val minExactImprovement = tuning.spatialMinExactImprovement
         val maxExactBoundBits = tuning.spatialExactBoundMaxBits
         val exactRoundingBits = tuning.spatialExactRoundingBits
         val n = graph.numColumns
@@ -417,7 +416,7 @@ internal object SpatialPropagator {
         fun narrow(col: Int, next: ExactBox, opIdx: Int): Boolean {
             if (next.isEmpty) return false
             val old = boxes[col]
-            if (isExactTightening(old, next, minExactImprovement)) {
+            if (isExactTightening(old, next, SPATIAL_MIN_EXACT_IMPROVEMENT)) {
                 boxes[col] = next
                 touched[col] = true
                 markOpsDirty(col, excludeOp = opIdx)
@@ -455,7 +454,7 @@ internal object SpatialPropagator {
                         enqueue(changedCol)
                     },
                     touched,
-                    minExactImprovement,
+                    SPATIAL_MIN_EXACT_IMPROVEMENT,
                 )
                 if (conflictCol >= 0) {
                     return SpatialPropagationResult.Conflict(conflictCol)
@@ -495,7 +494,7 @@ internal object SpatialPropagator {
                         if (nextArg.isEmpty) {
                             return SpatialPropagationResult.Conflict(argCol)
                         }
-                        if (isExactTightening(boxes[argCol], nextArg, minExactImprovement)) {
+                        if (isExactTightening(boxes[argCol], nextArg, SPATIAL_MIN_EXACT_IMPROVEMENT)) {
                             boxes[argCol] = nextArg
                             touched[argCol] = true
                             markOpsDirty(argCol, excludeOp = opIdx)

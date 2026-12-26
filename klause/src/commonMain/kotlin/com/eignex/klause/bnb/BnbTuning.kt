@@ -1,8 +1,22 @@
 package com.eignex.klause.bnb
 
+// Fixed non-heuristic branch-and-bound constants: scale-invariant initial pseudocost, growing polish buffer
+// capacities, and polish work-unit accounting.
+
+// Scale-invariant initial pseudocost per unit of fractionality before any branching has been observed; affects
+// only initial candidate ordering.
+internal const val DEFAULT_PSEUDOCOST: Double = 1.0
+
+// Initial buffer capacities for spatial point polish; both double on growth.
+internal const val POLISH_INITIAL_ENTRIES: Int = 32
+internal const val POLISH_INITIAL_ROWS: Int = 16
+
+// Jacobian entries charged as one unit of work per conjugate-gradient iteration in spatial point polish.
+internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
+
 // Every heuristic tuning constant of the branch-and-bound engine, its spatial search, and its linear authority
 // traversal, gathered in one immutable struct carried on `BnbConfig` and `SpatialBnbConfig`. Binary64 facts and
-// tolerance-coupled margins remain in `BnbMargins.kt` and `BnbLinearMargins.kt`.
+// tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt` and `BnbLinearMargins.kt`.
 internal data class BnbTuning(
     // Root cut rounds: under aggressive emphasis, separation stops after aggressiveRootCutRounds and search
     // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice ends root
@@ -13,12 +27,6 @@ internal data class BnbTuning(
     // only every roundingHeuristicCadence-th fractional point; skipped nodes proceed directly to branching.
     val roundingHeuristicFullDepth: Int = 4,
     val roundingHeuristicCadence: Long = 8L,
-    // Gain per unit of fraction assumed while no branching has been observed; affects only initial candidate
-    // ordering.
-    val defaultPseudocost: Double = 1.0,
-    // Pseudocost branching: the least gain a side scores (fixed-node MIP A/B over 1e-8..1e-4, 3 seeds, tied
-    // verdicts, objectives and nodes); clamps smaller gains so a zero side does not collapse the product.
-    val pseudocostScoreFloor: Double = 1e-6,
     // Retired rows at which the node LP is compacted on the next backtrack pop.
     val nodeLpCompactRetiredRows: Int = 32,
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
@@ -40,8 +48,6 @@ internal data class BnbTuning(
     // Exact spatial dyadic rounding: transcendental cut anchors above spatialExactCutAnchorMaxBits and FBBT
     // bounds above spatialExactBoundMaxBits are rounded onto a 2^-spatialExactRoundingBits grid (anchors
     // clamped to the box, bounds widened outward), preserving soundness while bounding rational growth.
-    val spatialExactCutAnchorMaxBits: Int = 32,
-    val spatialExactBoundMaxBits: Int = 64,
     val spatialExactRoundingBits: Int = 32,
     // Spatial propagation steps per run, in numerical and in exact mode; exceeding stops the FBBT worklist
     // early and returns the bounds tightened so far, deferring further narrowing to child nodes.
@@ -50,23 +56,15 @@ internal data class BnbTuning(
     // Spatial propagation keeps a bound only when it moves by more than this share of its size (smaller moves
     // are ignored without re-enqueuing, except when leaving zero or collapsing to a point or empty box):
     // fixed-node MINLP/QFNRA A/B (2 seeds) showed 1e-9 strictly beats both 1e-11 and 1e-6 on objective quality
-    // (`alan`), while `spatialMinExactImprovement` tied verdicts and objectives across 1e-6..1e-2.
+    // (`alan`).
     val spatialMinImprovement: Double = 1e-9,
-    val spatialMinExactImprovement: Double = 1e-4,
     // Spatial point polish: polishMaxRounds caps Newton rounds (returning the point reached so far or null if
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
-    // residual stops early; polishGradientDecrease ends CG early once relative gradient norm drops below it
-    // (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied verdicts and objectives);
-    // polishInitialEntries and polishInitialRows are initial buffer capacities that double on growth;
-    // polishEntriesPerCharge sets the entries charged as one unit of work.
+    // residual stops early.
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
-    val polishGradientDecrease: Double = 1e-8,
-    val polishInitialEntries: Int = 32,
-    val polishInitialRows: Int = 16,
-    val polishEntriesPerCharge: Int = 16,
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
@@ -82,6 +80,9 @@ internal data class BnbTuning(
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
 ) {
+    val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
+    val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
+
     init {
         require(aggressiveRootCutRounds >= 0) { "aggressiveRootCutRounds must be >= 0" }
         require(rootCutSliceFraction.isFinite() && rootCutSliceFraction > 0.0 && rootCutSliceFraction <= 1.0) {
@@ -89,35 +90,22 @@ internal data class BnbTuning(
         }
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
-        require(defaultPseudocost.isFinite() && defaultPseudocost > 0.0) { "defaultPseudocost must be > 0" }
-        require(pseudocostScoreFloor.isFinite() && pseudocostScoreFloor > 0.0) { "pseudocostScoreFloor must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
         require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
         require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
         require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }
         require(spatialMaxLpBits > 0) { "spatialMaxLpBits must be > 0" }
-        require(spatialExactCutAnchorMaxBits > 0) { "spatialExactCutAnchorMaxBits must be > 0" }
-        require(spatialExactBoundMaxBits > 0) { "spatialExactBoundMaxBits must be > 0" }
         require(spatialExactRoundingBits in 1..62) { "spatialExactRoundingBits must be in 1..62" }
         require(spatialMaxPropagationSteps > 0) { "spatialMaxPropagationSteps must be > 0" }
         require(spatialMaxExactPropagationSteps > 0) { "spatialMaxExactPropagationSteps must be > 0" }
         require(spatialMinImprovement.isFinite() && spatialMinImprovement >= 0.0) {
             "spatialMinImprovement must be >= 0"
         }
-        require(spatialMinExactImprovement.isFinite() && spatialMinExactImprovement >= 0.0) {
-            "spatialMinExactImprovement must be >= 0"
-        }
         require(polishMaxRounds >= 0) { "polishMaxRounds must be >= 0" }
         require(polishMaxIterations >= 0) { "polishMaxIterations must be >= 0" }
         require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
             "polishRequiredDecrease must be in (0, 1]"
         }
-        require(polishGradientDecrease.isFinite() && polishGradientDecrease > 0.0 && polishGradientDecrease < 1.0) {
-            "polishGradientDecrease must be in (0, 1)"
-        }
-        require(polishInitialEntries > 0) { "polishInitialEntries must be > 0" }
-        require(polishInitialRows > 0) { "polishInitialRows must be > 0" }
-        require(polishEntriesPerCharge > 0) { "polishEntriesPerCharge must be > 0" }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(frontierRefutationMaxEntries > 0) { "frontierRefutationMaxEntries must be > 0" }
         require(frontierRefutationMaxWork >= 0L) { "frontierRefutationMaxWork must be >= 0" }

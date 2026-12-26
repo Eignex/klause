@@ -58,7 +58,7 @@ internal class ParityInprocessingPass(
         params: BacktrackParams,
         budget: InprocessingBudget,
     ) {
-        val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxScratchBytes)
+        val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
@@ -76,7 +76,7 @@ internal class ParityInprocessingPass(
 
         val derivedPins = IntArrayList()
         val attached = ArrayList<GaussianXor>()
-        val attachByteCap = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxAttachBytes)
+        val attachByteCap = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         var attachedBytes = 0L
         val components = partitionComponents(extracted, budget) ?: return
         for (component in components) {

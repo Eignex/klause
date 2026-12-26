@@ -21,7 +21,7 @@ class CliTuningOverrideTest {
 
         val paramsOutput = (parseCliCommand(arrayOf("params")) as CliAction.Output).text
         assertFalse("--tune" in paramsOutput, paramsOutput)
-        assertFalse("default-pseudocost" in paramsOutput, paramsOutput)
+        assertFalse("polish-max-rounds" in paramsOutput, paramsOutput)
     }
 
     @Test
@@ -42,13 +42,13 @@ class CliTuningOverrideTest {
     @Test
     fun `cli should accept valid tune overrides across finite and smtlib modes`() {
         val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
-        val cnfOut = acceptedCli("--tune", "bnb.default-pseudocost=2.0", cnf.absolutePath)
+        val cnfOut = acceptedCli("--tune", "bnb.polish-max-rounds=6", cnf.absolutePath)
         assertTrue("s SATISFIABLE" in cnfOut.lines(), cnfOut)
 
         val smt = sourceFile(".smt2", "(declare-const x Int) (assert (>= x 2)) (check-sat)")
-        val smtOut = acceptedCli("--tune", "bnb.default-pseudocost=2.0", smt.absolutePath)
+        val smtOut = acceptedCli("--tune", "bnb.polish-max-rounds=6", smt.absolutePath)
         assertTrue("sat" in smtOut.lines(), smtOut)
 
-        refusedCli("--tune", "bnb.default-pseudocost=0.0", smt.absolutePath)
+        refusedCli("--tune", "bnb.root-cut-slice-fraction=0.0", smt.absolutePath)
     }
 }

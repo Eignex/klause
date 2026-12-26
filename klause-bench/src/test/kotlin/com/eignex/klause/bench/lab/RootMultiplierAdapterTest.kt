@@ -47,7 +47,7 @@ class RootMultiplierAdapterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "param.arms,2", "param.multiplier-node,8", "tune.bnb.default-pseudocost,2.0", "lp,off", "presolve,off",
+        "param.arms,2", "param.multiplier-node,8", "tune.bnb.polish-max-rounds,6", "lp,off", "presolve,off",
         "exact,true", "engines,cp", "verbose,true", "debug,false", "complete-assignment,true", "jvm-tier,4",
         "harness-jfr,true", "source-staging,temporary", "compiler-seed,1",
     )

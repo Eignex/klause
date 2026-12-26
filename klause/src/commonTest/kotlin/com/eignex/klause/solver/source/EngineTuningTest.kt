@@ -33,27 +33,18 @@ class EngineTuningTest {
                 "bnb.root-cut-slice-fraction=1.0",
                 "bnb.rounding-heuristic-full-depth=2",
                 "bnb.rounding-heuristic-cadence=4",
-                "bnb.default-pseudocost=2.5",
-                "bnb.pseudocost-score-floor=1e-5",
                 "bnb.node-lp-compact-retired-rows=64",
                 "bnb.spatial-node-lp-pivot-factor=25",
                 "bnb.spatial-node-lp-pivot-base=100",
                 "bnb.spatial-node-lp-max-restarts=3",
                 "bnb.spatial-max-lp-bits=2048",
-                "bnb.spatial-exact-cut-anchor-max-bits=16",
-                "bnb.spatial-exact-bound-max-bits=48",
                 "bnb.spatial-exact-rounding-bits=24",
                 "bnb.spatial-max-propagation-steps=1024",
                 "bnb.spatial-max-exact-propagation-steps=64",
                 "bnb.spatial-min-improvement=0.0",
-                "bnb.spatial-min-exact-improvement=1e-3",
                 "bnb.polish-max-rounds=0",
                 "bnb.polish-max-iterations=0",
                 "bnb.polish-required-decrease=0.75",
-                "bnb.polish-gradient-decrease=1e-6",
-                "bnb.polish-initial-entries=64",
-                "bnb.polish-initial-rows=32",
-                "bnb.polish-entries-per-charge=8",
                 "bnb.max-guard-coefficient=25000",
                 "bnb.frontier-refutation-max-entries=16",
                 "bnb.frontier-refutation-max-work=0",
@@ -69,27 +60,18 @@ class EngineTuningTest {
             rootCutSliceFraction = 1.0,
             roundingHeuristicFullDepth = 2,
             roundingHeuristicCadence = 4L,
-            defaultPseudocost = 2.5,
-            pseudocostScoreFloor = 1e-5,
             nodeLpCompactRetiredRows = 64,
             spatialNodeLpPivotFactor = 25,
             spatialNodeLpPivotBase = 100,
             spatialNodeLpMaxRestarts = 3,
             spatialMaxLpBits = 2048,
-            spatialExactCutAnchorMaxBits = 16,
-            spatialExactBoundMaxBits = 48,
             spatialExactRoundingBits = 24,
             spatialMaxPropagationSteps = 1024,
             spatialMaxExactPropagationSteps = 64,
             spatialMinImprovement = 0.0,
-            spatialMinExactImprovement = 1e-3,
             polishMaxRounds = 0,
             polishMaxIterations = 0,
             polishRequiredDecrease = 0.75,
-            polishGradientDecrease = 1e-6,
-            polishInitialEntries = 64,
-            polishInitialRows = 32,
-            polishEntriesPerCharge = 8,
             maxGuardCoefficient = 25_000L,
             frontierRefutationMaxEntries = 16,
             frontierRefutationMaxWork = 0L,
@@ -99,6 +81,9 @@ class EngineTuningTest {
             compactRefutationMaxVisited = 64,
         )
         assertEquals(expected, parsed.bnb)
+        assertEquals(24, parsed.bnb.spatialExactCutAnchorMaxBits)
+        assertEquals(48, parsed.bnb.spatialExactBoundMaxBits)
+        assertEquals(23, BNB_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -167,12 +152,12 @@ class EngineTuningTest {
     fun `parsing backtrack tuning keys should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
-                "backtrack.learned-first-reduction-conflicts=500",
+                "backtrack.learned-reduction-interval=500",
                 "backtrack.root-literal-limit=4096",
+                "backtrack.parity-max-bytes=2097152",
                 "backtrack.clause-primal-initial-work=1024",
                 "backtrack.clause-primal-work-divisor=4",
-                "backtrack.lp-branch-min-score=1e-6",
-                "backtrack.lp-branch-scan-cap=2048",
+                "backtrack.lp-guidance-max-candidates=2048",
                 "backtrack.lb-tree-budget=128",
                 "backtrack.pump-rounds=10",
                 "backtrack.regression-prop-squash=8.0",
@@ -181,18 +166,19 @@ class EngineTuningTest {
         )
 
         val expected = BacktrackTuning.DEFAULT.copy(
-            learnedFirstReductionConflicts = 500L,
+            learnedReductionInterval = 500L,
             rootLiteralLimit = 4096,
+            parityMaxBytes = 2_097_152L,
             clausePrimalInitialWork = 1024L,
             clausePrimalWorkDivisor = 4L,
-            lpBranchMinScore = 1e-6,
-            lpBranchScanCap = 2048,
+            lpGuidanceMaxCandidates = 2048,
             lbTreeBudget = 128L,
             pumpRounds = 10,
             regressionPropSquash = 8.0,
             regressionActivityDecay = 0.9,
         )
         assertEquals(expected, parsed.backtrack)
+        assertEquals(28, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
@@ -380,19 +366,46 @@ class EngineTuningTest {
     }
 
     @Test
+    fun `consolidated bnb and backtrack tuning keys should be rejected as unknown`() {
+        val removedKeys = listOf(
+            "bnb.default-pseudocost=1.0",
+            "bnb.pseudocost-score-floor=1e-6",
+            "bnb.spatial-exact-cut-anchor-max-bits=32",
+            "bnb.spatial-exact-bound-max-bits=64",
+            "bnb.spatial-min-exact-improvement=1e-4",
+            "bnb.polish-gradient-decrease=1e-8",
+            "bnb.polish-initial-entries=32",
+            "bnb.polish-initial-rows=16",
+            "bnb.polish-entries-per-charge=16",
+            "backtrack.learned-first-reduction-conflicts=300",
+            "backtrack.learned-reduction-interval-increment=300",
+            "backtrack.parity-max-scratch-bytes=4194304",
+            "backtrack.parity-max-attach-bytes=4194304",
+            "backtrack.lp-branch-min-score=1e-9",
+            "backtrack.lp-branch-scan-cap=8192",
+            "backtrack.directional-history-max-candidates=8192",
+        )
+        for (entry in removedKeys) {
+            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
+                EngineTuning.parse(listOf(entry))
+            }
+        }
+    }
+
+    @Test
     fun `malformed tuning overrides should be rejected strictly`() {
         val malformed = listOf(
             "",
-            "bnb.default-pseudocost",
+            "bnb.polish-max-rounds",
             "=1",
-            "bnb.default-pseudocost=",
-            "default-pseudocost=1",
-            ".default-pseudocost=1",
+            "bnb.polish-max-rounds=",
+            "polish-max-rounds=1",
+            ".polish-max-rounds=1",
             "bnb.=1",
             "bnb.a.b=1",
-            " bnb.default-pseudocost=1",
-            "bnb.default-pseudocost= 1",
-            "bnb.default-pseudocost=1 ",
+            " bnb.polish-max-rounds=1",
+            "bnb.polish-max-rounds= 1",
+            "bnb.polish-max-rounds=1 ",
         )
         for (entry in malformed) {
             assertFailsWith<PipelineConfigException>("expected failure for `$entry`") {
@@ -404,10 +417,10 @@ class EngineTuningTest {
     @Test
     fun `unknown engine or unknown key should be rejected strictly`() {
         assertFailsWith<PipelineConfigException> {
-            EngineTuning.parse(listOf("unknown.default-pseudocost=1.0"))
+            EngineTuning.parse(listOf("unknown.polish-max-rounds=1"))
         }
         assertFailsWith<PipelineConfigException> {
-            EngineTuning.parse(listOf("BNB.default-pseudocost=1.0"))
+            EngineTuning.parse(listOf("BNB.polish-max-rounds=1"))
         }
         assertFailsWith<PipelineConfigException> {
             EngineTuning.parse(listOf("bnb.not-a-real-key=1"))
@@ -426,29 +439,17 @@ class EngineTuningTest {
             "bnb.root-cut-slice-fraction=Infinity",
             "bnb.rounding-heuristic-full-depth=-1",
             "bnb.rounding-heuristic-cadence=0",
-            "bnb.default-pseudocost=0.0",
-            "bnb.default-pseudocost=-1.0",
-            "bnb.default-pseudocost=-Infinity",
-            "bnb.pseudocost-score-floor=0.0",
             "bnb.node-lp-compact-retired-rows=0",
             "bnb.spatial-max-lp-bits=0",
-            "bnb.spatial-exact-cut-anchor-max-bits=0",
-            "bnb.spatial-exact-bound-max-bits=0",
             "bnb.spatial-exact-rounding-bits=0",
             "bnb.spatial-exact-rounding-bits=63",
             "bnb.spatial-max-propagation-steps=0",
             "bnb.spatial-max-exact-propagation-steps=0",
             "bnb.spatial-min-improvement=-1e-9",
-            "bnb.spatial-min-exact-improvement=-1e-4",
             "bnb.polish-max-rounds=-1",
             "bnb.polish-max-iterations=-1",
             "bnb.polish-required-decrease=0.0",
             "bnb.polish-required-decrease=1.5",
-            "bnb.polish-gradient-decrease=0.0",
-            "bnb.polish-gradient-decrease=1.0",
-            "bnb.polish-initial-entries=0",
-            "bnb.polish-initial-rows=0",
-            "bnb.polish-entries-per-charge=0",
             "bnb.max-guard-coefficient=0",
             "bnb.frontier-refutation-max-entries=0",
             "bnb.frontier-refutation-max-work=-1",
@@ -473,10 +474,12 @@ class EngineTuningTest {
             "localsearch.real-move-step-ratio=1.0",
             "localsearch.default-violated-sample=0",
             "backtrack.learned-cap-admission-divisor=0",
+            "backtrack.learned-reduction-interval=0",
             "backtrack.learned-idle-retired-per-mille=1001",
             "backtrack.root-literal-limit=0",
+            "backtrack.parity-max-bytes=-1",
             "backtrack.clause-primal-work-divisor=0",
-            "backtrack.lp-branch-min-score=-1e-9",
+            "backtrack.lp-guidance-max-candidates=-1",
             "backtrack.root-crash-work-limit=0",
             "backtrack.checked-history-work-share=0",
             "backtrack.pump-min-flip=0",
@@ -542,15 +545,15 @@ class EngineTuningTest {
 
     @Test
     fun `execution options should preserve tuning across derived copies and stay out of public options`() {
-        val base = ExecutionOptions.parse(listOf("seed=7")).withTuning(listOf("bnb.default-pseudocost=3.0"))
+        val base = ExecutionOptions.parse(listOf("seed=7")).withTuning(listOf("bnb.polish-max-rounds=6"))
 
         val stripped = base.without(ExecutionOption.seed)
         val mergedLeft = base.overriddenBy(ExecutionOptions(ExecutionOption.arms(4)))
         val mergedRight = ExecutionOptions(ExecutionOption.arms(4)).overriddenBy(base)
 
-        assertEquals(3.0, stripped.tuning.bnb.defaultPseudocost)
-        assertEquals(3.0, mergedLeft.tuning.bnb.defaultPseudocost)
-        assertEquals(3.0, mergedRight.tuning.bnb.defaultPseudocost)
+        assertEquals(6, stripped.tuning.bnb.polishMaxRounds)
+        assertEquals(6, mergedLeft.tuning.bnb.polishMaxRounds)
+        assertEquals(6, mergedRight.tuning.bnb.polishMaxRounds)
         assertTrue(
             ExecutionOption.entries.none {
                 it.id.startsWith("bnb.") ||

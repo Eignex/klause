@@ -14,7 +14,7 @@ class LabTuningTest {
             LabSettings(mapOf("tune.bnb.not-a-key" to "1"))
         }
         assertFailsWith<IllegalArgumentException> {
-            LabSettings(mapOf("tune.bnb.default-pseudocost" to "0.0"))
+            LabSettings(mapOf("tune.bnb.root-cut-slice-fraction" to "0.0"))
         }
         assertFailsWith<IllegalArgumentException> {
             LabSettings(mapOf("tune.unknown.key" to "1"))
@@ -29,7 +29,7 @@ class LabTuningTest {
               "base": {"ref": "0123456789abcdef0123456789abcdef01234567"},
               "configs": [
                 {"label": "base"},
-                {"label": "tuned", "param.tune.bnb.default-pseudocost": "2.0"}
+                {"label": "tuned", "param.tune.bnb.polish-max-rounds": "6"}
               ],
               "bench": {
                 "request": {
@@ -44,8 +44,8 @@ class LabTuningTest {
 
         val declaration = DeclaredExperiment.declaration(manifest)
 
-        assertTrue("tune.bnb.default-pseudocost" in declaration.treatments)
-        assertEquals(null, declaration.expected.getValue("base").parameters["tune.bnb.default-pseudocost"])
-        assertEquals("2.0", declaration.expected.getValue("tuned").parameters["tune.bnb.default-pseudocost"])
+        assertTrue("tune.bnb.polish-max-rounds" in declaration.treatments)
+        assertEquals(null, declaration.expected.getValue("base").parameters["tune.bnb.polish-max-rounds"])
+        assertEquals("6", declaration.expected.getValue("tuned").parameters["tune.bnb.polish-max-rounds"])
     }
 }
