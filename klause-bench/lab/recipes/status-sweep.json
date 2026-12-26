@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v7: rebalanced 250-case cohort (75 CP, 75 SMT across all 31 QF logics, 50 math programming, 20 PB, 17 SAT, 13 MaxSAT), solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v7: rebalanced 180-case cohort (54 CP, 54 SMT across all 31 QF logics, 36 math programming, 15 PB, 12 SAT, 9 MaxSAT), solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",

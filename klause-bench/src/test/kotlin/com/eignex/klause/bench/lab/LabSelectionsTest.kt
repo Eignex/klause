@@ -24,23 +24,19 @@ class LabSelectionsTest {
     @ValueSource(strings = [
         "klause-reference", "klause-reference-ls", "klause-reference-bt", "klause-reference-parallel",
     ])
-    fun `bounded reference recipes cap each SMT suite`(name: String) {
+    fun `klause reference recipes select reference v1 at sixty seconds`(name: String) {
         val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(Path.of("lab/recipes/$name.json")))
             .jsonObject.getValue("bench").jsonObject
         val parameters = recipe.getValue("request").jsonObject.getValue("parameters").jsonObject
-        val selections = BenchProtocol.json.parseToJsonElement(parameters.getValue("selections").jsonPrimitive.content)
-            .jsonArray.map { it.jsonObject }
-        val smt = selections.filter { it.getValue("suite").jsonPrimitive.content.startsWith("smtlib-") }
+            .mapValues { it.value.jsonPrimitive.content }
 
-        assertTrue(smt.isNotEmpty(), name)
-        assertTrue(smt.all { it.getValue("max").jsonPrimitive.content.toInt() == 8 }, name)
+        assertEquals(listOf(mapOf("set" to "reference-v1")), LabSettings(parameters).selections, name)
+        assertEquals("60000", parameters["timeout-ms"], name)
+        assertEquals(0, recipe.getValue("referenceFilters").jsonObject.size, name)
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [
-        "reference", "reference-cvc5", "klause-reference", "klause-reference-ls",
-        "klause-reference-bt", "klause-reference-parallel",
-    ])
+    @ValueSource(strings = ["reference", "reference-cvc5"])
     fun `reference recipes include every ground SMT sweep suite`(name: String) {
         val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(Path.of("lab/recipes/$name.json")))
             .jsonObject.getValue("bench").jsonObject

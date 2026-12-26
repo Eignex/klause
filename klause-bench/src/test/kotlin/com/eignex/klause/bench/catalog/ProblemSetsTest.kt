@@ -31,6 +31,7 @@ class ProblemSetsTest {
         }
 
         val sets = workspace.resolve("klause-bench/sets")
+        assertTrue(expected.getValue("reference-v1").isNotEmpty())
         assertTrue(expected.getValue("sweep-v7").isNotEmpty())
         assertTrue(expected.getValue("sweep-v5").isNotEmpty())
         assertTrue(expected.getValue("sweep-v4").isNotEmpty())
@@ -145,14 +146,39 @@ class ProblemSetsTest {
         val satSuites = setOf("satcomp-compact-v1", "satcomp-xor-v1", "satlib")
         val maxsatSuites = setOf("maxsat-unweighted", "maxsat-weighted")
 
-        assertEquals(250, v7.size)
-        assertEquals(75, v7.count { it.suite in cpSuites })
+        assertEquals(180, v7.size)
+        assertEquals(54, v7.count { it.suite in cpSuites })
         assertEquals(3, v7.count { it.suite == "hakank" })
-        assertEquals(75, v7.count { it.suite.startsWith("smtlib-") })
+        assertEquals(54, v7.count { it.suite.startsWith("smtlib-") })
         assertEquals(31, v7.filter { it.suite.startsWith("smtlib-") }.map { it.suite }.toSet().size)
-        assertEquals(50, v7.count { it.suite in mpSuites })
-        assertEquals(20, v7.count { it.suite in pbSuites })
-        assertEquals(17, v7.count { it.suite in satSuites })
-        assertEquals(13, v7.count { it.suite in maxsatSuites })
+        assertEquals(36, v7.count { it.suite in mpSuites })
+        assertEquals(15, v7.count { it.suite in pbSuites })
+        assertEquals(12, v7.count { it.suite in satSuites })
+        assertEquals(9, v7.count { it.suite in maxsatSuites })
+    }
+
+    @Test
+    fun `reference v1 extends sweep v7 to 500 balanced cases across all 31 supported QF SMT logics`() {
+        val v7 = ProblemSets.load(listOf("sweep-v7"), File("sets"))
+        val r1 = ProblemSets.load(listOf("reference-v1"), File("sets"))
+        val cpSuites = setOf("mzn-bench", "hakank", "xcsp3-cop", "xcsp3-csp")
+        val mpSuites = setOf(
+            "miplib2017", "miplib2010", "miplib2003", "miplib3", "orlib",
+            "minlplib", "qplib", "maros-meszaros", "mittelmann-lp",
+        )
+        val pbSuites = setOf("pb-comp", "pb-comp-wbo", "pb-comp-2025", "pb07-opb")
+        val satSuites = setOf("satcomp-compact-v1", "satcomp-xor-v1", "satlib")
+        val maxsatSuites = setOf("maxsat-unweighted", "maxsat-weighted")
+
+        assertEquals(500, r1.size)
+        assertTrue(r1.toSet().containsAll(v7))
+        assertEquals(150, r1.count { it.suite in cpSuites })
+        assertEquals(6, r1.count { it.suite == "hakank" })
+        assertEquals(150, r1.count { it.suite.startsWith("smtlib-") })
+        assertEquals(31, r1.filter { it.suite.startsWith("smtlib-") }.map { it.suite }.toSet().size)
+        assertEquals(100, r1.count { it.suite in mpSuites })
+        assertEquals(40, r1.count { it.suite in pbSuites })
+        assertEquals(34, r1.count { it.suite in satSuites })
+        assertEquals(26, r1.count { it.suite in maxsatSuites })
     }
 }

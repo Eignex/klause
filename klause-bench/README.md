@@ -89,20 +89,24 @@ reference cases across those 17 logics. With the arithmetic themes, `set=sweep-v
 contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
 every recorded reference solver. Plans derive logic and theme labels from the pinned
 collection's declared theories. The `reference` and `reference-cvc5` recipes cover all
-31 supported SMT-LIB logics; the bounded `klause-reference*` recipes cap SMT suites at eight cases each.
+31 supported SMT-LIB logics; the `klause-reference*` recipes run the rebalanced 500-case
+`set=reference-v1` cohort at 60 s.
 The six `smtcomp-qf-*` recipes run full-division Klause soundness and performance baselines at 10 s
 on one core with independent source validation across `QF_LinearIntArith`, `QF_LinearRealArith`,
 `QF_NonLinearIntArith`, `QF_NonLinearRealArith`, `QF_Equality+LinearArith`, and `QF_Datatypes`.
 
-`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `sweep-v7`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
+`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `sweep-v7`, `reference-v1`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
 retain historical selections and their catalog identities. `set=sweep-v4` extends
 `sweep-v3` with 30 compact Mittelmann LP, pathological MILP, QP, QPLIB, MINLP, and
 continuous NLP cases (213 cases total). `set=smt-datatypes-v1` selects 12 compact cases
 across the six algebraic datatype logics (`QF_DT`, `QF_UFDT`, `QF_UFBVDT`, `QF_UFDTLIA`,
 `QF_UFDTLIRA`, `QF_UFDTNIA`), and `set=sweep-v5` extends `sweep-v4` with those 12
-datatype cases (225 cases total). `set=sweep-v7` is a rebalanced 250-case cohort
-weighted by competition distributions (75 CP, 75 SMT across all 31 supported QF logics,
-50 math programming, 20 PB, 17 SAT, 13 MaxSAT) with at least three cases per active theme. The historical vendored controls
+datatype cases (225 cases total). `set=sweep-v7` is a rebalanced 180-case cohort
+weighted by competition distributions (54 CP, 54 SMT across all 31 supported QF logics,
+36 math programming, 15 PB, 12 SAT, 9 MaxSAT) with at least three cases per active theme.
+`set=reference-v1` extends `sweep-v7` to a 500-case 60 s cohort (150 CP, 150 SMT across all
+31 supported QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT) with at least six
+cases per active theme. The historical vendored controls
 are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
