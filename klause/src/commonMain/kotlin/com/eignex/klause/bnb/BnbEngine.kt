@@ -353,7 +353,8 @@ internal class BnbEngine(
                 stats.prunedByInfeasibility++
                 // Observe large gain for pseudocost update when a branch makes the child infeasible.
                 if (node.branchColumn >= 0 && node.parentLpObjective.isFinite()) {
-                    val infGain = maxOf(pseudocosts.globalAvgDown(), pseudocosts.globalAvgUp()) * 2.0
+                    val avg = maxOf(pseudocosts.globalAvgDown(), pseudocosts.globalAvgUp())
+                    val infGain = if (avg > 0.0) avg * 2.0 else DEFAULT_PSEUDOCOST
                     pseudocosts.observe(node.branchColumn, node.branchUpper, infGain, node.branchFraction)
                 }
                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = lpResult.evidence)

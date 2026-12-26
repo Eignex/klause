@@ -336,6 +336,7 @@ class PortfolioWorker private constructor(
             armId: Int,
             countsInstructions: Boolean = false,
             resumable: (() -> ResumableSolve)? = null,
+            assumptions: Assumptions? = null,
             solve: (ExecutionControl, Long?) -> SolveResult,
         ): PortfolioWorker = PortfolioWorker(
             label = label,
@@ -347,7 +348,7 @@ class PortfolioWorker private constructor(
             resumableSolveFn = resumable?.let { open -> { _ -> open() } },
             withInstructions = countsInstructions,
             closeFn = {},
-        )
+        ).also { it.executionAssumptions = assumptions }
 
         // An optimizing worker over an engine with no Session. With resumable, a Portfolio resumes one handle each
         // segment instead of calling improvements.
@@ -356,6 +357,7 @@ class PortfolioWorker private constructor(
             armId: Int,
             countsInstructions: Boolean = false,
             resumable: ((readBound: () -> Double) -> ResumableSearch)? = null,
+            assumptions: Assumptions? = null,
             improvements: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
         ): PortfolioWorker = PortfolioWorker(
             label = label,
@@ -367,7 +369,7 @@ class PortfolioWorker private constructor(
             resumableSolveFn = null,
             withInstructions = countsInstructions,
             closeFn = {},
-        )
+        ).also { it.executionAssumptions = assumptions }
 
         internal fun ofWeightedMinimize(
             label: String,

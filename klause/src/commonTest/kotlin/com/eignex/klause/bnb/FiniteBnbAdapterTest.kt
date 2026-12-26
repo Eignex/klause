@@ -30,6 +30,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -1589,5 +1590,200 @@ class FiniteBnbAdapterTest {
             )
             assertEquals(listOf(1L, 0L, 0L, 1L, 1L), witness.ints.toList())
         }
+    }
+
+    @Test
+    fun `feasibility only search finds verified witness on linear mip in exact and numerical modes`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 3) },
+            factors = listOf(
+                Linear.real(
+                    intArrayOf(0, 1, 2), doubleArrayOf(2.0, 2.0, 2.0),
+                    intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 3.0,
+                ),
+                Linear.real(
+                    intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 3.0),
+                    intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 6.0,
+                ),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 1),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        ).bake()
+        val checkFeasible: (Sample) -> Boolean = { s ->
+            val y = s.reals[0]
+            y in -1e-6..2.0 + 1e-6 &&
+                2.0 * (s.ints[0] + s.ints[1] + s.ints[2]) - y >= 3.0 - 1e-6 &&
+                s.ints[0] + 2.0 * s.ints[1] + 3.0 * s.ints[2] + y <= 6.0 + 1e-6 &&
+                s.ints[0] - s.ints[1] >= 1L
+        }
+
+        for (numerical in listOf(false, true)) {
+            val lpConfig = LpConfig(emphasis = LpEmphasis.DEFAULT)
+            val search = FiniteBnbSearch(
+                problem = problem,
+                objective = null,
+                params = BacktrackParams(
+                    randomSeed = 0L,
+                    lpConfig = lpConfig,
+                    toleranceCheck = if (numerical) checkFeasible else null,
+                ),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(numerical),
+            )
+            val result = FiniteBnbSolve(search).use { solve ->
+                var done: SolveResult? = null
+                while (done == null) {
+                    done = solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L)
+                }
+                done
+            }
+            val sat = assertIs<SolveResult.Sat>(result)
+            assertEquals("bnb", sat.stats.run.backend)
+            assertTrue(checkFeasible(sat.assignment))
+        }
+    }
+
+    @Test
+    fun `feasibility only search proves infeasibility via root cuts and Farkas conflict learning`() {
+        // 2*x0 + 2*x1 + 2*x2 == 3 over x_i in [0, 1] is LP-feasible (x = 0.5) and integer-infeasible.
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+        ).bake()
+
+        for (numerical in listOf(false, true)) {
+            for (cuts in listOf(true, false)) {
+                val clausePool = SharedClausePool()
+                val cutPool = SharedCutPool()
+                val lpConfig = LpConfig(
+                    emphasis = LpEmphasis.DEFAULT,
+                    overrides = mapOf(LpTechnique.CUTS to cuts),
+                )
+                val params = BacktrackParams(
+                    randomSeed = 0L,
+                    lpConfig = lpConfig,
+                    clauseExchange = PoolClauseExchange(clausePool, origin = 0),
+                    cutExchange = PoolCutExchange(cutPool, origin = 0),
+                )
+                val search = FiniteBnbSearch(
+                    problem = problem,
+                    objective = null,
+                    params = params,
+                    lpConfig = lpConfig,
+                    solveContext = LpSolveContext.finite(numerical),
+                )
+                val result = FiniteBnbSolve(search).use { solve ->
+                    solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
+                }
+                val unsat = assertIs<SolveResult.Unsat>(result)
+                assertEquals("bnb", unsat.stats.run.backend)
+                if (!cuts) {
+                    assertTrue(
+                        clausePool.drainSince(0).clauses.isNotEmpty(),
+                        "expected Farkas conflict learning in numerical=$numerical",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `feasibility only search publishes Farkas clauses after importing peer clauses`() {
+        // Bool b0 with b0 in {false, true} (peer pins b0 = true) and integer x0..x2 in [0, 1] with
+        // 2*x0 + 2*x1 + 2*x2 == 3. Without an objective, peer clauses are unconditional so Farkas
+        // clauses derived after importing b0 stay global and publish to SharedClausePool.
+        val problem = Problem.of(
+            numBoolVars = 1,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))),
+            ),
+        ).bake()
+        val clausePool = SharedClausePool()
+        clausePool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
+        val initialCount = clausePool.drainSince(0).clauses.size
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            clauseExchange = PoolClauseExchange(clausePool, origin = 0),
+        )
+        val search = FiniteBnbSearch(
+            problem = problem,
+            objective = null,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+        )
+        val result = FiniteBnbSolve(search).use { solve ->
+            var done: SolveResult? = null
+            while (done == null) {
+                done = solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            }
+            done
+        }
+        assertIs<SolveResult.Unsat>(result)
+        assertTrue(
+            clausePool.drainSince(0).clauses.size > initialCount,
+            "expected unconditional Farkas clause publication in CSP mode",
+        )
+    }
+
+    @Test
+    fun `feasibility only search isolates assumption scoped infeasibility from shared pools`() {
+        // x0 + x1 >= 1 with x0, x1 in [0, 1], y in [0, 10], y <= 1, and b0 -> (2*x0 + 2*x1 - y <= 0):
+        // feasible with b0 = false, infeasible under assumption x0 = 1, b0 = true.
+        val problem = Problem.of(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.real(
+                    intArrayOf(0, 1), doubleArrayOf(2.0, 2.0),
+                    intArrayOf(0), doubleArrayOf(-1.0),
+                    LinearOp.LE, 0.0,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = Lit.make(0, true),
+                ),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 1.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val clausePool = SharedClausePool()
+        val cutPool = SharedCutPool()
+        val lpConfig = LpConfig(emphasis = LpEmphasis.DEFAULT)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            assumptions = Assumptions(bools = mapOf(0 to true)),
+            clauseExchange = PoolClauseExchange(clausePool, origin = 0),
+            cutExchange = PoolCutExchange(cutPool, origin = 0),
+        )
+        val search = FiniteBnbSearch(
+            problem = problem,
+            objective = null,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(false),
+        )
+        val result = FiniteBnbSolve(search).use { solve ->
+            solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
+        }
+        assertIs<SolveResult.Unsat>(result)
+        assertTrue(clausePool.drainSince(0).clauses.isEmpty())
+        assertTrue(cutPool.drainSince(0).cuts.isEmpty())
     }
 }
