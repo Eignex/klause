@@ -15,6 +15,9 @@ import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.subExact
 import kotlin.math.max
 
 // Single-node flow-cover cuts (Padberg, Van Roy and Wolsey, "Valid linear inequalities for fixed charge
@@ -65,8 +68,8 @@ internal class FlowCoverSeparator : CutSeparator {
     private fun matchVub(vars: IntArray, row: IntegerConstants): Triple<Int, Int, Long>? {
         val (c0, c1) = row.coeff(0) to row.coeff(1)
         return when {
-            c0 == 1L && c1 < 0 -> Triple(vars[0], vars[1], -c1)
-            c1 == 1L && c0 < 0 -> Triple(vars[1], vars[0], -c0)
+            c0 == 1L && c1 < 0L && c1 != Long.MIN_VALUE -> Triple(vars[0], vars[1], -c1)
+            c1 == 1L && c0 < 0L && c0 != Long.MIN_VALUE -> Triple(vars[1], vars[0], -c0)
             else -> null
         }
     }
@@ -98,7 +101,7 @@ internal class FlowCoverSeparator : CutSeparator {
         }
     }
 
-    private fun separateCover(ctx: CutContext, arcs: List<Arc>, b: Long): Cut? {
+    private fun separateCover(ctx: CutContext, arcs: List<Arc>, b: Long): Cut? = try {
         if (b < 0L) return null
         // Greedy cover: open the arcs the LP favours (largest indicator value) until capacity exceeds b.
         val byOpen = arcs.sortedByDescending { ctx.primalOf(it.indicatorCol) }
@@ -106,21 +109,21 @@ internal class FlowCoverSeparator : CutSeparator {
         var capSum = 0L
         for (arc in byOpen) {
             cover.add(arc)
-            capSum += arc.cap
+            capSum = addExact(capSum, arc.cap)
             if (capSum > b) break
         }
-        val lambda = capSum - b
+        val lambda = subExact(capSum, b)
         if (lambda <= 0L) return null
 
         // Coalesce flow and indicator coefficients that share a column.
         val coeffByCol = MutableIntLongMap()
         var rhs = b
         for (arc in cover) {
-            coeffByCol.put(arc.flowCol, coeffByCol.getOrDefault(arc.flowCol, 0L) + arc.flowCoeff)
-            val m = max(0L, arc.cap - lambda)
+            coeffByCol.put(arc.flowCol, addExact(coeffByCol.getOrDefault(arc.flowCol, 0L), arc.flowCoeff))
+            val m = max(0L, subExact(arc.cap, lambda))
             if (m != 0L) {
-                coeffByCol.put(arc.indicatorCol, coeffByCol.getOrDefault(arc.indicatorCol, 0L) - m)
-                rhs -= m
+                coeffByCol.put(arc.indicatorCol, subExact(coeffByCol.getOrDefault(arc.indicatorCol, 0L), m))
+                rhs = subExact(rhs, m)
             }
         }
         val terms = SparseLongRow.of(coeffByCol)
@@ -131,6 +134,8 @@ internal class FlowCoverSeparator : CutSeparator {
         }
         if (activity <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
 
-        return Cut(terms, Relation.LE, rhs, global = true)
+        Cut(terms, Relation.LE, rhs, global = true)
+    } catch (_: CheckedLongOverflowException) {
+        null
     }
 }
