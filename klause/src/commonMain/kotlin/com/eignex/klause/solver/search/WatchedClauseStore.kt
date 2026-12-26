@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 // The store owns the watch invariant; the host owns what an implication or a conflict means.
@@ -15,9 +16,9 @@ internal interface ClauseWatchHost {
     fun conflicted(clause: Int): ComponentResult
 }
 
-// Watched literals sit at positions zero and one. The watch machinery owns each clause's literal order,
-// so callers never retain the array. Two-watched-literal scheme of Moskewicz, Madigan, Zhao, Zhang and
-// Malik, "Chaff: Engineering an Efficient SAT Solver", DAC 2001, https://doi.org/10.1145/378239.379017.
+// Watched literals sit at positions zero and one, with blocker literals packed in watch postings so satisfied
+// clauses skip clause-pool reads. Two-watched-literal scheme of Moskewicz, Madigan, Zhao, Zhang and Malik,
+// "Chaff: Engineering an Efficient SAT Solver", DAC 2001, https://doi.org/10.1145/378239.379017.
 internal class WatchedClauseStore(
     initialClauses: Int,
     initialLiterals: Int,
@@ -27,27 +28,27 @@ internal class WatchedClauseStore(
     private var literalSize = 0
     private var clauseStarts = IntArray(initialClauses.coerceAtLeast(8) + 1)
     private var clauseCount = 0
-    private val denseWatchers: Array<IntArrayList?>? =
+    private val denseWatchers: Array<LongArrayList?>? =
         if (denseLiteralCapacity > 0) arrayOfNulls(denseLiteralCapacity) else null
-    private var sparseWatchers: MutableIntObjectMap<IntArrayList>? =
+    private var sparseWatchers: MutableIntObjectMap<LongArrayList>? =
         if (denseLiteralCapacity > 0) null else MutableIntObjectMap()
     private val unitClauses = IntArrayList()
 
-    private fun watchersOf(literal: Int): IntArrayList? {
+    private fun watchersOf(literal: Int): LongArrayList? {
         val dense = denseWatchers
         if (dense != null && literal in dense.indices) return dense[literal]
         return sparseWatchers?.get(literal)
     }
 
-    private fun addWatcher(literal: Int, index: Int) {
+    private fun addWatcher(literal: Int, blocker: Int, index: Int, binary: Boolean) {
         val dense = denseWatchers
         val list = if (dense != null && literal in dense.indices) {
-            dense[literal] ?: IntArrayList(INITIAL_WATCH_CAPACITY).also { dense[literal] = it }
+            dense[literal] ?: LongArrayList(INITIAL_WATCH_CAPACITY).also { dense[literal] = it }
         } else {
-            val sparse = sparseWatchers ?: MutableIntObjectMap<IntArrayList>().also { sparseWatchers = it }
-            sparse.getOrPut(literal) { IntArrayList(INITIAL_WATCH_CAPACITY) }
+            val sparse = sparseWatchers ?: MutableIntObjectMap<LongArrayList>().also { sparseWatchers = it }
+            sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
         }
-        list.add(index)
+        list.add(packWatch(blocker, index, binary))
     }
 
     // Retains the clause unwatched, or returns -1 when it is empty. Watches depend on the assignment when the
@@ -67,8 +68,15 @@ internal class WatchedClauseStore(
     private fun watch(index: Int) {
         val start = clauseStarts[index]
         val length = clauseStarts[index + 1] - start
-        addWatcher(literalPool[start], index)
-        if (length == 1) unitClauses.add(index) else addWatcher(literalPool[start + 1], index)
+        if (length == 1) {
+            unitClauses.add(index)
+        } else {
+            val l0 = literalPool[start]
+            val l1 = literalPool[start + 1]
+            val binary = length == 2
+            addWatcher(l0, blocker = l1, index = index, binary = binary)
+            addWatcher(l1, blocker = l0, index = index, binary = binary)
+        }
     }
 
     private fun ensureClauseCapacity(required: Int) {
@@ -127,16 +135,30 @@ internal class WatchedClauseStore(
         var target = 0
         var outcome: ComponentResult = ComponentResult.Consistent
         while (source < watching.size) {
-            val index = watching[source++]
+            val entry = watching[source++]
+            val blocker = watchBlocker(entry)
+            val blockerTruth = host.truth(blocker)
+            if (blockerTruth == true) {
+                watching[target++] = entry
+                continue
+            }
+            val index = watchClauseIndex(entry)
+            if (watchIsBinary(entry)) {
+                watching[target++] = entry
+                outcome = if (blockerTruth == false) host.conflicted(index) else host.implied(index, blocker)
+                if (outcome !is ComponentResult.Consistent) break
+                continue
+            }
             val start = clauseStarts[index]
             val end = clauseStarts[index + 1]
-            if (literalPool[start] == falsified && end - start > 1) {
+            if (literalPool[start] == falsified) {
                 literalPool[start] = literalPool[start + 1]
                 literalPool[start + 1] = falsified
             }
             val other = literalPool[start]
-            if (host.truth(other) == true) {
-                watching[target++] = index
+            val otherTruth = if (other == blocker) blockerTruth else host.truth(other)
+            if (otherTruth == true) {
+                watching[target++] = packWatch(other, index, binary = false)
                 continue
             }
             val replacement = replacementWatch(start, end, host)
@@ -144,11 +166,11 @@ internal class WatchedClauseStore(
                 val moved = literalPool[replacement]
                 literalPool[start + 1] = moved
                 literalPool[replacement] = falsified
-                addWatcher(moved, index)
+                addWatcher(moved, blocker = other, index = index, binary = false)
                 continue
             }
-            watching[target++] = index
-            outcome = if (host.truth(other) == false) {
+            watching[target++] = packWatch(other, index, binary = false)
+            outcome = if (otherTruth == false) {
                 host.conflicted(index)
             } else {
                 host.implied(index, other)
@@ -200,5 +222,16 @@ internal class WatchedClauseStore(
     private companion object {
         const val UNASSIGNED_WATCH_RANK = Int.MAX_VALUE - 1
         const val SATISFIED_WATCH_RANK = Int.MAX_VALUE
+        const val BINARY_WATCH_BIT = Int.MIN_VALUE
+        const val CLAUSE_INDEX_MASK = Int.MAX_VALUE
+
+        fun packWatch(blocker: Int, index: Int, binary: Boolean): Long {
+            val low = if (binary) index or BINARY_WATCH_BIT else index
+            return (blocker.toLong() shl 32) or (low.toLong() and 0xFFFF_FFFFL)
+        }
+
+        fun watchBlocker(entry: Long): Int = (entry ushr 32).toInt()
+        fun watchClauseIndex(entry: Long): Int = entry.toInt() and CLAUSE_INDEX_MASK
+        fun watchIsBinary(entry: Long): Boolean = entry.toInt() < 0
     }
 }
