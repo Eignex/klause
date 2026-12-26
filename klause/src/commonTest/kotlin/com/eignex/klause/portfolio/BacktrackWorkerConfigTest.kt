@@ -22,6 +22,8 @@ import com.eignex.klause.lp.bounding.boundedLpEngineProblem
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -31,6 +33,7 @@ import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -304,24 +307,27 @@ class BacktrackWorkerConfigTest {
     }
 
     @Test
-    fun `lp lbtree worker uses backtrack instead of finite bnb`() {
+    fun `lp lbtree worker seeds optimal incumbent and proves optimum on linear mip`() {
         val linearProblem = intProblem(
-            Linear.realInterval(
-                intVars = intArrayOf(0, 1, 2),
-                intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
-                realVars = intArrayOf(),
-                realCoeffs = doubleArrayOf(),
-                lower = 3.0,
-                upper = 6.0,
-            ),
-            *Array(3) { IntDomain(0, 3) },
+            Array(6) { IntDomain(0, 1) },
+            Linear(intArrayOf(400, 10, 7), intArrayOf(0, 1, 2), LinearOp.GE, 7),
+            Linear(intArrayOf(10, -3), intArrayOf(1, 5), LinearOp.LE, 8),
+            Linear(intArrayOf(2, 2), intArrayOf(3, 4), LinearOp.GE, 1),
         ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+        val objective = LinearObjective(intCoefficients = longArrayOf(100L, 1L, 3L, 1L, 1L, 10L))
         val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-lbtree"))
         val worker = config.materializeAlone(linearProblem, objective, allPools())
-        val result = worker.use {
-            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        val results = worker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).toList()
         }
-        assertTrue(result.stats.run.backend != "bnb", "expected lp-lbtree to stay on backtrack solver")
+        val first = assertIs<MinimizeResult.WithSample>(results.first())
+        assertEquals(4.0, first.objective, 1e-6)
+        val settled = assertIs<MinimizeResult.BestFound>(results.last())
+        assertEquals(TerminationReason.SearchExhausted, settled.reason)
+        assertEquals(4.0, settled.objective, 1e-6)
+        val x = settled.assignment.ints
+        assertTrue(400L * x[0] + 10L * x[1] + 7L * x[2] >= 7L)
+        assertTrue(10L * x[1] - 3L * x[5] <= 8L)
+        assertTrue(2L * x[3] + 2L * x[4] >= 1L)
     }
 }
