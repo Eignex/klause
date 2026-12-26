@@ -311,6 +311,6 @@ class PolynomialSingleCellSearchTest {
             cores = 1,
         )
 
-        assertIs<OpenTheoryResult.Unsatisfiable>(execution.result)
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
     }
 }
