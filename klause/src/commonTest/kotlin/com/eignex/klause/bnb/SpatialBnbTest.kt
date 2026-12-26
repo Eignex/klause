@@ -889,30 +889,22 @@ class SpatialBnbTest {
 
     @Test
     fun `unsplittable numerical leaf should finish a yielded node lp under the containing solve budget`() {
+        // Pairwise bounds sum to 2(x + y + z) <= 3, contradicting x + y + z >= 2, while FBBT over [0, 1]^3
+        // cannot tighten any bound and proving infeasibility takes more than one simplex pivot.
         val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 0.0, 10.0), real("y", 0.0, 10.0)),
+            columns = listOf(real("x", 0.0, 1.0), real("y", 0.0, 1.0), real("z", 0.0, 1.0)),
             linearRows = listOf(
-                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), lower = 8.0, upper = 30.0),
-                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), lower = 7.0, upper = 30.0),
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), lower = 2.0, upper = 3.0),
             ),
             ops = emptyList(),
-            objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
+            objective = SpatialObjective(doubleArrayOf(1.0, 1.0, 1.0)),
         )
-        val checker = accepting { pt ->
-            val x = pt[0]
-            val y = pt[1]
-            if (x in -1e-6..10.0 + 1e-6 && y in -1e-6..10.0 + 1e-6 &&
-                2.0 * x + y >= 8.0 - 1e-6 && x + 2.0 * y >= 7.0 - 1e-6
-            ) {
-                x + y
-            } else {
-                null
-            }
-        }
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-4,
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpPivotFactor = 0,
                 spatialNodeLpPivotBase = 1,
@@ -921,16 +913,12 @@ class SpatialBnbTest {
         )
         val root = rootNode(id = 0L)
 
-        openAdapter(graph, config, checker).use { adapter ->
+        openAdapter(graph, config, rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val initial = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             assertTrue(initial.isFallback)
 
-            val checked = assertIs<BnbIncumbentCheck.Feasible>(
-                adapter.checkPrimalPoint(root, initial, ExecutionControl.Never),
-            )
-            assertTrue(checked.canCloseLeaf)
-            assertEquals(5.0, checked.objective, 1e-5)
+            assertEquals(BnbIncumbentCheck.Infeasible, adapter.checkPrimalPoint(root, initial, ExecutionControl.Never))
         }
     }
 
