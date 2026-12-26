@@ -196,6 +196,27 @@ class SmtLibRealTest {
         assertEquals(0, definitions)
     }
 
+    @Test
+    fun `let bound real and boolean terms should keep their sorts inside relations`() {
+        val source = admitSmt(
+            """
+            (declare-const x Real)
+            (declare-const c Bool)
+            (assert (= 0 (let ((a (+ x 1))) a)))
+            (assert (= (let ((b (= x (- 1)))) b) c))
+            (assert c)
+            """.trimIndent(),
+        )
+
+        val point = source.satisfyingAssignment()
+        assertEquals(0, source.model.numIntVars)
+        assertEquals(
+            BigFraction.MINUS_ONE,
+            TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))),
+        )
+        assertEquals(true, point.boolValue(source.boolVarNames.getValue("c")))
+    }
+
     private fun admitPredicates(vararg assertions: String): SmtLibProblem = admitSmt(
         "(declare-const x Real) (declare-const a Bool) (declare-const b Bool)" +
             assertions.joinToString("") { " (assert $it)" },

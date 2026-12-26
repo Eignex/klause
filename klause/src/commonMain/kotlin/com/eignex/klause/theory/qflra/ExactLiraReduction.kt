@@ -113,6 +113,7 @@ internal class ExactLiraReductionCache(
     private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> = emptyMap(),
     solveContext: () -> LpSolveContext,
     lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val boolGuardedByFactor: Map<Int, BoolGuardedDisjunction> = emptyMap(),
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
     private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
@@ -163,7 +164,12 @@ internal class ExactLiraReductionCache(
         return result
     }
 
-    fun sourceRows(bools: IntArray, node: SearchNode, cancellation: ExecutionControl): List<ExactRationalInequality>? {
+    fun sourceRows(
+        bools: IntArray,
+        node: SearchNode,
+        cancellation: ExecutionControl,
+        pointForDisequalities: List<BigFraction>? = null,
+    ): List<ExactRationalInequality>? {
         val rows = ArrayList<ExactRationalInequality>()
         val published = node.branches.associateBy { it.variable }
         for (integer in 0 until model.numIntVars) {
@@ -194,12 +200,25 @@ internal class ExactLiraReductionCache(
                 minOfNullable(model.intBounds.upperAsBigInteger(integer), published[integer]?.upper)
                     ?.takeIf(BigInt::fitsLong)?.toLongExact()
             },
+            boolGuarded = boolGuardedByFactor,
+            bools = bools,
         ) { factor, index, row ->
             if (cancellation()) return null
             val truth = node.rowTruth(RowAddress(factor, index), row, bools) ?: return@forEachSelectedRow
             val comparison = exactForms[factor][index].comparison(truth) { bools[it] == LIRA_TRUE }
             val direction = if (comparison.op == LinearOp.NE) {
-                node.disequalityDirections[RowAddress(factor, index)]
+                node.disequalityDirections[RowAddress(factor, index)] ?: pointForDisequalities?.let { pt ->
+                    var activity = BigFraction.ZERO
+                    comparison.ordered.forEach { column, coefficient ->
+                        if (cancellation()) return null
+                        activity += coefficient * pt[column]
+                    }
+                    when (activity.compareTo(comparison.bound)) {
+                        -1 -> LinearOp.LE
+                        1 -> LinearOp.GE
+                        else -> return null
+                    }
+                } ?: return null
             } else {
                 null
             }

@@ -75,6 +75,84 @@ class QfLiraSolverTest {
     }
 
     @Test
+    fun `boolean guarded real implications should conflict during partial checks and complete without branching`() {
+        val model = Problem(
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            factors = arrayOf(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = Lit.make(0, true),
+                ),
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ONE,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = Lit.make(0, false),
+                ),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.useIncrementalSourceRows()
+            val session = startedSession(2, component)
+
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertNull(session.boolValue(1))
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertEquals(BigFraction.ONE, witness.reals.single())
+        }
+    }
+
+    @Test
+    fun `derived disequality direction should persist across subsequent boolean decisions`() {
+        val model = Problem(
+            numBoolVars = 3,
+            intBounds = openBounds(0),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            factors = arrayOf(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+                reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalSourceRows()
+            val session = startedSession(3, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(witness.reals.single() > BigFraction.ZERO)
+
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, false))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val negativeWitness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(negativeWitness.reals.single() < BigFraction.ZERO)
+        }
+    }
+
+    @Test
     fun `rows sharing coefficients should keep distinct strict implications after bound strengthening`() {
         val source = freeRealProblem(
             reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),

@@ -252,6 +252,11 @@ private fun Compiler.Builder.childTasks(node: SExpr.SList, sort: Sort): List<Pai
                 args.map { it to Sort.INT }
             }
 
+            "abs" -> {
+                requireArgCount(head, args, 1)
+                args.map { it to Sort.REAL }
+            }
+
             "ite" -> iteChildren(args, Sort.REAL)
 
             else -> null
@@ -319,6 +324,8 @@ private fun Compiler.Builder.combineReal(head: String, args: List<Res>): Res = w
     )
 
     "to_real" -> Res.R(args[0].asReal())
+
+    "abs" -> Res.R(realAbs(args[0].asReal()))
 
     "ite" -> Res.R(realIte(args[0].asLit(), args[1].asReal(), args[2].asReal()))
 

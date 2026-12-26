@@ -183,7 +183,7 @@ class ExactLiraSearchComponent internal constructor(
     private val sourceRealCount = model.encodingSourceRealCount
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
-    private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
+    private val bools = IntArray(model.numBoolVars) { LIRA_UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
     private var mixedPointCompletion = false
@@ -203,7 +203,13 @@ class ExactLiraSearchComponent internal constructor(
     private var impliedDisjunct = false
     private val reductionDelegate = lazy {
         ExactLiraReductionCache(
-            model, exactForms, disjunctionAtoms, rowIndex.indexGuardedByFactor, { solveContext }, lpTuning = lpTuning,
+            model,
+            exactForms,
+            disjunctionAtoms,
+            rowIndex.indexGuardedByFactor,
+            { solveContext },
+            lpTuning = lpTuning,
+            boolGuardedByFactor = rowIndex.boolGuardedByFactor,
         ) {
             smtStats?.observeSourceLp(it)
         }
@@ -589,7 +595,7 @@ class ExactLiraSearchComponent internal constructor(
         beginOperation()
         return try {
             if (operationStop()) return ComponentResult.Indeterminate
-            val rows = agreementSourceRows(context)
+            val rows = agreementSourceRows(context, candidate)
                 ?: return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
             for (row in rows) {
                 if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
@@ -639,7 +645,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             operationAccounting?.charge(point.size.toLong() + 1L)
             if (operationStop()) return ComponentCheck.Indeterminate
-            val rows = agreementSourceRows(context) ?: return coordinateDeclined(context)
+            val rows = agreementSourceRows(context, point) ?: return coordinateDeclined(context)
             operationAccounting?.charge(rows.sumOf { it.columns.size.toLong() + 1L })
             val arithmetic = MixedPointArithmetic(lpStop)
             if (!lpStop() && arithmetic.satisfies(point, rows) && !lpStop()) {
@@ -654,11 +660,14 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun agreementSourceRows(context: SearchContext): List<ExactRationalInequality>? {
+    private fun agreementSourceRows(
+        context: SearchContext,
+        pointForDisequalities: List<BigFraction>? = null,
+    ): List<ExactRationalInequality>? {
         operationAccounting?.charge(model.numIntVars.toLong() + model.numRealVars + preparedRows.size + 1L)
         if (operationStop()) return null
         val bounded = node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound)
-        return reduction.sourceRows(bools, bounded, lpStop)
+        return reduction.sourceRows(bools, bounded, lpStop, pointForDisequalities = pointForDisequalities)
     }
 
     private fun coordinateDeclined(context: SearchContext): ComponentCheck {
@@ -805,12 +814,16 @@ class ExactLiraSearchComponent internal constructor(
     // whose row reaches this component only when the engine delivers the implication.
     private fun enforceDisjunctions(context: SearchContext): ComponentResult {
         impliedDisjunct = false
-        for (disjuncts in disjunctionAtoms.values) {
+        for ((factorIndex, disjuncts) in disjunctionAtoms) {
+            val rows = model.factors[factorIndex].linearRows
+            if (rows.any { pureBoolRowHolds(it, bools) == true }) continue
             if (disjuncts.any { context.truth(it.holds) == true }) continue
-            val undecided = disjuncts.filter { context.truth(it.holds) == null }
+            val undecided = disjuncts.filter {
+                context.truth(it.holds) == null && pureBoolRowHolds(rows[it.address.row], bools) != false
+            }
             if (undecided.size > 1) continue
             val open = undecided.singleOrNull()
-            val reason = disjunctionReason(disjuncts, open, context) ?: return ComponentResult.Indeterminate
+            val reason = disjunctionReason(rows, disjuncts, open, context) ?: return ComponentResult.Indeterminate
             if (open == null) {
                 smtStats?.observeConflict(reason.literals.size)
                 outcome = ComponentCheck.Infeasible(reason)
@@ -824,15 +837,33 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun disjunctionReason(
+        rows: List<LinearRow>,
         disjuncts: List<DisjunctAtom>,
         open: DisjunctAtom?,
         context: SearchContext,
-    ): SearchExplanation? = context.explainAtoms(
-        SearchAtomPremise.All(
-            disjuncts.filter { it !== open }.map { SearchAtomPremise.Asserted(SearchDecision.Theory(it.fails)) },
-        ),
-        open?.let { SearchDecision.Theory(it.holds) },
-    )
+    ): SearchExplanation? {
+        val leaves = ArrayList<SearchAtomPremise>(disjuncts.size)
+        for (disjunct in disjuncts) {
+            if (disjunct === open) continue
+            if (context.truth(disjunct.fails) == true) {
+                leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(disjunct.fails)))
+            } else if (pureBoolRowHolds(rows[disjunct.address.row], bools) == false) {
+                for (variable in rows[disjunct.address.row].booleanVariables()) {
+                    leaves.add(
+                        SearchAtomPremise.Asserted(
+                            SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)),
+                        ),
+                    )
+                }
+            } else {
+                leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(disjunct.fails)))
+            }
+        }
+        return context.explainAtoms(
+            SearchAtomPremise.All(leaves),
+            open?.let { SearchDecision.Theory(it.holds) },
+        )
+    }
 
     private fun isIndexGuardedResolved(guarded: IndexGuardedDisjunction, context: SearchContext): Boolean {
         val lo = context.intLowerBound(guarded.intVar) ?: return false
@@ -846,6 +877,9 @@ class ExactLiraSearchComponent internal constructor(
         for ((index, factor) in model.factors.withIndex()) {
             if (factor.linearForm !is LinearForm.Disjunction) continue
             rowIndex.indexGuardedByFactor[index]?.let { if (isIndexGuardedResolved(it, context)) continue }
+            rowIndex.boolGuardedByFactor[index]?.let { if (it.isResolved(bools)) continue }
+            val rows = factor.linearRows
+            if (rows.any { pureBoolRowHolds(it, bools) == true }) continue
             val disjuncts = disjunctionAtoms[index] ?: run {
                 val created = registerDisjunction(index, context)
                 if (created == null) {
@@ -856,7 +890,9 @@ class ExactLiraSearchComponent internal constructor(
                 created
             }
             if (disjuncts.any { context.truth(it.holds) == true }) continue
-            val first = disjuncts.firstOrNull { context.truth(it.holds) == null }
+            val first = disjuncts.firstOrNull {
+                context.truth(it.holds) == null && pureBoolRowHolds(rows[it.address.row], bools) != false
+            }
             val open = if (first != null) {
                 pointHints.preferredDisjunct(
                     factor = index,
@@ -875,7 +911,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             if (outcome != null) return null
             if (open != null) return listOf(SearchDecision.Theory(open.holds), SearchDecision.Theory(open.fails))
-            val reason = disjunctionReason(disjuncts, null, context)
+            val reason = disjunctionReason(rows, disjuncts, null, context)
             outcome = if (reason == null) {
                 ComponentCheck.Indeterminate
             } else {
@@ -906,24 +942,30 @@ class ExactLiraSearchComponent internal constructor(
                 if (incrementalSourceRows) rowIndex.markChangedSourceBoolean(variable)
                 partialLinear.markBool(variable)
                 val value = if (decision.literal and 1 == 0) LIRA_TRUE else FALSE
-                if (bools[variable] == UNASSIGNED) {
+                val priorValue = bools[variable]
+                if (priorValue == LIRA_UNASSIGNED) {
                     boolTrail.add(variable)
                     boolLevels[variable] = context.decisionLevel
                     unassignedBooleans--
                     if (completeTraversalObserved) {
                         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
                     }
-                } else if (bools[variable] != value) {
+                } else if (priorValue != value) {
                     sourceCheckedPoint = null
                     floatSourceCheckedPoint = null
                 }
                 bools[variable] = value
-                node = node.copy(
-                    retainedReduction = null,
-                    disequalityDirections = emptyMap(),
-                    directionPremises = emptyMap(),
-                )
+                if (priorValue != LIRA_UNASSIGNED && priorValue != value) {
+                    node = node.copy(
+                        retainedReduction = null,
+                        disequalityDirections = emptyMap(),
+                        directionPremises = emptyMap(),
+                    )
+                } else if (node.retainedReduction != null) {
+                    node = node.copy(retainedReduction = null)
+                }
                 if ((variable !in arithmeticVariables.indices || !arithmeticVariables[variable]) &&
+                    !rowIndex.isBoolGuardVar(variable) &&
                     unassignedBooleans > 0
                 ) {
                     nodesByLevel.put(context.decisionLevel, node)
@@ -1089,18 +1131,28 @@ class ExactLiraSearchComponent internal constructor(
                 continue
             }
             val address = prepared.address
+            val boolGuard = rowIndex.boolGuardedByFactor[address.factor]
             val asserted = node.rowAssertions[address]
-            if (prepared.disjunction && asserted == null) continue
+            if (boolGuard != null) {
+                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
+            } else if (prepared.disjunction && asserted == null) {
+                continue
+            }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
             val leaves = prepared.booleans.map { variable ->
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
             }.toMutableList<SearchAtomPremise>()
+            if (boolGuard != null) {
+                for (lit in boolGuard.activeLits) {
+                    leaves += SearchAtomPremise.Asserted(SearchDecision.Bool(lit))
+                }
+            }
             if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
             val premise = SearchAtomPremise.All(leaves)
             if (comparison.op == LinearOp.NE) {
                 if (incrementalSourceRows) rowIndex.markPendingDisequality(index)
-                disequalities += PendingDisequality(address, comparison, premise)
+                disequalities += PendingDisequality(index, address, comparison, premise)
             } else {
                 comparisons += PremisedSmtComparison(comparison, premise)
                 indices.add(index)
@@ -1187,6 +1239,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private class PendingDisequality(
+        val index: Int,
         val address: RowAddress,
         val comparison: ExactComparison,
         val premise: SearchAtomPremise,
@@ -1219,6 +1272,7 @@ class ExactLiraSearchComponent internal constructor(
                 ) {
                     return false
                 }
+                rowIndex.recordAsserted(item.index, decisionLevel, disequality = true)
                 partialLinear.markComparison(comparison.ordered, decisionLevel)
             }
             return true
@@ -1296,6 +1350,7 @@ class ExactLiraSearchComponent internal constructor(
         tryIntegerDifference(context)?.let { return it }
         tryRealDifference(context)?.let { return it }
         if (model.numIntVars > 0 && unassignedBooleans > 0 && rowIndex.indexGuardedDisjunctions.isEmpty() &&
+            rowIndex.boolGuardedDisjunctions.isEmpty() &&
             arithmeticRows.none { it.truthUnder(bools) != null }
         ) {
             return ComponentResult.Consistent
@@ -1489,10 +1544,21 @@ class ExactLiraSearchComponent internal constructor(
             val lo = context.intLowerBound(v)
             lo == null || lo != context.intUpperBound(v)
         } || !node.selectsEveryDisjunction(
-            model, disjunctionAtoms, rowIndex.indexGuardedByFactor, context::intLowerBound, context::intUpperBound,
+            model,
+            disjunctionAtoms,
+            rowIndex.indexGuardedByFactor,
+            context::intLowerBound,
+            context::intUpperBound,
+            rowIndex.boolGuardedByFactor,
+            bools,
         ) || node.nextDisequality(
-            model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor,
-            context::intLowerBound, context::intUpperBound,
+            model,
+            disjunctionAtoms,
+            bools,
+            rowIndex.indexGuardedByFactor,
+            context::intLowerBound,
+            context::intUpperBound,
+            rowIndex.boolGuardedByFactor,
         ) != null
 
     private fun isOpenBranchPartialConflict(context: SearchContext, hasOpenBranch: Boolean): Boolean =
@@ -1558,8 +1624,10 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage("REAL_DIFFERENCE_PARTIAL")
             return result
         }
-        val witness = checkedCompleteWitness(difference.sourcePoint(model, lpStop)) ?: return null
+        val point = difference.sourcePoint(model, lpStop) ?: return null
+        val witness = checkedCompleteWitness(point, allowUndirectedDisequalities = true) ?: return null
         if (!context.consumeCheck() || operationStop()) return ComponentResult.Indeterminate
+        candidate = point
         assignment = witness
         outcome = ComponentCheck.Feasible
         dirty = false
@@ -1596,7 +1664,12 @@ class ExactLiraSearchComponent internal constructor(
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
+            if (boolGuard != null) {
+                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
+            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
+                continue
+            }
             if (rowIndex.sourceAssertionLevels[index] >= 0) {
                 asserted++
                 continue
@@ -1676,7 +1749,12 @@ class ExactLiraSearchComponent internal constructor(
                 accepted = false
                 break
             }
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
+            if (boolGuard != null) {
+                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
+            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
+                continue
+            }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val direction = node.disequalityDirections[prepared.address]
             if (!prepared.form.floatAccepts(truth, point, { bools[it] == LIRA_TRUE }, direction)) {
@@ -1709,7 +1787,12 @@ class ExactLiraSearchComponent internal constructor(
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
+            if (boolGuard != null) {
+                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
+            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
+                continue
+            }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val direction = node.disequalityDirections[prepared.address]
             if (!prepared.form.floatAccepts(truth, point, { bools[it] == LIRA_TRUE }, direction)) {
@@ -1751,8 +1834,13 @@ class ExactLiraSearchComponent internal constructor(
         if (outcome != null) return null
         observeCompleteStage("DISJUNCTION_BRANCHER_DONE")
         node.nextDisequality(
-            model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor,
-            context::intLowerBound, context::intUpperBound,
+            model,
+            disjunctionAtoms,
+            bools,
+            rowIndex.indexGuardedByFactor,
+            context::intLowerBound,
+            context::intUpperBound,
+            rowIndex.boolGuardedByFactor,
         )?.let { address ->
             observeCompleteStage("DISEQUALITY_BRANCH")
             val row = model.factors[address.factor].linearRows[address.row]
@@ -1960,7 +2048,15 @@ class ExactLiraSearchComponent internal constructor(
         val point = candidate ?: return null
         operationAccounting?.charge(model.numIntVars.toLong() + model.numBoolVars + preparedRows.size + 1L)
         if (operationStop() || unassignedBooleans > 0 ||
-            node.nextDisequality(model, disjunctionAtoms, bools) != null || !context.consumeCheck()
+            node.nextDisequality(
+                model,
+                disjunctionAtoms,
+                bools,
+                rowIndex.indexGuardedByFactor,
+                context::intLowerBound,
+                context::intUpperBound,
+                rowIndex.boolGuardedByFactor,
+            ) != null || !context.consumeCheck()
         ) {
             return null
         }
@@ -2011,6 +2107,8 @@ class ExactLiraSearchComponent internal constructor(
             rowIndex.indexGuardedByFactor,
             intLowerBound = intLo,
             intUpperBound = intHi,
+            boolGuarded = rowIndex.boolGuardedByFactor,
+            bools = bools,
         ) { factor, index, row ->
             val address = RowAddress(factor, index)
             val truth = bounded.rowTruth(address, row, bools) ?: return@forEachSelectedRow
@@ -2018,6 +2116,11 @@ class ExactLiraSearchComponent internal constructor(
                 leaves.add(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE))),
                 )
+            }
+            rowIndex.boolGuardedByFactor[factor]?.let { boolGuard ->
+                for (lit in boolGuard.activeLits) {
+                    leaves.add(SearchAtomPremise.Asserted(SearchDecision.Bool(lit)))
+                }
             }
             bounded.rowAssertions[address]?.let { asserted ->
                 leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(asserted)))
@@ -2047,20 +2150,30 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun checkedCompleteWitness(point: List<BigFraction>?): ExactLiraAssignment? {
+    private fun checkedCompleteWitness(
+        point: List<BigFraction>?,
+        allowUndirectedDisequalities: Boolean = false,
+    ): ExactLiraAssignment? {
         val current = context
         val lo: (Int) -> Long? = { v -> current?.intLowerBound(v) }
         val hi: (Int) -> Long? = { v -> current?.intUpperBound(v) }
         if (point == null || operationStop() || unassignedBooleans > 0 ||
-            !node.selectsEveryDisjunction(model, disjunctionAtoms, rowIndex.indexGuardedByFactor, lo, hi) ||
-            node.nextDisequality(model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor, lo, hi) != null
+            !node.selectsEveryDisjunction(
+                model, disjunctionAtoms, rowIndex.indexGuardedByFactor, lo, hi, rowIndex.boolGuardedByFactor, bools,
+            ) ||
+            (!allowUndirectedDisequalities && node.nextDisequality(
+                model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor, lo, hi, rowIndex.boolGuardedByFactor,
+            ) != null)
         ) {
             return null
         }
-        return acceptWitness(point)
+        return acceptWitness(point, allowUndirectedDisequalities)
     }
 
-    private fun acceptWitness(point: List<BigFraction>): ExactLiraAssignment? {
+    private fun acceptWitness(
+        point: List<BigFraction>,
+        allowUndirectedDisequalities: Boolean = false,
+    ): ExactLiraAssignment? {
         if (point.size != model.numRealVars + model.numIntVars ||
             (0 until model.numIntVars).any { !point[model.numRealVars + it].isInteger }
         ) {
@@ -2075,7 +2188,12 @@ class ExactLiraSearchComponent internal constructor(
         val bounded = context?.let { ctx ->
             node.withPublishedBounds(model.numIntVars, ctx::intLowerBound, ctx::intUpperBound)
         } ?: node
-        val rows = reduction.sourceRows(bools, bounded, token) ?: return null
+        val rows = reduction.sourceRows(
+            bools,
+            bounded,
+            token,
+            pointForDisequalities = if (allowUndirectedDisequalities) point else null,
+        ) ?: return null
         if (!point.satisfiesSourceRows(rows, token)) return null
         val strict = rows.any { it.strict }
         val wide = rows.hasWideIntegerData() || point.any { it.num.abs() > WIDE_INTEGER_LIMIT }
@@ -2103,7 +2221,7 @@ class ExactLiraSearchComponent internal constructor(
             if (incrementalSourceRows) rowIndex.markChangedSourceBoolean(variable)
             partialLinear.markRetractedBool(variable)
             unassignedBooleans++
-            bools[variable] = UNASSIGNED
+            bools[variable] = LIRA_UNASSIGNED
             boolLevels[variable] = -1
         }
         realDifference?.retract(decisionLevel, boolTrail.size)
@@ -2138,7 +2256,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 }
 
-private const val UNASSIGNED = -1
+internal const val LIRA_UNASSIGNED = -1
 private const val FALSE = 0
 internal const val LIRA_TRUE = 1
 
@@ -2153,13 +2271,13 @@ private fun IntArray.toCompleteValues(): BooleanArray = BooleanArray(size) { var
 internal fun LinearRow.truthUnder(bools: IntArray): Boolean? {
     for (k in 0 until size) {
         val reference = ref(k)
-        if (Term.isBool(reference) && bools[Lit.variable(Term.lit(reference))] == UNASSIGNED) return null
+        if (Term.isBool(reference) && bools[Lit.variable(Term.lit(reference))] == LIRA_UNASSIGNED) return null
     }
     return activationUnder(bools)
 }
 
 internal fun PreparedSourceRow.truthUnder(bools: IntArray): Boolean? {
-    if (booleans.any { bools[it] == UNASSIGNED }) return null
+    if (booleans.any { bools[it] == LIRA_UNASSIGNED }) return null
     return row.activationUnder(bools)
 }
 

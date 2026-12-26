@@ -45,11 +45,18 @@ internal fun WideLinComb.toRealComb(): RealComb = RealComb(
 
 // Worklist-driven so a deeply nested arithmetic chain cannot overflow the call stack.
 internal fun Compiler.Builder.isRealExpr(t: SExpr): Boolean {
-    val work = ArrayDeque<SExpr>()
-    work.addLast(t)
+    val work = ArrayDeque<Pair<SExpr, LetExprScope?>>()
+    val visited = HashSet<LetExprBinding>()
+    work.addLast(t to null)
     while (work.isNotEmpty()) {
-        when (val node = work.removeLast()) {
+        val (node, local) = work.removeLast()
+        when (node) {
             is SExpr.Atom -> {
+                val localBinding = local?.lookup(node.text)
+                if (localBinding != null) {
+                    if (visited.add(localBinding)) work.addLast(localBinding.expr to localBinding.scope)
+                    continue
+                }
                 val binding = lookup(node.text)
                 if (binding != null) {
                     if (binding.isReal) return true
@@ -66,15 +73,20 @@ internal fun Compiler.Builder.isRealExpr(t: SExpr): Boolean {
 
                 "to_int" -> Unit
 
-                "+", "-", "*", "^" -> for (i in 1 until node.items.size) work.addLast(node.items[i])
+                "+", "-", "*", "abs" -> for (i in 1 until node.items.size) work.addLast(node.items[i] to local)
+
+                "^" -> work.addLast(node.argAt(1, "power base") to local)
 
                 // Either branch decides the ite's sort: a real may hide in the else-branch alone.
                 "ite" -> {
-                    work.addLast(node.argAt(2, "ite then branch"))
-                    work.addLast(node.argAt(3, "ite else branch"))
+                    work.addLast(node.argAt(2, "ite then branch") to local)
+                    work.addLast(node.argAt(3, "ite else branch") to local)
                 }
 
-                "let" -> work.addLast(node.argAt(2, "let body"))
+                "let" -> {
+                    val nextScope = extendLetExprScope(node.argAt(1, "let bindings"), local)
+                    work.addLast(node.argAt(2, "let body") to nextScope)
+                }
 
                 else -> if (macros[head]?.isReal == true) return true
             }
@@ -212,6 +224,13 @@ internal class SmtRealPredicates(private val cancellation: ExecutionControl, pri
 }
 
 internal fun Compiler.Builder.realIte(cond: Int, a: RealComb, b: RealComb): RealComb = realSelection(cond, a, b)
+
+internal fun Compiler.Builder.realAbs(x: RealComb): RealComb = if (x.isConstant) {
+    RealComb(emptyMap(), emptyMap(), if (x.constant.signum() < 0) x.constant.negated() else x.constant)
+} else {
+    val nonNeg = reifyRealRel(">=", x, RealComb(emptyMap(), emptyMap(), BigFraction.ZERO))
+    realSelection(nonNeg, x, x.scaled(BigFraction.MINUS_ONE))
+}
 
 // `n ≤ r < n + 1` over a fresh unbounded integer; the strict half rides the delta-rational deciders.
 internal fun Compiler.Builder.realFloor(r: RealComb): LinComb {

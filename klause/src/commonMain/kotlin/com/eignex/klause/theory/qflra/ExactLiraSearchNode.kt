@@ -1,10 +1,14 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactRowForm
@@ -20,6 +24,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
@@ -47,6 +52,50 @@ internal class IndexGuardedDisjunction(
     val value: Long,
     val preparedIndex: Int,
 )
+
+internal class BoolGuardedDisjunction(
+    val factor: Int,
+    val payloadRow: Int,
+    val activeLits: IntArray,
+    val payloadPreparedIndex: Int,
+) {
+    fun isSatisfied(bools: IntArray): Boolean {
+        for (lit in activeLits) {
+            val value = bools[Lit.variable(lit)]
+            if (value != LIRA_UNASSIGNED && (value == LIRA_TRUE) != Lit.isPositive(lit)) return true
+        }
+        return false
+    }
+
+    fun isActive(bools: IntArray): Boolean {
+        for (lit in activeLits) {
+            val value = bools[Lit.variable(lit)]
+            if (value == LIRA_UNASSIGNED || (value == LIRA_TRUE) != Lit.isPositive(lit)) return false
+        }
+        return true
+    }
+
+    fun isResolved(bools: IntArray): Boolean = isSatisfied(bools) || isActive(bools)
+}
+
+internal fun pureBoolRowHolds(row: LinearRow, bools: IntArray): Boolean? {
+    if (row.activator != LinearRow.ALWAYS) return null
+    val constants = row.constants as? IntegerConstants ?: return null
+    var sum = 0L
+    for (k in 0 until row.size) {
+        val ref = row.ref(k)
+        if (!Term.isBool(ref)) return null
+        val lit = Term.lit(ref)
+        val variable = Lit.variable(lit)
+        if (variable !in bools.indices) return null
+        val assigned = bools[variable]
+        if (assigned == LIRA_UNASSIGNED) return null
+        if ((assigned == LIRA_TRUE) == Lit.isPositive(lit)) {
+            sum = addExactOrNull(sum, constants.coeff(k)) ?: return null
+        }
+    }
+    return row.relation.holds(sum.compareTo(constants.bound), row.strict)
+}
 
 internal data class SearchNode(
     val branches: List<IntegerBranch> = emptyList(),
@@ -89,7 +138,11 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-    ): Boolean = forEachSelectedRow(model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound) { _, _, _ -> }
+        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        bools: IntArray? = null,
+    ): Boolean = forEachSelectedRow(
+        model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,
+    ) { _, _, _ -> }
 
     // Scalar atoms state their rows through sourceBranches; compound comparisons retain both polarities here.
     inline fun forEachSelectedRow(
@@ -98,6 +151,8 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
+        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        bools: IntArray? = null,
         action: (Int, Int, LinearRow) -> Unit,
     ): Boolean {
         for ((index, factor) in model.factors.withIndex()) {
@@ -113,6 +168,20 @@ internal data class SearchNode(
                         continue
                     }
                 }
+            }
+            val boolGuard = boolGuarded[index]
+            if (boolGuard != null && bools != null) {
+                if (boolGuard.isSatisfied(bools)) continue
+                if (boolGuard.isActive(bools)) {
+                    action(index, boolGuard.payloadRow, rows[boolGuard.payloadRow])
+                    continue
+                }
+                return false
+            }
+            if (factor.linearForm is LinearForm.Disjunction && bools != null &&
+                rows.any { pureBoolRowHolds(it, bools) == true }
+            ) {
+                continue
             }
             val disjuncts = disjunctionAtoms[index]
             if (disjuncts != null) {
@@ -144,8 +213,11 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
+        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
     ): RowAddress? {
-        forEachSelectedRow(model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound) { factor, index, row ->
+        forEachSelectedRow(
+            model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,
+        ) { factor, index, row ->
             val truth = rowTruth(RowAddress(factor, index), row, bools) ?: return@forEachSelectedRow
             if ((if (truth) row.relation else row.relation.complemented()) != LinearOp.NE) return@forEachSelectedRow
             val address = RowAddress(factor, index)

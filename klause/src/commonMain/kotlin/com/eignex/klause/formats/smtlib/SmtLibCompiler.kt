@@ -34,6 +34,12 @@ internal object Compiler {
         internal var nextInt = 0
         internal var nextReal = 0
         internal var inferringBounds = false
+        internal var declaredLogic: String? = null
+
+        internal val isPureRealLogic: Boolean
+            get() = declaredLogic?.let {
+                it.endsWith("LRA") || it.endsWith("RDL") || it.endsWith("NRA")
+            } == true
 
         internal val intDomains = ArrayList<PresolveDomain>()
         internal val divModTerms = HashMap<SmtDivModKey, Pair<IntComb, IntComb>>()
@@ -123,7 +129,8 @@ internal object Compiler {
                     val p = pair as? SExpr.SList ?: throw UnsupportedSmtException("malformed let binding")
                     val name = p.atomAt(0, "let binding name")
                     val expr = p.argAt(1, "let binding value")
-                    val b = Binding(isBool = isBoolExpr(expr), isReal = !isBoolExpr(expr) && isRealExpr(expr))
+                    val isBool = isBoolExpr(expr)
+                    val b = Binding(isBool = isBool, isReal = !isBool && isRealExpr(expr))
                     when {
                         b.isBool -> {
                             b.srcBool = expr
@@ -215,8 +222,9 @@ internal object Compiler {
                 is SmtScalarCommand.Assertion -> asserts.add(command.term.factorSourceSymbols(sourceCancellation))
                 is SmtScalarCommand.Objective ->
                     objectiveSpec = command.term.factorSourceSymbols(sourceCancellation) to command.maximize
-                is SmtScalarCommand.Control -> if (command.head == "check-sat-assuming") {
-                    smtUnsupported("check-sat-assuming requires formula admission")
+                is SmtScalarCommand.Control -> when (command.head) {
+                    "check-sat-assuming" -> smtUnsupported("check-sat-assuming requires formula admission")
+                    "set-logic" -> declaredLogic = (command.syntax.items.getOrNull(1) as? SExpr.Atom)?.text
                 }
             }
         }

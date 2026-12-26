@@ -192,7 +192,16 @@ internal fun Compiler.Builder.isIntegerLiteral(s: String): Boolean {
     return true
 }
 
-internal fun Compiler.Builder.isRealLiteral(s: String): Boolean = '.' in s && s.toDoubleOrNull() != null
+internal fun isDecimalLiteral(s: String): Boolean {
+    val start = if (s.startsWith('-')) 1 else 0
+    val dot = s.indexOf('.', start)
+    if (dot <= start || dot >= s.lastIndex) return false
+    for (i in start until s.length) if (i != dot && s[i] !in '0'..'9') return false
+    return true
+}
+
+internal fun Compiler.Builder.isRealLiteral(s: String): Boolean =
+    isDecimalLiteral(s) || (isPureRealLogic && isIntegerLiteral(s))
 
 internal fun Compiler.Builder.diff(a: LinComb, b: LinComb): Triple<IntArray, LongArray, Long> =
     foldChecked { linCombDiff(a, b) }
