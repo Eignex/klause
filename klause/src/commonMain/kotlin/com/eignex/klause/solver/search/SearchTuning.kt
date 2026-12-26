@@ -35,3 +35,16 @@ internal const val PREMISE_REPLAY_VISITS: Int = 4096
 // Default maximum nodes visited while expanding an atom premise DAG; exceeding returns AtomPremiseVisit.Limit and
 // declines the explanation.
 internal const val DEFAULT_ATOM_EXPLANATION_NODES: Int = 4096
+
+// Middle-tier LBD cutoff for learned clauses (Oh, "Between SAT and UNSAT: The Fundamental Difference in CDCL SAT",
+// SAT 2015, https://doi.org/10.1007/978-3-319-24318-4_23). Clauses with glueLbd < lbd <= midLbd sit in the middle
+// tier; clauses with higher LBD sit in the local tier and are retired first.
+internal const val DEFAULT_MID_LBD: Int = 6
+
+// Highest LBD bucket tracked separately in the learned-clause store; clauses with higher LBD share the top local
+// bucket.
+internal const val MAX_TRACKED_LBD: Int = 64
+
+// Minimum retired slots before compacting the flat learned-clause pool and watch lists at a restart boundary when
+// retired slots exceed live clauses. Skipped when the restart's reclamation budget is insufficient and retried later.
+internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024

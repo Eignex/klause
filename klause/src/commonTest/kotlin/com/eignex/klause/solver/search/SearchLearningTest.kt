@@ -386,7 +386,7 @@ class SearchLearningTest {
 
     @Test
     fun `clauses appended during unfinished cleanup should be retired by later restarts`() {
-        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
+        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0, reclamationWork = 512L))
         val host = SearchSession(emptyList())
 
         repeat(4) { round ->
@@ -399,5 +399,119 @@ class SearchLearningTest {
 
         assertTrue(growing > 0)
         assertEquals(0, learning.size)
+    }
+
+    @Test
+    fun `LBD tier reduction should retire local clauses before middle tier and promote used clauses`() {
+        val session = SearchSession(
+            emptyList(),
+            learnedDb = SearchLearnedDbParams(maxClauses = 1, glueLbd = 2),
+        )
+        // Establish 7 distinct decision levels so we can control clause LBD precisely.
+        for (v in 0 until 7) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(v * 2)))
+        }
+        // Clause A: local tier (LBD 8 > 6), never used.
+        val localUnused = intArrayOf(1, 3, 5, 7, 9, 11, 13, 20, 22)
+        // Clause B: local tier (LBD 8 > 6), implies variable 8 and is promoted on use.
+        val localUsed = intArrayOf(1, 3, 5, 7, 9, 11, 13, 16)
+        // Clause C: middle tier (LBD 4 <= 6), never used.
+        val midUnused = intArrayOf(1, 3, 5, 18, 24)
+
+        session.learn(SearchExplanation(localUnused))
+        session.learn(SearchExplanation(localUsed))
+        session.learn(SearchExplanation(midUnused))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(8))
+
+        assertIs<ComponentResult.Consistent>(session.restart())
+
+        assertEquals(1, session.learnedClauseCount)
+        for (v in 0 until 7) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(v * 2)))
+        }
+        assertEquals(true, session.boolValue(8))
+    }
+
+    @Test
+    fun `compaction after retiring many clauses should keep live watches and deduplication intact`() {
+        val session = SearchSession(
+            emptyList(),
+            learnedDb = SearchLearnedDbParams(maxClauses = 2, glueLbd = 2),
+        )
+        // Add 2 core glue clauses (LBD 1, protected) and 1200 reducible clauses (LBD 3 > glueLbd=2).
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        session.learn(SearchExplanation(intArrayOf(4)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(6)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(8)))
+        for (i in 0 until 1200) {
+            val fresh = (i + 10) * 2
+            session.learn(SearchExplanation(intArrayOf(7, 9, fresh)))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        repeat(4) { assertIs<ComponentResult.Consistent>(session.restart()) }
+
+        assertEquals(2, session.learnedClauseCount)
+        assertEquals(true, session.boolValue(2))
+        // Surviving binary clause (0, 2) still propagates and deduplicates after compaction.
+        session.learn(SearchExplanation(intArrayOf(2, 0)))
+        assertEquals(2, session.learnedClauseCount)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `dynamic atom permanent lemmas should branch without scanning satisfied prefixes`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(sourceBooleanCount = 0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val vars = IntArray(40) { requireNotNull(session.allocateBoolean()) }
+        // Chain of permanent lemmas: (x0 v x1), (~x0 v x2), ..., plus a blocking contradiction on x0=true, x1=false.
+        for (i in 0 until vars.size - 1) {
+            assertIs<ComponentResult.Consistent>(
+                session.addLemma(SearchExplanation(intArrayOf(vars[i] shl 1, vars[i + 1] shl 1))),
+            )
+        }
+        // Force x0 = false via (x0 v x1) and (~x0 v ~x1) and (~x0 v x1): x0 must be false, x1 must be true.
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf((vars[0] shl 1) or 1, (vars[1] shl 1) or 1))),
+        )
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf((vars[0] shl 1) or 1, vars[1] shl 1))),
+        )
+
+        val result = assertIs<SearchResult.Satisfied>(session.solve(numBoolVars = 0))
+
+        assertEquals(false, result.model.valueOf(SearchBoolValue(vars[0])))
+        assertEquals(true, result.model.valueOf(SearchBoolValue(vars[1])))
+        for (i in 0 until vars.size - 1) {
+            val a = result.model.valueOf(SearchBoolValue(vars[i])) == true
+            val b = result.model.valueOf(SearchBoolValue(vars[i + 1])) == true
+            assertTrue(a || b)
+        }
+    }
+
+    @Test
+    fun `binding scope end should retire scoped clauses and keep pre binding and permanent clauses`() {
+        val session = SearchSession(emptyList())
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(4)))
+        session.beginBindingScope()
+        session.learn(SearchExplanation(intArrayOf(6, 8)))
+        session.learn(SearchExplanation(intArrayOf(10)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(12, 14))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(4, session.learnedClauseCount)
+
+        session.popTo(0)
+        session.endBindingScope()
+
+        assertEquals(2, session.learnedClauseCount)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertEquals(true, session.boolValue(1))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(13)))
+        assertEquals(true, session.boolValue(7))
     }
 }

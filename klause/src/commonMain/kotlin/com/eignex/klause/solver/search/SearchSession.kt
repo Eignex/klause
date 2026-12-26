@@ -393,6 +393,7 @@ class SearchSession(
             if (equalUpper != null && isFalseLiteral(equalUpper.literal)) return ComponentResult.Conflict()
         }
         trail.enter(decision)
+        learning.onEnterLevel()
         lastPushCreatedLevel = true
         when (decision) {
             is SearchDecision.Bool -> assignBool(
@@ -615,7 +616,10 @@ class SearchSession(
 
     // A component-supplied reason is retained so a second resolution through the literal does not rebuild it.
     private fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
-        trail.reasonFor(variable)?.let { return it }
+        trail.reasonFor(variable)?.let {
+            learning.onReasonUsed(variable, this)
+            return it
+        }
         val published = namedExplanation(trail.publisherOf(variable)?.reasonFor(implied)) ?: return null
         if (implied !in published.literals) return null
         trail.retainReason(variable, published)
