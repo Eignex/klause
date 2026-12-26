@@ -711,12 +711,12 @@ class AlnsResumableTest {
             maxDestroyFraction = 1.0,
             flipsPerIteration = 1_000L,
         )
+        val suboptimal = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
         val handle = assertIs<InstructionSlicedSearch>(
-            calibrated.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)),
+            calibrated.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, initialAssignment = suboptimal)),
         )
-        // 800 instructions at 0.8 instructions/work = 1000 work. First iteration spends 600 nodes,
-        // second iteration is clipped to remaining 400 work instead of 10,000, and then stops the slice
-        // while preserving the incumbent.
+        // 800 instructions at 0.8 instructions/work = 1000 work. First iteration spends 600 nodes and improves
+        // the incumbent; second iteration is clipped to remaining 400 work instead of 10,000 and ends the slice.
         val incumbents = mutableListOf<Sample>()
         handle.use {
             assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) { found ->
@@ -724,7 +724,7 @@ class AlnsResumableTest {
             })
             assertEquals(2, cpCalls)
             assertEquals(listOf(500L, 1_000L, 400L), seenLimits)
-            assertEquals(listOf(sample), incumbents)
+            assertEquals(listOf(suboptimal, sample), incumbents)
         }
     }
 

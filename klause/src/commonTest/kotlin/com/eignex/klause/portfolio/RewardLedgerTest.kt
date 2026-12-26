@@ -186,7 +186,7 @@ class RewardLedgerTest {
             ),
         )
 
-        assertEquals(mapOf("RootFixings" to 3.0, "Glue" to 2.0), ledger.pendingCreditOf(0))
         assertEquals(1.0, ledger.settle(0, 100), 1e-9)
+        assertEquals(0.0, ledger.settle(1, 100), 1e-9)
     }
 }

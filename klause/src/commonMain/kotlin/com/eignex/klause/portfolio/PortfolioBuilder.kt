@@ -156,8 +156,8 @@ object PortfolioBuilder {
                 is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> null
             }
         }.toSet()
-        val deferredHints = scenario.cores == 1 && strategies.isNotEmpty() &&
-            weightedSource == null && sourceHints != null
+        val deferredHints = scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&
+            strategies.isNotEmpty() && weightedSource == null && sourceHints != null
         val viewsProvider = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             if (strategies.isEmpty() || weightedSource != null) null else sourceHints?.invoke(strategies)
         }
@@ -201,7 +201,8 @@ object PortfolioBuilder {
             val auxiliaryProof = config is CoreGuidedWorkerConfig && deferCore
             val improvementOnly = when {
                 config is CoreGuidedWorkerConfig && deferCore -> !scenario.earlyCoreAdmission
-                config is AlnsWorkerConfig && scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP -> true
+                config is AlnsWorkerConfig && scenario.cores == 1 &&
+                    scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP -> true
                 else -> armId >= plan.firstSolutionCount
             }
             val descriptor = descriptorFor(

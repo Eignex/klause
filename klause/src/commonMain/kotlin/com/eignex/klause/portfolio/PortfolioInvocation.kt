@@ -91,7 +91,6 @@ internal class PortfolioInvocation(
     )
     private val workers = ArrayList<PortfolioWorker>()
     private val portfolio: Portfolio = try {
-        for (factory in this.factories) factory.checkPlan(preparedPlan)
         for (slot in resources.slots) {
             val factory = this.factories[slot.index % this.factories.size]
             val descriptor = factory.descriptor

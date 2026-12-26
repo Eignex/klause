@@ -191,6 +191,7 @@ class PortfolioInvocationTest {
         val materialized = mutableListOf<Int>()
         val closed = mutableListOf<Int>()
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
         fun lazyFactory(armId: Int, solves: Boolean) = PortfolioArmFactory(
             plan,
             armId,
@@ -214,7 +215,7 @@ class PortfolioInvocationTest {
             plan,
             listOf(lazyFactory(0, solves = true), lazyFactory(1, solves = false), lazyFactory(2, solves = false)),
             PortfolioInvocationControls(parallelism = 1),
-            evidence,
+            boundEvidence,
         )
         assertEquals(emptyList(), materialized)
 
@@ -229,6 +230,7 @@ class PortfolioInvocationTest {
     fun `sequential invocation should materialize a fallback seat after seat zero yields`() {
         val materialized = mutableListOf<Int>()
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
         fun lazyFactory(armId: Int, solves: Boolean) = PortfolioArmFactory(
             plan,
             armId,
@@ -251,7 +253,7 @@ class PortfolioInvocationTest {
             plan,
             listOf(lazyFactory(0, solves = false), lazyFactory(1, solves = true), lazyFactory(2, solves = false)),
             PortfolioInvocationControls(parallelism = 1),
-            evidence,
+            boundEvidence,
         )
 
         val result = invocation.use { it.solve(ExecutionControl.Never) }
