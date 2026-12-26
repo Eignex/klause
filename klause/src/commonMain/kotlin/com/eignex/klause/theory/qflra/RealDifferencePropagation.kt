@@ -37,6 +37,8 @@ internal class RealDifferencePropagation private constructor(
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private val premises = GuardPremises()
+    private val entailedEdges = IntArray(fragment.edges.size)
+    private var entailedStamp = 1
 
     fun retract(decisionLevel: Int, newBoolTrailSize: Int) {
         engine.retractTo(decisionLevel)
@@ -45,6 +47,10 @@ internal class RealDifferencePropagation private constructor(
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
         }
         if (processedTrailPos > newBoolTrailSize) processedTrailPos = newBoolTrailSize
+        if (++entailedStamp == 0) {
+            entailedEdges.fill(0)
+            entailedStamp = 1
+        }
         activeDiseqChecked = false
         guards?.retract()
     }
@@ -94,7 +100,7 @@ internal class RealDifferencePropagation private constructor(
                 val to = guardEdgeStart[lit + 1]
                 for (pos in from until to) {
                     val edge = guardEdge[pos]
-                    if (!engine.isActive(edge)) changed = true
+                    if (!engine.isActive(edge) && entailedEdges[edge] != entailedStamp) changed = true
                     when (val result = engine.activateEdge(edge, level, localStop)) {
                         RealActivationResult.Consistent -> Unit
                         RealActivationResult.Abandoned -> return ComponentResult.Indeterminate
@@ -125,7 +131,41 @@ internal class RealDifferencePropagation private constructor(
         return if (imply == null) {
             ComponentResult.Consistent
         } else {
-            guards?.propagate(changed, context, stop, imply) ?: ComponentResult.Consistent
+            guards?.propagate(
+                changed,
+                context,
+                stop,
+                imply,
+                onImpliedEdge = ::markEntailedComplement,
+                onImpliedDiseq = ::markEntailedDiseqComplement,
+            ) ?: ComponentResult.Consistent
+        }
+    }
+
+    private fun markEntailedComplement(refutedEdge: Int, negGuard: Int) {
+        if (negGuard !in 0 until guardEdgeStart.size - 1) return
+        val from = guardEdgeStart[negGuard]
+        val to = guardEdgeStart[negGuard + 1]
+        for (pos in from until to) {
+            val edge = guardEdge[pos]
+            if (engine.isExactComplement(refutedEdge, edge)) entailedEdges[edge] = entailedStamp
+        }
+    }
+
+    private fun markEntailedDiseqComplement(diseqIdx: Int, negGuard: Int) {
+        if (negGuard !in 0 until guardEdgeStart.size - 1) return
+        val s = diseqSource[diseqIdx]
+        val t = diseqTarget[diseqIdx]
+        val bound = fragment.disequalities[diseqIdx].bound
+        val from = guardEdgeStart[negGuard]
+        val to = guardEdgeStart[negGuard + 1]
+        for (pos in from until to) {
+            val edge = guardEdge[pos]
+            if (engine.strict[edge]) continue
+            val forward = engine.source[edge] == s && engine.target[edge] == t && engine.exactWeights[edge] == bound
+            val backward =
+                engine.source[edge] == t && engine.target[edge] == s && engine.exactWeights[edge] == bound.negated()
+            if (forward || backward) entailedEdges[edge] = entailedStamp
         }
     }
 
@@ -174,7 +214,9 @@ internal class RealDifferencePropagation private constructor(
 
     @Suppress("ReturnCount")
     fun sourcePoint(model: Problem, stop: ExecutionControl): List<BigFraction>? {
-        val witness = engine.extractWitness(fragment.zeroNode, stop) ?: return null
+        val witness = engine.extractWitness(
+            fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, fragment.disequalities, stop,
+        ) ?: return null
         val candidate = ArrayList<BigFraction>(model.numRealVars)
         var node = 0
         for (variable in 0 until model.numRealVars) {

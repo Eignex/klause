@@ -288,12 +288,45 @@ internal fun Compiler.Builder.tseitinIte(c: Int, x: Int, y: Int): Int {
 internal fun <T> Compiler.Builder.chainEqToFirst(items: List<T>, relate: (T, T) -> Int): Int =
     reifyAnd((1 until items.size).map { relate(items[0], items[it]) })
 
+internal class LetExprBinding(val expr: SExpr, val scope: LetExprScope?)
+
+internal class LetExprScope(
+    private val bindings: Map<String, LetExprBinding>,
+    private val parent: LetExprScope?,
+) {
+    fun lookup(name: String): LetExprBinding? {
+        var current: LetExprScope? = this
+        while (current != null) {
+            current.bindings[name]?.let { return it }
+            current = current.parent
+        }
+        return null
+    }
+}
+
+internal fun Compiler.Builder.extendLetExprScope(bindingList: SExpr, parent: LetExprScope?): LetExprScope {
+    val list = bindingList as? SExpr.SList ?: throw UnsupportedSmtException("malformed let bindings")
+    val map = HashMap<String, LetExprBinding>(list.items.size * 2)
+    for (item in list.items) {
+        val pair = item as? SExpr.SList ?: throw UnsupportedSmtException("malformed let binding")
+        map[pair.atomAt(0, "let binding name")] = LetExprBinding(pair.argAt(1, "let binding value"), parent)
+    }
+    return LetExprScope(map, parent)
+}
+
 // Iterative so a deeply nested `ite`/`let` chain cannot overflow the stack.
 internal fun Compiler.Builder.isBoolExpr(t: SExpr): Boolean {
     var node = t
+    var local: LetExprScope? = null
     while (true) {
         when (node) {
             is SExpr.Atom -> {
+                val bound = local?.lookup(node.text)
+                if (bound != null) {
+                    node = bound.expr
+                    local = bound.scope
+                    continue
+                }
                 lookup(node.text)?.let { return it.isBool }
                 val m = macros[node.text]
                 if (m != null && m.params.isEmpty()) return m.isBool
@@ -303,9 +336,12 @@ internal fun Compiler.Builder.isBoolExpr(t: SExpr): Boolean {
 
             is SExpr.SList -> when (val head = (node.items.firstOrNull() as? SExpr.Atom)?.text) {
                 "and", "or", "not", "=>", "xor", "=", "distinct", "<", "<=", ">", ">=" -> return true
-                "+", "-", "*", "to_real", "to_int", "abs", "div", "mod" -> return false
+                "+", "-", "*", "/", "^", "to_real", "to_int", "abs", "div", "mod" -> return false
                 "ite" -> node = node.argAt(2, "ite then branch")
-                "let" -> node = node.argAt(2, "let body")
+                "let" -> {
+                    local = extendLetExprScope(node.argAt(1, "let bindings"), local)
+                    node = node.argAt(2, "let body")
+                }
                 else -> return macros[head]?.isBool ?: false
             }
         }

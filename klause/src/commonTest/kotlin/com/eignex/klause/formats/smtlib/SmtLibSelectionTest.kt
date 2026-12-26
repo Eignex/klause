@@ -293,4 +293,56 @@ class SmtLibSelectionTest {
             BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
         )
     }
+
+    @Test
+    fun `qflra integer numerals in let bound ite should stay in exact LRA`() {
+        val parsed = admitSmt(
+            """
+            (set-logic QF_LRA)
+            (declare-const c Bool)
+            (declare-const x Real)
+            (assert (let ((v (ite c 0 1))) (and (= x (+ v 2)) (>= x 3))))
+            """.trimIndent(),
+        )
+
+        assertEquals(0, parsed.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
+        val result = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+        )
+        assertEquals(false, result.assignment.boolValue(parsed.boolVarNames.getValue("c")))
+        assertEquals("3", result.assignment.realValue(parsed.realVarNames.getValue("x")))
+    }
+
+    @Test
+    fun `qflra real abs should stay in exact LRA and solve accurately`() {
+        val text = """
+            (set-logic QF_LRA)
+            (declare-const x Real)
+            (assert (< x 0))
+            (assert (= (abs x) (/ 5 2)))
+        """.trimIndent()
+        val builder = Compiler.Builder(-1000L, 1000L)
+        for (command in SExprReader(text).readAll()) builder.command(command)
+        val sat = builder.build()
+
+        assertEquals(0, sat.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, sat.model.componentPlan().theoryPipeline)
+        val satResult = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(sat.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+        )
+        assertEquals("-5/2", satResult.assignment.realValue(sat.realVarNames.getValue("x")))
+
+        val unsat = admitSmt(
+            """
+            (set-logic QF_LRA)
+            (declare-const x Real)
+            (assert (< (abs x) 0))
+            """.trimIndent(),
+        )
+        assertEquals(0, unsat.model.numIntVars)
+        assertIs<OpenTheoryResult.Unsat>(
+            BacktrackSolver.source(unsat.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+        )
+    }
 }

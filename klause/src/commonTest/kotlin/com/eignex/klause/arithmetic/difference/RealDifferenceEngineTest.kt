@@ -3,6 +3,7 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -179,5 +180,48 @@ class RealDifferenceEngineTest {
         assertEquals(RealActivationResult.Abandoned, abandoned)
         assertTrue(work >= 5L)
         assertIs<RealActivationResult.Conflict>(engine.activateEdge(19, 1, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `witness extraction with active disequalities should perturb across sccs while preserving tight bounds`() {
+        val zero = RealDifferenceFragment.ZERO
+        // x0 <= 0, x1 <= 0, x1 - x0 <= 1, x2 - x0 < 0, with x0 - x1 != 0 and x1 - x0 != 1/2.
+        val edges = listOf(
+            RealDifferenceEdge(zero, 0, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(zero, 1, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(0, 1, BigFraction.ONE, strict = false),
+            RealDifferenceEdge(0, 2, BigFraction.ZERO, strict = true),
+        )
+        val disequalities = listOf(
+            RealDifferenceDisequality(1, 0, BigFraction.ZERO),
+            RealDifferenceDisequality(0, 1, BigFraction.of(1L, 2L)),
+        )
+        val fragment = RealDifferenceFragment(edges, disequalities)
+        val engine = assertNotNull(RealDifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
+        for (i in edges.indices) {
+            assertIs<RealActivationResult.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+        val activeDiseq = IntArrayList().apply {
+            add(0)
+            add(1)
+        }
+        val diseqSource = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].source) }
+        val diseqTarget = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].target) }
+
+        val witness = assertNotNull(
+            engine.extractWitness(
+                fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, disequalities, ExecutionControl.Never,
+            ),
+        )
+
+        val x0 = witness[fragment.nodeOf(0)]
+        val x1 = witness[fragment.nodeOf(1)]
+        val x2 = witness[fragment.nodeOf(2)]
+        assertTrue(x0 <= BigFraction.ZERO)
+        assertTrue(x1 <= BigFraction.ZERO)
+        assertTrue(x1 - x0 <= BigFraction.ONE)
+        assertTrue(x2 < x0)
+        assertTrue(x0 != x1)
+        assertTrue(x1 - x0 != BigFraction.of(1L, 2L))
     }
 }

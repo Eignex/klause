@@ -3,8 +3,10 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 
@@ -43,6 +45,26 @@ internal class StaticSourceRowIndex(
     val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> =
         if (indexGuardedDisjunctions.isEmpty()) emptyMap() else indexGuardedDisjunctions.associateBy { it.factor }
 
+    val boolGuardedDisjunctions: List<BoolGuardedDisjunction> =
+        if (!hasSourceDisjunctions || model.numBoolVars == 0) emptyList() else collectBoolGuardedDisjunctions()
+
+    val boolGuardedByFactor: Map<Int, BoolGuardedDisjunction> =
+        if (boolGuardedDisjunctions.isEmpty()) emptyMap() else boolGuardedDisjunctions.associateBy { it.factor }
+
+    private val boolGuardVarMask: BooleanArray =
+        if (boolGuardedDisjunctions.isEmpty()) {
+            BooleanArray(0)
+        } else {
+            BooleanArray(model.numBoolVars).also { mask ->
+                for (guarded in boolGuardedDisjunctions) {
+                    for (lit in guarded.activeLits) mask[Lit.variable(lit)] = true
+                }
+            }
+        }
+
+    fun isBoolGuardVar(variable: Int): Boolean =
+        variable in boolGuardVarMask.indices && boolGuardVarMask[variable]
+
     val indexGuardedByIntVar: Array<ArrayList<IndexGuardedDisjunction>?> =
         if (indexGuardedDisjunctions.isEmpty()) {
             emptyArray()
@@ -65,6 +87,7 @@ internal class StaticSourceRowIndex(
         }
     }
     val sourceAssertionLevels = IntArray(preparedRows.size) { -1 }
+    private val assertedAsDisequality = BooleanArray(preparedRows.size)
     val scopedSourceAssertions = IntArrayList()
     var sourceRowBoolStarts: IntArray? = null
         private set
@@ -103,9 +126,10 @@ internal class StaticSourceRowIndex(
         rowIndexByAddress[address]?.let { pendingSourceRows.mark(it) }
     }
 
-    fun recordAsserted(rowIndex: Int, decisionLevel: Int) {
+    fun recordAsserted(rowIndex: Int, decisionLevel: Int, disequality: Boolean = false) {
         if (sourceAssertionLevels[rowIndex] < 0 && decisionLevel > 0) scopedSourceAssertions.add(rowIndex)
         sourceAssertionLevels[rowIndex] = decisionLevel
+        assertedAsDisequality[rowIndex] = disequality
     }
 
     fun retractAssertions(decisionLevel: Int, incrementalSourceRows: Boolean): Long {
@@ -115,8 +139,11 @@ internal class StaticSourceRowIndex(
             if (sourceAssertionLevels[index] <= decisionLevel) break
             scopedSourceAssertions.truncateTo(scopedSourceAssertions.size - 1)
             sourceAssertionLevels[index] = -1
+            val wasDisequality = assertedAsDisequality[index]
+            assertedAsDisequality[index] = false
             if (incrementalSourceRows) {
                 pendingSourceRows.mark(index)
+                if (wasDisequality) markPendingDisequality(index)
                 invalidated++
             }
         }
@@ -140,9 +167,25 @@ internal class StaticSourceRowIndex(
         val counts = IntArray(numBools)
         var totalRefs = 0
         var recurringCount = 0
-        for (prepared in preparedRows) {
+        for (index in preparedRows.indices) {
+            val prepared = preparedRows[index]
             operationAccounting?.charge(2L + prepared.booleans.size)
             if (lpStop.poll()) return false
+            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
+            if (boolGuarded != null) {
+                if (index == boolGuarded.payloadPreparedIndex) {
+                    for (variable in prepared.booleans) counts[variable]++
+                    totalRefs += prepared.booleans.size
+                    for (litIdx in boolGuarded.activeLits.indices) {
+                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
+                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
+                            counts[variable]++
+                            totalRefs++
+                        }
+                    }
+                }
+                continue
+            }
             for (variable in prepared.booleans) counts[variable]++
             totalRefs += prepared.booleans.size
             val indexGuarded = prepared.address.factor in indexGuardedByFactor
@@ -166,6 +209,19 @@ internal class StaticSourceRowIndex(
         var recurringWrite = 0
         for (index in preparedRows.indices) {
             val prepared = preparedRows[index]
+            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
+            if (boolGuarded != null) {
+                if (index == boolGuarded.payloadPreparedIndex) {
+                    for (variable in prepared.booleans) rows[counts[variable]++] = index
+                    for (litIdx in boolGuarded.activeLits.indices) {
+                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
+                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
+                            rows[counts[variable]++] = index
+                        }
+                    }
+                }
+                continue
+            }
             for (variable in prepared.booleans) rows[counts[variable]++] = index
             val indexGuarded = prepared.address.factor in indexGuardedByFactor
             if (prepared.disjunction && !indexGuarded) {
@@ -227,8 +283,15 @@ internal class StaticSourceRowIndex(
             var write = 0
             for (i in 0 until pendingDisequalityRows.size) {
                 val row = pendingDisequalityRows[i]
+                if (sourceAssertionLevels[row] >= 0) {
+                    pendingDisequalityMarks[row] = false
+                    continue
+                }
                 val prepared = preparedRows[row]
-                val truth = node.rowTruth(prepared, bools)
+                val boolGuard = boolGuardedByFactor[prepared.address.factor]
+                val guardActive = boolGuard == null ||
+                    (row == boolGuard.payloadPreparedIndex && boolGuard.isActive(bools))
+                val truth = if (guardActive) node.rowTruth(prepared, bools) else null
                 val stillDisequality = truth != null &&
                     ((prepared.row.relation == LinearOp.NE && truth) ||
                         (prepared.row.relation == LinearOp.EQ && !truth))
@@ -334,6 +397,67 @@ internal class StaticSourceRowIndex(
             value,
             payloadIndex,
         )
+    }
+
+    private fun collectBoolGuardedDisjunctions(): List<BoolGuardedDisjunction> {
+        val result = ArrayList<BoolGuardedDisjunction>()
+        val activeLits = IntArrayList()
+        var i = 0
+        while (i < preparedRows.size) {
+            val factor = preparedRows[i].address.factor
+            var end = i + 1
+            while (end < preparedRows.size && preparedRows[end].address.factor == factor) end++
+            if (end - i >= 2 && preparedRows[i].disjunction && factor !in indexGuardedByFactor) {
+                activeLits.clear()
+                var payloadIndex = -1
+                var valid = true
+                for (pos in i until end) {
+                    val guardLit = extractSingleBoolGuardActiveLit(preparedRows[pos].row)
+                    if (guardLit != null) {
+                        activeLits.add(guardLit)
+                    } else if (payloadIndex < 0 && preparedRows[pos].row.activator == LinearRow.ALWAYS) {
+                        payloadIndex = pos
+                    } else {
+                        valid = false
+                        break
+                    }
+                }
+                if (valid && payloadIndex >= 0 && !activeLits.isEmpty()) {
+                    result += BoolGuardedDisjunction(
+                        factor = factor,
+                        payloadRow = preparedRows[payloadIndex].address.row,
+                        activeLits = activeLits.toIntArray(),
+                        payloadPreparedIndex = payloadIndex,
+                    )
+                }
+            }
+            i = end
+        }
+        return result
+    }
+
+    private fun extractSingleBoolGuardActiveLit(row: LinearRow): Int? {
+        if (row.activator != LinearRow.ALWAYS || row.size != 1) return null
+        val ref = row.ref(0)
+        if (!Term.isBool(ref)) return null
+        val constants = row.constants as? IntegerConstants ?: return null
+        val lit = Term.lit(ref)
+        if (Lit.variable(lit) !in 0 until model.numBoolVars) return null
+        val holdsTrue = row.relation.holds(constants.coeff(0).compareTo(constants.bound), row.strict)
+        val holdsFalse = row.relation.holds(0L.compareTo(constants.bound), row.strict)
+        return when {
+            holdsTrue && !holdsFalse -> Lit.negate(lit)
+            !holdsTrue && holdsFalse -> lit
+            else -> null
+        }
+    }
+
+    private fun isDuplicateGuardVar(lits: IntArray, index: Int): Boolean {
+        val variable = Lit.variable(lits[index])
+        for (prev in 0 until index) {
+            if (Lit.variable(lits[prev]) == variable) return true
+        }
+        return false
     }
 
     companion object {

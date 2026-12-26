@@ -21,6 +21,7 @@ import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -71,6 +72,84 @@ class QfLiraSolverTest {
             assertTrue(witness.reals.single() < BigFraction.ONE)
             session.popTo(1)
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(second.negative)))
+        }
+    }
+
+    @Test
+    fun `boolean guarded real implications should conflict during partial checks and complete without branching`() {
+        val model = Problem(
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            factors = arrayOf(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ZERO,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = Lit.make(0, true),
+                ),
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ONE,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = Lit.make(0, false),
+                ),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.useIncrementalSourceRows()
+            val session = startedSession(2, component)
+
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertNull(session.boolValue(1))
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertEquals(BigFraction.ONE, witness.reals.single())
+        }
+    }
+
+    @Test
+    fun `derived disequality direction should persist across subsequent boolean decisions`() {
+        val model = Problem(
+            numBoolVars = 3,
+            intBounds = openBounds(0),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            factors = arrayOf(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+                reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+                Clause(intArrayOf(Lit.make(0, false))),
+                Clause(intArrayOf(Lit.make(1, true))),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalSourceRows()
+            val clauses = ClauseSearchComponent(
+                listOf(Clause(intArrayOf(Lit.make(0, false))), Clause(intArrayOf(Lit.make(1, true)))),
+            )
+            val session = SearchSession(listOf(clauses, component), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            val editsBeforeUnrelated = assertNotNull(component.lpMetrics).editAttempts
+
+            // Unrelated final Boolean should reuse the retained point without re-asserting the disequality.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertEquals(editsBeforeUnrelated, assertNotNull(component.lpMetrics).editAttempts)
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(witness.reals.single() > BigFraction.ZERO)
         }
     }
 

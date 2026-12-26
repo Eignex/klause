@@ -773,11 +773,91 @@ internal class RealDifferenceEngine private constructor(
         return isNegativeInfExact(sumVal + w, cycleEps)
     }
 
+    fun isExactComplement(edge: Int, other: Int): Boolean =
+        source[other] == target[edge] &&
+            target[other] == source[edge] &&
+            strict[other] != strict[edge] &&
+            exactWeights[other] == exactWeights[edge].negated()
+
     @Suppress("ReturnCount")
     fun extractWitness(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? = if (useLong) {
         extractWitnessLong(zeroNode, stop)
     } else {
         extractWitnessExact(zeroNode, stop)
+    }
+
+    @Suppress("ReturnCount", "LongParameterList")
+    fun extractWitness(
+        zeroNode: Int,
+        activeDiseq: IntIndexedCollection,
+        diseqSource: IntArray,
+        diseqTarget: IntArray,
+        disequalities: List<RealDifferenceDisequality>,
+        stop: ExecutionControl,
+    ): Array<BigFraction>? {
+        val base = extractWitness(zeroNode, stop) ?: return null
+        if (activeDiseq.isEmpty()) return base
+        var violated = false
+        for (i in 0 until activeDiseq.size) {
+            val dIdx = activeDiseq[i]
+            val s = diseqSource[dIdx]
+            val t = diseqTarget[dIdx]
+            val bound = disequalities[dIdx].bound
+            if (stop.stoppedAfter(exactWorkUnits(base[t], base[s]) + exactWorkUnits(base[t], bound))) return null
+            if (base[t] - base[s] == bound) {
+                violated = true
+                break
+            }
+        }
+        if (!violated) return base
+        if (!ensureZeroReducedScc(stop)) return null
+        // Tarjan assigns SCC ids in reverse topological order of the zero-reduced active graph G_0:
+        // every edge u -> v in G_0 satisfies sccId[v] <= sccId[u], so shifting node v by +alpha * sccId[v]
+        // preserves every G_0 edge for all alpha > 0 while separating endpoints in distinct SCCs.
+        var upperBound: BigFraction? = null
+        for (i in 0 until activeTrail.size) {
+            val e = activeTrail[i]
+            val u = source[e]
+            val v = target[e]
+            val dr = sccId[v] - sccId[u]
+            if (dr <= 0) continue
+            val w = exactWeights[e]
+            if (stop.stoppedAfter(exactWorkUnits(base[v], base[u]) + exactWorkUnits(w, base[v]))) return null
+            val slack = w - (base[v] - base[u])
+            if (slack.signum() <= 0) return null
+            val ratio = slack * BigFraction.of(1L, dr.toLong())
+            if (upperBound == null || ratio < upperBound) upperBound = ratio
+        }
+        for (i in 0 until activeDiseq.size) {
+            val dIdx = activeDiseq[i]
+            val s = diseqSource[dIdx]
+            val t = diseqTarget[dIdx]
+            val bound = disequalities[dIdx].bound
+            val dr = sccId[t] - sccId[s]
+            if (stop.stoppedAfter(exactWorkUnits(base[t], base[s]) + exactWorkUnits(bound, base[t]))) return null
+            val gap = bound - (base[t] - base[s])
+            if (dr == 0) {
+                if (gap.isZero) return null
+            } else {
+                val invDr = if (dr > 0) BigFraction.of(1L, dr.toLong()) else BigFraction.of(-1L, -dr.toLong())
+                val forbidden = gap * invDr
+                if (forbidden.signum() > 0 && (upperBound == null || forbidden < upperBound)) {
+                    upperBound = forbidden
+                }
+            }
+        }
+        val alpha = chooseDelta(upperBound)
+        val zeroScc = sccId[zeroNode]
+        return Array(numNodes) { i ->
+            val shift = sccId[i] - zeroScc
+            if (shift == 0) {
+                base[i]
+            } else {
+                val delta = BigFraction.ofLong(shift.toLong()) * alpha
+                if (stop.stoppedAfter(exactWorkUnits(base[i], delta))) return null
+                base[i] + delta
+            }
+        }
     }
 
     @Suppress("ReturnCount")
