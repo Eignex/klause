@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.constRelationHolds
+import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
@@ -87,7 +88,8 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
         }
 
         is Or -> {
-            factors += Clause(lowerAllBool(expr.children))
+            val lits = lowerAllBool(expr.children)
+            if (lits.isEmpty()) factors.postContradiction(newBoolVar()) else factors += Clause(lits)
         }
 
         is AtMost -> {
@@ -425,10 +427,7 @@ internal fun Lowering.assertIntCompare(expr: IntCompare) {
 internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound: Long) {
     if (coeffs.isEmpty()) {
         if (!constRelationHolds(op.toLinearOp(), bound)) {
-            error(
-                "Constraint reduces to a constant-false comparison ($op against $bound) " +
-                    "and is unsatisfiable as written.",
-            )
+            factors.postContradiction(newBoolVar())
         }
         return
     }

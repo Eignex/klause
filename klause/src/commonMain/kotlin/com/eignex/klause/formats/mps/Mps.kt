@@ -121,7 +121,6 @@ object Mps {
         var objectiveRow: Row? = null
         var section = Section.NONE
         var inIntegerMarker = false
-        var hasObjective = false
         val rhsVector = VectorSelection("RHS")
         val rangesVector = VectorSelection("RANGES")
         val boundsVector = VectorSelection("BOUNDS")
@@ -134,7 +133,7 @@ object Mps {
             // fields; taking the whole line as data reads the comment text as a row or column name.
             val fields = rawLine.trim().splitWhitespace().takeWhile { !it.startsWith("$") }
             if (fields.isEmpty()) continue
-            if (!rawLine[0].isWhitespace()) {
+            if (!rawLine[0].isWhitespace() && !(section == Section.OBJSENSE && isSenseValue(fields))) {
                 if (section == Section.SOS) orderedSets?.finishSet()
                 if (section == Section.GENCONS) general?.finishConstraint()
                 section = openSection(fields).also {
@@ -156,7 +155,6 @@ object Mps {
                 if (section == Section.ENDATA) break
                 // OBJSENSE may state the direction on the header line itself.
                 if (section == Section.OBJSENSE && fields.size > 1) sense = readSense(fields.drop(1), sense)
-                if (objectiveRow == null) objectiveRow = rows.firstOrNull { it.type == RowType.OBJECTIVE }
                 if (section == Section.QUADOBJ || section == Section.QMATRIX || section == Section.QCMATRIX) {
                     val matrices = quadratics ?: MpsQuadraticReader(keepDecimals).also { quadratics = it }
                     val rowName = if (section == Section.QCMATRIX) matrixRow(fields, rowByName) else null
@@ -180,7 +178,7 @@ object Mps {
                 // efficiency choice, but dropping it would admit points the model forbids. Posted as an
                 // ordinary row, which is correct and merely forgoes the lazy scheme.
                 Section.ROWS, Section.LAZYCONS ->
-                    hasObjective = readRow(fields, rows, rowByName, hasObjective)
+                    objectiveRow = readRow(fields, rows, rowByName, objectiveRow)
 
                 // A user cut is redundant by construction - it cuts no integer solution - so skipping it
                 // loses only a tightening, never a solution.
@@ -291,6 +289,11 @@ object Mps {
         return name
     }
 
+    private fun isSenseValue(fields: List<String>): Boolean = when (fields.singleOrNull()?.uppercase()) {
+        "MIN", "MINIMIZE", "MAX", "MAXIMIZE" -> true
+        else -> false
+    }
+
     private fun readSense(fields: List<String>, declared: ObjectiveSense?): ObjectiveSense {
         val sense = when (fields.singleOrNull()?.uppercase()) {
             "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
@@ -301,14 +304,14 @@ object Mps {
         return sense
     }
 
-    // `<type> <name>`. The caller carries the objective-seen flag because rescanning parsed rows per free row
+    // `<type> <name>`. The caller carries the objective row because rescanning parsed rows per free row
     // is quadratic on a free-row-heavy file.
     private fun readRow(
         fields: List<String>,
         rows: MutableList<Row>,
         rowByName: MutableMap<String, Row>,
-        hasObjective: Boolean,
-    ): Boolean {
+        objectiveRow: Row?,
+    ): Row? {
         if (fields.size < 2) {
             throw MpsFormatException(
                 "ROWS line needs a type and a name: '${fields.joinToString(" ")}'",
@@ -320,7 +323,7 @@ object Mps {
         }
         // The first free (`N`) row is the objective; any further `N` rows are ignored non-constraint rows.
         val type = when (fields[0].uppercase()) {
-            "N" -> if (!hasObjective) RowType.OBJECTIVE else RowType.FREE
+            "N" -> if (objectiveRow == null) RowType.OBJECTIVE else RowType.FREE
             "L" -> RowType.LE
             "G" -> RowType.GE
             "E" -> RowType.EQ
@@ -331,7 +334,7 @@ object Mps {
             mpsError("duplicate ROWS name '${fields[1]}'")
         }
         rows.add(row)
-        return hasObjective || type == RowType.OBJECTIVE
+        return objectiveRow ?: row.takeIf { it.type == RowType.OBJECTIVE }
     }
 
     // A `MARKER` integer-section toggle, returning the new flag, or `<col> <row> <val> [<row> <val>]`.

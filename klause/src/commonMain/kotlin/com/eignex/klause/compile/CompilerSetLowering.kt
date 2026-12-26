@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
@@ -188,11 +189,11 @@ private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
 }
 
 internal fun Lowering.assertSetIn(expr: SetIn) {
-    membership(expr)?.let { assertExpr(it) } ?: run { factors += Clause(intArrayOf()) }
+    membership(expr)?.let { assertExpr(it) } ?: factors.postContradiction(newBoolVar())
 }
 
 internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
-    factors += Clause(listOfNotNull(nominalMembership(expr)).toIntArray())
+    nominalMembership(expr)?.let { factors += Clause(intArrayOf(it)) } ?: factors.postContradiction(newBoolVar())
 }
 
 // ∀ e ∈ universe(L): if e ∈ universe(R) then L(e) → R(e), else L(e) = false.

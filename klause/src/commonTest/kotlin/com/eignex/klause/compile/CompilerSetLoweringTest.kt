@@ -15,6 +15,7 @@ import com.eignex.klause.model.Or
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.SetCard
 import com.eignex.klause.model.SetEq
+import com.eignex.klause.model.SetIn
 import com.eignex.klause.model.SetLiteral
 import com.eignex.klause.model.SetNominalIn
 import com.eignex.klause.model.SetNominalLiteral
@@ -118,5 +119,30 @@ class CompilerSetLoweringTest {
 
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(setOf(1), compiled.decode(IntSetHandle("s", listOf(1, 2)), sample))
+    }
+
+    @Test
+    fun `out of universe set membership constraints should compile to unsat`() {
+        val cases = listOf(
+            "int" to SchemaDef<SchemaEntry>(
+                mapOf(
+                    "s" to SetSpec(listOf(1, 2)),
+                    "missing" to NamedConstraint(SetIn(IntLit(99), SetRef("s"))),
+                ),
+            ),
+            "nominal" to SchemaDef<SchemaEntry>(
+                mapOf(
+                    "m" to MultipleSpec(listOf("red", "blue")),
+                    "missing" to NamedConstraint(SetNominalIn("green", SetNominalLiteral(listOf("red")))),
+                ),
+            ),
+        )
+        for ((label, definition) in cases) {
+            val compiled = definition.compile()
+
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Unsat>(result, label)
+        }
     }
 }

@@ -371,12 +371,20 @@ internal class FlatZincCompiler(
 
     internal fun newInt(lo: Long, hi: Long): Int = builder.newInt(IntDomain(lo, hi, settings.storage))
 
-    internal fun allocInt(name: String, lo: Long, hi: Long): Int =
-        builder.newInt(IntDomain(lo, hi, settings.storage), name)
+    internal fun allocInt(name: String, lo: Long, hi: Long): Int {
+        if (lo > hi) {
+            postFalseFactor()
+            return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
+        }
+        return builder.newInt(IntDomain(lo, hi, settings.storage), name)
+    }
 
     internal fun allocIntSet(name: String, t: FznType.IntSet): Int {
         val sorted = t.values.distinct().sorted().toLongArray()
-        if (sorted.isEmpty()) failHere("int variable `$name` has an empty domain")
+        if (sorted.isEmpty()) {
+            postFalseFactor()
+            return builder.newInt(IntDomain(0L, 0L, settings.storage), name)
+        }
         return builder.newInt(intDomainFromSurvivors(sorted, settings.storage), name)
     }
 
@@ -461,7 +469,7 @@ internal class FlatZincCompiler(
 
     internal fun universeElements(elem: FznType, ownerName: String): IntArray = when (elem) {
         is FznType.IntRange -> {
-            if (elem.lo > elem.hi) failHere("set `$ownerName` has an empty universe ${elem.lo}..${elem.hi}")
+            if (elem.lo > elem.hi) return IntArray(0)
             if (elem.lo !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() ||
                 elem.hi !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
             ) {

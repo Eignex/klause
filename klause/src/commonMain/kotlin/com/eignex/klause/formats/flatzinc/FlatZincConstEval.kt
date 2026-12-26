@@ -30,10 +30,7 @@ internal fun FlatZincCompiler.compileParamArray(name: String, elem: FznType, lit
     when (elem) {
         FznType.Bool -> FlatZincArray.BoolParam(
             name,
-            BooleanArray(lit.elements.size) {
-                (lit.elements[it] as? FznExpr.BoolLit)?.value
-                    ?: failHere("bool array `$name`: element ${it + 1} not a bool literal")
-            },
+            BooleanArray(lit.elements.size) { evalBoolConst(lit.elements[it]) },
         )
 
         is FznType.IntRange, is FznType.IntSet, FznType.IntAny -> {
@@ -61,6 +58,24 @@ internal fun FlatZincCompiler.compileParamArray(name: String, elem: FznType, lit
 
         is FznType.Array -> unsupportedHere("nested arrays not supported")
     }
+
+internal fun FlatZincCompiler.evalBoolConst(e: FznExpr): Boolean = when (e) {
+    is FznExpr.BoolLit -> e.value
+
+    is FznExpr.Ident -> when (val p = params[e.name]) {
+        is ParamValue.Bool -> p.value
+        null -> failHere("`${e.name}` is not a constant bool")
+        else -> failHere("`${e.name}` is not a bool")
+    }
+
+    is FznExpr.ArrayAccess -> {
+        val arr = arrays[e.name] as? FlatZincArray.BoolParam
+            ?: failHere("`${e.name}` is not a bool parameter array")
+        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
+    }
+
+    else -> failHere("expected bool constant, got ${e::class.simpleName}")
+}
 
 internal fun FlatZincCompiler.evalIntConst(e: FznExpr): Long = when (e) {
     is FznExpr.IntLit -> e.value
@@ -208,10 +223,7 @@ internal fun FlatZincCompiler.evalBoolVarArray(e: FznExpr): IntArray = when (e) 
 }
 
 internal fun FlatZincCompiler.evalBoolConstArray(e: FznExpr): BooleanArray = when (e) {
-    is FznExpr.ArrayLit -> BooleanArray(e.elements.size) {
-        (e.elements[it] as? FznExpr.BoolLit)?.value
-            ?: failHere("expected bool literal in const array, got ${e.elements[it]::class.simpleName}")
-    }
+    is FznExpr.ArrayLit -> BooleanArray(e.elements.size) { evalBoolConst(e.elements[it]) }
 
     is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.BoolParam)?.values
         ?: failHere("`${e.name}` is not a bool parameter array")
@@ -247,19 +259,28 @@ internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray = when (e) {
 
 internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
     is FznExpr.Ident -> {
-        val id = boolVars[e.name] ?: failHere("undefined bool var `${e.name}`")
+        val id = boolVars[e.name]
+            ?: (params[e.name] as? ParamValue.Bool)?.let { p -> newBool(p.value) }
+            ?: failHere("undefined bool var `${e.name}`")
         Lit.make(id, true)
     }
 
     is FznExpr.BoolLit -> Lit.make(newBool(e.value), true)
 
-    is FznExpr.ArrayAccess -> {
-        val arr = arrays[e.name] as? FlatZincArray.Vars
-            ?: failHere("`${e.name}` is not a var array")
-        require(arr.elementKind == FlatZincArray.Vars.ElementKind.Bool) {
-            "`${e.name}` is not a bool var array"
+    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
+        is FlatZincArray.Vars -> {
+            if (arr.elementKind != FlatZincArray.Vars.ElementKind.Bool) {
+                failHere("`${e.name}` is not a bool var array")
+            }
+            Lit.make(arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)], true)
         }
-        Lit.make(arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)], true)
+
+        is FlatZincArray.BoolParam -> {
+            val v = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
+            Lit.make(newBool(v), true)
+        }
+
+        else -> failHere("`${e.name}` is not a bool array")
     }
 
     else -> failHere("expected bool var or literal, got ${e::class.simpleName}")

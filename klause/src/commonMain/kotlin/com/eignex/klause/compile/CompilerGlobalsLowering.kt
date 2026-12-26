@@ -2,6 +2,7 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.IntCmpOp
@@ -92,7 +93,7 @@ private fun Lowering.layerStates(
     return stateRefs
 }
 
-private fun Lowering.assertFalse() = assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
+private fun Lowering.assertFalse() = factors.postContradiction(newBoolVar())
 
 // Each layer allows its (source, symbol, target, weight) tuples, and the weights sum to [cost].
 private fun Lowering.assertWeightedLayers(

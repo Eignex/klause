@@ -94,6 +94,43 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `partial channels should reject out of range indices with element factors`() {
+        val parsed = parse(
+            """<channel><list startIndex="3">x</list><list startIndex="7">u v</list></channel>""",
+            """<var id="x">6..9</var><var id="u">3..4</var><var id="v">3..4</var>""",
+        )
+
+        assertEquals(1, factorsOf(parsed).size)
+        assertIs<Element>(factorsOf(parsed).single())
+        assertEquals(
+            setOf(
+                listOf(7L, 3L, 3L),
+                listOf(7L, 3L, 4L),
+                listOf(8L, 3L, 3L),
+                listOf(8L, 4L, 3L),
+            ),
+            solutions(parsed, 3),
+        )
+    }
+
+    @Test
+    fun `value channels should enforce zero one domains and index range`() {
+        val parsed = parse(
+            """<channel><list>x y z</list><value>v</value></channel>""",
+            """<var id="x">-1..2</var><var id="y">-1..2</var><var id="z">-1..2</var><var id="v">-1..3</var>""",
+        )
+
+        assertEquals(
+            setOf(
+                listOf(1L, 0L, 0L, 0L),
+                listOf(0L, 1L, 0L, 1L),
+                listOf(0L, 0L, 1L, 2L),
+            ),
+            solutions(parsed, 4),
+        )
+    }
+
+    @Test
     fun `value channels should preserve indices beyond the 32-bit range`() {
         val parsed = parse(
             """<channel><list startIndex="2147483647">x y</list><value>v</value></channel>""",
