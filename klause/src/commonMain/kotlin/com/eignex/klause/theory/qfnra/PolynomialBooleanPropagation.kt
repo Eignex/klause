@@ -51,7 +51,7 @@ internal class PolynomialBooleanPropagation(
         ),
         chargeWork = { arithmetic.step() },
     )
-    private val analyzer = SearchConflictAnalyzer()
+    private val analyzer = SearchConflictAnalyzer { arithmetic.step() }
     private val restart = EmaSearchRestart().apply { beginRun() }
 
     private val savedPhase = IntArray(nodes.size) { FALSE }
@@ -432,6 +432,7 @@ internal class PolynomialBooleanPropagation(
     private fun collectConflictLeaves(literals: IntArray) {
         val stamp = conflictBumpStamp
         for (i in literals.indices) {
+            arithmetic.step()
             val v = literals[i] ushr 1
             if (dedupSeen[v] == stamp) continue
             dedupSeen[v] = stamp
