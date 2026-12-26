@@ -735,7 +735,6 @@ private fun certifyLpResultWithin(
     }
     val sourceBasisUnchecked = refined == null || (!refined.sourceBasisChecked && refined.sourceSingularBasis == null)
     if (result != null && sourceBasisUnchecked &&
-        claim.needsMore(numericalBound, numericalWitness) &&
         claim.needsMore(bound, witness) && !stopped()
     ) {
         val checked = verifyExactBasis(
