@@ -9,8 +9,9 @@ internal const val DEFAULT_PRESOLVE_BUDGET_FRACTION: Double = 0.1
 // Backstop for a run without `-t`, which has no total to take a share of.
 internal const val DEFAULT_PRESOLVE_BUDGET_MS: Long = 5000L
 
-// A fractional slice of a short budget cannot finish a single pass on a large model.
-internal const val MIN_PRESOLVE_BUDGET_MS: Long = DEFAULT_PRESOLVE_BUDGET_MS
+// Floor for very short `-t` budgets so a 10% slice still buys a pass on a medium model without clamping
+// 5-50 s runs to MAX_PRESOLVE_BUDGET_SHARE (25%).
+internal const val MIN_PRESOLVE_BUDGET_MS: Long = 500L
 
 // Applied after the floor, so on a short `-t` the floor never takes the whole time limit from search.
 internal const val MAX_PRESOLVE_BUDGET_SHARE: Double = 0.25
