@@ -99,7 +99,10 @@ constraints, cliques of mutually exclusive Booleans, fixed-charge flows, and som
 constraints such as all-different, circuit and cumulative. Candidates come from many
 places, so a common pool removes duplicates and picks rows that cut deep and point in
 different directions. More cuts give better bounds but make every later solve slower. By
-default the work is therefore concentrated in a limited number of rounds at the root.
+default cut separation is therefore concentrated in a bounded number of root rounds under
+a per-root work cap charged to the solve's LP budget. Operations needed to decide a model
+— source LPs, ray searches, primal recovery and exact certification — draw directly from
+the solve's work budget rather than stopping at fixed internal ceilings.
 
 A cut carries a record of what it assumed. One derived from the original model holds
 everywhere. One that used a bound from the current branch is dropped when the search
@@ -140,15 +143,17 @@ at the root has a limit of its own, counted the same way.
 
 The engine is a revised simplex in floating point. "Revised" means that it keeps the
 original sparse matrix and a factorization of the current basis, instead of rewriting the
-whole matrix at every step. The factors are updated as the basis changes and rebuilt when
-they have become too large or too inaccurate.
+whole matrix at every step. The factors peel singleton columns in waves, switch to a dense
+completion when the active kernel fills in, update as the basis changes and rebuild when
+they become too large or too inaccurate.
 
 Much of the engineering goes into staying accurate. Rows and columns are scaled by powers
 of two, which changes no digits. Pivots that are too small are refused. When progress
 stalls on a degenerate corner, costs are perturbed slightly, and the perturbation is
 removed before a result is reported. If a solve fails numerically, the engine retries from
 a repaired basis or without scaling. A long stall switches it to a slower pivoting rule
-that avoids cycling.
+that avoids cycling, and a stalling node LP inside spatial search can yield to branching
+under a bounded pivot-and-restart allowance rather than hanging one branch.
 
 ## Checking the result
 

@@ -32,6 +32,7 @@ import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -348,6 +349,58 @@ class PresolveMatrixCodecTest {
         assertEquals(10L, restoredRow.upper)
         assertEquals(emptyList(), matrix.drainChangedSlots(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
+    }
+
+    @Test
+    fun `runTransaction should roll back when bounded polling stop fires inside block`() {
+        val problem = Problem.of(
+            numBoolVars = 2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            factors = arrayOf(
+                Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 10L),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val budget = PresolveBudget(1_000L)
+        var stopped = false
+        val control = budget.orSpent(ExecutionControl { stopped }).withBoundedPolling()
+
+        val result = matrix.runTransaction(control) {
+            matrix.addBoolColumn(control)
+            matrix.tombstone(1, control)
+            stopped = true
+            "committed"
+        }
+
+        assertNull(result)
+        assertEquals(2, matrix.numBoolVars)
+        assertFalse(matrix.modified)
+        assertTrue(matrix.isLive(1))
+    }
+
+    @Test
+    fun `runTransaction should roll back when block returns null`() {
+        val problem = Problem.of(
+            numBoolVars = 2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            factors = arrayOf(
+                Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 10L),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+
+        val result = matrix.runTransaction<String> {
+            matrix.addBoolColumn()
+            matrix.tombstone(1)
+            null
+        }
+
+        assertNull(result)
+        assertEquals(2, matrix.numBoolVars)
+        assertFalse(matrix.modified)
+        assertTrue(matrix.isLive(1))
     }
 
     @Test

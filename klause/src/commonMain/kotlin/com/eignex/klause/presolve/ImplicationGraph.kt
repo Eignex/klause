@@ -256,14 +256,14 @@ internal object ImplicationGraph {
         return matrix.runTransaction(control) {
             var anyMutated = false
             for (slot in ordered) {
-                if (!work.visit()) return@runTransaction false
+                if (!work.visit()) return@runTransaction null
                 if (!matrix.isLive(slot)) continue
                 if (matrix.isNonLinear(slot)) {
                     val f = matrix.factorOrNull(slot) ?: continue
                     val remapped = f.remap(mapping)
                     if (remapped is Clause) {
                         if (isTautology(remapped, work)) {
-                            if (!work.check()) return@runTransaction false
+                            if (!work.check()) return@runTransaction null
                             matrix.tombstone(slot, control)
                             anyMutated = true
                             continue
@@ -295,7 +295,7 @@ internal object ImplicationGraph {
                     }
                 }
             }
-            if (!work.check()) return@runTransaction false
+            if (!work.check()) return@runTransaction null
             if (anyMutated) {
                 matrix.pushRebuild(merges.asRebuilds())
             }

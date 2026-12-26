@@ -1,6 +1,6 @@
 {
   "name": "klause-reference",
-  "description": "Broad check every 6 h: the default sequential portfolio on the rebalanced 500-case reference-v2 cohort (150 CP, 150 SMT across all 31 QF logics, 100 math programming, 40 PB, 34 SAT, 26 MaxSAT) at 60 s.",
+  "description": "Broad check every 6 h: the default sequential portfolio on the rebalanced 500-case reference-v3 cohort (132 CP, 132 SMT across all 31 QF logics, 132 math programming, 44 PB, 30 SAT, 30 MaxSAT) at 60 s.",
   "base": {},
   "tags": [
     "local"
@@ -13,7 +13,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"reference-v2\"}]",
+        "selections": "[{\"set\":\"reference-v3\"}]",
         "timeout-ms": "60000"
       }
     },

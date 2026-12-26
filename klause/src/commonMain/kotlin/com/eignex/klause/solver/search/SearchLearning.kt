@@ -224,9 +224,12 @@ internal class SearchLearning(
             levels.add(host.levelOf(literal))
         }
         val lbd = levels.size
-        val id = store.add(literals, lbd)
-        if (id < 0) {
+        val encoded = store.addOrFind(literals, lbd)
+        if (encoded == -1) return -1
+        val id = store.decodeClauseId(encoded)
+        if (store.isExistingResult(encoded)) {
             relearnedClauses++
+            if (store.isAttached(id)) queueRecheck(id)
             return -1
         }
         if (inBindingScope) bindingScopedClauses.add(id)
@@ -309,6 +312,11 @@ internal class SearchLearning(
             }
             val result = store.recheck(id, host)
             if (result is ComponentResult.Indeterminate) return result
+            val recheckLevel = store.watchRecheckLevel(id, host)
+            if (recheckLevel > 0) {
+                deferredRecheckLevels.add(recheckLevel)
+                deferredRecheckClauses.add(id)
+            }
             store.clearPendingRecheck(id)
             pendingRecheckHead++
             if (result !is ComponentResult.Consistent) return result

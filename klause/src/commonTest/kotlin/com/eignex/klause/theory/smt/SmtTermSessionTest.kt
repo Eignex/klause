@@ -468,4 +468,66 @@ class SmtTermSessionTest {
             assertFalse(sat.model.boolValue(p))
         }
     }
+
+    @Test
+    fun `heuristic branching and restarts should decide combinatorial EUF coloring across push and pop`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("Color")
+            val colors = List(3) { i -> smt.declareConst("c$i", u) }
+            smt.assertFormula(smt.distinct(colors))
+
+            val vertices = List(4) { i -> smt.declareConst("v$i", u) }
+            for (v in vertices) {
+                smt.assertFormula(smt.or(colors.map { c -> smt.eq(v, c) }))
+            }
+            val edges = listOf(0 to 1, 1 to 2, 2 to 0, 0 to 3, 1 to 3)
+            for ((a, b) in edges) {
+                smt.assertFormula(smt.not(smt.eq(vertices[a], vertices[b])))
+            }
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((a, b) in edges) {
+                assertFalse(sat.model.representative(vertices[a]) == sat.model.representative(vertices[b]))
+            }
+
+            // Adding the last edge of K4 makes 3-coloring unsatisfiable.
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(vertices[2], vertices[3])))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val satAgain = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((a, b) in edges) {
+                assertFalse(satAgain.model.representative(vertices[a]) == satAgain.model.representative(vertices[b]))
+            }
+        }
+    }
+
+    @Test
+    fun `extensional arrays should enforce upward read-over-write across equated stores`() {
+        SmtTermSession().use { smt ->
+            val idxSort = SmtTermSort.Uninterpreted("Index")
+            val elemSort = SmtTermSort.Uninterpreted("Element")
+            val arrSort = SmtTermSort.Array(idxSort, elemSort)
+            val a1 = smt.declareConst("a1", arrSort)
+            val a2 = smt.declareConst("a2", arrSort)
+            val i1 = smt.declareConst("i1", idxSort)
+            val v1 = smt.declareConst("v1", elemSort)
+
+            smt.assertFormula(smt.eq(smt.store(a1, i1, v1), smt.store(a2, i1, v1)))
+            smt.assertFormula(smt.distinct(listOf(a1, a2)))
+
+            // Since store(a1, i1, v1) = store(a2, i1, v1) and a1 != a2, a1 and a2 must differ at i1.
+            smt.push()
+            smt.assertFormula(smt.eq(smt.select(a1, i1), smt.select(a2, i1)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertNotEquals(
+                sat.model.representative(smt.select(a1, i1)),
+                sat.model.representative(smt.select(a2, i1)),
+            )
+        }
+    }
 }

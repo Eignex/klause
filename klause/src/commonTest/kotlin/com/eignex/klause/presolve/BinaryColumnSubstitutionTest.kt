@@ -19,8 +19,12 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -291,5 +295,36 @@ class BinaryColumnSubstitutionTest {
 
             assertEquals(expected, actual, "positive=$positive")
         }
+    }
+
+    @Test
+    fun `interrupted binary substitution under bounded polling should roll back added booleans`() {
+        val count = 70
+        val rows = Array<Factor>(count) { i ->
+            Linear(longArrayOf(1L, 1L), intArrayOf(i, (i + 1) % count), LinearOp.GE, 1L)
+        }
+        val model = intProblem(binary(count), *rows, numBoolVars = 1)
+        val baked = model.bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
+        val budget = PresolveBudget(1_000_000L)
+        val control = budget.orSpent(ExecutionControl { matrix.numBoolVars > 1 }).withBoundedPolling()
+
+        val result = BinaryColumnSubstitution.substituteOnMatrix(matrix, control = control)
+
+        assertTrue(result.interrupted)
+        assertFalse(result.changed)
+        assertEquals(1, matrix.numBoolVars)
+        assertFalse(matrix.modified)
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val mapping = SourceMapping(
+            baked,
+            materialized,
+            TransformationGuarantees.IDENTITY,
+            matrix.composedRebuilds(),
+        )
+        val sample = Sample(booleanArrayOf(false), LongArray(count) { 1L })
+        val lifted = mapping.reconstructFrom(materialized, sample)
+        assertEquals(1, lifted.numBoolVars)
+        assertTrue(isFeasible(model, lifted))
     }
 }

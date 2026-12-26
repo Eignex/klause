@@ -330,6 +330,15 @@ class SmtLibSession private constructor(
         answered.observations.forEach(::comment)
     }
 
+    private fun modelCommands(): List<SExpr.SList> = buildList {
+        logic?.let(::add)
+        for (scope in scopes) {
+            for (entry in scope.entries) {
+                val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+                if (head != "assert" && head != "minimize" && head != "maximize") add(entry.command)
+            }
+        }
+    }
     private fun commands(limit: Int = scopes.size): List<SExpr.SList> = buildList {
         logic?.let(::add)
         for (index in 0 until limit) scopes[index].entries.forEach { add(it.command) }
@@ -444,13 +453,15 @@ class SmtLibSession private constructor(
             if (prepared != null && prepared.definitions.isNotEmpty()) {
                 target.entries += prepared.definitions.map { Entry(it, global, named = true) }
             }
-            val incrementalOutcome = if (incremental != null && objectiveSource == null && isDefaultValidator()) {
+            val incrementalOutcome = if (incremental != null && incremental.isActive() &&
+                objectiveSource == null && isDefaultValidator()
+            ) {
                 val controls = incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
                 incremental.checkSat(
                     assumptions = prepared?.terms.orEmpty(),
                     extraDefinitions = prepared?.definitions.orEmpty(),
                     globalDefinitions = global,
-                    sourceCommands = commands(),
+                    modelCommands = ::modelCommands,
                     reproducibleResourceLimit = reproducibleResourceLimit,
                     minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
                     controls = controls,

@@ -89,22 +89,64 @@ class ArrayTheoryComponent(
     }
 
     private fun checkReadOverWrite(context: SearchContext): ComponentCheck? {
+        if (stores.isEmpty() || selects.isEmpty()) return null
+        val selectsByRep = MutableIntObjectMap<IntArrayList>()
+        for (readIdx in 0 until selects.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val rep = cc.representative(selects[readIdx].array)
+            val list = selectsByRep[rep] ?: IntArrayList(2).also { selectsByRep.put(rep, it) }
+            list.add(readIdx)
+        }
         for (store in stores) {
-            val storeRep = cc.representative(store.term)
-            for (readIdx in 0 until selects.size) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentCheck.Indeterminate
-                val read = selects[readIdx]
-                if (read.arraySort != store.arraySort) continue
-                if (cc.representative(read.array) != storeRep) continue
-                if (cc.areEqual(store.index, read.index)) {
-                    if (cc.areEqual(read.term, store.value)) continue
-                    return emitRowSameLemma(context, store, read)
-                }
-                val baseRead = addSelect(store.baseArray, read.index)
-                if (cc.areEqual(read.term, baseRead)) continue
-                return emitRowDiffLemma(context, store, read, baseRead)
+            selectsByRep[cc.representative(store.term)]?.let { storeReads ->
+                checkStoreDownwardRow(context, store, storeReads)?.let { return it }
             }
+            selectsByRep[cc.representative(store.baseArray)]?.let { baseReads ->
+                checkStoreUpwardRow(context, store, baseReads)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    // Downward read-over-write: reads on the stored array propagate to store.value or store.baseArray.
+    private fun checkStoreDownwardRow(
+        context: SearchContext,
+        store: StoreTerm,
+        storeReads: IntArrayList,
+    ): ComponentCheck? {
+        for (k in 0 until storeReads.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val read = selects[storeReads[k]]
+            if (read.arraySort != store.arraySort) continue
+            if (cc.areEqual(store.index, read.index)) {
+                if (cc.areEqual(read.term, store.value)) continue
+                return emitRowSameLemma(context, store, read)
+            }
+            val baseRead = addSelect(store.baseArray, read.index)
+            if (cc.areEqual(read.term, baseRead)) continue
+            return emitRowDiffLemma(context, store.term, store.index, read, baseRead)
+        }
+        return null
+    }
+
+    // Upward read-over-write: reads on the base array at indices distinct from store.index propagate to the
+    // stored array so extensionality witnesses on base arrays constrain equated stores.
+    private fun checkStoreUpwardRow(
+        context: SearchContext,
+        store: StoreTerm,
+        baseReads: IntArrayList,
+    ): ComponentCheck? {
+        for (k in 0 until baseReads.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val read = selects[baseReads[k]]
+            if (read.arraySort != store.arraySort) continue
+            if (cc.areEqual(store.index, read.index)) continue
+            val storeRead = addSelect(store.term, read.index)
+            if (cc.areEqual(read.term, storeRead)) continue
+            return emitRowDiffLemma(context, store.baseArray, store.index, read, storeRead)
         }
         return null
     }
@@ -121,21 +163,22 @@ class ArrayTheoryComponent(
 
     private fun emitRowDiffLemma(
         context: SearchContext,
-        store: StoreTerm,
+        arrayTerm: Int,
+        storeIndex: Int,
         read: SelectTerm,
-        baseRead: Int,
+        otherRead: Int,
     ): ComponentCheck {
         val lits = IntHashSet()
-        if (!cc.addEqualityProof(lits, store.term, read.array)) return ComponentCheck.Indeterminate
-        if (cc.areDisequal(store.index, read.index)) {
-            val proof = cc.explainDisequality(store.index, read.index) ?: return ComponentCheck.Indeterminate
+        if (!cc.addEqualityProof(lits, arrayTerm, read.array)) return ComponentCheck.Indeterminate
+        if (cc.areDisequal(storeIndex, read.index)) {
+            val proof = cc.explainDisequality(storeIndex, read.index) ?: return ComponentCheck.Indeterminate
             for (lit in proof) lits.add(lit)
         } else {
-            val eqIdx = equalityLiteralProvider(context, store.index, read.index)
+            val eqIdx = equalityLiteralProvider(context, storeIndex, read.index)
                 ?: return ComponentCheck.Indeterminate
             lits.add(eqIdx)
         }
-        val eqRead = equalityLiteralProvider(context, read.term, baseRead)
+        val eqRead = equalityLiteralProvider(context, read.term, otherRead)
             ?: return ComponentCheck.Indeterminate
         lits.add(eqRead)
         return injectLemma(context, lits.toIntArray())

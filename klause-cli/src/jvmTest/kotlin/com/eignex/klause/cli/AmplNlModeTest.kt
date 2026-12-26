@@ -758,4 +758,23 @@ class AmplNlModeTest {
         assertPrints(output, "s OPTIMUM FOUND", "o 3.25")
         assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
     }
+
+    @Test
+    fun `a numerical unbounded NL quadratic model should report unbounded`() {
+        val output = solveSource(
+            ".nl",
+            nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
+            O0 0
+            o16
+            o5
+            v0
+            n2
+            b
+            2 0
+            """.trimIndent(),
+            "-p", "1", "-e", "cp", "--param", "node-limit=50",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
 }

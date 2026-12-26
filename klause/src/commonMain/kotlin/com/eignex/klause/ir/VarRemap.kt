@@ -33,6 +33,9 @@ class VarRemap private constructor(
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
 
+        internal fun borrowed(bools: IntArray, ints: IntArray, reals: IntArray): VarRemap =
+            VarRemap(bools, ints, reals, bools.size, ints.size)
+
         internal fun sparse(boolCount: Int, intCount: Int, bools: IntIntMap, ints: IntIntMap): VarRemap =
             VarRemap(null, null, emptyIntArray(), boolCount, intCount, sparseBools = bools, sparseInts = ints)
 

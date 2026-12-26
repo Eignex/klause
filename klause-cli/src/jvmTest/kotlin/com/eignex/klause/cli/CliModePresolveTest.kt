@@ -125,10 +125,12 @@ class CliModePresolveTest {
     @Test
     fun `the presolve budget should apply the floor cap floor lift plain share and no-limit backstop`() {
         val cases = listOf<Pair<Long?, Long>>(
-            // 0.1 of 5s is 500ms, which the 5000ms floor would raise to the whole time limit.
-            5_000L to 1250L,
-            // 0.1 of 30s is 3s; the floor lifts it to 5s, which is under the 25% ceiling of 7.5s.
-            30_000L to 5_000L,
+            // 0.1 of 1s is 100ms; the 500ms floor would take half the run, so the 25% ceiling caps it at 250ms.
+            1_000L to 250L,
+            // 0.1 of 3s is 300ms; the floor lifts it to 500ms, which is under the 25% ceiling of 750ms.
+            3_000L to 500L,
+            // 0.1 of 10s is 1s, above the floor, so short runs take their configured share rather than 25%.
+            10_000L to 1_000L,
             120_000L to 12_000L,
             null to DEFAULT_PRESOLVE_BUDGET_MS,
         )

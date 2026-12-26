@@ -132,12 +132,13 @@ a - b <= 3        b - c <= -5        c - a <= 1
 add up to `0 <= -1`. The arrows on the cycle are the reason for the conflict. If there is
 no negative cycle, distances in the graph give a solution directly.
 
-For pure integer and pure real problems of this shape, Klause uses the graph alongside the general
-linear machinery. As the search adds arrows, the graph also tells which undecided constraints can no
-longer hold, namely those whose arrow would close a negative cycle. On real constraints, strict
-inequalities carry an infinitesimal shift so zero-length cycles containing a strict arrow are
-rejected and feasible potentials turn directly into exact rational witnesses. Mixtures with general
-rows go through the LP.
+For pure integer and pure real problems of this shape, Klause uses the difference graph
+directly. As the search adds arrows, the graph also tells which undecided constraints
+cannot hold, namely those whose arrow would close a negative cycle. On pure real
+difference problems, strict inequalities carry an infinitesimal shift so zero-length
+cycles containing a strict arrow are rejected, active disequalities are resolved by
+perturbing potentials, and conflicts, guard implications and exact rational witnesses are
+handled without building a simplex tableau. Mixtures with general rows go through the LP.
 
 ## Mixed problems
 
@@ -157,9 +158,12 @@ guess.
 
 Incremental SMT sessions — both from Kotlin directly and from the
 [SMT-LIB command session](03-formats.md#smt-lib) — drive these components together on one
-persistent shared search alongside incremental linear arithmetic. Single-shot snapshot
-reductions still expand functions and arrays into ordinary constraints when a script uses
-features outside this live ground fragment.
+persistent shared search alongside incremental linear arithmetic, sharing the same exact
+linear-integer core (including Gomory cuts, mixed-point completion and lattice reduction)
+used by standalone linear theories. Snapshot reductions expand functions and arrays into
+ordinary constraints when a script uses features outside this live ground fragment, or
+when a single-query SMT-LIB file runs with multiple cores without unsat-core extraction
+or a deterministic resource limit so the parallel portfolio can attack it.
 
 Some reasoning needs no arithmetic. If `x = y`, then `f(x) = f(y)` for any function `f`,
 even when nothing else is known about `f`. *Congruence closure* keeps terms in classes of
