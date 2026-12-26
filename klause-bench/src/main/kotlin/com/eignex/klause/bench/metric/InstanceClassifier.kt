@@ -67,30 +67,22 @@ internal object InstanceClassifier {
     )
 
     // Exact Boolean/PB: bool-sat, bool-maxsat, bool-pb.
-    // Finite and float CP (MiniZinc/XCSP3): cp-finite, cp-float, cp-globals, cp-packing, cp-routing, cp-scheduling.
-    // Numerical mathematical programming (MPS/LP/AMPL NL): mp-lp, mp-mip, mp-qp, mp-miqp, mp-nlp, mp-minlp.
+    // Constraint programming (MiniZinc/XCSP3): cp.
+    // Numerical mathematical programming (MPS/LP/AMPL NL): mp-lp, mp-mip, mp-nonlinear.
     // Exact arithmetic and SMT theories: smt-linear-int, smt-linear-real, smt-nonlinear-int, smt-nonlinear-real,
-    // smt-arrays, smt-bitvectors, smt-datatypes, smt-floating-point, smt-strings, smt-free-functions, smt-quantifiers.
+    // smt-bitvectors, smt-euf, smt-floating-point, smt-strings, smt-quantifiers.
     val THEMES = listOf(
         "bool-sat", "bool-maxsat", "bool-pb",
-        "cp-finite", "cp-float", "cp-globals", "cp-packing", "cp-routing", "cp-scheduling",
-        "mp-lp", "mp-mip", "mp-qp", "mp-miqp", "mp-nlp", "mp-minlp",
+        "cp",
+        "mp-lp", "mp-mip", "mp-nonlinear",
         "smt-linear-int", "smt-linear-real", "smt-nonlinear-int", "smt-nonlinear-real",
-        "smt-arrays", "smt-bitvectors", "smt-datatypes", "smt-floating-point", "smt-strings",
-        "smt-free-functions", "smt-quantifiers",
+        "smt-bitvectors", "smt-euf", "smt-floating-point", "smt-strings", "smt-quantifiers",
     )
 
-    // `cp-globals` is for an instance with globals but none of these.
-    private val STRUCTURED = setOf("cp-scheduling", "cp-routing", "cp-packing")
-
     private val MZN_GLOBAL_REGEX = wordAlternation(MZN_GLOBALS)
-    private val MZN_SCHEDULING_REGEX = wordAlternation(MZN_SCHEDULING)
-    private val MZN_ROUTING_REGEX = wordAlternation(MZN_ROUTING)
-    private val MZN_PACKING_REGEX = wordAlternation(MZN_PACKING)
     private val MZN_LINEAR_REGEX = Regex("""\b(?:int|bool)_lin_(?:eq|le|ne)\b|\bsum\s*\(""")
     private val MZN_BOOL_DECL_REGEX = Regex("""\bvar\s+bool\b""")
     private val MZN_INT_DECL_REGEX = Regex("""\bvar\s+(?:int|\d|-|\{|[a-zA-Z_]+\s*\.\.)""")
-    private val MZN_REAL_REGEX = Regex("""\bvar\s+(?:float\b|-?\d+\.\d+\s*\.\.)""")
 
     private val XCSP_BOOL_DOMAIN_REGEX = Regex("""\b0\.\.1\b""")
 
@@ -192,14 +184,7 @@ internal object InstanceClassifier {
 
     private fun themes(format: Format, text: String, features: InstanceFeatures): Set<String> = buildSet {
         when (format) {
-            Format.MINIZINC -> {
-                if (MZN_REAL_REGEX.containsMatchIn(text)) add("cp-float")
-                if (MZN_SCHEDULING_REGEX.containsMatchIn(text)) add("cp-scheduling")
-                if (MZN_ROUTING_REGEX.containsMatchIn(text)) add("cp-routing")
-                if (MZN_PACKING_REGEX.containsMatchIn(text)) add("cp-packing")
-                if (features.numGlobal > 0 && none { it in STRUCTURED }) add("cp-globals")
-                if (isEmpty()) add("cp-finite")
-            }
+            Format.MINIZINC -> add("cp")
 
             Format.SMTLIB -> {
                 val declared = smtThemes(features.logic)
@@ -216,7 +201,7 @@ internal object InstanceClassifier {
                 if (""""type":"number"""" in text || """"type": "number"""" in text) {
                     add("smt-linear-real")
                 } else {
-                    add("cp-finite")
+                    add("cp")
                 }
             }
 
@@ -239,15 +224,15 @@ internal object InstanceClassifier {
         while (pos < rest.length) {
             when {
                 pos == 0 && rest.startsWith("AX", pos) -> {
-                    add("smt-arrays")
+                    add("smt-euf")
                     pos += 2
                 }
                 pos == 0 && rest[pos] == 'A' -> {
-                    add("smt-arrays")
+                    add("smt-euf")
                     pos += 1
                 }
                 rest.startsWith("UF", pos) -> {
-                    add("smt-free-functions")
+                    add("smt-euf")
                     pos += 2
                 }
                 rest.startsWith("BV", pos) -> {
@@ -259,7 +244,7 @@ internal object InstanceClassifier {
                     pos += 2
                 }
                 rest.startsWith("DT", pos) -> {
-                    add("smt-datatypes")
+                    add("smt-euf")
                     pos += 2
                 }
                 rest[pos] == 'S' -> {
@@ -285,12 +270,15 @@ internal object InstanceClassifier {
         if (hasReal) {
             add(if (hasNonlinear) "smt-nonlinear-real" else "smt-linear-real")
         }
-        if (SMT_ARRAY_REGEX.containsMatchIn(code)) add("smt-arrays")
+        if (SMT_ARRAY_REGEX.containsMatchIn(code) ||
+            SMT_DT_REGEX.containsMatchIn(code) ||
+            SMT_UF_DECL_REGEX.containsMatchIn(code)
+        ) {
+            add("smt-euf")
+        }
         if (SMT_BV_REGEX.containsMatchIn(code)) add("smt-bitvectors")
-        if (SMT_DT_REGEX.containsMatchIn(code)) add("smt-datatypes")
         if (SMT_FP_REGEX.containsMatchIn(code)) add("smt-floating-point")
         if (SMT_STRING_REGEX.containsMatchIn(code)) add("smt-strings")
-        if (SMT_UF_DECL_REGEX.containsMatchIn(code)) add("smt-free-functions")
         if (SMT_QUANTIFIER_REGEX.containsMatchIn(code)) add("smt-quantifiers")
         if (isEmpty()) add("bool-sat")
     }
@@ -388,6 +376,11 @@ internal object InstanceClassifier {
             hasQuadratic -> if (hasInteger) "MIQP" else "QP"
             else -> if (hasInteger) "MIP" else "LP"
         }
+        val theme = when {
+            hasNonlinear || hasQuadratic -> "mp-nonlinear"
+            hasInteger -> "mp-mip"
+            else -> "mp-lp"
+        }
         return InstanceFeatures(
             format = format,
             structure = structure,
@@ -395,7 +388,7 @@ internal object InstanceClassifier {
             numLinear = 0,
             boolHeavy = false,
             logic = logic,
-            themes = setOf("mp-${logic.lowercase()}"),
+            themes = setOf(theme),
         )
     }
 
@@ -439,9 +432,6 @@ internal object InstanceClassifier {
         var numLinear = 0
         var boolDomains = 0
         var varDecls = 0
-        var scheduling = false
-        var routing = false
-        var packing = false
         for (line in lines) {
             var hasVarTag = false
             var pos = line.indexOf('<')
@@ -452,9 +442,6 @@ internal object InstanceClassifier {
                 if (end > start) {
                     val tag = line.substring(start, end)
                     if (tag in XCSP_GLOBALS) numGlobal++
-                    if (tag in XCSP_SCHEDULING) scheduling = true
-                    if (tag in XCSP_ROUTING) routing = true
-                    if (tag in XCSP_PACKING) packing = true
                     if (tag == "sum" || tag == "intension") numLinear++
                     if (tag == "var" || tag == "array") {
                         varDecls++
@@ -475,14 +462,7 @@ internal object InstanceClassifier {
             numLinear > 0 -> "linear"
             else -> "arithmetic"
         }
-        val themes = buildSet {
-            if (scheduling) add("cp-scheduling")
-            if (routing) add("cp-routing")
-            if (packing) add("cp-packing")
-            if (numGlobal > 0 && none { it in STRUCTURED }) add("cp-globals")
-            if (isEmpty()) add("cp-finite")
-        }
-        return InstanceFeatures("xcsp3", structure, numGlobal, numLinear, boolHeavy, themes = themes)
+        return InstanceFeatures("xcsp3", structure, numGlobal, numLinear, boolHeavy, themes = setOf("cp"))
     }
 
     private fun pseudoBoolean(fmt: String, text: String): InstanceFeatures {

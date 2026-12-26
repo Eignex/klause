@@ -21,29 +21,26 @@ import kotlin.system.exitProcess
 internal object MakeSets {
     // Draw order.
     val SETS = listOf(
-        "linear-int", "linear-real", "nonlinear-real", "mip", "scheduling", "routing", "packing", "globals",
+        "linear-int", "linear-real", "nonlinear-real", "mip", "cp",
         "sat", "maxsat", "pb",
     )
 
     // CSP/COP and SMT weigh more than MPS, SAT and PB.
     val SIZES = mapOf(
-        "globals" to 30, "scheduling" to 25, "routing" to 20, "packing" to 20, "linear-int" to 35,
+        "cp" to 95, "linear-int" to 35,
         "linear-real" to 35, "nonlinear-real" to 25, "mip" to 25, "sat" to 20, "pb" to 20, "maxsat" to 20,
     )
 
     // hakank's many small models would otherwise fill the MiniZinc share of every set with their theme.
     private val SUITE_SHARE = mapOf("hakank" to 0.15)
 
-    // Maps each set filename to its prefixed theme label in InstanceClassifier.
+    // Maps each set filename to its theme label in InstanceClassifier.
     private val THEME_OF = mapOf(
         "linear-int" to "smt-linear-int",
         "linear-real" to "smt-linear-real",
         "nonlinear-real" to "smt-nonlinear-real",
         "mip" to "mp-mip",
-        "scheduling" to "cp-scheduling",
-        "routing" to "cp-routing",
-        "packing" to "cp-packing",
-        "globals" to "cp-globals",
+        "cp" to "cp",
         "sat" to "bool-sat",
         "maxsat" to "bool-maxsat",
         "pb" to "bool-pb",

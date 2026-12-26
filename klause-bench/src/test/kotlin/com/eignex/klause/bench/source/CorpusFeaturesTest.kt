@@ -46,7 +46,7 @@ class CorpusFeaturesTest {
         val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", workspace))
 
         assertEquals(listOf("plain.mzn", "tiny.mps"), loaded.entries.map { it.path }.sorted())
-        assertEquals(setOf("cp-finite"), loaded.entry("plain.mzn")?.themes)
+        assertEquals(setOf("cp"), loaded.entry("plain.mzn")?.themes)
         assertEquals("MIP", loaded.entry("tiny.mps")?.logic)
         assertEquals(setOf("mp-mip"), loaded.entry("tiny.mps")?.themes)
     }
@@ -97,7 +97,7 @@ class CorpusFeaturesTest {
         assertEquals("MIP", mpsFeatures["logic"])
         assertEquals("mp-mip", mpsFeatures["themes"])
         assertEquals("bool-sat", dimacsFeatures["themes"])
-        assertEquals("cp-finite", xcspFeatures["themes"])
+        assertEquals("cp", xcspFeatures["themes"])
         assertEquals("QF_NRA", smtFeatures["logic"])
         assertEquals("smt-nonlinear-real", smtFeatures["themes"])
     }
@@ -158,8 +158,10 @@ class CorpusFeaturesTest {
 
         val published = publishedFeatures(root, sources, "a.xml,b.xml")
 
-        assertEquals(setOf("cp-finite"), published.entry("a.xml")?.themes)
-        assertEquals(setOf("cp-routing"), published.entry("b.xml")?.themes)
+        assertEquals("linear", published.entry("a.xml")?.structure)
+        assertEquals(setOf("cp"), published.entry("a.xml")?.themes)
+        assertEquals("global", published.entry("b.xml")?.structure)
+        assertEquals(setOf("cp"), published.entry("b.xml")?.themes)
     }
 
     @Test
@@ -176,6 +178,7 @@ class CorpusFeaturesTest {
         val published = publishedFeatures(root, sources, path)
 
         assertEquals(listOf(path), published.entries.map { it.path })
-        assertEquals(setOf("cp-globals"), published.entry(path)?.themes)
+        assertEquals("global", published.entry(path)?.structure)
+        assertEquals(setOf("cp"), published.entry(path)?.themes)
     }
 }
