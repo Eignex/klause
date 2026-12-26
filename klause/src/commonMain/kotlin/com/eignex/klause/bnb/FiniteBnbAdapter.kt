@@ -86,7 +86,6 @@ import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
-import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
@@ -1184,7 +1183,7 @@ internal class FiniteBnbAdapter(
         val cert = FloatDeductionCertificate.of(
             workingModel, result.duals, feasibilityTolerance = feasibilityTolerance,
         ) ?: return BnbPropagationOutcome.Consistent()
-        val roundingMargin = 4.0 * UNIT_ROUNDOFF * (abs(cutoff) + abs(objectiveConstant) + abs(cert.lowerBound))
+        val roundingMargin = reducedCostGapRoundingMargin(cutoff, objectiveConstant, cert.lowerBound)
         val gap = cutoff - objectiveConstant - cert.lowerBound + roundingMargin
         if (!gap.isFinite()) return BnbPropagationOutcome.Consistent()
         if (gap < -rcFixingTolerance) return BnbPropagationOutcome.Infeasible()

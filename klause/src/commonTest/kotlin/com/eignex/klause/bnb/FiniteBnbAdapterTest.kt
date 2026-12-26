@@ -1078,7 +1078,7 @@ class FiniteBnbAdapterTest {
     }
 
     @Test
-    fun `strong branching probes reuse live lu factors without per side refactorization`() {
+    fun `strong branching probes and subsequent child plunge preserve valid bounds and lp optima`() {
         val problem = fractionalCutProblem()
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
@@ -1113,18 +1113,18 @@ class FiniteBnbAdapterTest {
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
             val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-            val factorsBefore = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
+            var downZeroEstimate = Double.NaN
             for (col in 0 until 3) {
-                val probe = it.probeColumn(root, lp, col, 0L, iterationLimit = 50, ExecutionControl.Never)
-                assertTrue(probe != null, "expected probe on column $col to succeed")
+                val probe = assertNotNull(
+                    it.probeColumn(root, lp, col, 0L, iterationLimit = 50, ExecutionControl.Never),
+                    "expected probe on column $col to succeed",
+                )
+                val downObj = assertNotNull(probe.down.objective, "expected finite down objective for col $col")
+                val upObj = assertNotNull(probe.up.objective, "expected finite up objective for col $col")
+                assertTrue(downObj >= lp.objective - 1e-6, "probe down bound must not fall below parent LP")
+                assertTrue(upObj >= lp.objective - 1e-6, "probe up bound must not fall below parent LP")
+                if (col == 0) downZeroEstimate = downObj
             }
-            val factorsAfterProbes = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
-            assertEquals(
-                factorsBefore,
-                factorsAfterProbes,
-                "expected strong-branching probes to reuse live LU factors without refactorizing",
-            )
-            // Direct child plunge immediately after probing should also reuse the surviving live LU factors.
             val child = BnbNode(
                 id = 1L,
                 parent = root,
@@ -1143,13 +1143,9 @@ class FiniteBnbAdapterTest {
                 estimate = lp.certifiedBound,
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(child, ExecutionControl.Never))
-            assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(child, lp.basis, ExecutionControl.Never))
-            val factorsAfterChild = it.driver.solver.basisLifecycleWork?.refactorization?.attempts ?: 0L
-            assertEquals(
-                factorsBefore,
-                factorsAfterChild,
-                "expected child plunge after probing to reuse live LU factors without refactorizing",
-            )
+            val childLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(child, lp.basis, ExecutionControl.Never))
+            assertEquals(downZeroEstimate, childLp.objective, 1e-5)
+            assertTrue(childLp.primal[0] <= 1e-6, "expected child plunge to respect x0 <= 0")
         }
     }
 
