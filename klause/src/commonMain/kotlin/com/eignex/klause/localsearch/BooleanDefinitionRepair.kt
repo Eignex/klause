@@ -54,7 +54,7 @@ internal class BooleanDefinitionRepair(
             return proposeAnyInput(ins, litTarget = !node.isAnd, depth = depth, remaining = remaining)
         }
         val litTarget = node.isAnd
-        val maxFoldParts = state.tuning.repairWideScan
+        val maxFoldParts = BOOLEAN_DEFINITION_MAX_FOLD_PARTS
         val unsatisfied = collectUnsatisfied(ins, litTarget, maxFoldParts + 1)
         if (unsatisfied.size == 0) return 0
         var added = 0
@@ -114,7 +114,7 @@ internal class BooleanDefinitionRepair(
         var added = 0
         var firstParts: List<Move>? = null
         for (branchChoice in 0 until minOf(2, remaining)) {
-            val ctx = CompoundContext(state.tuning.booleanDefinitionMaxVisits)
+            val ctx = CompoundContext(BOOLEAN_DEFINITION_MAX_VISITS)
             var ok = true
             for (i in 0 until unsatisfied.size) {
                 val lit = unsatisfied[i]
@@ -167,7 +167,7 @@ internal class BooleanDefinitionRepair(
         if (current == target) return true
         if (sink.allowsBool(v)) {
             if (ctx.boolFlips.add(v)) ctx.parts.add(Move.BoolFlip(v))
-            if (ctx.parts.size > tuning.repairWideScan) return false
+            if (ctx.parts.size > BOOLEAN_DEFINITION_MAX_FOLD_PARTS) return false
             return satisfyImpliedRows(v, target, branchChoice, depth, ctx)
         }
         if (!sink.allowsDefinedBool(v)) return false
@@ -200,10 +200,9 @@ internal class BooleanDefinitionRepair(
         depth: Int,
         ctx: CompoundContext,
     ): Boolean {
-        val tuning = state.tuning
         val occ = state.projection.boolOccurrences[boolVar]
-        val scanCap = minOf(occ.size, tuning.repairWideScan)
-        val maxImpliedRows = tuning.repairMaxAlternatives
+        val scanCap = minOf(occ.size, BOOLEAN_DEFINITION_MAX_IMPLIED_SCAN)
+        val maxImpliedRows = BOOLEAN_DEFINITION_MAX_IMPLIED_ROWS
         var checked = 0
         for (i in 0 until scanCap) {
             val row = state.problem.factors[occ[i]] as? Linear ?: continue
@@ -339,7 +338,7 @@ internal class BooleanDefinitionRepair(
         if (target != state.assignment.intValue(variable)) {
             ctx.parts.add(Move.IntSet(variable, target))
         }
-        return ctx.parts.size <= state.tuning.repairWideScan
+        return ctx.parts.size <= BOOLEAN_DEFINITION_MAX_FOLD_PARTS
     }
 
     private fun currentInt(v: Int, ctx: CompoundContext): Long =
@@ -404,7 +403,7 @@ internal class BooleanDefinitionRepair(
             val lo = domain.lower(cur)
             if (!containsSorted(values, lo)) return lo
         }
-        val span = domain.spanOrNull(state.tuning.repairSmallScan.toLong()) ?: return null
+        val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: return null
         val offset = state.rng.nextInt(span.size)
         for (i in 0 until span.size) {
             val candidate = span.valueAt((offset + i) % span.size)

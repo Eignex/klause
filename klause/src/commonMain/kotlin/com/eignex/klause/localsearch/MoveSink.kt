@@ -252,7 +252,7 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     }
 
     private fun addElementPreservingVariant(state: LocalSearchState, move: Move) {
-        if (elementPreservingProbes >= state.tuning.repairMaxAlternatives) return
+        if (elementPreservingProbes >= MAX_ELEMENT_PRESERVING_PROBES) return
         val parts = if (move is Move.Compound) move.parts else listOf(move)
         if (touchesFrozen(parts)) return
         val kept = withoutRedundantParts(parts)

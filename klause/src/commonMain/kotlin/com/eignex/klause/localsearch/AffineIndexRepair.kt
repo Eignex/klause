@@ -30,7 +30,7 @@ internal class AffineIndexRepair(
 
     private fun proposePair(rhs: Long): Boolean {
         // Enumerate present members only, with a fixed cap independent of the declared span.
-        val maxValues = state.tuning.repairWideScan.toLong()
+        val maxValues = AFFINE_INDEX_MAX_COORDINATE_VALUES
         val firstSpan = state.rootDomains[definition.ins[0].varId].spanOrNull(maxValues)
         val secondSpan = state.rootDomains[definition.ins[1].varId].spanOrNull(maxValues)
         val i = if (firstSpan != null && (secondSpan == null || firstSpan.size <= secondSpan.size)) 0 else 1

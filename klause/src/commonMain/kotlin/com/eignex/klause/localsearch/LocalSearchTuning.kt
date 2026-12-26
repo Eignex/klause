@@ -38,6 +38,23 @@ internal const val RESIDUAL_MAX_FACTORS: Int = 8
 internal const val RESIDUAL_MAX_COORDINATES: Int = 16
 internal const val RESIDUAL_MAX_SCALAR_BITS: Int = 256
 
+// Fixed per-mechanism repair micro-caps whose budgets govern distinct operations (array positions, recursive visits,
+// coordinate enumeration, compound move width, implied-row alignment, and element-preserving move probes); exceeding
+// any cap stops generating further compound repair moves for that proposal while keeping direct moves.
+internal const val ELEMENT_REPAIR_MAX_POSITIONS: Int = 32
+internal const val LITERAL_CHANNEL_MAX_VISITS: Int = 64
+internal const val AFFINE_INDEX_MAX_COORDINATE_VALUES: Long = 64L
+internal const val BOOLEAN_DEFINITION_MAX_FOLD_PARTS: Int = 64
+internal const val BOOLEAN_DEFINITION_MAX_VISITS: Int = 128
+internal const val BOOLEAN_DEFINITION_MAX_IMPLIED_SCAN: Int = 64
+internal const val BOOLEAN_DEFINITION_MAX_IMPLIED_ROWS: Int = 4
+internal const val MAX_ELEMENT_PRESERVING_PROBES: Int = 4
+internal const val MAX_PRESERVED_ELEMENT_SELECTIONS: Int = 32
+
+// Fallback temperature for Metropolis acceptance when no temperature schedule is attached (matches the default
+// initial temperature of Geometric schedules).
+internal const val DEFAULT_METROPOLIS_TEMPERATURE: Double = 1.0
+
 // Every heuristic tuning constant of local search, carried on LocalSearchEngine / LocalSearchState so lab sweeps
 // can override individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")
@@ -55,15 +72,12 @@ internal data class LocalSearchTuning(
     // Captured candidates hold one assignment copy each, so a batch stays small whatever the objective would accept;
     // remaining candidates are scored in subsequent batches.
     val scoredObjectiveMaxBatch: Int = 64,
-    // Repairs of a defined variable or defined Boolean through its definition: four shared tiers cap recursion depth,
-    // emitted alternatives per step, narrow domain/position scans, and wide fold/visit/occurrence scans; exceeding any
-    // tier stops generating further compound repair moves for that proposal while keeping direct moves.
+    // Repairs of a defined variable through its definition: recursion depth along definition chains, repair
+    // alternatives emitted per repair/predicate, and integer domain cardinality enumerated for repair choices;
+    // exceeding any cap stops generating further compound repair moves for that proposal while keeping direct moves.
     val repairMaxDepth: Int = 16,
     val repairMaxAlternatives: Int = 4,
-    val repairSmallScan: Int = 32,
-    val repairWideScan: Int = 64,
-    // Graph visits per compound Boolean-definition repair fold; exceeding stops generating that compound move.
-    val booleanDefinitionMaxVisits: Int = 128,
+    val repairMaxChoiceValues: Long = 32L,
     // Real-set moves between scheduled re-summations of the rows over continuous columns.
     val realRefreshInterval: Int = 4096,
     // Newton steps on the reals that equations compute; stops after these rounds and returns with the remaining
@@ -109,9 +123,7 @@ internal data class LocalSearchTuning(
         require(scoredObjectiveMaxBatch >= 1) { "scoredObjectiveMaxBatch must be positive" }
         require(repairMaxDepth >= 0) { "repairMaxDepth must be non-negative" }
         require(repairMaxAlternatives >= 1) { "repairMaxAlternatives must be positive" }
-        require(repairSmallScan >= 1) { "repairSmallScan must be positive" }
-        require(repairWideScan >= 1) { "repairWideScan must be positive" }
-        require(booleanDefinitionMaxVisits >= 0) { "booleanDefinitionMaxVisits must be non-negative" }
+        require(repairMaxChoiceValues >= 1L) { "repairMaxChoiceValues must be positive" }
     }
 
     private fun validateRealsAndSources() {

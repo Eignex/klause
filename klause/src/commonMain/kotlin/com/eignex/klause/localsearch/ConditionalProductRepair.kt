@@ -62,7 +62,7 @@ internal class ConditionalProductRepair(
             if (constants.coeff(0) != 1L) continue
             val variable = row.vars[0]
             if (!sink.allowsInt(variable)) continue
-            val span = state.rootDomains[variable].spanOrNull(tuning.repairSmallScan.toLong()) ?: continue
+            val span = state.rootDomains[variable].spanOrNull(tuning.repairMaxChoiceValues) ?: continue
             val offset = if (desired) 0 else state.rng.nextInt(span.size)
             var emitted = 0
             for (i in 0 until span.size) {

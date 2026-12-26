@@ -33,7 +33,7 @@ internal class ElementResultRepair(
         val maxAlternatives = tuning.repairMaxAlternatives
         if (added >= maxAlternatives) return added
         val offset = state.rng.nextInt(factor.arr.size)
-        for (i in 0 until minOf(factor.arr.size, tuning.repairSmallScan)) {
+        for (i in 0 until minOf(factor.arr.size, ELEMENT_REPAIR_MAX_POSITIONS)) {
             val position = ((offset.toLong() + i) % factor.arr.size).toInt()
             val entry = factor.arr[position]
             val current = if (factor.arrIsVars) state.assignment.intValue(entry.toInt()) else entry

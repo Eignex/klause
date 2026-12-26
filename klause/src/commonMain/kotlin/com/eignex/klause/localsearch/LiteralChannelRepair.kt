@@ -11,7 +11,7 @@ internal class LiteralChannelRepair(
     private val sink: MoveSink,
     private val limit: Int = state.tuning.repairMaxAlternatives,
 ) {
-    private var visitsLeft: Int = state.tuning.repairWideScan
+    private var visitsLeft: Int = LITERAL_CHANNEL_MAX_VISITS
     private var failedPredicates: IntHashSet? = null
 
     fun propose(output: Int, target: Long): Int = propose(output, target, 0, limit)
@@ -120,13 +120,13 @@ internal class LiteralChannelRepair(
     ): Int {
         val tuning = state.tuning
         val domain = state.rootDomains[predicate.input]
-        val smallScan = tuning.repairSmallScan
-        val span = domain.spanOrNull(smallScan.toLong())
+        val maxChoiceValues = tuning.repairMaxChoiceValues
+        val span = domain.spanOrNull(maxChoiceValues)
         val offset = if (span == null) 0 else state.rng.nextInt(span.size)
         var next = if (span == null) domain.randomValue(state.rng) else 0L
         var added = 0
         val cap = minOf(remaining, tuning.repairMaxAlternatives)
-        for (i in 0 until (span?.size ?: smallScan)) {
+        for (i in 0 until (span?.size ?: maxChoiceValues.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())) {
             val value = if (span == null) next else span.valueAt((offset + i) % span.size)
             if (span == null) next = if (next == domain.max) domain.min else domain.higher(next)
             if (predicate.holds(value) != desired || value == state.assignment.intValue(predicate.input)) continue
@@ -152,7 +152,7 @@ internal class LiteralChannelRepair(
                 sink.addChannelingIntSet(state, variable, target)
                 added += sink.size - before
             } else {
-                val span = domain.spanOrNull(state.tuning.repairSmallScan.toLong()) ?: continue
+                val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: continue
                 val offset = state.rng.nextInt(span.size)
                 for (i in 0 until span.size) {
                     val target = span.valueAt((offset + i) % span.size)

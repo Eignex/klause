@@ -212,9 +212,7 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
         intTuningField("scored-objective-max-batch", min = 1) { t, v -> t.copy(scoredObjectiveMaxBatch = v) },
         intTuningField("repair-max-depth", min = 0) { t, v -> t.copy(repairMaxDepth = v) },
         intTuningField("repair-max-alternatives", min = 1) { t, v -> t.copy(repairMaxAlternatives = v) },
-        intTuningField("repair-small-scan", min = 1) { t, v -> t.copy(repairSmallScan = v) },
-        intTuningField("repair-wide-scan", min = 1) { t, v -> t.copy(repairWideScan = v) },
-        intTuningField("boolean-definition-max-visits", min = 0) { t, v -> t.copy(booleanDefinitionMaxVisits = v) },
+        longTuningField("repair-max-choice-values", min = 1L) { t, v -> t.copy(repairMaxChoiceValues = v) },
         intTuningField("real-refresh-interval", min = 1) { t, v -> t.copy(realRefreshInterval = v) },
         intTuningField("real-equation-newton-rounds", min = 0) { t, v -> t.copy(realEquationNewtonRounds = v) },
         doubleTuningField("real-move-open-reach", min = 0.0, minInclusive = false) { t, v ->
