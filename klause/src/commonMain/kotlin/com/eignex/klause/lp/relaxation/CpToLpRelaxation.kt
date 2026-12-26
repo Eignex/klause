@@ -562,7 +562,7 @@ internal class CpToLpRelaxation(
             // column to the heads enumerated. Over a side the model left open that box is a search
             // restriction, so the rows would refute successors the model admits — decline instead.
             if (!problem.statesBothBounds(succ)) return
-            val maxCircuitArcs = this@CpToLpRelaxation.lpTuning.relaxation.maxCircuitArcs
+            val maxCircuitArcs = this@CpToLpRelaxation.lpTuning.relaxation.hullCompactMaxColumns
             val arcCount = candidateArcCount(succ, selfLoops, maxCircuitArcs, ::rootDomain)
             if (arcCount == 0 || arcCount > maxCircuitArcs) return
             val tails = IntArrayList()

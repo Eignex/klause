@@ -11,7 +11,7 @@ internal class LiteralChannelRepair(
     private val sink: MoveSink,
     private val limit: Int = state.tuning.repairMaxAlternatives,
 ) {
-    private var visitsLeft: Int = state.tuning.literalChannelMaxVisits
+    private var visitsLeft: Int = LITERAL_CHANNEL_MAX_VISITS
     private var failedPredicates: IntHashSet? = null
 
     fun propose(output: Int, target: Long): Int = propose(output, target, 0, limit)
@@ -126,7 +126,7 @@ internal class LiteralChannelRepair(
         var next = if (span == null) domain.randomValue(state.rng) else 0L
         var added = 0
         val cap = minOf(remaining, tuning.repairMaxAlternatives)
-        for (i in 0 until (span?.size ?: maxChoiceValues.toInt())) {
+        for (i in 0 until (span?.size ?: maxChoiceValues.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())) {
             val value = if (span == null) next else span.valueAt((offset + i) % span.size)
             if (span == null) next = if (next == domain.max) domain.min else domain.higher(next)
             if (predicate.holds(value) != desired || value == state.assignment.intValue(predicate.input)) continue

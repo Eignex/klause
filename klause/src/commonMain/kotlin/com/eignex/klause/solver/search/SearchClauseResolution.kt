@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
 
 internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): IntArray? {
     val complement = pivot xor 1
@@ -32,9 +33,10 @@ internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): 
     return resolved.toIntArray()
 }
 
-// Reusable primitive scratchpad for first-UIP conflict analysis in [SearchSession] (Zhang, Madigan,
-// Moskewicz and Malik, "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver",
-// ICCAD 2001, https://doi.org/10.1109/ICCAD.2001.968634).
+// Reusable primitive scratchpad for first-UIP conflict analysis (Zhang, Madigan, Moskewicz and Malik,
+// "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
+// https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
+// "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
 internal class SearchConflictAnalyzer {
     private var seenStamps = EMPTY_INT_ARRAY
     private var sparseSeen: IntHashSet? = null
@@ -44,6 +46,15 @@ internal class SearchConflictAnalyzer {
     private var levelStamps = EMPTY_INT_ARRAY
     private var levelStamp = 0
     private val distinctLevels = IntArrayList()
+
+    // Per-conflict minimization memo (0 = unknown, 1 = onPath, 2 = redundant, 3 = poison) plus explicit DFS stacks.
+    private var minDenseState = EMPTY_BYTE_ARRAY
+    private var minSparseState: MutableIntIntMap? = null
+    private val minTouched = IntArrayList()
+    private val minVarStack = IntArrayList()
+    private val minPosStack = IntArrayList()
+    private val minIdxStack = IntArrayList()
+    private val minReasonStack = ArrayList<IntArray>()
 
     private var conflictLevel = 0
     private var atConflictLevel = 0
@@ -66,6 +77,13 @@ internal class SearchConflictAnalyzer {
         lowerLevelLiterals.clear()
         levelStamps = EMPTY_INT_ARRAY
         distinctLevels.clear()
+        minDenseState = EMPTY_BYTE_ARRAY
+        minSparseState = null
+        minTouched.clear()
+        minVarStack.clear()
+        minPosStack.clear()
+        minIdxStack.clear()
+        minReasonStack.clear()
     }
 
     fun analyze(
@@ -85,6 +103,7 @@ internal class SearchConflictAnalyzer {
             val resolved = resolveOneStep(trail, bindingTop, reasonOf)
             if (!resolved) return Outcome.Unasserting(materializeClause())
         }
+        minimizeLowerLiterals(trail, bindingTop, reasonOf)
         return Outcome.Asserting(
             clause = materializeClause(),
             backjump = backjump,
@@ -179,7 +198,7 @@ internal class SearchConflictAnalyzer {
         for (literal in literals) {
             if (literal == skipLiteral) continue
             val level = trail.levelOf(literal)
-            if (bindingTop > 0 && level <= bindingTop) continue
+            if (level <= bindingTop) continue
             val variable = literal ushr 1
             if (!add(variable)) continue
             if (level == conflictLevel) {
@@ -192,6 +211,179 @@ internal class SearchConflictAnalyzer {
                 if (level > backjump) backjump = level
             }
         }
+    }
+
+    // Drops any lower-level literal whose antecedents all resolve into literals already in the learned clause or
+    // at-or-below bindingTop, enforcing strictly decreasing trail positions so the checked reason graph is acyclic.
+    private fun minimizeLowerLiterals(
+        trail: SearchTrail,
+        bindingTop: Int,
+        reasonOf: (Int, Int) -> SearchExplanation?,
+    ) {
+        val count = lowerLevelLiterals.size
+        if (count == 0) return
+        var abstractLevels = 0L
+        for (i in 0 until count) {
+            abstractLevels = abstractLevels or (1L shl (trail.levelOf(lowerLevelLiterals[i]) and 63))
+        }
+        var write = 0
+        var nextBackjump = 0
+        try {
+            for (i in 0 until count) {
+                val literal = lowerLevelLiterals[i]
+                if (!isRedundant(literal, trail, bindingTop, abstractLevels, reasonOf)) {
+                    lowerLevelLiterals[write++] = literal
+                    val level = trail.levelOf(literal)
+                    if (level > nextBackjump) nextBackjump = level
+                }
+            }
+            if (write < count) {
+                lowerLevelLiterals.truncateTo(write)
+                backjump = nextBackjump
+            }
+        } finally {
+            clearMinState()
+        }
+    }
+
+    private fun isRedundant(
+        rootLiteral: Int,
+        trail: SearchTrail,
+        bindingTop: Int,
+        abstractLevels: Long,
+        reasonOf: (Int, Int) -> SearchExplanation?,
+    ): Boolean {
+        val rootVar = rootLiteral ushr 1
+        val cached = getMinState(rootVar)
+        if (cached == MIN_REDUNDANT) return true
+        if (cached == MIN_POISON) return false
+        val rootPos = trail.trailPosition(rootVar)
+        val rootImplied = rootLiteral xor 1
+        val rootReason = validatedMinReason(rootVar, rootImplied, rootPos, trail, reasonOf) ?: run {
+            setMinState(rootVar, MIN_POISON)
+            return false
+        }
+        minVarStack.clear()
+        minPosStack.clear()
+        minIdxStack.clear()
+        minReasonStack.clear()
+        minVarStack.add(rootVar)
+        minPosStack.add(rootPos)
+        minIdxStack.add(0)
+        minReasonStack.add(rootReason)
+        setMinState(rootVar, MIN_ON_PATH)
+
+        while (minVarStack.size > 0) {
+            val top = minVarStack.size - 1
+            val v = minVarStack[top]
+            val vPos = minPosStack[top]
+            val reason = minReasonStack[top]
+            var idx = minIdxStack[top]
+            var failed = false
+            var pushed = false
+            while (idx < reason.size) {
+                val lit = reason[idx++]
+                val u = lit ushr 1
+                if (u == v) continue
+                val uLevel = trail.levelOf(lit)
+                if (uLevel <= bindingTop) continue
+                if (contains(u)) continue
+                val uState = getMinState(u)
+                if (uState == MIN_REDUNDANT) continue
+                if (uState == MIN_POISON || uState == MIN_ON_PATH || uLevel >= conflictLevel ||
+                    (abstractLevels and (1L shl (uLevel and 63))) == 0L
+                ) {
+                    failed = true
+                    break
+                }
+                val uPos = trail.trailPosition(u)
+                if (uPos < 0 || uPos >= vPos) {
+                    failed = true
+                    break
+                }
+                val uReason = validatedMinReason(u, lit xor 1, uPos, trail, reasonOf)
+                if (uReason == null) {
+                    setMinState(u, MIN_POISON)
+                    failed = true
+                    break
+                }
+                minIdxStack[top] = idx
+                minVarStack.add(u)
+                minPosStack.add(uPos)
+                minIdxStack.add(0)
+                minReasonStack.add(uReason)
+                setMinState(u, MIN_ON_PATH)
+                pushed = true
+                break
+            }
+            if (pushed) continue
+            if (failed) {
+                for (k in 0 until minVarStack.size) setMinState(minVarStack[k], MIN_POISON)
+                minVarStack.clear()
+                minPosStack.clear()
+                minIdxStack.clear()
+                minReasonStack.clear()
+                return false
+            }
+            setMinState(v, MIN_REDUNDANT)
+            minVarStack.truncateTo(top)
+            minPosStack.truncateTo(top)
+            minIdxStack.truncateTo(top)
+            minReasonStack.removeAt(top)
+        }
+        return true
+    }
+
+    private fun validatedMinReason(
+        variable: Int,
+        implied: Int,
+        variablePos: Int,
+        trail: SearchTrail,
+        reasonOf: (Int, Int) -> SearchExplanation?,
+    ): IntArray? {
+        val literals = reasonOf(variable, implied)?.literals ?: return null
+        val falsified = implied xor 1
+        var hasImplied = false
+        for (lit in literals) {
+            if (lit == implied) {
+                hasImplied = true
+                continue
+            }
+            if (lit == falsified || !trail.isFalseLiteral(lit)) return null
+            val pos = trail.trailPosition(lit ushr 1)
+            if (pos < 0 || pos >= variablePos) return null
+        }
+        return if (hasImplied) literals else null
+    }
+
+    private fun getMinState(variable: Int): Int {
+        if (variable in minDenseState.indices) return minDenseState[variable].toInt()
+        return minSparseState?.getOrDefault(variable, MIN_UNKNOWN) ?: MIN_UNKNOWN
+    }
+
+    private fun setMinState(variable: Int, state: Int) {
+        if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
+            if (variable >= minDenseState.size) {
+                val grown = maxOf(variable + 1, minDenseState.size + (minDenseState.size ushr 1) + 16)
+                    .coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
+                minDenseState = minDenseState.copyOf(grown)
+            }
+            if (minDenseState[variable].toInt() == MIN_UNKNOWN) minTouched.add(variable)
+            minDenseState[variable] = state.toByte()
+            return
+        }
+        val sparse = minSparseState ?: MutableIntIntMap().also { minSparseState = it }
+        sparse.put(variable, state)
+    }
+
+    private fun clearMinState() {
+        for (i in 0 until minTouched.size) minDenseState[minTouched[i]] = 0
+        minTouched.clear()
+        minSparseState?.clear()
+        minVarStack.clear()
+        minPosStack.clear()
+        minIdxStack.clear()
+        minReasonStack.clear()
     }
 
     private fun nextSeenStamp(): Int {
@@ -280,6 +472,11 @@ internal class SearchConflictAnalyzer {
     }
 
     private companion object {
+        const val MIN_UNKNOWN = 0
+        const val MIN_ON_PATH = 1
+        const val MIN_REDUNDANT = 2
+        const val MIN_POISON = 3
         val EMPTY_INT_ARRAY = IntArray(0)
+        val EMPTY_BYTE_ARRAY = ByteArray(0)
     }
 }

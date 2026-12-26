@@ -1,13 +1,24 @@
 package com.eignex.klause.localsearch
 
-// Fixed binary64 rounding and cancellation guards of real-variable moves in local search.
-// All are relative to the size of the values they compare. Heuristic pivot/step shares live on LocalSearchTuning.
+// Every float margin of the real-variable moves of local search, in one place so that each can be read
+// against the others. All are relative to the size of the values they compare.
 
 // Relative remainder at which a computed real counts as met (~90 * UNIT_ROUNDOFF, binary64 Newton floor).
 internal const val REAL_EQUATION_SETTLED: Double = 1e-14
 
 // Relative size below which a difference of two weights is binary64 cancellation noise (~1e4 * UNIT_ROUNDOFF).
 internal const val REAL_WEIGHT_CANCELLED: Double = 1e-12
+
+// Shares of the largest weight in a row that a pivot, a result and a resolved real must reach: fixed-node LS
+// A/B on real MiniZinc models (pivot 1e-3..1e-1, result 1e-8..1e-4, resolve 1e-4..1e-2, 3 seeds) tied verdicts,
+// objectives and nodes across all arms.
+internal const val REAL_PIVOT_WEIGHT: Double = 1e-2
+internal const val REAL_RESULT_WEIGHT: Double = 1e-6
+internal const val REAL_RESOLVE_WEIGHT: Double = 1e-3
+
+// Shortest step of a move, as a share of the smaller of the span and the scale: fixed-node LS A/B on real
+// MiniZinc models (1e-10..1e-6, 3 seeds) tied verdicts, objectives and nodes across all arms.
+internal const val REAL_SHORTEST_STEP: Double = 1e-8
 
 // Binary64 cancellation and rounding guards (~1e4 * UNIT_ROUNDOFF): blocked step share, parallel-line rate,
 // and bound overshoot snapped back onto the bound.

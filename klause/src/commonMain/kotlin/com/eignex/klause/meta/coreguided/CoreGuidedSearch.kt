@@ -22,10 +22,12 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RootWorkMeter
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -95,6 +97,43 @@ internal class CoreGuidedSearch(
     private val activeMillisLimit: Long? get() = continuation?.maximumMillis ?: maximumMillis
     private var continuationCaller: ExecutionControl = ExecutionControl.Never
     private val lifetime = params.cancellation.lifetimeCancellation()
+    private val queryClauseExchange: ClauseExchange? =
+        params.clauseExchange?.takeIf { params.assumptions.deductions.isEmpty }?.let { delegate ->
+            object : ClauseExchange {
+                private fun scope(session: PropagationSession) {
+                    session.exportBoolVarLimit = base.numBoolVars
+                    session.skipPermanentExports = true
+                }
+
+                override fun onRestart(session: PropagationSession) {
+                    scope(session)
+                    delegate.onRestart(session)
+                }
+
+                override fun onSearchStart(session: PropagationSession) {
+                    scope(session)
+                    delegate.onSearchStart(session)
+                }
+
+                override fun onSearchEnd(session: PropagationSession) {
+                    scope(session)
+                    delegate.onSearchEnd(session)
+                }
+
+                override fun onSearchPause(session: PropagationSession) {
+                    scope(session)
+                    delegate.onSearchPause(session)
+                }
+
+                override fun onSearchClose(session: PropagationSession) {
+                    scope(session)
+                    delegate.onSearchClose(session)
+                }
+
+                // Inner queries run under soft assumptions, so global nogoods are not unconditioned.
+                override fun publishGlobal(clause: SharedClause) = Unit
+            }
+        }
     private val retainedClauseLimit = minOf(params.maxLearnedClauses ?: 16, 16)
     private val queryLearning = if (retainQueryLearning && base.numIntVars == 0 &&
         !base.hasSymmetryBreaking && params.componentFactory == null && params.lpConfig == null &&
@@ -306,11 +345,6 @@ internal class CoreGuidedSearch(
                 if (advancePreparation(builder, preparation)) transitionPreparation = null
             }
             if (transitionPreparation != null || terminal != null) continue
-            if (core != null) {
-                val builder = corePreparation ?: extendCore().also { corePreparation = it }
-                if (!advancePreparation(builder, preparation)) continue
-                corePreparation = null
-            }
             if (candidate != null) {
                 publishCandidate(onIncumbent)?.let { return it }
                 continue
@@ -319,6 +353,15 @@ internal class CoreGuidedSearch(
             val incumbent = best
             if (incumbent != null && bestValue == lowerBound) {
                 return finish(MinimizeResult.Optimal(incumbent, requireNotNull(bestValue).toDouble(), stats))
+            }
+            if (externalBoundClosed()) {
+                publishLowerBound()
+                return finish(stopped(TerminationReason.SearchExhausted))
+            }
+            if (core != null) {
+                val builder = corePreparation ?: extendCore().also { corePreparation = it }
+                if (!advancePreparation(builder, preparation)) continue
+                corePreparation = null
             }
             if (allowance >= 0L && work - start >= allowance) {
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
@@ -393,8 +436,10 @@ internal class CoreGuidedSearch(
         if (bestValue == null || value < requireNotNull(bestValue)) {
             best = sample
             bestValue = value
+            val display = value.toDouble()
+            params.improvedSolutionSink?.invoke(sample, display)
             onIncumbent(
-                MinimizeResult.BestFound(sample, value.toDouble(), TerminationReason.BudgetExhausted)
+                MinimizeResult.BestFound(sample, display, TerminationReason.BudgetExhausted)
                     .withSourceSemantics(base.semantics),
             )
         }
@@ -646,10 +691,10 @@ internal class CoreGuidedSearch(
                     minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE) -
                         completedStats.search.nodes.sum.toLong()
                     ).coerceAtLeast(0L),
-                clauseExchange = null,
+                clauseExchange = queryClauseExchange,
                 cutExchange = null,
-                objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
-                sharedIncumbents = if (continuation == null) params.sharedIncumbents else null,
+                objectiveBoundSupplier = null,
+                sharedIncumbents = null,
             )
             val solver = BacktrackSolver(baked, lpSolveContext, tuning = backtrackTuning, lpTuning = lpTuning)
             val retained = queryLearning?.clauses.orEmpty()
@@ -690,6 +735,13 @@ internal class CoreGuidedSearch(
     private fun recordRefinement(units: Long) {
         recordPreparation(units)
         refinementWork = saturatedAdd(refinementWork, units)
+    }
+
+    private fun externalBoundClosed(): Boolean {
+        val cutoff = params.objectiveBoundSupplier?.invoke() ?: return false
+        if (!cutoff.isFinite()) return false
+        val bound = BigFraction.ofDouble(cutoff) ?: return false
+        return lowerBound >= bound
     }
 
     private fun publishLowerBound() {

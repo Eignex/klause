@@ -42,7 +42,6 @@ internal class CutColumnLayout private constructor(private val kinds: IntArray, 
             map: CutSourceMap,
             maximumUnits: Long,
             cancellation: ExecutionControl,
-            maxLayoutUnits: Long = LpRelaxationTuning.DEFAULT.cutColumnLayoutMaxUnits,
             onWork: (Long) -> Unit,
         ): CutColumnBinding? {
             var work = 1L
@@ -50,7 +49,7 @@ internal class CutColumnLayout private constructor(private val kinds: IntArray, 
             try {
                 val size = map.columnCount
                 val units = size.toLong() * 2L + 8L
-                if (units > minOf(maximumUnits, maxLayoutUnits) || cancellation()) return null
+                if (units > maximumUnits || cancellation()) return null
                 for (index in 0 until size) {
                     if (cancellation()) return null
                     work++

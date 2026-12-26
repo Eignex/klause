@@ -86,4 +86,48 @@ class SearchSessionAssumptionsTest {
         // Solving with only a2 must succeed after retracting a1.
         assertIs<AssumptionSearchResult.Satisfied>(session.solveWithAssumptions(intArrayOf(a2)))
     }
+
+    @Test
+    fun `solveWithAssumptions should preserve permanent lemma satisfaction across restarts and dynamic atoms`() {
+        val session = SearchSession(
+            emptyList(),
+            learnedDb = SearchLearnedDbParams(maxClauses = 2, glueLbd = 2),
+            atoms = SearchAtomRegistry(0),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val a = session.allocateBoolean()!! shl 1
+        val b = session.allocateBoolean()!! shl 1
+        val x = session.allocateBoolean()!! shl 1
+        val y = session.allocateBoolean()!! shl 1
+        val z = session.allocateBoolean()!! shl 1
+        val w = session.allocateBoolean()!! shl 1
+        val u = session.allocateBoolean()!! shl 1
+
+        // Permanent clauses: (a => (x v y)), (a => (~x v z)), (a => (~y v z)), (a => ~z) -> a is unsat;
+        // (b => (w v u)) and (b => ~w) -> under b, u must be true (disjoint from a's conflict).
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a xor 1, x, y))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a xor 1, x xor 1, z))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a xor 1, y xor 1, z))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a xor 1, z xor 1))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(b xor 1, w, u))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(b xor 1, w xor 1))))
+
+        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(
+            session.solveWithAssumptions(
+                assumptions = intArrayOf(b, a),
+                params = SearchSolveParams(restart = SearchRestart.Every(1)),
+            ),
+        )
+        assertContentEquals(intArrayOf(a), unsat.unsatCore)
+        assertEquals(0, session.decisionLevel)
+
+        val sat = assertIs<AssumptionSearchResult.Satisfied>(
+            session.solveWithAssumptions(
+                assumptions = intArrayOf(b),
+                params = SearchSolveParams(restart = SearchRestart.Every(1)),
+            ),
+        )
+        assertEquals(false, sat.model.valueOf(SearchBoolValue(w ushr 1)))
+        assertEquals(true, sat.model.valueOf(SearchBoolValue(u ushr 1)))
+    }
 }

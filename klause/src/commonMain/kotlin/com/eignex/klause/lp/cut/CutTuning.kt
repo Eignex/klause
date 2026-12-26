@@ -39,10 +39,9 @@ internal data class CutTuning(
     // round and returns cuts found so far.
     val separatorWorkLimit: Long = 1_000_000L,
 
-    // Model cuts: separation and selection. Near-parallel cuts above cosine are skipped; rows wider than max row width
-    // are skipped; exceeding row, pair, divisor, candidate, cut, or work caps stops that loop for the current call and
-    // returns cuts found so far.
-    val modelCutMaxCosine: Double = 0.95,
+    // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -
+    // cutPoolMinOrthogonality`) are skipped; rows wider than max row width are skipped; exceeding row, pair, divisor,
+    // candidate, cut, or work caps stops that loop for the current call and returns cuts found so far.
     val modelCutMaxMirRows: Int = 512,
     val modelCutMaxRowWidth: Int = 128,
     val modelCutMaxPairRows: Int = 64,
@@ -71,6 +70,9 @@ internal data class CutTuning(
     val modelCutMinFractionalPart: Double = DEFAULT_MODEL_CUT_MIN_FRACTIONAL_PART,
     val schedulingCompletionMinGap: Double = DEFAULT_SCHEDULING_COMPLETION_MIN_GAP,
 ) {
+    // Cosine ceiling equivalent to `cutPoolMinOrthogonality` (`1.0 - 0.05 = 0.95` at defaults).
+    val modelCutMaxCosine: Double get() = 1.0 - cutPoolMinOrthogonality
+
     init {
         require(cutPoolMaxCuts >= 0) { "cutPoolMaxCuts must be >= 0" }
         require(cutPoolMaxPreparationUnits >= 0L) { "cutPoolMaxPreparationUnits must be >= 0" }
@@ -90,9 +92,6 @@ internal data class CutTuning(
         require(maxImpliedBoundCandidates >= 0) { "maxImpliedBoundCandidates must be >= 0" }
         require(maxCoverLiftCapacity >= 0L) { "maxCoverLiftCapacity must be >= 0" }
         require(separatorWorkLimit >= 0L) { "separatorWorkLimit must be >= 0" }
-        require(modelCutMaxCosine.isFinite() && modelCutMaxCosine in 0.0..1.0) {
-            "modelCutMaxCosine must be in [0, 1]"
-        }
         require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
         require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
         require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }

@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
@@ -276,6 +277,9 @@ internal class PoolClauseExchange(
     // An arm learning under pins derives Farkas nogoods that are not globally valid.
     private val shareGlobalNogoods: Boolean = true,
     private val meter: SharingMeter? = null,
+    // Augmented searches append private Boolean variables above the shared model; only original-model
+    // Boolean variables (< maxExportBoolVars) may leave the worker.
+    private val maxExportBoolVars: Int = Int.MAX_VALUE,
 ) : ClauseExchange {
     private var cursor = 0L
     private val seen = LongHashSet()
@@ -283,7 +287,7 @@ internal class PoolClauseExchange(
 
     internal fun conditioned(): ClauseExchange {
         val exchange = PoolClauseExchange(pool, origin, tally, maxLbd, maxLen,
-            skipPermanent = true, shareGlobalNogoods = false, meter = meter)
+            skipPermanent = true, shareGlobalNogoods = false, meter = meter, maxExportBoolVars = maxExportBoolVars)
         return object : ClauseExchange by exchange, ConditionedClauseExchange {}
     }
 
@@ -346,7 +350,14 @@ internal class PoolClauseExchange(
         onRestart(session)
     }
 
-    override fun onSearchPause(session: PropagationSession) = metered { retainSession(session) }
+    override fun onSearchPause(session: PropagationSession) = metered {
+        retainSession(session)
+        if (!session.cancelRequested) {
+            // Pause has no root-fixpoint settlement path, so keep it export-and-credit-only at every level.
+            countUses(session)
+            export(session, retiring = false)
+        }
+    }
 
     override fun onSearchEnd(session: PropagationSession) = metered {
         retainSession(session)
@@ -380,7 +391,7 @@ internal class PoolClauseExchange(
 
     // Bypasses the LBD/length filter.
     override fun publishGlobal(clause: SharedClause) {
-        if (!shareGlobalNogoods) return
+        if (!shareGlobalNogoods || !withinExportBoolVars(clause)) return
         metered {
             if (seen.add(clause.key)) {
                 val published = pool.publish(listOf(clause), origin, isGlobal = true)
@@ -427,10 +438,15 @@ internal class PoolClauseExchange(
         }
     }
 
-    private fun exportCandidates(session: PropagationSession): List<SharedClause> =
-        checkNotNull(session.exportGlueClausesBounded(
+    private fun exportCandidates(session: PropagationSession): List<SharedClause> {
+        val exported = checkNotNull(session.exportGlueClausesBounded(
             maxLbd, maxLen, skipPermanent, alreadyShared = exportLookup(), cancelled = { false },
         ))
+        return if (maxExportBoolVars == Int.MAX_VALUE) exported else exported.filter(::withinExportBoolVars)
+    }
+
+    private fun withinExportBoolVars(clause: SharedClause): Boolean =
+        clause.boolLits.all { Lit.variable(it) < maxExportBoolVars }
 
     private inline fun metered(crossinline block: () -> Unit) {
         val m = meter

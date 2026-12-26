@@ -11,7 +11,7 @@ internal fun Table.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled()) return
     // An interval or wildcard cell does not pin its variable, so the per-tuple channel is ill-defined.
     if (hi != null) return
-    if (numTuples > builder.lpTuning.maxTableTuples) return
+    if (numTuples > builder.lpTuning.relaxation.hullCompactMaxColumns) return
     if (!builder.statesBothBounds(xs)) return
     val box = Array(arity) { c -> builder.rootDomain(xs[c]) }
     val live = Array(arity) { c -> builder.liveDomain(xs[c]) }
@@ -60,7 +60,7 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Table, boxes: Roo
     val arity = factor.arity
 
     if (hi != null) return null
-    if (numTuples > boxes.tuning.maxTableTuples) return null
+    if (numTuples > boxes.tuning.relaxation.hullCompactMaxColumns) return null
     if (!prepareStatesBothBounds(boxes.problem, xs)) return null
     // Counts every tuple's selector, an upper bound on the root-feasible ones.
     return LpSizeEstimate(cols = numTuples.toLong(), rows = 1L + arity)

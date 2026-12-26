@@ -1745,6 +1745,12 @@ class PropagationSession private constructor(
     // Set by a search whose learning rests on a bound no peer shares, such as a repair's objective cutoff row.
     internal var withholdsExports = false
 
+    // Cap on Boolean variable ids permitted in exported clauses; augmented searches lower it to their base model.
+    internal var exportBoolVarLimit: Int = problem.numBoolVars
+
+    // Forced by searches whose active assumptions make permanent clauses non-global.
+    internal var skipPermanentExports = false
+
     // True while a repair binding conditions what this session learns.
     internal val bindingInForce: Boolean get() = state.bindingLearnedFloor >= 0
 
@@ -1773,11 +1779,12 @@ class PropagationSession private constructor(
         if (withholdsExports) return out
         val native = state.nativeEngine
         var tokens = LongArray(0)
+        val skipPerm = skipPermanent || skipPermanentExports
         for (i in 0 until learnedClauseCount) {
             if (cancelled()) return null
             // Permanent clauses are search-conditioned assertions (the incumbent objective bound, blocking
             // nogoods), not globally valid resolvents; a caller learning under assumptions must skip them.
-            if (skipPermanent && learnedClausePermanent(i)) continue
+            if (skipPerm && learnedClausePermanent(i)) continue
             // Another arm's clause, or one inprocessing derived from it, is that arm's to publish.
             if (learnedClauseOrigin(i) != OWN_ORIGIN) continue
             val lbd = learnedClauseLbd(i)
@@ -1844,10 +1851,13 @@ class PropagationSession private constructor(
         }
         val nativePb = native?.pbRows
         if (nativePb != null && !nativePb.exportGlue(
-                maxLbd, maxLen, skipPermanent, tokens, alreadyShared, cancelled, out,
+                maxLbd, maxLen, skipPerm, tokens, alreadyShared, cancelled, out,
             )
         ) return null
         if (cancelled()) return null
+        if (exportBoolVarLimit < problem.numBoolVars) {
+            out.retainAll { clause -> clause.boolLits.all { Lit.variable(it) < exportBoolVarLimit } }
+        }
         state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
         return out
     }

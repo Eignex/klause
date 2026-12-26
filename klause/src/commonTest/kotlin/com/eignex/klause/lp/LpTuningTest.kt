@@ -87,7 +87,7 @@ class LpTuningTest {
             problem,
             objective = null,
             tableHull = true,
-            lpTuning = LpTuning.DEFAULT.copy(maxTableTuples = 2),
+            lpTuning = LpTuning.DEFAULT.copy(relaxation = LpRelaxationTuning.DEFAULT.copy(hullCompactMaxColumns = 2)),
         ).build(session)
 
         assertTrue(defaultRel.model.m > 0)
@@ -109,7 +109,10 @@ class LpTuningTest {
             declared,
             rows,
             cancellation = ExecutionControl.Never,
-            tuning = LpTuning.DEFAULT.copy(fbbtMaxPasses = 0, obbtMaxSideSolves = 0),
+            tuning = LpTuning.DEFAULT.copy(
+                fbbtMaxPasses = 0,
+                bounding = LpBoundingTuning.DEFAULT.copy(obbtMaxVars = 0),
+            ),
         )
 
         assertEquals(5L, defaultResult.bounds[0].hi)
@@ -461,13 +464,14 @@ class LpTuningTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
         val options = ExecutionOptions(ExecutionOption.seed(0L)).withTuning(
             listOf(
-                "lp.max-table-tuples=512",
+                "lp.fbbt-max-passes=8",
                 "lp.ladder-warmup=32",
                 "lp.min-node-work-ops=5000",
                 "lp.cut-pool-rounds=4",
                 "lp.cut-pool-max-cuts=512",
                 "lp.default-root-cut-rounds=4",
-                "lp.max-circuit-arcs=512",
+                "lp.hull-compact-max-columns=512",
+                "lp.hull-expanded-max-columns=2048",
             ),
         )
         val invocation = SourceSetup.prepare(

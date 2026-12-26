@@ -128,10 +128,9 @@ class EngineTuningTest {
                 "localsearch.implied-factor-initial-weight=0.25",
                 "localsearch.schedule-window=65536",
                 "localsearch.wide-domain-draws=8",
-                "localsearch.real-pivot-weight=0.05",
+                "localsearch.repair-max-choice-values=16",
                 "localsearch.default-violated-sample=2",
                 "localsearch.objective-seed-max-step=512",
-                "localsearch.default-metropolis-temperature=2.5",
             ),
         )
 
@@ -139,10 +138,9 @@ class EngineTuningTest {
             impliedFactorInitialWeight = 0.25,
             scheduleWindow = 65_536L,
             wideDomainDraws = 8,
-            realPivotWeight = 0.05,
+            repairMaxChoiceValues = 16L,
             defaultViolatedSample = 2,
             objectiveSeedMaxStep = 512,
-            defaultMetropolisTemperature = 2.5,
         )
         assertEquals(expected, parsed.localSearch)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -195,7 +193,7 @@ class EngineTuningTest {
                 "lp.default-refactor-update-limit=100",
                 "lp.refactor-relative-residual-tolerance=1e-7",
                 "lp.min-crash-pivot-ratio=0.05",
-                "lp.primal-value-refresh-interval=64",
+                "lp.primal-refresh-interval=64",
                 "lp.dse-min-weight=1e-5",
                 "lp.artificial-bound-floor=1e5",
                 "lp.artificial-bound-ceiling=1e8",
@@ -204,8 +202,8 @@ class EngineTuningTest {
                 "lp.max-tableau-cut-divisors=32",
                 "lp.cleanup-pivots=200",
                 "lp.exact-dual-budget-fraction=0.1",
+                "lp.reconstruction-max-denominator=1024",
                 "lp.reconstruction-floor-bits=16",
-                "lp.max-point-denominator=1024",
                 "lp.default-dual-scale-bits=24",
                 "lp.max-unadmitted-component-owners=64",
             ),
@@ -215,7 +213,7 @@ class EngineTuningTest {
             defaultRefactorUpdateLimit = 100,
             refactorRelativeResidualTolerance = 1e-7,
             minCrashPivotRatio = 0.05,
-            primalValueRefreshInterval = 64,
+            primalRefreshInterval = 64,
             dseMinWeight = 1e-5,
             artificialBoundFloor = 1e5,
             artificialBoundCeiling = 1e8,
@@ -224,8 +222,8 @@ class EngineTuningTest {
             maxTableauCutDivisors = 32,
             cleanupPivots = 200,
             exactDualBudgetFraction = 0.1,
+            reconstructionMaxDenominator = 1024L,
             reconstructionFloorBits = 16,
-            maxPointDenominator = 1024L,
             defaultDualScaleBits = 24,
             maxUnadmittedComponentOwners = 64,
         )
@@ -241,8 +239,6 @@ class EngineTuningTest {
     fun `parsing model facing lp tuning keys should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
-                "lp.max-table-tuples=512",
-                "lp.obbt-max-side-solves=64",
                 "lp.fbbt-max-passes=8",
                 "lp.max-refutation-rounds=32",
                 "lp.source-lp-work-quantum=10000000",
@@ -256,25 +252,25 @@ class EngineTuningTest {
                 "lp.gated-update-limit=200",
                 "lp.cut-pool-rounds=4",
                 "lp.shave-max-iters=32",
+                "lp.obbt-max-vars=32",
                 "lp.lp-harvest-max-relaxation-cost=100000",
                 "lp.cut-pool-max-cuts=1024",
+                "lp.cut-pool-min-orthogonality=0.1",
                 "lp.cut-activity-decay=0.75",
                 "lp.max-cover-lift-capacity=2048",
-                "lp.model-cut-max-cosine=0.9",
                 "lp.default-root-cut-rounds=4",
                 "lp.max-root-cuts-per-round=16",
                 "lp.max-root-cuts=64",
                 "lp.min-cut-efficacy=1e-4",
                 "lp.model-cut-min-fractional-part=1e-4",
-                "lp.max-circuit-arcs=512",
+                "lp.hull-compact-max-columns=512",
+                "lp.hull-expanded-max-columns=2048",
                 "lp.max-ti-horizon=256",
                 "lp.makespan-link-rounds=32",
             ),
         )
 
         val expected = LpTuning.DEFAULT.copy(
-            maxTableTuples = 512,
-            obbtMaxSideSolves = 64,
             fbbtMaxPasses = 8,
             maxRefutationRounds = 32,
             sourceLpWorkQuantum = 10_000_000L,
@@ -289,13 +285,14 @@ class EngineTuningTest {
                 gatedUpdateLimit = 200,
                 cutPoolRounds = 4,
                 shaveMaxIters = 32,
+                obbtMaxVars = 32,
                 lpHarvestMaxRelaxationCost = 100_000L,
             ),
             cut = CutTuning.DEFAULT.copy(
                 cutPoolMaxCuts = 1024,
+                cutPoolMinOrthogonality = 0.1,
                 cutActivityDecay = 0.75,
                 maxCoverLiftCapacity = 2048L,
-                modelCutMaxCosine = 0.9,
                 defaultRootCutRounds = 4,
                 maxRootCutsPerRound = 16,
                 maxRootCuts = 64,
@@ -303,22 +300,20 @@ class EngineTuningTest {
                 modelCutMinFractionalPart = 1e-4,
             ),
             relaxation = LpRelaxationTuning.DEFAULT.copy(
-                maxCircuitArcs = 512,
+                hullCompactMaxColumns = 512,
+                hullExpandedMaxColumns = 2048,
                 maxTiHorizon = 256,
                 makespanLinkRounds = 32L,
             ),
         )
         assertEquals(expected, parsed.lp)
+        assertEquals(64, parsed.lp.obbtMaxSideSolves)
         assertEquals(8, parsed.lp.bounding.minQueryPreparationNodes)
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
+        assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(144, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(124, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
-        val explicitPreparation = EngineTuning.parse(
-            listOf("lp.ladder-warmup=32", "lp.min-query-preparation-nodes=20", "lp.max-query-delay=512"),
-        )
-        assertEquals(20, explicitPreparation.lp.bounding.minQueryPreparationNodes)
-        assertEquals(512, explicitPreparation.lp.bounding.maxQueryDelay)
     }
 
     @Test
@@ -329,8 +324,6 @@ class EngineTuningTest {
             listOf("lp.min-node-work-ops=50000", "lp.initial-node-work-ops=10000"),
             listOf("lp.max-node-work-ops=500000", "lp.initial-node-work-ops=1000000"),
             listOf("lp.ladder-reprobe-base=128", "lp.ladder-reprobe-max=64"),
-            listOf("lp.ladder-reprobe-base=128", "lp.separator-gate-reprobe-max=64"),
-            listOf("lp.ladder-warmup=128", "lp.max-query-delay=64"),
             listOf("lp.max-root-cuts=16", "lp.max-root-cuts-per-round=32"),
             listOf("lp.root-cut-work-limit=100000", "lp.root-cut-round-work-limit=200000"),
         )
@@ -428,11 +421,9 @@ class EngineTuningTest {
             "localsearch.implied-factor-initial-weight=0.0",
             "localsearch.schedule-window=0",
             "localsearch.anchored-draw-bits=62",
+            "localsearch.repair-max-choice-values=0",
             "localsearch.real-move-step-ratio=1.0",
-            "localsearch.real-pivot-weight=0.0",
-            "localsearch.real-pivot-weight=1.5",
             "localsearch.default-violated-sample=0",
-            "localsearch.default-metropolis-temperature=0.0",
             "backtrack.learned-cap-admission-divisor=0",
             "backtrack.learned-idle-retired-per-mille=1001",
             "backtrack.root-literal-limit=0",
@@ -450,7 +441,7 @@ class EngineTuningTest {
             "lp.min-crash-pivot-ratio=0.0",
             "lp.min-crash-pivot-ratio=1.01",
             "lp.dse-max-density=1.01",
-            "lp.artificial-bound-widening=1.0",
+            "lp.artificial-bound-factor=1.0",
             "lp.perturbation-max-heal-ratio=0.0",
             "lp.exact-dual-budget-fraction=0.0",
             "lp.exact-dual-budget-fraction=1.01",
@@ -459,7 +450,8 @@ class EngineTuningTest {
             "lp.default-dual-scale-bits=-1",
             "lp.default-dual-scale-bits=41",
             "lp.max-unadmitted-component-owners=0",
-            "lp.max-table-tuples=-1",
+            "lp.hull-compact-max-columns=-1",
+            "lp.hull-expanded-max-columns=-1",
             "lp.obbt-neighborhood-rows=0",
             "lp.max-refutation-row-terms=0",
             "lp.source-lp-work-quantum=0",
@@ -467,12 +459,10 @@ class EngineTuningTest {
             "lp.work-budget-degenerate-share=1.5",
             "lp.gated-update-limit=0",
             "lp.min-row-generation-batch=0",
-            "lp.min-proof-parent-cells=0",
             "lp.cut-pool-min-orthogonality=1.5",
             "lp.cut-activity-decay=0.0",
             "lp.cut-activity-decay=1.5",
             "lp.cut-pool-max-consecutive-inactive=0",
-            "lp.model-cut-max-cosine=1.5",
             "lp.model-cut-max-int-coeff=0",
             "lp.model-cut-max-exact-bits=0",
             "lp.min-cut-efficacy=-0.1",

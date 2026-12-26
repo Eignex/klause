@@ -16,7 +16,7 @@ internal fun NValue.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.statesBothBounds(xs)) return
     var cells = 0L
     for (x in xs) cells += builder.rootDomain(x).values.size.toLong()
-    if (cells == 0L || cells > builder.lpTuning.maxNValueCells) return
+    if (cells == 0L || cells > builder.lpTuning.relaxation.hullCompactMaxColumns) return
     val exceptValues = exceptSet.toSet()
     val yCols = IntArrayList()
     val yByValue = MutableLongIntMap()
@@ -60,6 +60,6 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: NValue, boxes: Ro
     val xs = factor.xs
 
     if (presents.isNotEmpty()) return null
-    val cells = prepareValueCells(boxes, xs, boxes.tuning.maxNValueCells) ?: return null
+    val cells = prepareValueCells(boxes, xs, boxes.tuning.relaxation.hullCompactMaxColumns) ?: return null
     return LpSizeEstimate(cols = 2L * cells, rows = cells + 2L * xs.size + 1L)
 }

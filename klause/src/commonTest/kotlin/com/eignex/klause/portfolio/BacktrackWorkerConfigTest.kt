@@ -297,6 +297,9 @@ class BacktrackWorkerConfigTest {
         assertEquals("bnb", linearResult.stats.run.backend)
         assertTrue(globalResult.stats.run.backend != "bnb")
         assertTrue(Contribution.Clause in globalWorker.sharing)
-        assertTrue(Contribution.Clause !in linearWorker.sharing)
+        assertTrue(Contribution.Clause in linearWorker.sharing)
+        assertTrue(Contribution.Cut in linearWorker.sharing)
+        assertTrue(Contribution.Bound in linearWorker.sharing)
+        assertTrue(Contribution.Floor in linearWorker.sharing)
     }
 }

@@ -36,7 +36,6 @@ import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
-import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -321,7 +320,7 @@ internal data class BacktrackWorkerConfig(
                 it.sharedPools = matchedPools
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes
-                it.sharing = sharing.filterTo(HashSet()) { c -> c == Contribution.Floor }
+                it.sharing = sharing
                 it.sharingMeter = meter
                 it.optimalityGap = bnbParams.optimalityGap
             }
@@ -413,24 +412,6 @@ internal data class BacktrackWorkerConfig(
             it.backtrackArm = recipe.arm
         }
         return worker
-    }
-
-    private fun incumbentSink(
-        pools: SharedPools,
-        model: ModelIdentity,
-        meter: SharingMeter,
-        cancellation: ExecutionControl,
-        worker: () -> PortfolioWorker,
-    ): (Sample, Double) -> Unit = { sample, value ->
-        meter.exported(SharingChannel.Incumbents, 1)
-        meter.timed(SharingChannel.Incumbents) {
-            val producer = worker().evidenceInvocation
-            val consumer = worker().sharingInvocation
-            val certificate = if (producer != null && consumer != null) {
-                EvidenceCertificate.published(CompletedEnginePublication.Witness(producer, sample, value))
-            } else null
-            pools.offerSolution(model, sample, value, certificate, consumer, cancellation)
-        }
     }
 
     companion object {

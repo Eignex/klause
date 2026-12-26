@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
+import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -17,6 +18,7 @@ import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 
 // The cross-arm sharing channels handed to every arm of one portfolio. Only optimising arms feed bounds,
@@ -61,5 +63,23 @@ internal class SharedPools(
             }
         }
         return exchange.offer(sample, value)
+    }
+}
+
+internal fun incumbentSink(
+    pools: SharedPools,
+    model: ModelIdentity,
+    meter: SharingMeter,
+    cancellation: ExecutionControl,
+    worker: () -> PortfolioWorker,
+): (Sample, Double) -> Unit = { sample, value ->
+    meter.exported(SharingChannel.Incumbents, 1)
+    meter.timed(SharingChannel.Incumbents) {
+        val producer = worker().evidenceInvocation
+        val consumer = worker().sharingInvocation
+        val certificate = if (producer != null && consumer != null) {
+            EvidenceCertificate.published(CompletedEnginePublication.Witness(producer, sample, value))
+        } else null
+        pools.offerSolution(model, sample, value, certificate, consumer, cancellation)
     }
 }

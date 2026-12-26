@@ -278,7 +278,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         val tuning = state.tuning
         val open = tuning.realMoveOpenReach * scale
         val span = (if (ahead.isFinite()) ahead else open) + (if (behind.isFinite()) behind else open)
-        val shortest = tuning.realShortestStep * minOf(span, scale)
+        val shortest = REAL_SHORTEST_STEP * minOf(span, scale)
         if (shortest <= 0.0) return
         val stepRatio = tuning.realMoveStepRatio
         var length = minOf(span, Double.MAX_VALUE) / 2

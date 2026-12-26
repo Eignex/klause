@@ -30,7 +30,7 @@ class LpEngineTuningTest {
         val tuning = LpEngineTuning.DEFAULT.copy(
             defaultRefactorUpdateLimit = 32,
             minCrashPivotRatio = 0.05,
-            primalValueRefreshInterval = 32,
+            primalRefreshInterval = 32,
             dualStallThreshold = 4,
             refactorRelativeResidualTolerance = 1e-7,
         )
@@ -104,17 +104,27 @@ class LpEngineTuningTest {
             exactPointWitness(
                 model,
                 primal,
-                tuning = LpEngineTuning.DEFAULT.copy(maxPointDenominator = 5L),
+                tuning = LpEngineTuning.DEFAULT.copy(reconstructionMaxDenominator = 5L),
             ),
         )
         val witness = assertNotNull(
             exactPointWitness(
                 model,
                 primal,
-                tuning = LpEngineTuning.DEFAULT.copy(maxPointDenominator = 10L),
+                tuning = LpEngineTuning.DEFAULT.copy(reconstructionMaxDenominator = 10L),
             ),
         )
         assertEquals(BigFraction.of(1L, 7L), witness.primal.single())
+    }
+
+    @Test
+    fun `derived reconstruction terms and artificial widenings should match defaults and track inputs`() {
+        assertEquals(64, LpEngineTuning.DEFAULT.reconstructionMaxTerms)
+        assertEquals(2, LpEngineTuning.DEFAULT.maxArtificialWidenings)
+        assertEquals(1, LpEngineTuning.DEFAULT.copy(artificialBoundCeiling = 1e12).maxArtificialWidenings)
+        assertEquals(0, LpEngineTuning.DEFAULT.copy(artificialBoundCeiling = 1e15).maxArtificialWidenings)
+        assertEquals(6, LpEngineTuning.DEFAULT.copy(artificialBoundFactor = 10.0).maxArtificialWidenings)
+        assertTrue(LpEngineTuning.DEFAULT.copy(reconstructionMaxDenominator = 1L shl 20).reconstructionMaxTerms < 64)
     }
 
     @Test
