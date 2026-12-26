@@ -47,7 +47,10 @@ internal class AggregationMirSeparator : CutSeparator {
 
     private fun collectRows(ctx: CutContext, loOf: MutableIntLongMap): List<SparseLongRow> {
         val rows = ArrayList<SparseLongRow>()
+        val maxRows = ctx.tuning.maxAggregationRows
+        if (maxRows <= 0) return emptyList()
         for (factor in ctx.problem.factors) {
+            if (rows.size >= maxRows) break
             when (factor) {
                 // A real or wide row carries no plain-integer Long coefficients to build a cut row from.
                 is Linear -> if (factor.plainIntegerConstants != null) {
@@ -58,7 +61,7 @@ internal class AggregationMirSeparator : CutSeparator {
 
                         LinearOp.EQ -> {
                             addRow(ctx, factor, flip = false, loOf, rows)
-                            addRow(ctx, factor, flip = true, loOf, rows)
+                            if (rows.size < maxRows) addRow(ctx, factor, flip = true, loOf, rows)
                         }
 
                         else -> Unit // NE has no valid linear relaxation row
@@ -77,7 +80,7 @@ internal class AggregationMirSeparator : CutSeparator {
 
                         PbOp.EQ -> {
                             addBoolRow(ctx, lits, w, b, flip = false, loOf, rows)
-                            addBoolRow(ctx, lits, w, b, flip = true, loOf, rows)
+                            if (rows.size < maxRows) addBoolRow(ctx, lits, w, b, flip = true, loOf, rows)
                         }
                     }
                 }
@@ -86,12 +89,13 @@ internal class AggregationMirSeparator : CutSeparator {
                     val ones = { _: Int -> 1L }
                     // min ≤ Σ literals ≤ max: the `≤ max` row and (flipped) the `≥ min` row.
                     addBoolRow(ctx, factor.literals, ones, factor.max.toLong(), flip = false, loOf, rows)
-                    addBoolRow(ctx, factor.literals, ones, factor.min.toLong(), flip = true, loOf, rows)
+                    if (rows.size < maxRows) {
+                        addBoolRow(ctx, factor.literals, ones, factor.min.toLong(), flip = true, loOf, rows)
+                    }
                 }
 
                 else -> Unit
             }
-            if (rows.size >= ctx.tuning.maxAggregationRows) break
         }
         return rows
     }

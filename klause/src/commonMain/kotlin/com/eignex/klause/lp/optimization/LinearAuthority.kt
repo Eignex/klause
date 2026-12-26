@@ -48,7 +48,7 @@ internal class LinearAuthority(
     private val budget: SourceLpBudget,
     onLpShape: (LinearAuthorityLpShape) -> Unit = {},
     private val retainLp: Boolean = false,
-    guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+    guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(quantum = budget.lpTuning.sourceLpWorkQuantum),
     private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
 ) : AutoCloseable {
     private val cutLifecycle = LinearCutLifecycle(budget)

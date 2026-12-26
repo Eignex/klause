@@ -447,7 +447,7 @@ internal fun tryLinearOrFiniteBlock(
         val prepared = blockModel.preparedWithComponents(selected)
         if (prepared.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable) {
             val verdict = solvePolynomialFiniteBlock(
-                block.selection, params.strategy.backtrack, share, backtrackTuning, lpTuning.engine,
+                block.selection, params.strategy.backtrack, share, backtrackTuning, lpTuning,
             )
             return PolynomialTheoryExecution(verdict, PolynomialTheoryStats())
         }
@@ -473,7 +473,7 @@ internal fun solvePolynomialFiniteBlock(
     backtrack: BacktrackParams,
     share: BlockBudgetShare,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenTheoryResult {
     val stop = share.timeout.withAccounting(share.cancellation) or share.cancellation or backtrack.cancellation
     val result = try {
@@ -486,9 +486,11 @@ internal fun solvePolynomialFiniteBlock(
         val solveContext = LpSolveContext.forProblem(
             selection.problem,
             selection.problem.semantics.relaxesFeasibility,
-            lpEngineTuning,
+            lpTuning.engine,
         )
-        BacktrackSolver(selection.problem.bake(selection, stop), solveContext, tuning = backtrackTuning).solve(
+        BacktrackSolver(
+            selection.problem.bake(selection, stop), solveContext, tuning = backtrackTuning, lpTuning = lpTuning,
+        ).solve(
             backtrack.copy(
                 maxDecisions = minOf(backtrack.maxDecisions, share.maximumCandidates),
                 maxInstructions = backtrack.maxInstructions?.let { minOf(it, share.maximumCandidates) },

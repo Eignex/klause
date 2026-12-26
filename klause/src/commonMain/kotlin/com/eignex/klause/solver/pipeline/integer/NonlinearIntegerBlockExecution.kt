@@ -301,7 +301,7 @@ private fun solveFiniteLinearBlock(
             engine != FiniteEngine.ALNS &&
             plan.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable ->
             solvePolynomialFiniteBlock(
-                block.selection, params.strategy.backtrack, share, backtrackTuning, lpTuning.engine,
+                block.selection, params.strategy.backtrack, share, backtrackTuning, lpTuning,
             )
 
         execution.ownership.theoryPipeline == ProblemPipeline.EXACT_LRA ||
