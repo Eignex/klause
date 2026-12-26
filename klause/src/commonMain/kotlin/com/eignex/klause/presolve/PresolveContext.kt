@@ -30,17 +30,17 @@ data class PresolveContext(
     val linearObjective: LinearObjective? = null,
     /** Whether reconstruction must reach every source solution, as a score presolve cannot read requires. */
     val solutionCoverage: Boolean = false,
-    /** Minimize-sense real objective coefficients. */
-    val objectiveRealCoeffs: Map<Int, Double> = emptyMap(),
 ) {
+    // Kept outside the data-class primary constructor so the public ABI stays unchanged.
+    private var protectedRealVars: Set<Int> = emptySet()
+
     internal fun withObjective(objective: LinearObjective?): PresolveContext {
         if (objective == null || linearObjective == null || objective === linearObjective) return this
         return copy(
             objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
             objectiveBoolCoeffs = booleanObjectiveWeights(objective),
             linearObjective = objective,
-            objectiveRealCoeffs = objective.presolveRealCoefficients(),
-        )
+        ).also { it.protectedRealVars = objective.presolveRealVars() }
     }
 
     /** Integer variables read by the objective. */
@@ -49,25 +49,29 @@ data class PresolveContext(
     /** Boolean variables read by the objective. */
     val objectiveBoolVars: Set<Int> get() = objectiveBoolCoeffs.keys
 
-    /** Real variables read by the objective. */
-    val objectiveRealVars: Set<Int> get() = objectiveRealCoeffs.keys
+    internal val objectiveRealVars: Set<Int>
+        get() = if (protectedRealVars.isNotEmpty()) protectedRealVars
+        else linearObjective?.presolveRealVars() ?: emptySet()
 
     /** This context with [cancellation] set. */
-    fun withCancellation(cancellation: ExecutionControl): PresolveContext = copy(cancellation = cancellation)
+    fun withCancellation(cancellation: ExecutionControl): PresolveContext =
+        copy(cancellation = cancellation).also { it.protectedRealVars = protectedRealVars }
 
     /** This context with [bakeConfig] set. */
-    fun withBakeConfig(bakeConfig: BakeConfig): PresolveContext = copy(bakeConfig = bakeConfig)
+    fun withBakeConfig(bakeConfig: BakeConfig): PresolveContext =
+        copy(bakeConfig = bakeConfig).also { it.protectedRealVars = protectedRealVars }
 
     /** This context with the affine wide-fold cap configured. */
     fun withAffineUnderdetermined(underdetermined: Boolean): PresolveContext =
-        copy(affineUnderdetermined = underdetermined)
+        copy(affineUnderdetermined = underdetermined).also { it.protectedRealVars = protectedRealVars }
 
     /** This context with [budget] set. */
-    fun withPresolveBudget(budget: PresolveBudget?): PresolveContext = copy(presolveBudget = budget)
+    fun withPresolveBudget(budget: PresolveBudget?): PresolveContext =
+        copy(presolveBudget = budget).also { it.protectedRealVars = protectedRealVars }
 
     /** This context with [keepBinaryComparisons] set. */
     fun withKeepBinaryComparisons(keepBinaryComparisons: Boolean): PresolveContext =
-        copy(keepBinaryComparisons = keepBinaryComparisons)
+        copy(keepBinaryComparisons = keepBinaryComparisons).also { it.protectedRealVars = protectedRealVars }
 
     /** Common presolve contexts. */
     companion object {
@@ -96,8 +100,7 @@ data class PresolveContext(
                 modelBreaksSymmetry,
                 linearObjective = objective.takeIf { transformObjective },
                 solutionCoverage = solutionCoverage,
-                objectiveRealCoeffs = objective.presolveRealCoefficients(),
-            )
+            ).also { it.protectedRealVars = objective.presolveRealVars() }
         }
     }
 }
@@ -111,11 +114,10 @@ private fun LinearObjective.presolveIntegerCoefficients(): Map<Int, Long> {
     return coefficients
 }
 
-private fun LinearObjective.presolveRealCoefficients(): Map<Int, Double> {
-    val coefficients = HashMap<Int, Double>()
+private fun LinearObjective.presolveRealVars(): Set<Int> {
+    val vars = HashSet<Int>()
     for (variable in realCoefficientValues.indices) {
-        val coefficient = realCoefficientValues[variable]
-        if (coefficient != 0.0) coefficients[variable] = coefficient
+        if (realCoefficientValues[variable] != 0.0) vars.add(variable)
     }
-    return coefficients
+    return vars
 }

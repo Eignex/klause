@@ -15,6 +15,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
@@ -200,6 +201,30 @@ class SymmetryHandlingTest {
                 s.pinBool(2, true) && s.pinBool(5, false)
         }
         assertEquals(Outcome.CONFLICT, conflict)
+    }
+
+    @Test
+    fun `dynamic orbital fixing should resume work funded coset exploration after interruption`() {
+        val problem = twoByThreeRowColProblem()
+        val state = recordingState(problem, level = 1)
+        assertTrue(
+            state.setInt(0, 0L) && state.setInt(1, 1L) &&
+                state.setInt(3, 1L) && state.setInt(4, 0L) &&
+                state.tightenIntMin(2, 2L),
+        )
+        state.currentFactor = 0
+        var interrupts = 0
+        while (true) {
+            state.workLimit = state.work + 2L
+            try {
+                assertTrue(state.factorAt(0).propagate(state, 0))
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                interrupts++
+            }
+        }
+        assertTrue(interrupts > 0)
+        assertEquals(2L, state.intDomains[5].min)
     }
 
     private fun cycleSymmetryProblem(): Problem = Problem(

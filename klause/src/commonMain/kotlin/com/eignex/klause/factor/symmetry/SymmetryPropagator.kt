@@ -1,8 +1,11 @@
 package com.eignex.klause.factor.symmetry
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.RevInt
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.util.PermutationGroup
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -23,6 +26,12 @@ internal class SymmetryPropagator(
     private val supportOrder: IntArray,
 ) : Propagator {
 
+    private companion object {
+        // Int-word budget for cached stabilizer orbits and transversals per search state; levels exceeding the cap
+        // recompute their transversal on demand from the retained stabilizer generators without losing deductions.
+        const val MAX_CACHED_ORBIT_WORDS = 65_536
+    }
+
     // Position k compares leftVar(k) against its image rightVar(k), both Boolean when isBool(k).
     class Generator(val leftVar: IntArray, val rightVar: IntArray, val isBool: BooleanArray)
 
@@ -30,82 +39,148 @@ internal class SymmetryPropagator(
     private val n: Int = if (unified.isEmpty()) nInt else unified.first().size
 
     // Static pointwise-stabiliser level for position `index`: `orbit` is `Orb_{S_index}(p_index)`, and
-    // `transversal(r)` (when retained within the cache budget) maps `p_index -> orbit(r)` while fixing every
-    // earlier position in `supportOrder`.
+    // `transversal(r)` maps `p_index -> orbit(r)` while fixing every earlier position in `supportOrder`. When a
+    // transversal exceeds the memory cache budget, `generatorsBefore` allows recomputing it on demand.
     private class StabilizerLevel(
         val orbit: IntArray,
         val transversal: Array<IntArray>?,
+        val generatorsBefore: List<IntArray>?,
     )
 
-    private class OrbitCache(size: Int, initialGenerators: List<IntArray>) {
+    private class CosetFrame(
+        val depth: Int,
+        val coset: IntArray?,
+        var tightenIdx: Int = 0,
+        var childIdx: Int = 0,
+        var cachedPrefix: IntArray? = null,
+    )
+
+    // Suffix restriction of a coset representative over `supportOrder[depth .. m-1]`; two cosets with identical
+    // suffix action generate identical targets and extensions for all deeper positions.
+    private class SuffixKey(private val images: IntArray) {
+        override fun hashCode(): Int = images.contentHashCode()
+
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is SuffixKey && images.contentEquals(other.images))
+    }
+
+    private class OrbitCache(state: PropagationState, size: Int, initialGenerators: List<IntArray>) {
         val levels = arrayOfNulls<StabilizerLevel>(size)
         var builtThrough = 0
         var emptyFrom = Int.MAX_VALUE
         var frontierStabilizer: List<IntArray> = initialGenerators
         var words = 0
+
+        // Resumable DFS cursor for work-funded dynamic coset traversal across interruptions.
+        val stack = ArrayList<CosetFrame>()
+        val seenSuffix = arrayOfNulls<HashSet<SuffixKey>>(size)
+        private val ticket = RevInt(state, 0)
+        private var lastTicket = 0
+        private var paused = false
+
+        val parked: Boolean get() = paused && ticket.value == lastTicket
+
+        fun park() {
+            if (parked) return
+            // Undo invalidates a suspended fire without retaining its scratch in the undo log.
+            ticket.set(++lastTicket)
+            paused = true
+        }
+
+        fun resetTraversal() {
+            stack.clear()
+            for (i in seenSuffix.indices) seenSuffix[i]?.clear()
+            paused = false
+        }
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        for (g in generators) if (!propagateLexLeader(state, g)) return false
-        return orbitalFix(state, factorId)
+        val cache = (state.refPayload[factorId] as? OrbitCache)
+        val resuming = cache?.parked == true
+        if (!resuming) {
+            for (g in generators) if (!propagateLexLeader(state, g)) return false
+        }
+        return orbitalFix(state, factorId, resuming)
     }
 
     // Dynamic orbital fixing along the active branch trail: at every position `k = supportOrder(index)`, any group
     // element `σ = t ∘ u` that fixes every unfixed prefix position pointwise and maps every fixed prefix position
     // `p` to a variable fixed to the same trail value equalises the prefix under those trail bounds, so `V ≤lex σ(V)`
-    // implies `x_k ≤ x_{σ(k)}`. Continuing past unfixed positions with the static pointwise stabiliser and carrying
-    // equal-value coset representatives keeps deeper orbits active under out-of-order branching while producing
-    // sound LCG conflict and deduction clauses. After Margot, "Exploiting orbits in symmetric ILP", Math. Program.
+    // implies `x_k ≤ x_{σ(k)}`. Exploration runs depth-first along the static pointwise-stabiliser chain, deduplicates
+    // cosets by their remaining suffix action, charges the solve's finite work budget, and resumes after interruption
+    // so no deduction is permanently discarded. After Margot, "Exploiting orbits in symmetric ILP", Math. Program.
     // 98, 2003, https://doi.org/10.1007/s10107-003-0394-6.
     @Suppress("ReturnCount")
-    private fun orbitalFix(state: PropagationState, factorId: Int): Boolean {
+    private fun orbitalFix(state: PropagationState, factorId: Int, resuming: Boolean): Boolean {
         if (unified.isEmpty() || supportOrder.isEmpty()) return true
         val cache = (state.refPayload[factorId] as? OrbitCache)
-            ?: OrbitCache(supportOrder.size, unified).also { state.refPayload[factorId] = it }
-        // `null` stands for the identity coset representative without allocating an identity array.
-        var cosets = ArrayList<IntArray?>(4).apply { add(null) }
-        for (index in supportOrder.indices) {
-            if (index >= cache.emptyFrom && cosets.size == 1) break
-            val level = stabilizerLevel(cache, index)
-            if (index >= cache.emptyFrom && cosets.size == 1) break
-            val k = supportOrder[index]
+            ?: OrbitCache(state, supportOrder.size, unified).also { state.refPayload[factorId] = it }
+        if (!resuming) {
+            cache.resetTraversal()
+            cache.stack.add(CosetFrame(depth = 0, coset = null))
+        }
+        return try {
+            val feasible = runCosetDfs(state, cache)
+            cache.resetTraversal()
+            feasible
+        } catch (interrupted: FinitePropagationInterrupted) {
+            cache.park()
+            throw interrupted
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun runCosetDfs(state: PropagationState, cache: OrbitCache): Boolean {
+        val stack = cache.stack
+        while (stack.isNotEmpty()) {
+            val frame = stack[stack.size - 1]
+            val depth = frame.depth
+            val coset = frame.coset
+            if (coset == null && depth >= cache.emptyFrom) {
+                stack.removeAt(stack.size - 1)
+                continue
+            }
+            val level = stabilizerLevel(state, cache, depth)
+            if (coset == null && depth >= cache.emptyFrom) {
+                stack.removeAt(stack.size - 1)
+                continue
+            }
+            val k = supportOrder[depth]
             val kBool = k >= nInt
             val kVar = if (kBool) k - nInt else k
-            if (!tightenOrbitalLevel(state, index, k, kVar, kBool, level.orbit, cosets)) return false
-            if (index + 1 < supportOrder.size) {
-                cosets = advanceCosets(state, k, kVar, kBool, level, cosets)
+            if (!tightenFrame(state, frame, k, kVar, kBool, level.orbit)) return false
+            if (depth + 1 >= supportOrder.size) {
+                stack.removeAt(stack.size - 1)
+                continue
             }
+            val pushed = pushNextChild(state, cache, frame, k, kVar, kBool, level)
+            if (!pushed) stack.removeAt(stack.size - 1)
         }
         return true
     }
 
     @Suppress("LongParameterList", "ReturnCount")
-    private fun tightenOrbitalLevel(
+    private fun tightenFrame(
         state: PropagationState,
-        index: Int,
+        frame: CosetFrame,
         k: Int,
         kVar: Int,
         kBool: Boolean,
         orbit: IntArray,
-        cosets: List<IntArray?>,
     ): Boolean {
-        for (cosetIdx in cosets.indices) {
-            val coset = cosets[cosetIdx]
-            var cachedPrefix: IntArray? = null
-            for (gammaIdx in orbit.indices) {
-                val gamma = orbit[gammaIdx]
-                val j = if (coset == null) gamma else coset[gamma]
-                if (j == k) continue
+        val coset = frame.coset
+        val depth = frame.depth
+        while (frame.tightenIdx < orbit.size) {
+            state.checkFiniteWork()
+            val gamma = orbit[frame.tightenIdx]
+            val j = if (coset == null) gamma else coset[gamma]
+            if (j != k) {
                 val jBool = j >= nInt
                 val jVar = if (jBool) j - nInt else j
                 val jHi = hi(state, jVar, jBool)
                 if (jHi < hi(state, kVar, kBool)) {
-                    val prefix = if (coset == null) {
-                        null
-                    } else {
-                        cachedPrefix ?: prefixLits(state, coset, index).also { cachedPrefix = it }
-                    }
+                    val prefix = framePrefix(state, frame, depth)
                     if (!tightenHi(
                             state,
                             kVar,
@@ -121,11 +196,7 @@ internal class SymmetryPropagator(
                 }
                 val kLo = lo(state, kVar, kBool)
                 if (kLo > lo(state, jVar, jBool)) {
-                    val prefix = if (coset == null) {
-                        null
-                    } else {
-                        cachedPrefix ?: prefixLits(state, coset, index).also { cachedPrefix = it }
-                    }
+                    val prefix = framePrefix(state, frame, depth)
                     if (!tightenLo(
                             state,
                             jVar,
@@ -140,94 +211,133 @@ internal class SymmetryPropagator(
                     }
                 }
             }
+            frame.tightenIdx++
         }
         return true
     }
 
-    // Advances the active coset representatives from `index` to `index + 1`. An unfixed `k` keeps only extensions
-    // fixing `k` pointwise (`t(γ) == k`); a fixed `k = val` keeps extensions mapping `k` onto any variable fixed
-    // to the same `val` on the trail.
-    @Suppress("LongParameterList")
-    private fun advanceCosets(
+    private fun framePrefix(state: PropagationState, frame: CosetFrame, depth: Int): IntArray? {
+        val coset = frame.coset ?: return null
+        return frame.cachedPrefix ?: prefixLits(state, coset, depth).also { frame.cachedPrefix = it }
+    }
+
+    // Pushes the next unseen child coset frame at `depth + 1` onto `cache.stack`, returning true if one was pushed.
+    // Because `orbit(0) == k`, the identity spine descends first with zero-premise tightenings before exploring
+    // equal-value non-identity cosets.
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun pushNextChild(
         state: PropagationState,
+        cache: OrbitCache,
+        frame: CosetFrame,
         k: Int,
         kVar: Int,
         kBool: Boolean,
         level: StabilizerLevel,
-        cosets: ArrayList<IntArray?>,
-    ): ArrayList<IntArray?> {
+    ): Boolean {
+        val orbit = level.orbit
+        val coset = frame.coset
+        val nextDepth = frame.depth + 1
         val kLo = lo(state, kVar, kBool)
         val kFixed = kLo == hi(state, kVar, kBool)
-        if (!kFixed && cosets.size == 1) return cosets
-        val next = ArrayList<IntArray?>(minOf(cosets.size * 2, SYMMETRY_MAX_DYNAMIC_ORBIT_COSETS))
-        next.add(null)
-        val orbit = level.orbit
-        val transversal = level.transversal
-        if (!kFixed) {
-            for (c in 1 until cosets.size) {
-                if (next.size >= SYMMETRY_MAX_DYNAMIC_ORBIT_COSETS) break
-                val t = cosets[c] ?: continue
-                if (t[k] == k) {
-                    next.add(t)
-                } else if (transversal != null) {
-                    for (r in orbit.indices) {
-                        if (t[orbit[r]] == k) {
-                            next.add(PermutationGroup.compose(t, transversal[r]))
-                            break
-                        }
-                    }
-                }
-            }
-            return next
+        if (!kFixed && coset == null) {
+            if (frame.childIdx > 0) return false
+            frame.childIdx = orbit.size
+            if (nextDepth >= cache.emptyFrom) return false
+            cache.stack.add(CosetFrame(depth = nextDepth, coset = null))
+            return true
         }
-        for (c in cosets.indices) {
-            if (next.size >= SYMMETRY_MAX_DYNAMIC_ORBIT_COSETS) break
-            val t = cosets[c]
-            for (r in orbit.indices) {
-                if (next.size >= SYMMETRY_MAX_DYNAMIC_ORBIT_COSETS) break
-                val gamma = orbit[r]
-                if (t == null && gamma == k) continue
-                val img = if (t == null) gamma else t[gamma]
+        var transversal: Array<IntArray>? = level.transversal
+        while (frame.childIdx < orbit.size) {
+            state.checkFiniteWork()
+            val r = frame.childIdx
+            val gamma = orbit[r]
+            if (coset == null && gamma == k) {
+                frame.childIdx = r + 1
+                if (nextDepth < cache.emptyFrom) {
+                    cache.stack.add(CosetFrame(depth = nextDepth, coset = null))
+                    return true
+                }
+                continue
+            }
+            val img = if (coset == null) gamma else coset[gamma]
+            val matches = if (!kFixed) {
+                img == k
+            } else {
                 val imgBool = img >= nInt
                 val imgVar = if (imgBool) img - nInt else img
-                if (lo(state, imgVar, imgBool) != kLo || hi(state, imgVar, imgBool) != kLo) continue
-                val extended = when {
-                    t == null -> transversal?.get(r)
-                    gamma == k -> t
-                    transversal != null -> PermutationGroup.compose(t, transversal[r])
-                    else -> null
-                } ?: continue
-                next.add(extended)
+                lo(state, imgVar, imgBool) == kLo && hi(state, imgVar, imgBool) == kLo
             }
+            if (!matches) {
+                frame.childIdx = r + 1
+                continue
+            }
+            val extended = when {
+                coset != null && gamma == k -> coset
+                else -> {
+                    val trans = transversal ?: recomputeTransversal(state, level, k).also { transversal = it }
+                    val u = trans[r]
+                    if (coset == null) u else PermutationGroup.compose(coset, u)
+                }
+            }
+            frame.childIdx = r + 1
+            if (!admitSuffixAction(cache, nextDepth, extended)) continue
+            cache.stack.add(CosetFrame(depth = nextDepth, coset = extended))
+            return true
         }
-        return next
+        return false
     }
 
-    private fun stabilizerLevel(cache: OrbitCache, index: Int): StabilizerLevel {
+    // Skips any coset acting as the identity on `supportOrder[depth..m-1]` (already covered by the identity spine)
+    // and any coset whose action on `supportOrder[depth..m-1]` was already explored at `depth`.
+    private fun admitSuffixAction(cache: OrbitCache, depth: Int, perm: IntArray): Boolean {
+        val suffixLen = supportOrder.size - depth
+        var movesSuffix = false
+        for (i in 0 until suffixLen) {
+            val v = supportOrder[depth + i]
+            if (perm[v] != v) {
+                movesSuffix = true
+                break
+            }
+        }
+        if (!movesSuffix) return false
+        val images = IntArray(suffixLen) { perm[supportOrder[depth + it]] }
+        val seen = cache.seenSuffix[depth] ?: HashSet<SuffixKey>().also { cache.seenSuffix[depth] = it }
+        return seen.add(SuffixKey(images))
+    }
+
+    private fun recomputeTransversal(state: PropagationState, level: StabilizerLevel, point: Int): Array<IntArray> {
+        state.checkFiniteWork()
+        val gens = checkNotNull(level.generatorsBefore)
+        return PermutationGroup.stabilizerStep(gens, point, n, cap = 0).transversal
+    }
+
+    private fun stabilizerLevel(state: PropagationState, cache: OrbitCache, index: Int): StabilizerLevel {
         cache.levels[index]?.let { return it }
         // Advance the static pointwise-stabiliser chain incrementally from `builtThrough` to `index`.
         while (cache.builtThrough <= index) {
+            state.checkFiniteWork()
             val pos = cache.builtThrough
             val point = supportOrder[pos]
             val current = cache.frontierStabilizer
             val level = if (current.isEmpty()) {
                 if (pos < cache.emptyFrom) cache.emptyFrom = pos
-                StabilizerLevel(intArrayOf(point), null)
+                StabilizerLevel(intArrayOf(point), null, null)
             } else {
                 val step = PermutationGroup.stabilizerStep(current, point, n)
                 cache.frontierStabilizer = step.stabilizer
                 val transversalWords = step.orbit.size.toLong() * n
-                val keepTransversal = transversalWords <= SYMMETRY_MAX_CACHED_ORBIT_WORDS - cache.words
+                val keepTransversal = transversalWords <= MAX_CACHED_ORBIT_WORDS - cache.words
                 val retainedTransversal = if (keepTransversal) {
                     cache.words += transversalWords.toInt()
                     step.transversal
                 } else {
                     null
                 }
-                if (step.orbit.size <= SYMMETRY_MAX_CACHED_ORBIT_WORDS - cache.words) {
+                if (step.orbit.size <= MAX_CACHED_ORBIT_WORDS - cache.words) {
                     cache.words += step.orbit.size
                 }
-                StabilizerLevel(step.orbit, retainedTransversal)
+                val retainedGens = if (retainedTransversal == null) current else null
+                StabilizerLevel(step.orbit, retainedTransversal, retainedGens)
             }
             cache.levels[pos] = level
             cache.builtThrough = pos + 1
