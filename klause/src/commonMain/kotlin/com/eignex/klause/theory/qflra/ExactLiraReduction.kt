@@ -352,7 +352,6 @@ private fun ExactLiraReduction.Bounded.extend(
         unboundedRows,
         system.realColumns + system.integerColumns,
         cancellation,
-        rhs = transformed,
     ) { token ->
         val realFree = (0 until system.realColumns).filterNot(system::boundedColumn)
         val integerFree = (0 until system.integerColumns).filterNot { integer ->

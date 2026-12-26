@@ -405,19 +405,16 @@ internal class SourceLp(
                 val currentRows = rows.mapIndexed { i, row ->
                     ExactRationalInequality(row.columns, row.coefficients, requestedRhs[i], row.strict)
                 }
-                val current = owner ?: run {
-                    val built = model(token) ?: return@run null
-                    LpScopedSolver(
-                        LpExactState(built),
-                        ownerToken,
-                        context = budget.context,
-                        iterationLimit = 0,
-                        workLimit = budget.solveWorkLimit(),
-                        maxRetainedRows = Int.MAX_VALUE,
-                    ).also {
-                        owner = it
-                        installedRhs = rows.map { row -> row.rhs }
-                    }
+                val current = owner ?: LpScopedSolver(
+                    LpExactState(model(token) ?: return@run null),
+                    ownerToken,
+                    context = budget.context,
+                    iterationLimit = 0,
+                    workLimit = budget.solveWorkLimit(),
+                    maxRetainedRows = Int.MAX_VALUE,
+                ).also {
+                    owner = it
+                    installedRhs = rows.map { row -> row.rhs }
                 }
                 if (installedRhs != requestedRhs) {
                     if (definitions.isNotEmpty()) return@run null
