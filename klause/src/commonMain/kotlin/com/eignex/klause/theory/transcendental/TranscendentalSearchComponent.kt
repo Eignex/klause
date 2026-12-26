@@ -16,7 +16,10 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 
 internal data class TranscendentalSplit(
     val coordinate: Int,
@@ -80,6 +83,7 @@ internal class TranscendentalSearchComponent(
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     val witnessKey = SearchModelKey(TranscendentalWitness::class)
+    private val integerCoordinates = source.integerCoordinates.toSet()
     private val decisions = ArrayList<Pair<Int, TranscendentalSplit>>()
     private var outcome: TranscendentalCheckResult? = if (rootUnknown) TranscendentalCheckResult.Unknown else null
     private var signature: TranscendentalCondition? = if (rootUnknown) root else null
@@ -120,7 +124,7 @@ internal class TranscendentalSearchComponent(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        if (evaluate(context) is TranscendentalCheckResult.Witness || source.numericCount == 0 ||
+        if (evaluate(context) != TranscendentalCheckResult.Unknown || source.numericCount == 0 ||
             service.exhausted || context.cancelled()
         ) return null
         val condition = condition(context)
@@ -133,7 +137,10 @@ internal class TranscendentalSearchComponent(
         val lower = condition.rational.lower[coordinate]
         val upper = condition.rational.upper[coordinate]
         val middle = when {
-            lower != null && upper != null -> (lower + upper) * BigFraction.ofLong(2).reciprocal()
+            lower != null && upper != null -> {
+                val midpoint = (lower + upper) * BigFraction.ofLong(2).reciprocal()
+                if (coordinate in integerCoordinates) BigFraction.of(midpoint.floorInteger(), BIG_ONE) else midpoint
+            }
             lower != null -> lower + BigFraction.ONE
             upper != null -> upper - BigFraction.ONE
             else -> BigFraction.ZERO
@@ -157,8 +164,17 @@ internal class TranscendentalSearchComponent(
                 it.rational == current.rational && it.lowerStrict == current.lowerStrict &&
                     it.upperStrict == current.upperStrict
             } == true) outcome?.let { return it }
-        if (root.rational.bools.any { (id, value) -> context.boolValue(id)?.let { it != value } == true }) {
-            return TranscendentalCheckResult.Refuted.also { outcome = it }
+        if (root.rational.bools.any { (id, value) -> context.boolValue(id)?.let { it != value } == true } ||
+            current.rational.lower.any { (id, lo) ->
+                current.rational.upper[id]?.let { hi ->
+                    lo > hi || (lo == hi && (id in current.lowerStrict || id in current.upperStrict))
+                } == true
+            }
+        ) {
+            return TranscendentalCheckResult.Refuted.also {
+                outcome = it
+                signature = current
+            }
         }
         if (!context.consumeCheck() || context.cancelled()) return TranscendentalCheckResult.Unknown
         return service.check(
@@ -207,6 +223,27 @@ internal class TranscendentalSearchComponent(
                     lower[split.coordinate] = split.boundary
                     strictLower.add(split.coordinate)
                 }
+            }
+        }
+        // Open integer coordinates carry only integral solutions, so fractional or strict bounds tighten to integers.
+        for (coordinate in integerCoordinates) {
+            lower[coordinate]?.let { bound ->
+                val tightened = if (coordinate in strictLower) {
+                    bound.floorInteger() + BIG_ONE
+                } else {
+                    bound.ceilInteger()
+                }
+                lower[coordinate] = BigFraction.of(tightened, BIG_ONE)
+                strictLower.remove(coordinate)
+            }
+            upper[coordinate]?.let { bound ->
+                val tightened = if (coordinate in strictUpper) {
+                    bound.ceilInteger() - BIG_ONE
+                } else {
+                    bound.floorInteger()
+                }
+                upper[coordinate] = BigFraction.of(tightened, BIG_ONE)
+                strictUpper.remove(coordinate)
             }
         }
         val bools = (0 until source.boolCount).mapNotNull { id -> context.boolValue(id)?.let { id to it } }.toMap()

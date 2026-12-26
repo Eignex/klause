@@ -101,6 +101,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.runAll
@@ -2295,7 +2296,16 @@ internal class LpEngine(
             funding.recordOutcome(outcome.workSpent, outcome.completed)
             val res = outcome.result ?: return false
             multipliers = res.multipliers
-            if (res.prune) sink.scheduling.observeLagrangianPrune()
+            if (res.prune) {
+                if (res.infeasible) {
+                    lastPruneBound = Double.POSITIVE_INFINITY
+                } else {
+                    val lower = ceilDivLong(res.boundNumerator, res.denominator)
+                    // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
+                    if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lastPruneBound = lower.toDouble()
+                }
+                sink.scheduling.observeLagrangianPrune()
+            }
             return res.prune
         }
     }

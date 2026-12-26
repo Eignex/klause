@@ -1,11 +1,14 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -15,6 +18,75 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import kotlin.random.Random
+
+private class BinRepairTracker(private val capacity: Long) {
+    private var size: Long = 0L
+    private var bestFit: Long = 0L
+    private var bestFitLoad: Long = 0L
+    private var bestFitTies: Int = 0
+    private var randomFit: Long = 0L
+    private var fitSeen: Int = 0
+    private var bestPartial: Long = 0L
+    private var minPartialLoad: Long = Long.MAX_VALUE
+    private var partialTies: Int = 0
+    private var fallback: Long = 0L
+    private var fallbackSeen: Int = 0
+
+    fun reset(itemSize: Long) {
+        size = itemSize
+        bestFit = 0L
+        bestFitLoad = 0L
+        bestFitTies = 0
+        randomFit = 0L
+        fitSeen = 0
+        bestPartial = 0L
+        minPartialLoad = Long.MAX_VALUE
+        partialTies = 0
+        fallback = 0L
+        fallbackSeen = 0
+    }
+
+    fun observe(candidate: Long, load: Long, rng: Random) {
+        when {
+            load + size <= capacity -> observeFit(candidate, load, rng)
+            fitSeen == 0 && load < capacity -> observePartial(candidate, load, rng)
+            fitSeen == 0 && partialTies == 0 && rng.nextInt(++fallbackSeen) == 0 -> fallback = candidate
+        }
+    }
+
+    private fun observeFit(candidate: Long, load: Long, rng: Random) {
+        if (rng.nextInt(++fitSeen) == 0) randomFit = candidate
+        if (load > bestFitLoad) {
+            bestFitLoad = load
+            bestFit = candidate
+            bestFitTies = 1
+        } else if (load > 0L && load == bestFitLoad && rng.nextInt(++bestFitTies) == 0) {
+            bestFit = candidate
+        }
+    }
+
+    private fun observePartial(candidate: Long, load: Long, rng: Random) {
+        if (load < minPartialLoad) {
+            minPartialLoad = load
+            bestPartial = candidate
+            partialTies = 1
+        } else if (load == minPartialLoad && rng.nextInt(++partialTies) == 0) {
+            bestPartial = candidate
+        }
+    }
+
+    fun emit(state: LocalSearchState, variable: Int, sink: MoveSink) {
+        when {
+            fitSeen > 0 -> {
+                if (bestFitTies > 0) sink.addChannelingIntSet(state, variable, bestFit)
+                if (bestFitTies == 0 || randomFit != bestFit) sink.addChannelingIntSet(state, variable, randomFit)
+            }
+            partialTies > 0 -> sink.addChannelingIntSet(state, variable, bestPartial)
+            fallbackSeen > 0 -> sink.addChannelingIntSet(state, variable, fallback)
+        }
+    }
+}
 
 private class BinPackingState(
     val slots: MutableLongIntMap = MutableLongIntMap(),
@@ -150,15 +222,39 @@ internal class BinPackingInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
         val bp = if (fitsLong) state.refPayload[factorId] as BinPackingState else null
+        val tracker = if (bp != null) BinRepairTracker(capacity) else null
         for (v in uniqueVars) {
             state.checkScoringWork()
             val cur = state.assignment.intValue(v)
-            if (bp != null && bp.loadOf(cur) <= capacity) continue
-            var pick: Long? = null
-            state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
-                if (pick == null && candidate != cur) pick = candidate
+            if (bp == null || tracker == null) {
+                proposeRandomOtherBin(state, v, cur, sink)
+            } else if (bp.loadOf(cur) > capacity) {
+                tracker.reset(varSizes.getOrDefault(v, 0L))
+                state.rootDomains[v].forEachRepairBin(state) { candidate ->
+                    if (candidate != cur) tracker.observe(candidate, bp.loadOf(candidate), state.rng)
+                }
+                tracker.emit(state, v, sink)
             }
-            pick?.let { sink.addChannelingIntSet(state, v, it) }
+        }
+    }
+
+    private fun proposeRandomOtherBin(state: LocalSearchState, variable: Int, cur: Long, sink: MoveSink) {
+        var pick = 0L
+        var seen = 0
+        state.rootDomains[variable].forEachRepairBin(state) { candidate ->
+            if (candidate != cur && state.rng.nextInt(++seen) == 0) pick = candidate
+        }
+        if (seen > 0) sink.addChannelingIntSet(state, variable, pick)
+    }
+
+    private inline fun IntDomain.forEachRepairBin(state: LocalSearchState, action: (Long) -> Unit) {
+        val span = spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
+        if (span != null) {
+            span.forEachValue(action)
+        } else {
+            action(min)
+            action(max)
+            repeat(state.tuning.wideDomainDraws) { action(randomValue(state.rng)) }
         }
     }
 

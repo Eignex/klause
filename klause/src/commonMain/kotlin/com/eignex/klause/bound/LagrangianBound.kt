@@ -62,8 +62,19 @@ internal class LagrangianBound(
     internal fun preparation(): Iterator<Unit> = sequence {
         var visits = 0
         val numInt = problem.numIntVars
+        var hasRealObjective = false
+        if (objective != null) {
+            for (v in objective.realCoefficientValues.indices) {
+                if (objective.realCoefficientValues[v] != 0.0) {
+                    hasRealObjective = true
+                    break
+                }
+                if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+            }
+        }
         var blocks: List<IntArray> = emptyList()
-        if (objective != null) for (next in chooseBlocks(problem)) {
+        // Integer dual arithmetic and ceil rounding are sound only when the objective has no real terms.
+        if (objective != null && !hasRealObjective) for (next in chooseBlocks(problem)) {
             if (next != null) blocks = next
             yield(Unit)
         }
@@ -206,6 +217,7 @@ internal class LagrangianBound(
                         boundNumerator = 0L,
                         denominator = LAGRANGIAN_SCALE,
                         multipliers = startMultipliers,
+                        infeasible = true,
                     ),
                     completed = true,
                     workSpent = meter.spent,
@@ -236,7 +248,7 @@ internal class LagrangianBound(
                 }
                 if (!eval.feasible) {
                     return LagrangianOutcome(
-                        LagrangianResult(true, 0L, LAGRANGIAN_SCALE, p),
+                        LagrangianResult(true, 0L, LAGRANGIAN_SCALE, p, infeasible = true),
                         completed = true,
                         workSpent = meter.spent,
                     )

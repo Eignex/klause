@@ -178,6 +178,38 @@ class NonlinearIntegerCursorTest {
     }
 
     @Test
+    fun `bounded search should not spend candidate budget on out of bounds tuples`() {
+        val source = integerProblem(
+            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 10007)) " +
+                "(assert (and (>= x 100) (<= x 103) (>= y 100) (<= y 103)))",
+        )
+
+        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
+            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 16,
+        ))
+
+        assertIs<QfNraResult.Unsatisfiable>(execution.result)
+        assertTrue(execution.stats.candidates <= 16L, "spent ${execution.stats.candidates} candidates")
+    }
+
+    @Test
+    fun `bounded search should reach an interior witness within the box cardinality`() {
+        val source = integerProblem(
+            "(declare-const x Int) (declare-const y Int) (assert (= (- (* x x) y) 10300)) " +
+                "(assert (and (>= x 100) (<= x 103) (>= y 100) (<= y 105)))",
+        )
+
+        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
+            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 24,
+        ))
+
+        val witness = assertIs<QfNraResult.Satisfiable>(execution.result).assignment
+        assertEquals(BigFraction.ofLong(102), witness.realValue(0).rational)
+        assertEquals(BigFraction.ofLong(104), witness.realValue(1).rational)
+        assertTrue(execution.stats.candidates <= 24L, "spent ${execution.stats.candidates} candidates")
+    }
+
+    @Test
     fun `zero candidate slice should not construct arithmetic state`() {
         val source = integerProblem("(declare-const x Int) (assert (= (* x x) 4))")
         var charged = 0L
