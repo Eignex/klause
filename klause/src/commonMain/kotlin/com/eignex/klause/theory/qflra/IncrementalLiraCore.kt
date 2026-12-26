@@ -1378,12 +1378,10 @@ internal class IncrementalLiraCore(
         point: List<BigFraction>,
         stop: ExecutionControl,
         onStage: (String, Long) -> Unit = { _, _ -> },
-    ): SmtGmiFeasibility.Decision? {
-        return when (val prepared = prepareCompleteGmi(context, point, stop, onStage)) {
-            is SmtGmiFeasibility.Decision -> prepared
-            is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop, onStage)
-            null -> null
-        }
+    ): SmtGmiFeasibility.Decision? = when (val prepared = prepareCompleteGmi(context, point, stop, onStage)) {
+        is SmtGmiFeasibility.Decision -> prepared
+        is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop, onStage)
+        null -> null
     }
 
     fun completeReals(
