@@ -13,7 +13,6 @@ import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.LpWorkBudget
 import com.eignex.klause.lp.bounding.harvestRootCuts
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.CutContext
@@ -133,23 +132,6 @@ class LpTuningTest {
 
         assertTrue(defaultRefuted)
         assertFalse(cappedRefuted)
-    }
-
-    @Test
-    fun `lp work budget should honor overridden degenerate share`() {
-        val defaultBudget = LpWorkBudget(minOps = 10_000L, maxOps = 1_000_000L, initialOps = 200_000L)
-        val lenientBudget = LpWorkBudget(
-            minOps = 10_000L,
-            maxOps = 1_000_000L,
-            initialOps = 200_000L,
-            tuning = LpBoundingTuning.DEFAULT.copy(workBudgetDegenerateShare = 0.8),
-        )
-
-        defaultBudget.observe(reachedOptimum = false, degenerateColumns = 5, columns = 10, sizeBudget = 100_000L)
-        lenientBudget.observe(reachedOptimum = false, degenerateColumns = 5, columns = 10, sizeBudget = 100_000L)
-
-        assertTrue(defaultBudget.ops() < 200_000L)
-        assertEquals(400_000L, lenientBudget.ops())
     }
 
     @Test

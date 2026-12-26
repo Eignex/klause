@@ -312,7 +312,7 @@ class EngineTuningTest {
         )
         assertEquals(expected, parsed.lp)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(151, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(145, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 

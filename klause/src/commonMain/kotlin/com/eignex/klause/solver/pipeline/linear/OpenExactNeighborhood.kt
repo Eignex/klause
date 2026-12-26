@@ -7,7 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
@@ -48,7 +48,7 @@ internal class OpenExactNeighborhood(
     private val params: TheoryParams,
     private val objective: LinearObjective? = null,
     preparedSource: PreparedSourcePlan? = null,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val invocation: () -> EngineInvocation? = { null },
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private val basePreparation = preparedSource
@@ -105,9 +105,10 @@ internal class OpenExactNeighborhood(
         return source.open(maxChecks = params.maxLeaves, cancellation = stop,
             learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
             smtStats = state.smt, theorySolveStop = stop).also { planned ->
-            if (lpEngineTuning != LpEngineTuning.DEFAULT) {
+            if (lpTuning != LpTuning.DEFAULT) {
                 (planned.theory as? ExactLiraSearchComponent)?.solveWith(
-                    LpSolveContext.Production.copy(tuning = lpEngineTuning),
+                    LpSolveContext.Production.copy(tuning = lpTuning.engine),
+                    lpTuning,
                 )
             }
         }
