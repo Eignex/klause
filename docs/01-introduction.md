@@ -41,14 +41,14 @@ them work on the same problem without trusting each other more than they deserve
 
 ```mermaid
 flowchart LR
-    A[Model file or<br/>Kotlin schema] --> B[Source model]
+    A["Model file or<br/>Kotlin schema"] --> B[Source model]
     B --> C[Presolve]
     C --> D{Route}
     D --> E[Finite search]
     D --> F[Arithmetic theories]
     D --> G[Local search]
-    E & F & G <--> H[(Shared solutions<br/>and bounds)]
-    H --> I[Result in the terms<br/>of the source model]
+    E & F & G <--> H[("Shared solutions<br/>and bounds")]
+    H --> I["Result in the terms<br/>of the source model"]
 ```
 
 1. **Read.** A [frontend](03-formats.md) turns a file or a Kotlin schema into a [source
@@ -124,11 +124,11 @@ Inside the library, dependencies point from policy to mechanism.
 
 ```mermaid
 flowchart TD
-    F[Frontends<br/>schema DSL, file formats] --> M[Model<br/>variables, factors, semantics]
-    P[Orchestration<br/>pipeline, portfolio, presolve] --> S
+    F["Frontends<br/>schema DSL, file formats"] --> M["Model<br/>variables, factors, semantics"]
+    P["Orchestration<br/>pipeline, portfolio, presolve"] --> S
     P --> M
-    S[Solving<br/>search, propagation, learning,<br/>local search, theories, LP relaxation] --> M
-    S --> K[Kernels<br/>simplex, exact arithmetic,<br/>polynomials, difference graphs]
+    S["Solving<br/>search, propagation, learning,<br/>local search, theories, LP relaxation"] --> M
+    S --> K["Kernels<br/>simplex, exact arithmetic,<br/>polynomials, difference graphs"]
 ```
 
 The kernels at the bottom know nothing about constraints, variables or search. The simplex

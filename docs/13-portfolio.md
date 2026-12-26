@@ -42,33 +42,39 @@ continuous problem. What matters most is that they cover different jobs.
 | Neighborhood improvement | Turns a good solution into a better one |
 
 The model's structure decides which roles are needed. Bounding with an LP makes sense only
-when the relaxation says something. Core-based reasoning needs costs on Boolean choices. A
-model that comes with its own search instructions gets a worker that follows them. Each
-needed role is filled by the best suited worker, a role can be needed twice, and any
-remaining places go to the highest ranked workers left.
+when the relaxation says something. Core-based reasoning needs costs on Boolean choices.
+Pseudo-Boolean models pair a cutting-planes worker with a pure clause-learning worker, and
+pure continuous problems use a single dedicated LP arm even when multiple cores are
+available. A model that comes with its own search instructions gets a worker that follows
+them. Each needed role is filled by the best suited worker, a role can be needed twice,
+and any remaining places go to the highest ranked workers left.
 
 The order counts too. For a satisfaction problem, local search goes first because its
 first solution ends the run. For optimization a learning worker goes first, since it can
 settle an easy problem outright and local search never can.
 
-Users can replace the team with a named one, or with a single strategy, using `-e` and the
-strategy parameters. An explicit choice is respected as given.
+Callers can replace the team with a named preset or a single strategy, and an explicit
+choice is respected as given.
 
 ## Dividing the effort
 
-When there is a core for every worker, everybody simply runs. By default there are more
-workers than that: at least six, and two more than the core count beyond four cores. They take short
-turns, and each worker pauses at the end of its turn with its state intact. Turns start
-small, so that everyone gets an early chance, and grow as the solve goes on, so that
-searches can go deeper. They grow equally for everyone, which keeps the shares comparable.
+When there is a core for every worker, everybody simply runs. Except for pure continuous
+models, the default team has at least six workers, and two more than the core count beyond
+four cores. They take short turns, and each worker pauses at the end of its turn with its
+state intact. Turns start small, so that everyone gets an early chance, and grow as the
+solve goes on, so that searches can go deeper. They grow equally for everyone, which keeps
+the shares comparable.
 
 Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
 checking whether something else has started to work better. Klause uses Thompson sampling
 in two steps. It first draws a family and then a worker within it, so a family does not
-gain influence by having more members. The reward is progress per unit of work. Progress
-includes sharing: a worker whose learned clauses turn out to be useful to others gets
-credit for them. Old evidence fades, since what helps before the first solution is often
-useless after it.
+gain influence by having more members (before a first solution exists, complete-search
+workers within their family are picked by least work instead). The reward is progress per
+unit of work, with each turn's observation weight capped at one full turn so an
+uninterruptible overshoot cannot erase peer evidence. Progress includes sharing: a worker
+whose learned clauses, cuts or bounds turn out to be useful to others gets credit for
+them. Old evidence fades, since what helps before the first solution is often useless
+after it.
 
 A pure bandit has a blind spot. A complete search that is halfway through a proof shows no
 progress at all until the moment it finishes. Judged by visible results, it would be
@@ -90,12 +96,12 @@ left alone, because throwing away its tree would throw away its proof.
 
 ```mermaid
 flowchart LR
-    LS[Local search] -->|solutions| P[("Pool:<br/>best solution, bounds, clauses")]
+    LS[Local search] -->|solutions| P[("Pool:<br/>solutions, bounds, clauses, cuts")]
     LNS[Neighborhood search] -->|solutions| P
-    CP["Complete search<br/>(learning, LP-guided)"] -->|"solutions, bounds, clauses"| P
+    CP["Complete search<br/>(learning, branch and bound)"] -->|"solutions, bounds, clauses, cuts"| P
     CORE[Core-guided search] -->|"solutions, bounds, clauses"| P
-    P -->|"a cutoff to prune with,<br/>facts to reuse"| C2[Complete workers]
-    P -->|"a better starting point"| H2[Heuristic workers]
+    P -->|"cutoffs, bounds, clauses, cuts"| C2[Complete workers]
+    P -->|"incumbents, root LP, clauses"| H2[Heuristic workers]
 ```
 
 The most valuable thing to share is the best solution. For a local search it is a new
@@ -104,9 +110,14 @@ expensive can now be pruned. In the plant example, a local search that stumbles 
 lets the tree search discard every branch whose LP bound reaches 23. One proposes, the
 other proves, and neither could finish as fast alone.
 
-Backtracking workers also share learned clauses and proved bounds on variables and on the
-objective. Clauses are kept to the short and promising ones, because each import costs the
-receiver a little on every later step.
+Complete workers — both conflict-driven and branch-and-bound — also exchange learned
+clauses, short pseudo-Boolean rows, globally valid LP cuts, proved bounds on variables and
+on the objective, and the root LP point. Core-guided workers share incumbents, lower bounds
+and learned clauses over original Booleans (withholding clause exports once weight
+hardening is active). Neighborhood repairs import globally valid clauses from the pool
+while keeping neighborhood-local learning private. Clauses are kept to the short and
+promising ones, because each import costs the receiver a little on every later step, and
+workers flush new exports on cooperative slice pauses as well as at restarts.
 
 ### What may be shared
 
@@ -135,9 +146,11 @@ remaining costs are avoided and asks whether that is possible.
 Usually it is not, and the refutation names a *core*: a set of costs that cannot all be
 avoided. Suppose three penalties of 5, 4 and 7 form a core. At least one of them must be
 paid, so the total is at least 4. That amount is moved into the lower bound, which leaves
-1, 0 and 3 on the three penalties. The worker keeps extracting disjoint cores from the same
-search state until none remain in the current weight band, then relaxes each core with
-clauses that charge a further penalty whenever two or more of its terms are violated.
+1, 0 and 3 on the three penalties. The worker keeps extracting disjoint cores from one
+persistent SAT handle across cores and strata until none remain in the current weight
+band, keeping partial core shrinks if a refinement hits its budget, then relaxes each core
+with incremental clausal counters that charge a further penalty whenever two or more of
+its terms are violated while retaining compact learned clauses across updates.
 
 When costs have different weights, the worker works from the largest weights down in
 strata. A satisfiable stratum yields a feasible candidate whose cost can still sit above
@@ -146,6 +159,8 @@ remaining penalty at least as large as the remaining gap be *hardened* to avoide
 worker then lowers the weight threshold to bring in smaller penalties. Once the lowest
 stratum is satisfied at the accumulated bound, or the hardened model itself becomes
 unsatisfiable so no strictly cheaper solution can exist, the best solution is optimal.
+Eligible models have no artificial cap on the number of active objective variables, and on
+decomposed models the worker sums lower bounds across independent blocks.
 
 The method excels when the optimum breaks only a few preferences, as in many MaxSAT
 problems, and it can be hopeless when costs are spread thinly over many variables. In a
@@ -161,12 +176,12 @@ tolerance](02-models.md#exact-and-approximate-meaning), when one solution is all
 asked for, or when the budget is gone.
 
 Workers may fail individually. If one cannot represent the model, or hits an error, it
-retires and the others carry on. Where the portfolio checks solutions itself, as it does
-for the arithmetic theories, a worker whose solution fails is quarantined and its later
-claims are ignored. For ordinary finite models it relies on the worker's own propagation
-and checks. If every worker retires without a conclusion, the result is the best solution
-found so far, without a proof, or `UNKNOWN` if there is none. Either way the reason is
-given.
+retires and the others carry on. Where the portfolio checks solutions itself — for
+arithmetic theories, weighted MaxSAT and caller-scored objectives — or when any worker
+fails an evidence or soundness check, that worker is quarantined and its later claims are
+ignored. For ordinary finite models it relies on the worker's own propagation and checks.
+If every worker retires without a conclusion, the result is the best solution found so
+far, without a proof, or `UNKNOWN` if there is none. Either way the reason is given.
 
 ---
 

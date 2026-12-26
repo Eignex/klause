@@ -67,8 +67,10 @@ is a clause over start times that no user would have written.
 
 Good explanations are as weak as they can be. If a deduction needed `y >= 7` and the bound
 happened to be 9, citing 7 rules out more in one go. Linear rows loosen bounds that were
-set below the conflict's own level in this way, and scheduling explanations cite only as
-much of each bound as they need.
+set below the conflict's own level in this way, scheduling explanations cite only as much
+of each bound as they need, and propagators for symmetry breaking, absolute value and
+two-variable equalities supply direct explanations for both bound changes and excluded
+values.
 
 ## Three kinds of learned fact
 
@@ -113,17 +115,25 @@ complete search and mixed portfolios, while pure Boolean models use pseudo-Boole
 instead. Conflicts that cannot combine linear reasons, or that exceed their per-conflict
 allowance, fall back to the clause alone.
 
-## A fast path for pure SAT
+## Dedicated and shared clause engines
 
-If every constraint is a clause there are no domains to maintain, no global propagators to
-wake and no integer facts to name. Klause detects this and uses a dedicated engine that
-does only one thing, propagating clauses, in compact arrays that all workers read from. It
+If every constraint is a clause — including pseudo-Boolean models whose unit-weight sums
+rewrite into clauses — there are no domains to maintain, no global propagators to wake
+and no integer facts to name. Klause detects this and uses a dedicated engine that does
+only one thing, propagating clauses, in compact arrays that all workers read from. It
 shares conflict analysis with the general engine, so the difference is one of speed and
 memory.
 
 Weighted MaxSAT problems qualify too. The bound on total cost is checked alongside clause
 propagation and can seed pseudo-Boolean learning, so the dedicated engine also stores and
 propagates learned pseudo-Boolean rows over its compact clause store.
+
+Open-theory search, incremental SMT sessions and polynomial real search run their Boolean
+layer on a unified flat-array two-watched-literal core with blocker literals, recursive
+clause minimization, tiered activity scoring (keeping original Booleans ahead of
+dynamically introduced theory atoms), phase saving, adaptive restarts and a shared
+clause-exchange bridge. That keeps clause learning uniform across theories without
+reimplementing the search core in each one.
 
 ## Conflicts from elsewhere
 
@@ -167,12 +177,15 @@ variables out of the learned clauses. The clauses stay short, but they hold only
 neighborhood, so they are discarded when it ends and never exported. Conflicts that depend
 on the objective cutoff step back chronologically without learning, so a short repair keeps
 cutoff propagation without explaining the cutoff row or filling the store with cutoff
-clauses.
+clauses. The repair still imports globally valid peer clauses from the portfolio pool so
+it avoids dead ends already ruled out elsewhere.
 
-Of these learned facts, clauses and short low-LBD pseudo-Boolean rows travel between
-workers; longer low-LBD pseudo-Boolean rows can also contribute a short implied clause
-from their heaviest terms. Integer rows stay in the session that derived them.
-[Chapter 13](13-portfolio.md) describes the exchange.
+Of these learned facts, short tightly linked clauses and pseudo-Boolean rows travel
+between backtracking, branch-and-bound, core-guided (restricted to original Booleans) and
+open-theory workers; longer tightly linked pseudo-Boolean rows can also contribute a short
+implied clause from their heaviest terms. Workers flush newly learned clauses on
+cooperative pauses as well as at restarts. Integer rows stay in the session that derived
+them. [Chapter 13](13-portfolio.md) describes the exchange.
 
 ## Forgetting
 
@@ -183,7 +196,8 @@ ones to drop.
 A good predictor is the number of different decision levels a clause touches when it is
 learned (Audemard and Simon 2009). A clause that spans two levels links decisions tightly
 and will fire often. One that spans thirty needs thirty separate things to go wrong. The
-SAT-style workers sort clauses into three groups:
+clause-learning engines — both the finite search and the shared theory core — sort clauses
+into three groups:
 
 | Group | Levels touched | Treatment |
 |---|---|---|
@@ -195,12 +209,13 @@ Workers with a limited store clean it in passes counted in conflicts, whose spac
 increases, so the store can grow slowly as the search gets deeper into the problem. A pass
 drops most of the local clauses that went unused since the previous one, worst first, long
 before the store reaches its limit: a store left to fill up makes every step pay for
-watching clauses that no longer help. The limit is a ceiling, and a restart over it cleans
-as well. Both engines follow the same schedule. The pure SAT engine runs clause cleaning only once
-the search is back at the root, where the trail holds no reasons a learned clause could be
-supplying; its learned pseudo-Boolean rows can be retired at any level while keeping
-every row that serves as a trail reason, and compacted at the root. The SAT-style and conflict-driven workers have a limited store; the
-other tree-search workers have none and never clean.
+watching clauses that stop helping. The limit is a ceiling, and a restart over it cleans
+as well. Both finite engines and the shared theory core follow this tiered retention
+schedule. The pure SAT engine runs clause cleaning only once the search is back at the
+root, where the trail holds no reasons a learned clause could be supplying; its learned
+pseudo-Boolean rows can be retired at any level while keeping every row that serves as a
+trail reason, and compacted at the root. The SAT-style and conflict-driven workers have a
+limited store; the other tree-search workers have none and never clean.
 
 Whatever the policy says, a clause that currently serves as the reason for something on
 the trail has to stay, since a later conflict may need to walk through it. When

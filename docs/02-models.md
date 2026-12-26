@@ -108,10 +108,10 @@ The feasibility tolerance also selects the arithmetic for the whole solve.
 
 | | Exact mode | Numerical mode |
 |---|---|---|
-| Chosen by | Zero tolerance or `--exact` | Positive tolerance |
+| Chosen by | Zero tolerance, or exact mode requested | Positive tolerance |
 | Default for | SMT-LIB, the Kotlin DSL and the discrete formats | MPS, LP, NL and FlatZinc |
 | Decisions rest on | Rational and algebraic arithmetic | Floating point under its tolerances |
-| When precision runs out | More digits, within a limit | `UNKNOWN` |
+| When precision runs out | More digits, within the budget | `UNKNOWN` |
 
 Results carry the interpretation they were produced under, and the command line's default
 output states any overridden bounds or tolerances.
@@ -120,7 +120,8 @@ output states any overridden bounds or tolerances.
 
 An objective is usually a linear expression over the variables. That is the form engines
 can use best: they can bound it, propagate it and derive cuts from it. Quadratic
-objectives have a separate exact form.
+objectives are supported directly as well, through exact quadratic reasoning in exact mode
+and box-based branch-and-bound in numerical mode.
 
 A caller can also supply an arbitrary scoring function. Klause then has only the values it
 gets by asking. It can search for better scores and prove constraints infeasible, but it

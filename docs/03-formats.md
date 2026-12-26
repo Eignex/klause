@@ -60,9 +60,9 @@ same undeclared integer in SMT-LIB is any integer at all. Klause follows each co
 lets the caller replace the defaults, and says so in its default output when that was
 done.
 
-The number column has a similar twist. In numerical mode, MPS and LP literals become the
-nearest binary64 values. With `--exact` they are read as the decimals that were written,
-so `0.1` is one tenth.
+The number column has a similar twist. In numerical mode, MPS, LP and AMPL NL literals
+become the nearest binary64 values. In exact mode they are read as the decimals that were
+written, so `0.1` is one tenth.
 
 ## The Kotlin DSL
 
@@ -156,8 +156,8 @@ the more structure survives compilation.
 
 Models also bring advice. Search annotations say which variables to branch on first, and
 definitions say which variable is computed from which others. Klause keeps these as hints.
-The default engine is free to ignore a search annotation, and `-e fixed` lets it decide
-the branching order.
+The default engine is free to ignore a search annotation; selecting the fixed-search
+engine lets the annotation decide the branching order.
 
 FlatZinc is where tolerance needs the most care, because a model can mix integer logic
 with real arithmetic. Relations over integers and Booleans never read the tolerance. Three
@@ -179,10 +179,10 @@ product and lets the [nonlinear machinery](11-nonlinear-arithmetic.md) handle it
 search may use the simplified form, because all it does is propose points that are then
 checked against the original.
 
-**Exact mode.** Here the literals keep their binary64 values and rounding is no longer
-forgiven. The number written `0.01` is stored slightly too large, so `r = 0.01 * 200`
-together with `r <= 2` has no exact solution. That surprises people who use `--exact` in
-the hope of a better answer. It is a more literal one.
+**Exact mode.** Here the literals keep their binary64 values and rounding is not forgiven.
+The number written `0.01` is stored slightly too large, so `r = 0.01 * 200` together with
+`r <= 2` has no exact solution. That surprises people who switch to exact mode in the hope
+of a better answer. It is a more literal one.
 
 The decimals a user reads in the output are themselves a rounded version of the solution.
 Under tolerance, Klause checks the printed values against the model before printing them.

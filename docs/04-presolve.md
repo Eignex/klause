@@ -43,12 +43,15 @@ has changed since, so later rounds are cheap. Edits that belong together are app
 transaction. If the budget runs out halfway through, the finished reductions are kept and
 the unfinished one is rolled back.
 
-Rounds stop when the model barely shrinks any more, after a fixed maximum, or when the
-presolve share of the [budget](12-budgets-and-sessions.md) is spent. Techniques that cost
-more run less often, and one that finds nothing is left alone until something relevant
-changes. The `--presolve` setting chooses how ambitious to be. The default iterates the
-cheap and moderate techniques. The aggressive level adds the expensive ones, such as
-exhaustive probing and Boolean variable elimination.
+Rounds stop when the model barely shrinks over consecutive rounds or when the presolve
+share of the [budget](12-budgets-and-sessions.md) is spent. Each pass receives a slice of
+work and remembers where it stopped, so an interrupted pass resumes in the next round
+rather than losing deductions permanently. Costlier techniques run less often, and passes
+that find little enter a cooldown until something relevant changes. A presolve level
+chooses how ambitious to be, from off and conservative through the default (cheap and
+moderate techniques) to aggressive, which adds exhaustive probing and Boolean variable
+elimination. When presolve makes no change beyond root propagation, the initial root state
+is reused directly instead of being built twice.
 
 ## What the reductions do
 
@@ -204,19 +207,25 @@ flowchart LR
 ```
 
 A bound that cannot be proved is left missing. Running out of budget here costs speed and
-does not change the meaning of the model. Klause then settles two things together: the
-route the model takes and the [arithmetic](08-numbers.md) that decides it there. In exact
-mode the open variable goes to an [arithmetic theory](10-linear-theories.md), and the
-bounded part of the model can still use finite propagation. In numerical mode it goes to a
-branch-and-bound over floating-point LPs, and a route without numerical machinery for the
-model answers `UNKNOWN`. Real variables take part through LP or a theory in either case.
+does not change the meaning of the model. Under a positive relative row tolerance,
+numerical bound closing skips LP probing and keeps to outward-rounded interval tightening.
+Klause then settles two things together: the route the model takes and the
+[arithmetic](08-numbers.md) that decides it there. In exact mode the open variable goes to
+an [arithmetic theory](10-linear-theories.md), and the bounded part of the model can still
+use finite propagation. In numerical mode it goes to a branch-and-bound over
+floating-point LPs, and numerical nonlinear models run source presolve before entering
+spatial branch-and-bound. A route without numerical machinery for the model answers
+`UNKNOWN`. Real variables take part through LP or a theory in either case.
 
 ## Independent blocks
 
 A model sometimes consists of parts that share no variables: two plants that happen to be
 in the same file. Solved as one problem, each decision in the first plant multiplies the
 work in the second. Preparation detects such blocks and, for satisfaction and linear
-optimization over finite variables, solves them separately under the same budget.
+optimization across both finite and open models, solves them separately under the same
+budget. Blocks that are already settled at the root or satisfied outright are verified in
+batches, and tiny open blocks are grouped together so preparation does not launch a
+separate search for each trivial piece.
 
 One infeasible block makes the whole model infeasible, so the search can stop at once. The
 other direction needs every block. A combined solution exists only when each block has

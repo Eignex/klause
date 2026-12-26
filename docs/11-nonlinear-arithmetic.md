@@ -60,11 +60,15 @@ The search does not have to fix all integers before it looks at the reals, and a
 a real range can rule out a whole family of integer choices. Real variables that occur
 only linearly are never split, because the LP already handles them.
 
-In numerical mode, range computations round outward, so that rounding widens a box and
-never cuts a solution from it. Envelopes and LPs are in floating point, where rounding can
-make a box look empty when it is not. The LP's claim is therefore checked against the
-envelopes, also in floating point, before the box is closed. If the check fails, the box
-stays open, takes the objective bound that the narrowed ranges give, and is split.
+In numerical mode, source presolve runs first to shrink the model before entering the box
+search. Range computations round outward, so that rounding widens a box and never cuts a
+solution from it. Envelopes and LPs are in floating point, tightened at each node by
+rounds of violated tangent cuts; when a relaxation is unbounded, indicator guards are
+branched first and optimization-based bound tightening narrows open nonlinear variables
+before splitting them. Because floating-point rounding can make a box look empty when it
+is not, the LP's infeasibility claim is checked against the envelopes in floating point
+before the box is closed. If the check fails, the box stays open, keeps its inherited
+dual bound, tests its midpoint and is split.
 
 The LP's point lies on the envelopes and only close to the curves. A few Newton steps move
 it onto all the equations and curves together, and the result counts as a solution when the
@@ -98,18 +102,23 @@ fails. That is a complete proof.
 When nothing limits the variables, the same process may go on forever, and no method can
 remove that risk in general. Klause does not hide the problem behind an artificial range.
 It searches until the caller's [budget](12-budgets-and-sessions.md) ends and then answers
-`UNKNOWN`. Constraints often bound a variable indirectly, so the solver looks for such
-bounds before it starts to split.
+`UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
+divisibility alone, so each node tightens bounds through exact interval and LP reasoning
+(rounding integer bounds inward), reuses polynomial subresultants and root reductions
+across the tree, and runs work-funded modular and congruence refutation — using greatest
+common divisors, squeezed inequalities and prime-power residues interleaved with the real
+solver.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
-search, rounding a real solution or trying integers near a promising point can find a
-solution early. A rounded solution is simply checked. A guess from local search fixes the
-integers and asks the polynomial procedure to complete the reals. A failed guess rules out
-that guess and nothing more.
+branching, rounding a real solution or running concurrent exact neighborhood arms in a
+mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial
+procedure to complete the reals — can find a solution early. A rounded solution is simply
+checked, and a failed neighborhood guess rules out nothing beyond that guess.
 
-In numerical mode, open integer models that finite search cannot take use the box search of
-the previous section, where the final check still computes the integer part exactly. That
-route also optimizes linear and quadratic objectives, with the bounds and gap of that search.
+In numerical mode, open nonlinear integer models — including quadratic objectives over
+factor models — use the box search of the previous section, where the final check still
+computes the integer part exactly. That route also optimizes linear and quadratic
+objectives, with the bounds and gap of that search.
 
 ## Polynomial reals
 
@@ -145,24 +154,29 @@ envelopes to refute what they can. Boolean structure is searched with conflict-d
 learning, handing each connected conjunction to the algebraic search.
 
 Inside a conjunction, the search constructs a sample point one coordinate at a time, preferring
-simple rationals and checking equations before isolating inequality roots. When a coordinate has no
-feasible value over the current partial point, a minimal covering of the infeasible intervals
-identifies the participating polynomials. Only those polynomials are projected—using exact
-subresultants and point-localized reducta so vanished leading coefficients, nullifications, and
-multiple roots stay exact—to generalize the failing partial point into a single cylindrical cell
-that excludes an entire region around it. The solver records that cell and jumps directly back to
-the highest variable that actually contributed to the conflict, skipping irrelevant coordinates and
-returning the participating constraints as a conflict core to the Boolean search.
+simple rationals (snapping isolated roots to exact integers when one fits) and checking equations
+before isolating inequality roots. When a coordinate has no feasible value over the current
+partial point, a minimal covering of the infeasible intervals identifies the participating
+polynomials. Only those polynomials are projected—using exact subresultants and point-localized
+reducta so vanished leading coefficients, nullifications, and multiple roots stay exact—to
+generalize the failing partial point into a single cylindrical cell that excludes an entire
+region around it. The solver records that cell and jumps directly back to the highest variable
+that actually contributed to the conflict, skipping irrelevant coordinates and returning the
+participating constraints as a conflict core to the Boolean search.
 
-In principle the procedure always answers. In practice it has limits on time and on the
-size of its polynomials, and when one is reached the answer is `UNKNOWN`. A refutation is
-claimed only when every region has been covered.
+In principle the procedure always answers. In practice it runs against the caller's time
+and work budget — with large exact matrices switching to sparse elimination rather than
+hitting a fixed polynomial-size cap — and when that budget ends or representation limits
+overflow, the answer is `UNKNOWN`. A refutation is claimed only when every region has been
+covered.
 
 ## Transcendental functions
 
 Functions such as `exp`, `log` and `sin` are not polynomials, and for them no general
-decision procedure is known. Klause encloses them instead. The approach is known as
-*incremental linearization* (Cimatti et al., 2018).
+decision procedure is known. Klause encloses them instead, running the same spatial
+branch-and-bound engine over certified rational envelopes interleaved with exact
+polynomial completion. The approach is known as *incremental linearization* (Cimatti et
+al., 2018).
 
 At first the solver knows little about `y = exp(x)`: that `y` is positive and that
 `y >= x + 1`, the tangent at 0. The LP returns a point, perhaps `x = 1`, `y = 2`. That is
@@ -190,7 +204,8 @@ search from the others.
 ## Quadratic objectives
 
 Quadratic objectives appear in least squares, portfolio selection and energy models. In
-numerical mode they go through the box search, which stops at the declared optimality gap.
+numerical mode — both for nonlinear formats and for factor models with a quadratic
+objective — they go through the box search, which stops at the declared optimality gap.
 Exact mode has two routes.
 
 **A certificate.** If the constraints are linear and the objective is convex, a solution
@@ -199,11 +214,11 @@ tight, a rational system gives the point, and exact checks confirm that the obje
 convex and that no direction improves it.
 
 **Climbing the objective.** Otherwise the objective value becomes a variable `t` of its
-own, placed first in the decomposition. CAD then divides the `t` axis into cells, and the
-solver visits them from the best value onward. When the first feasible cell is a single
-value, that value is the optimum. When it is an open interval with a finite end, the
-objective has a limit that no solution reaches. When it stretches to infinity, the
-objective is unbounded.
+own, placed first in the decomposition. Projection divides the `t` axis into cells, and
+the solver visits them from the best value onward, checking each fibre with
+conflict-driven single-cell CAD. When the first feasible cell is a single value, that
+value is the optimum. When it is an open interval with a finite end, the objective has a
+limit that no solution reaches. When it stretches to infinity, the objective is unbounded.
 
 The middle case does occur. Minimize `y` subject to `x*y = 1` and `y > 0`: every positive
 value is possible and 0 is not. Klause reports an unattained limit of 0 and does not
@@ -217,9 +232,10 @@ about the integer problem by itself.
 In numerical mode the box search looks for a straight ray from a solution. Minimize `z` with
 `x*y = z` over unbounded integers. At `x = 1`, `y = 0`, `z = 0`, holding `x` fixed makes the
 product linear, and lowering `y` and `z` together by 1 keeps it true forever. A small
-floating-point LP proposes the direction, and whole-number steps along it are then checked
-against the constraints. A curve gets no such answer: maximizing `z` with `x*x = z` ends with
-the best solution found.
+floating-point LP — together with work-funded negative-curvature probes for quadratic
+objectives — proposes the direction, and steps along it are confirmed numerically against
+the constraints. A curved path that cannot follow a straight ray gets no such answer:
+maximizing `z` with `x*x = z` ends with the best solution found.
 
 ## What each method may claim
 
