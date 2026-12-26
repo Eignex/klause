@@ -113,7 +113,12 @@ internal class ExactLiraReductionCache(
     solveContext: () -> LpSolveContext,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
-    private val completionBudget = SourceLpBudget(solveContext = solveContext, onWork = onWork)
+    private val completionBudget = SourceLpBudget(
+        Int.MAX_VALUE,
+        solveContext = solveContext,
+        onWork = onWork,
+        boundedInput = false,
+    )
     private val funding = LatticeReductionFunding(solveContext, onWork = onWork)
 
     override fun close() {

@@ -20,13 +20,13 @@ internal fun recoverRelaxationPoint(
     onContradiction: ((RefutedIntegerGuess) -> Unit)? = null,
 ): List<BigFraction>? {
     onStage?.invoke("RELAXATION_ATTEMPT")
-    if (columns !in 1..MAX_REPAIR_COLUMNS || primal.size < columns) {
+    if (columns < 1 || primal.size < columns) {
         onStage?.invoke("RELAXATION_LIMIT")
         return null
     }
     val work = MixedPointArithmetic(stop)
     val tight = collectTightEqualities(columns, primal, rows, work, stop) ?: return null
-    val guess = ArrayList<BigFraction>(columns)
+    val guess = ArrayList<BigFraction>()
     for (column in 0 until columns) {
         if (stop.stoppedAfter()) return null
         guess += reconstructRational(primal[column], onStep = { stop.charge(1L) })?.let {
@@ -35,7 +35,6 @@ internal fun recoverRelaxationPoint(
     }
     val elimination = eliminateTight(columns, tight, rows, work, stop, onStage, onContradiction) ?: return null
     val point = MixedEqualityRepair(elimination, stop, null, null).point(guess)
-    stop.charge(rows.sumOf { it.columns.size.toLong() + 1L })
     if (point == null || stop() || !work.satisfies(point, rows)) {
         onStage?.invoke("RELAXATION_REJECTED")
         return null
@@ -57,10 +56,13 @@ private fun eliminateTight(
     onContradiction: ((RefutedIntegerGuess) -> Unit)?,
 ): EqualityElimination? {
     val stated = tight.count { it.paired }
-    val budget = SparseEliminationBudget(stop, onStage)
     while (true) {
+        if (stop.stoppedAfter(columns.toLong() + tight.size + 1L)) {
+            onStage?.invoke("RELAXATION_DECLINED")
+            return null
+        }
         val elimination = EqualityElimination(columns, work, stop)
-        val eliminator = SparseEqualityEliminator(elimination, work, budget, stop, null)
+        val eliminator = SparseEqualityEliminator(elimination, work, stop, null)
         var exchange: Pair<PairedEquality, PairedEquality>? = null
         for (equality in tight) {
             val result = eliminator.eliminate(equality)
@@ -77,7 +79,11 @@ private fun eliminateTight(
                 onContradiction?.invoke(contradiction)
                 return null
             }
-            // A stated equality has both signs, so blocking on one means its weight outgrew the admitted size.
+            if (stop()) {
+                onStage?.invoke("RELAXATION_DECLINED")
+                return null
+            }
+            // A stated equality has both signs, so blocking on one means combination stopped or overflowed.
             exchange = elimination.blocking?.takeUnless { it.paired }?.let { it to equality } ?: continue
             break
         }

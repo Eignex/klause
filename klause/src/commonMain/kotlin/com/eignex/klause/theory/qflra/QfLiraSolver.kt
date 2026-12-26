@@ -16,7 +16,6 @@ import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
-import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPremisedBound
@@ -1339,12 +1338,12 @@ class ExactLiraSearchComponent internal constructor(
             }
             operationAccounting?.charge(point.size.toLong() + 1L)
             if (operationStop()) return ComponentCheck.Indeterminate
-            if (!point.admittedSourcePoint()) return coordinateDeclined(context)
             val rows = agreementSourceRows(context) ?: return coordinateDeclined(context)
             operationAccounting?.charge(rows.sumOf { it.columns.size.toLong() + 1L })
-            if (!operationStop() && point.satisfiesSourceRows(rows, lpStop) && !operationStop()) {
+            val arithmetic = MixedPointArithmetic(lpStop)
+            if (!lpStop() && arithmetic.satisfies(point, rows) && !lpStop()) {
                 ComponentCheck.Feasible
-            } else if (operationStop())
+            } else if (operationStop() || lpStop())
                 ComponentCheck.Indeterminate else
                 coordinateDeclined(context)
         } finally {
