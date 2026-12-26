@@ -696,7 +696,13 @@ internal class NumericalLinearSearch(
         if (stop()) return false
         val accepted = if (checkRay(witness.sample, step, stop)) step else {
             // Integer rows are read exactly, and a rounded ratio such as 1/3 levels none of them.
-            raw.integralRay(reals, stop)?.takeIf { !stop() && checkRay(witness.sample, it, stop) } ?: return false
+            val candidate = raw.integralRay(reals, stop)?.let { scaled ->
+                val out = ArrayList<BigFraction>(scaled.reals.size + scaled.integers.size)
+                for (v in scaled.reals) out += BigFraction.ofDouble(v) ?: return false
+                for (v in scaled.integers) out += BigFraction.ofLong(v)
+                out
+            }
+            candidate?.takeIf { !stop() && checkRay(witness.sample, it, stop) } ?: return false
         }
         if (stop()) return false
         unbounded = NumericalLinearRecession(witness, accepted)

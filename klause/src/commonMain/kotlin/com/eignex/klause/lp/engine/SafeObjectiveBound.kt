@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextDown
 
@@ -73,12 +74,28 @@ internal fun LpModel.numericalVariableBound(
     maximize: Boolean,
     observer: LpCertificationObserver?,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    rowAbsoluteTolerance: Double = 0.0,
 ): Long? {
     if (!result.optimal || result.exactState !== exactState) return null
-    val bound = FloatDeductionCertificate.of(
+    val cert = FloatDeductionCertificate.of(
         this, result.duals, observer, requireOpenSideSupport = true, feasibilityTolerance = feasibilityTolerance,
-    )?.lowerBound ?: return null
-    return orientedVariableBound(bound, maximize)
+    ) ?: return null
+    var slackMargin = 0.0
+    if (rowAbsoluteTolerance > 0.0) {
+        val rowMax = DoubleArray(m)
+        for (j in 0 until n) {
+            forEachInColumnD(j) { row, value ->
+                val mag = abs(value)
+                if (mag > rowMax[row]) rowMax[row] = mag
+            }
+        }
+        for (i in 0 until m) {
+            val weight = abs(cert.multiplier(i))
+            if (weight == 0.0) continue
+            slackMargin += weight * rowAbsoluteTolerance * maxOf(1.0, 2.0 * rowMax[i])
+        }
+    }
+    return orientedVariableBound(cert.lowerBound - slackMargin, maximize)
 }
 
 private fun orientedVariableBound(objMin: Double, maximize: Boolean): Long? {

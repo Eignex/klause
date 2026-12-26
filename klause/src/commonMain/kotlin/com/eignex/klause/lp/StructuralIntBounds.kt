@@ -22,8 +22,9 @@ internal fun structuralIntBounds(
     numVars: Int,
     constraints: List<Linear>,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    numericalMode: Boolean = false,
 ): TriangularBounds? {
-    if (numVars == 0) return null
+    if (numericalMode || numVars == 0) return null
     val eqRows = constraints.filter { it.op == LinearOp.EQ && it.integralConstants != null }
     if (eqRows.isEmpty()) return null
     // Built sparse: the dense equality block of a large model does not fit in memory.

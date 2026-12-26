@@ -44,4 +44,14 @@ class StructuralIntBoundsTest {
             assertNull(bounds.hi[v], "column $v")
         }
     }
+
+    @Test
+    fun `structuralIntBounds should decline in numerical mode`() {
+        val rows = listOf(
+            row(0 to 1L, 1 to 1L, op = LinearOp.EQ, bound = 10L),
+            row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 4L),
+        )
+
+        assertNull(structuralIntBounds(2, rows, numericalMode = true))
+    }
 }

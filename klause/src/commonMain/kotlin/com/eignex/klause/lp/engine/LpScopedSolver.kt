@@ -1143,7 +1143,8 @@ internal class LpScopedSolver(
         }, adoptScalars = adoptScalars) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, factory,
-                componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance)
+                componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance,
+                numericalDeductions = context.numericalDeductions)
         }
     } catch (primary: Throwable) {
         solver = null
@@ -1287,7 +1288,8 @@ internal class LpScopedSolver(
                             constructionStarted = true
                             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                                 remaining, trackDegeneracy, context.tunedEngineFactory,
-                                componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance)
+                                componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance,
+                                numericalDeductions = context.numericalDeductions)
                         },
                         { parent, parts, solvers, isolated ->
                             ComponentLpSolver(
@@ -1332,6 +1334,7 @@ internal class LpScopedSolver(
                     context.tunedEngineFactory,
                     pricing,
                     context.feasibilityTolerance,
+                    numericalDeductions = context.numericalDeductions,
                 )
             }
             createdOwners++

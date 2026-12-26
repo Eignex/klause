@@ -24,8 +24,8 @@ internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetri
 
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: `RevisedSimplex` factorizes it and checks reduced-cost signs.
-// Basics are exact zero-cost columns, so the proposed duals are zero and each nonbasic side follows the exact cost
-// sign; a missing required side declines the attempt instead of manufacturing a bound.
+// Basics are zero-cost columns, so the proposed duals are zero and each nonbasic side follows its cost sign (exact
+// in exact mode, binary64 in numerical mode); a missing side declines the attempt instead of manufacturing a bound.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun triangularCrashBasis(
     model: LpModel,
@@ -33,6 +33,7 @@ internal fun triangularCrashBasis(
     workLimit: Long = 0L,
     violatedRows: BooleanArray? = null,
     minCrashPivotRatio: Double = LpEngineTuning.DEFAULT.minCrashPivotRatio,
+    numericalMode: Boolean = false,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
     require(violatedRows == null || violatedRows.size == model.m)
@@ -70,7 +71,7 @@ internal fun triangularCrashBasis(
         if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         supportRows[column] = rows.toIntArray()
         supportValues[column] = values.toDoubleArray()
-        eligible[column] = model.exactCost(column).isZero && rows.isNotEmpty()
+        eligible[column] = model.crashCostSignOrNull(column, numericalMode) == 0 && rows.isNotEmpty()
         if (eligible[column]) candidates++
     }
 
@@ -140,8 +141,8 @@ internal fun triangularCrashBasis(
             if (remaining != 1 || largestMagnitude == 0.0 || !largestMagnitude.isFinite()) continue
             val ratio = pivotMagnitude / largestMagnitude
             if (!ratio.isFinite() || ratio < minCrashPivotRatio) continue
-            val required = !model.exactCost(model.slackCol(pivotRow)).isZero
-            val bestRequired = bestRow >= 0 && !model.exactCost(model.slackCol(bestRow)).isZero
+            val required = model.crashCostSignOrNull(model.slackCol(pivotRow), numericalMode) != 0
+            val bestRequired = bestRow >= 0 && model.crashCostSignOrNull(model.slackCol(bestRow), numericalMode) != 0
             val better = when {
                 bestColumn == -1 -> true
                 required != bestRequired -> required
@@ -163,7 +164,7 @@ internal fun triangularCrashBasis(
         selectedCount++
     }
     if (selectedCount == 0) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
-    if (headings.indices.any { !model.exactCost(headings[it]).isZero }) {
+    if (headings.indices.any { model.crashCostSignOrNull(headings[it], numericalMode) != 0 }) {
         return result(decline = CrashBasisDecline.NONZERO_BASIC_COST)
     }
 
@@ -173,7 +174,8 @@ internal fun triangularCrashBasis(
     for (column in 0 until model.numVars) {
         if (basic[column]) continue
         if (!charge(1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-        val sign = model.exactCost(column).signum()
+        val sign = model.crashCostSignOrNull(column, numericalMode)
+            ?: return result(decline = CrashBasisDecline.INVALID_NONBASIC_SEAT)
         status[column] = when {
             model.fixed(column) -> VarStatus.FIXED
             sign > 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
@@ -200,6 +202,7 @@ internal fun forwardFeasibilityCrashBasis(
     cancellation: ExecutionControl,
     workLimit: Long,
     minCrashPivotRatio: Double = LpEngineTuning.DEFAULT.minCrashPivotRatio,
+    numericalMode: Boolean = view.numericalMode,
     addColumn: (DoubleArray, Double, Int) -> Unit,
 ): CrashBasisAttempt {
     require(workLimit > 0L && tolerance >= 0.0)
@@ -231,7 +234,7 @@ internal fun forwardFeasibilityCrashBasis(
     }
     if (initialRhs.any { !it.isFinite() }) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    if (headings.any { initialSeats[it] != VarStatus.BASIC || !model.exactCost(it).isZero }) {
+    if (headings.any { initialSeats[it] != VarStatus.BASIC || model.crashCostSignOrNull(it, numericalMode) != 0 }) {
         return result(decline = CrashBasisDecline.NONZERO_BASIC_COST)
     }
     val lower = DoubleArray(model.m) { row ->
@@ -248,7 +251,8 @@ internal fun forwardFeasibilityCrashBasis(
     val columnPointers = view.colPtr
     for (column in 0 until model.n) {
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-        val sign = model.exactCost(column).signum()
+        val sign = model.crashCostSignOrNull(column, numericalMode)
+            ?: return result(decline = CrashBasisDecline.INVALID_NONBASIC_SEAT)
         val seat = initialSeats[column]
         if ((sign > 0 && seat != VarStatus.AT_LOWER && seat != VarStatus.FIXED) ||
             (sign < 0 && seat != VarStatus.AT_UPPER && seat != VarStatus.FIXED)
@@ -348,4 +352,16 @@ internal fun forwardFeasibilityCrashBasis(
         return result(decline = decline)
     }
     return result(Basis(headings, status, status.none { it == VarStatus.FIXED }))
+}
+
+private fun LpModel.crashCostSignOrNull(column: Int, numericalMode: Boolean): Int? = if (numericalMode) {
+    val cost = costD(column)
+    when {
+        !cost.isFinite() -> null
+        cost > 0.0 -> 1
+        cost < 0.0 -> -1
+        else -> 0
+    }
+} else {
+    exactCost(column).signum()
 }

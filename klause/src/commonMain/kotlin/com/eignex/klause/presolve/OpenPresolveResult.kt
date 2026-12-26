@@ -88,13 +88,14 @@ private fun Problem.closeDeclaredIntegerBounds(
             if (problem.intBounds.hasUpper(v)) problem.intBounds.upper(v) else null,
         )
     }
-    val loaded = problem.openPresolveRows(cancellation)
+    val loaded = problem.openPresolveRows(cancellation, numericalLp)
     val rows = loaded.rows
     val intRows = rows.filter { it.realVars.isEmpty() }
     // Exact arithmetic refutes ahead of the tightening below, which reads the same rows in `Long` and
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
-    // whose forced values are largest are the ones only this pass reaches.
-    if (refutes && budget.observePreparation(
+    // whose forced values are largest are the ones only this pass reaches. Numerical mode never runs
+    // zero-tolerance refutation here.
+    if (refutes && !numericalLp && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,
         ) { token, observation ->
@@ -136,15 +137,16 @@ private fun Problem.closeDeclaredIntegerBounds(
             observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
             context = lpContext,
             tuning = lpTuning,
+            sourceTolerance = problem.semantics.effective.feasibilityTolerance,
         ).also { if (it.refuted) observation.preparationRefuted() }
     }
     if (tightened.refuted) return refuted
 
-    val bounds = fillFromStructure(tightened.bounds, intRows, cancellation)
+    val bounds = if (numericalLp) tightened.bounds else fillFromStructure(tightened.bounds, intRows, cancellation)
     // Both a tightened and a structural bound are necessary conditions on their column, so a pair that
     // crosses has no integer point between them — over the open ranges, not inside a box.
     if (bounds.any { crossed(it) }) return refuted
-    if (bounds.any { it.lo == null || it.hi == null }) {
+    if (!numericalLp && bounds.any { it.lo == null || it.hi == null }) {
         closeIntegerDefinitions(bounds, intRows, cancellation)
         if (bounds.any { crossed(it) }) return refuted
     }
@@ -165,43 +167,64 @@ private fun Problem.closeDeclaredIntegerBounds(
 
 private class OpenPresolveRows(val rows: List<Linear>, val infeasible: Boolean)
 
-private fun Problem.openPresolveRows(cancellation: ExecutionControl): OpenPresolveRows {
+@Suppress("CyclomaticComplexMethod", "LongMethod")
+private fun Problem.openPresolveRows(
+    cancellation: ExecutionControl,
+    numericalLp: Boolean,
+): OpenPresolveRows {
     val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation)
         ?: return OpenPresolveRows(emptyList(), infeasible = false)
     val cols = matrix.columns
-    for (slot in 0 until matrix.slotCount) {
-        if (cols.infeasible) break
-        val row = matrix.rowOrNull(slot) ?: continue
-        if (row.isUnconditional) continue
-        val reduced = row.substituteFixed(cols)
-        if (reduced.size == 0) reduced.foldUnconditional(cols)
+    if (!numericalLp) {
+        for (slot in 0 until matrix.slotCount) {
+            if (cols.infeasible) break
+            val row = matrix.rowOrNull(slot) ?: continue
+            if (row.isUnconditional) continue
+            val reduced = row.substituteFixed(cols)
+            if (reduced.size == 0) reduced.foldUnconditional(cols)
+        }
     }
     val out = ArrayList<Linear>(matrix.liveSlotCount)
 
     fun emitRow(raw: MatrixRow) {
-        val row = raw.substituteFixed(cols)
-        if (!row.isUnconditional || (row.size > 0 && (row.excluded || row.hasBools))) return
-        if (row.size == 0) {
-            row.foldUnconditional(cols)
-            return
+        val row = if (numericalLp) {
+            if (!raw.isUnconditional) {
+                val actVal = cols.boolValueOrNull(raw.activator)
+                if (actVal != true) return
+            }
+            raw
+        } else {
+            val substituted = raw.substituteFixed(cols)
+            if (!substituted.isUnconditional ||
+                (substituted.size > 0 && (substituted.excluded || substituted.hasBools))
+            ) {
+                return
+            }
+            if (substituted.size == 0) {
+                substituted.foldUnconditional(cols)
+                return
+            }
+            substituted
         }
+        if (row.size == 0 || row.excluded || row.hasBools) return
         when (row) {
             is MatrixRow.LongRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
                 row.upperDivisor == com.eignex.util.numbers.BIG_ONE
             ) {
                 val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
+                fun emitInt(op: LinearOp, bound: Long) {
+                    val linear = Linear(row.coeffs.copyOf(), vars, op, bound)
+                    out.add(if (numericalLp) linear else roundIntegerRow(linear))
+                }
                 if (row.hasLower && row.hasUpper && row.lower == row.upper) {
-                    out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.EQ, row.lower)))
+                    emitInt(LinearOp.EQ, row.lower)
                 } else {
-                    if (row.hasLower) {
-                        out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.GE, row.lower)))
-                    }
-                    if (row.hasUpper) {
-                        out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.LE, row.upper)))
-                    }
+                    if (row.hasLower) emitInt(LinearOp.GE, row.lower)
+                    if (row.hasUpper) emitInt(LinearOp.LE, row.upper)
                 }
             }
-            is MatrixRow.WideRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
+            is MatrixRow.WideRow -> if (!numericalLp && !row.hasReals &&
+                row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
                 row.upperDivisor == com.eignex.util.numbers.BIG_ONE
             ) {
                 val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
@@ -273,7 +296,10 @@ private fun Problem.openPresolveRows(cancellation: ExecutionControl): OpenPresol
             }
         }
     }
-    return OpenPresolveRows(if (cols.infeasible) emptyList() else out, infeasible = cols.infeasible)
+    return OpenPresolveRows(
+        if (!numericalLp && cols.infeasible) emptyList() else out,
+        infeasible = !numericalLp && cols.infeasible,
+    )
 }
 
 private fun roundIntegerRow(row: Linear): Linear {

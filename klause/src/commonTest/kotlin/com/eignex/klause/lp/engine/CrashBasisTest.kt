@@ -181,6 +181,35 @@ class CrashBasisTest {
         assertNull(exhausted.basis)
         assertEquals(CrashBasisDecline.RESOURCE_LIMIT, exhausted.metrics.decline)
     }
+
+    @Test
+    fun `numerical crash basis should seat columns from binary64 costs and decline nonfinite costs`() {
+        val model = exactModel(
+            listOf(
+                exactColumn(0L, 1L),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(exactEntries(1L), emptyList(), emptyList()),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 2L, -3L, 0L),
+        )
+        val working = assertNotNull(LpExactState(model).toWorkingModel())
+        val basis = assertNotNull(triangularCrashBasis(working, numericalMode = true).basis)
+        assertEquals(VarStatus.BASIC, basis.status[0])
+        assertEquals(VarStatus.AT_LOWER, basis.status[1])
+        assertEquals(VarStatus.AT_UPPER, basis.status[2])
+
+        val nonFinite = LpBuilder().apply {
+            val basic = addRealVar(0.0, 1.0)
+            addRealVar(0.0, 1.0, cost = Double.POSITIVE_INFINITY)
+            addRealRow(intArrayOf(basic), doubleArrayOf(1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        val declined = triangularCrashBasis(nonFinite, numericalMode = true)
+        assertNull(declined.basis)
+        assertEquals(CrashBasisDecline.INVALID_NONBASIC_SEAT, declined.metrics.decline)
+    }
 }
 
 private fun forwardRepair(model: LpModel, seats: Array<VarStatus>): CrashBasisAttempt {

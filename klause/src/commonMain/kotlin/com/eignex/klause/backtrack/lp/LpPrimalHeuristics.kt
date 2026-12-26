@@ -800,7 +800,8 @@ private fun LpEngine.solvePrimalRelaxation(
     val started = TimeSource.Monotonic.markNow()
     val simplex = newTableauCutSolver(model, cancellation,
         workLimit = workLimit, factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
-        feasibilityTolerance = solveContext.feasibilityTolerance)
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = solveContext.numericalDeductions)
     return solveAndCloseRoot(relaxation, simplex, started, primal, sameRootScope, cancellation, observeResult) {
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
@@ -868,7 +869,8 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val fallbackLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
         val simplex = newTableauCutSolver(model, invocation,
             workLimit = fallbackLimit, factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
-            feasibilityTolerance = solveContext.feasibilityTolerance)
+            feasibilityTolerance = solveContext.feasibilityTolerance,
+            numericalDeductions = solveContext.numericalDeductions)
         val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
             relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
         ) { simplex.solve(null) }

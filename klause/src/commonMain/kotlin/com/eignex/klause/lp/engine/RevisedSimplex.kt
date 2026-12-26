@@ -81,6 +81,7 @@ internal class RevisedSimplex(
     private val allowUnscaledFallback: Boolean = true,
     private var initialFactorCopy: SimplexFactorCopy? = null,
     internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -174,7 +175,7 @@ internal class RevisedSimplex(
     private var objectiveCostColumn: Int? = null
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions)
+    } ?: LpScalingView.create(model, scalingOptions.copy(numericalMode = numericalMode))
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
@@ -698,11 +699,12 @@ internal class RevisedSimplex(
                         solver,
                         basicVar,
                         n,
-                        model.basisBoundStates(),
+                        model.basisBoundStates(numericalMode),
                         status,
-                        model,
+                        model.takeUnless { numericalMode },
                         cancellation,
                         control,
+                        numericalMode = numericalMode,
                     )
                 } finally {
                     work.add(control.spentWork)
@@ -1270,10 +1272,12 @@ internal class RevisedSimplex(
             basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
-                trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder, scalingOptions,
+                trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder,
+                scalingOptions.copy(numericalMode = numericalMode),
                 feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
                 phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
-                allowUnscaledFallback = false, initialFactorCopy = copy, tuning = tuning)
+                allowUnscaledFallback = false, initialFactorCopy = copy, tuning = tuning,
+                numericalMode = numericalMode)
         }
     }
 
@@ -1359,7 +1363,7 @@ internal class RevisedSimplex(
     }
 
     private fun installUnscaledFallback(next: LpModel) {
-        val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics)
+        val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics, numericalMode)
         val failure = basisLifecycle.retire()
         replaceModel(next)
         numerical = fallback
@@ -1902,14 +1906,14 @@ internal class RevisedSimplex(
         val openingAllowance = offered - (work.ops - before)
         val forward = forwardFeasibilityCrashBasis(
             numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance,
-            tuning.minCrashPivotRatio, ::sparseAxpy,
+            tuning.minCrashPivotRatio, numericalMode, ::sparseAxpy,
         )
         work.add(forward.metrics.workOps)
         val basis = forward.basis ?: run {
             val remaining = offered - (work.ops - before)
             if (remaining <= 0L || !resourcesRemain(progress)) return true
             val ordinary = triangularCrashBasis(
-                model, cancellation, remaining, violatedRows, tuning.minCrashPivotRatio,
+                model, cancellation, remaining, violatedRows, tuning.minCrashPivotRatio, numericalMode,
             )
             work.add(ordinary.metrics.workOps)
             ordinary.basis ?: return true
