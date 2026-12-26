@@ -1,6 +1,6 @@
 {
   "name": "klause-reference-ls",
-  "description": "Daily local-search check on the rebalanced 500-case reference-v2 cohort at 60 s, to track the LS engine on its own.",
+  "description": "Daily local-search check on the rebalanced 500-case reference-v3 cohort at 60 s, to track the LS engine on its own.",
   "base": {},
   "tags": [
     "local"
@@ -13,7 +13,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"reference-v2\"}]",
+        "selections": "[{\"set\":\"reference-v3\"}]",
         "timeout-ms": "60000",
         "engines": "ls"
       }
