@@ -2,6 +2,7 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
@@ -68,7 +69,8 @@ internal class Alns(
     // refining neighbourhoods with large diversifying ones.
     val minDestroyFraction: Double = 0.1,
     val maxDestroyFraction: Double = 0.4,
-    val maxIterations: Int = 50,
+    // Optional explicit iteration cap for callers and tests; null funds ALNS from the containing solve budget.
+    val maxIterations: Int? = null,
     val flipsPerIteration: Long = 1_000L,
     val newBestReward: Double = 3.0,
     val rejectedReward: Double = 0.0,
@@ -278,7 +280,7 @@ internal class Alns(
             { currentCancellation.stopPolling }) {
             currentCancellation() || backtrackParams?.cancellation?.invoke() == true
         }
-        private var iter = 0
+        private var iter = 0L
 
         init {
             pooled.publish(bestSample, bestObj, initialCancellation)
@@ -304,7 +306,7 @@ internal class Alns(
         }
 
         fun finished(params: LocalSearchParams): Boolean =
-            iter >= maxIterations ||
+            (maxIterations != null && iter >= maxIterations) ||
                 params.maxInstructions?.let { telemetry.outerAllowance >= it } == true ||
                 params.nodeBudget?.allowance?.movesLeft() == 0L
 
@@ -350,7 +352,7 @@ internal class Alns(
                 instructionsUsed += advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
             }
 
-            while (iter < maxIterations) {
+            while (maxIterations == null || iter < maxIterations) {
                 val ordinaryLeft = instructionBudget?.let { it - instructionsUsed - reservation } ?: Long.MAX_VALUE
                 if (ordinaryLeft <= 0L) {
                     if (reservation == 0L) break
@@ -364,6 +366,15 @@ internal class Alns(
                     ordinaryLeft,
                     nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE,
                 )
+                val remainingSliceWork = if (ordinaryLeft == Long.MAX_VALUE) {
+                    Long.MAX_VALUE
+                } else {
+                    ceil(ordinaryLeft / instructionsPerWork).toLong().coerceAtLeast(1L)
+                }
+                val maxRepairDecisions = minOf(
+                    remainingSliceWork,
+                    nodeBudget?.decisionsLeft()?.coerceAtLeast(1L) ?: Long.MAX_VALUE,
+                )
                 val perIterParams = params.copy(
                     maxFlips = iterFlips,
                     randomSeed = if (params.randomSeed != null || params.cancellation.workScheduled()) {
@@ -372,11 +383,11 @@ internal class Alns(
                     // The iteration's allowance is charged below, whatever its repair spends.
                     nodeBudget = null,
                 )
-                // Charging the declared allowance up front, whatever the destroy or repair then does, keeps
-                // counting deterministic, as LocalSearchSolver's counted restart does.
-                instructionsUsed += iterFlips
-                telemetry.outerAllowance += iterFlips
-                nodeBudget?.allowance?.spendMoves(iterFlips)
+                fun chargeOuter(instructions: Long) {
+                    instructionsUsed = saturatedAdd(instructionsUsed, instructions)
+                    telemetry.outerAllowance = saturatedAdd(telemetry.outerAllowance, instructions)
+                    nodeBudget?.allowance?.spendMoves(instructions)
+                }
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
@@ -394,11 +405,16 @@ internal class Alns(
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
+                val outerVisits = problem.numBoolVars.toLong() + problem.numIntVars.toLong() +
+                    problem.factors.size.toLong()
+                val outerWork = (outerVisits / PROPAGATION_WORK_PER_NODE).coerceAtLeast(1L)
                 if (freed == null || params.cancellation()) {
+                    chargeOuter(iterFlips)
                     iter++
                     break
                 }
                 if (freed.isEmpty) {
+                    chargeOuter(iterFlips)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -407,24 +423,68 @@ internal class Alns(
 
                 val pinAssumptions = RepairScope.pins(inner.problem, bestSample, freed).mergedWith(params.assumptions)
                 if (params.cancellation()) {
+                    chargeOuter(iterFlips)
                     iter++
                     break
                 }
+                var iterNodes = 0L
+                var iterMoves = 0L
+                var iterCpWork = 0L
+                val repairOp = repairOperators[repairIdx]
                 val context = RepairContext(
                     inner, perIterParams, objective, pinAssumptions, bestSample, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,
                     repairSearch = repairSearch, bestObjective = bestScore.upperValue,
                     recordInnerWork = { nodes, moves ->
+                        iterNodes += nodes
+                        iterMoves += moves
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
+                    },
+                    recordInnerCpWork = { work ->
+                        iterCpWork = saturatedAdd(iterCpWork, work)
                     },
                     recordRepairResult = scored?.let { score -> { result: MinimizeResult -> score.hold(result) } },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { bestObj },
+                    maxRepairDecisions = maxRepairDecisions,
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
-                val repaired = repairOperators[repairIdx].repair(context)
+                val repaired = repairOp.repair(context)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
+                // CP repairs charge actual search work (decisions plus scaled propagation/LP work) and outer
+                // destroy/pin scan work in instruction units rather than a flat flipsPerIteration, while
+                // local-search and custom repairs retain their deterministic allowance floor.
+                val cpRepair = repairOp is BacktrackRepair || iterNodes > 0L || iterCpWork > 0L
+                val totalCpWork = if (cpRepair) maxOf(iterNodes, iterCpWork, outerWork) else 0L
+                val iterCharge = if (cpRepair) {
+                    val cpInstructions = ceil(totalCpWork * instructionsPerWork).toLong().coerceAtLeast(1L)
+                    saturatedAdd(cpInstructions, iterMoves)
+                } else {
+                    maxOf(iterFlips, iterMoves)
+                }
+                instructionsUsed = saturatedAdd(instructionsUsed, iterCharge)
+                telemetry.outerAllowance = saturatedAdd(telemetry.outerAllowance, iterCharge)
+                if (nodeBudget != null) {
+                    val cpAlreadyCharged = repairOp is BacktrackRepair && backtrackParams?.nodeBudget === nodeBudget
+                    // Global node budgets price CP search decisions consistently across engines; scaled
+                    // propagation work is billed to nodeBudget only under deterministic work scheduling.
+                    val budgetCpWork = if (params.cancellation.workScheduled) {
+                        totalCpWork
+                    } else {
+                        iterNodes.coerceAtLeast(1L)
+                    }
+                    if (cpAlreadyCharged) {
+                        val extra = (budgetCpWork - iterNodes).coerceAtLeast(0L)
+                        if (extra > 0L) nodeBudget.allowance.spendWork(extra)
+                        if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
+                    } else if (cpRepair) {
+                        nodeBudget.allowance.spendWork(budgetCpWork)
+                        if (iterMoves > 0L) nodeBudget.allowance.spendMoves(iterMoves)
+                    } else {
+                        nodeBudget.allowance.spendMoves(iterCharge)
+                    }
+                }
                 if (repaired == null) {
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
@@ -629,12 +689,15 @@ internal class Alns(
                 params.cancellation.lifetimeCancellation() or global or ExecutionControl.after(sliceMillis.milliseconds)
             }
             if (sliceInstructions == 0L || token()) return null
-            // Finite LNS segments are charged their offered scheduling allowance, independently of inner work.
-            if (sliceInstructions != Long.MAX_VALUE) charge(sliceInstructions)
+            val chargeUpFront = sliceInstructions != Long.MAX_VALUE && sliceMillis == Long.MAX_VALUE
+            // Work-scheduled finite LNS segments are charged their offered scheduling allowance up front;
+            // wall-clock bounded segments charge actual work spent before the slice deadline.
+            if (chargeUpFront) charge(sliceInstructions)
             val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
+            var cpWork = 0L
             try {
                 if (token()) return null
-                val cpWork = if (neighborhood == null) bootstrapCp(token, sliceWork, onIncumbent) else 0L
+                cpWork = if (neighborhood == null) bootstrapCp(token, sliceWork, chargeUpFront, onIncumbent) else 0L
                 if (cpFinished) closeCpBootstrap()
                 val remainingWork = if (cpWork == 0L) sliceWork else (sliceWork - cpWork).coerceAtLeast(0L)
                 val remainingInstructions = when {
@@ -669,8 +732,12 @@ internal class Alns(
                 failure.suppressing { close() }
                 throw failure
             } finally {
-                if (sliceInstructions == Long.MAX_VALUE) {
-                    charge(telemetry.bootstrapLsMoves + telemetry.outerAllowance - before)
+                if (!chargeUpFront) {
+                    val actual = saturatedAdd(
+                        telemetry.bootstrapLsMoves + telemetry.outerAllowance - before,
+                        ceil(cpWork * instructionsPerWork).toLong(),
+                    )
+                    charge(minOf(sliceInstructions, actual))
                 }
             }
         }
@@ -678,13 +745,14 @@ internal class Alns(
         private fun bootstrapCp(
             token: ExecutionControl,
             sliceWork: Long,
+            chargeUpFront: Boolean,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): Long {
             seeds.acquire(null, token)?.let { acceptBootstrap(it, token, onIncumbent) }
             if (neighborhood != null || cpFinished) return 0L
             val cpToken = token.shorten(ALNS_BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
             val started = TimeSource.Monotonic.markNow()
-            val bounded = sliceWork >= 0L && token.workScheduled()
+            val bounded = sliceWork >= 0L
             val workBefore = if (bounded) cpBootstrap?.work ?: 0L else 0L
             try {
                 val engine = checkNotNull(backtrack)
@@ -715,10 +783,16 @@ internal class Alns(
                 result?.assignment?.let { acceptBootstrap(it, token, onIncumbent) }
                 cpFinished = result != null
                 if (!bounded || handle == null) return 0L
-                // The caller charged the offer up front. Settle atomic excess and later repayment once.
-                val repaid = minOf(cpBootstrapDebt, (handle as? SliceWorkAccounting)?.repaidWork ?: 0L)
+                // When the caller charged the offer up front, settle atomic excess and later repayment once.
+                val repaid = if (chargeUpFront) {
+                    minOf(cpBootstrapDebt, (handle as? SliceWorkAccounting)?.repaidWork ?: 0L)
+                } else {
+                    0L
+                }
                 val spent = saturatedAdd(handle.work - workBefore, repaid)
-                cpBootstrapDebt = saturatedAdd(cpBootstrapDebt - repaid, (spent - sliceWork).coerceAtLeast(0L))
+                if (chargeUpFront) {
+                    cpBootstrapDebt = saturatedAdd(cpBootstrapDebt - repaid, (spent - sliceWork).coerceAtLeast(0L))
+                }
                 return spent
             } finally {
                 observeBootstrapWork()

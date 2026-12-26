@@ -25,6 +25,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 
 /**
@@ -59,6 +60,12 @@ class PortfolioWorker private constructor(
 
     internal var sharingMeter: SharingMeter? = null
 
+    internal var onSharingImport: ((SharingChannel, Long, Int) -> Unit)? = null
+        set(value) {
+            field = value
+            sharingMeter?.onImport = value
+        }
+
     // In the pool's objective units; null closes bounds exactly.
     internal var optimalityGap: OptimalityGap? = null
 
@@ -92,10 +99,27 @@ class PortfolioWorker private constructor(
     internal var retainInitialProofCoverage: Boolean = false
 
     internal var startAfterIncumbent: Boolean = false
+    private var mayHaveBooleanProofRecipe: Boolean = false
+    private var ensureMaterializedFn: (() -> PortfolioWorker)? = null
+    private var materializedWorker: PortfolioWorker? = null
+    internal fun ensureMaterialized() {
+        ensureMaterializedFn?.invoke().let {}
+    }
+
     internal var booleanProofRecipe: BooleanProofRecipe? = null
+        get() {
+            if (field == null && mayHaveBooleanProofRecipe && ensureMaterializedFn != null) {
+                field = ensureMaterializedFn?.invoke()?.booleanProofRecipe
+            }
+            return field
+        }
     internal var constructionNanos: Long = 0
     internal var createdNanos: Long = 0
     internal var onLifecycle: ((PortfolioLifecycleKind, Long) -> Unit)? = null
+        set(value) {
+            field = value
+            materializedWorker?.onLifecycle = value
+        }
 
     internal fun observeLifecycle(kind: PortfolioLifecycleKind, version: Long = 0) {
         onLifecycle?.invoke(kind, version)
@@ -370,6 +394,91 @@ class PortfolioWorker private constructor(
             withInstructions = countsInstructions,
             closeFn = {},
         ).also { it.executionAssumptions = assumptions }
+
+        internal fun lazy(
+            descriptor: PortfolioWorkerDescriptor,
+            materialize: () -> PortfolioWorker,
+        ): PortfolioWorker {
+            var built: PortfolioWorker? = null
+            var factory: (() -> PortfolioWorker)? = materialize
+            var closed = false
+            lateinit var wrapper: PortfolioWorker
+
+            fun ensure(): PortfolioWorker {
+                built?.let { return it }
+                check(!closed) { "portfolio worker '${descriptor.label}' is closed" }
+                val create = checkNotNull(factory)
+                val real = create()
+                built = real
+                factory = null
+                wrapper.materializedWorker = real
+                wrapper.ensureMaterializedFn = null
+                real.onLifecycle = wrapper.onLifecycle
+                wrapper.onSharingImport?.let { real.sharingMeter?.onImport = it }
+                wrapper.sharingMeter = real.sharingMeter
+                wrapper.weightedClauseProof = real.weightedClauseProof
+                wrapper.atomicOptimizationOpening = real.atomicOptimizationOpening
+                wrapper.controlsObjectiveCutoff = real.controlsObjectiveCutoff
+                wrapper.restartingSearch = real.restartingSearch
+                wrapper.nativeProjection = real.nativeProjection
+                wrapper.sharedPropagationIndexes = real.sharedPropagationIndexes
+                wrapper.constructionNanos = real.constructionNanos
+                wrapper.createdNanos = real.createdNanos
+                return real
+            }
+
+            wrapper = PortfolioWorker(
+                label = descriptor.label,
+                armId = descriptor.armId,
+                solveFn = { c, maxInstructions -> ensure().solve(c, maxInstructions) },
+                improvementsFn = { readBound, warmStart, c, maxInstructions ->
+                    ensure().improvements(readBound, c, warmStart, maxInstructions)
+                },
+                samplesFn = { c -> ensure().samples(c) },
+                resumableFn = { readBound, shared, cancellation, warmStart ->
+                    val real = ensure()
+                    real.resumableFn?.invoke(readBound, shared, cancellation, warmStart)
+                },
+                resumableSolveFn = { cancellation ->
+                    val real = ensure()
+                    real.resumableSolveFn?.invoke(cancellation)
+                },
+                withInstructions = descriptor.withInstructions,
+                closeFn = {
+                    closed = true
+                    factory = null
+                    wrapper.ensureMaterializedFn = null
+                    built?.close()
+                },
+            ).also {
+                it.family = descriptor.family
+                it.backtrackArm = descriptor.backtrackArm
+                it.companionRole = descriptor.companionRole
+                it.role = descriptor.role
+                it.auxiliaryProof = descriptor.auxiliaryProof
+                it.earlyCoreTrial = descriptor.earlyCoreTrial
+                it.retainInitialProofCoverage = descriptor.retainInitialProofCoverage
+                it.firstWitnessOnly = descriptor.firstWitnessOnly
+                it.startAfterIncumbent = descriptor.startAfterIncumbent
+                it.improvementOnly = descriptor.improvementOnly
+                it.restartingSearch = descriptor.restartingSearch
+                it.atomicOptimizationOpening = descriptor.atomicOptimizationOpening
+                it.controlsObjectiveCutoff = descriptor.controlsObjectiveCutoff
+                it.sharing = descriptor.sharing
+                it.sharedPools = descriptor.sharedPools
+                it.optimalityGap = descriptor.optimalityGap
+                it.scorer = descriptor.scorer
+                it.nativeProjection = descriptor.sharedPools?.nativeProjection
+                it.sharedPropagationIndexes = descriptor.sharedPools?.propagationIndexes
+                it.executionAssumptions = descriptor.executionAssumptions
+                it.mayHaveBooleanProofRecipe = descriptor.mayHaveBooleanProofRecipe
+                it.ensureMaterializedFn = ::ensure
+                descriptor.evidenceModel?.let { model ->
+                    it.bindEvidence(model, provesResults = descriptor.permitsSourceProofs)
+                }
+            }
+            return wrapper
+        }
 
         internal fun ofWeightedMinimize(
             label: String,

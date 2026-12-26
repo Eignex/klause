@@ -27,6 +27,18 @@ internal class RewardLedger(
     private val earned = DoubleArray(Signal.entries.size)
     private val spentByArm = LongArray(arms)
     private val total = Array(Signal.entries.size) { DoubleArray(arms) }
+    private val suppressed = Array(Signal.entries.size) { BooleanArray(arms) }
+
+    fun suppress(arm: Int, signal: Signal) {
+        suppressed[signal.ordinal][arm] = true
+    }
+
+    fun allow(arm: Int, signal: Signal) {
+        suppressed[signal.ordinal][arm] = false
+    }
+
+    private fun eligible(arm: Int, signal: Signal): Boolean =
+        earns(arm, signal) && !suppressed[signal.ordinal][arm]
 
     fun credit(arm: Int, signal: Signal, amount: Double) {
         if (amount <= 0.0 || !amount.isFinite()) return
@@ -60,9 +72,9 @@ internal class RewardLedger(
             val own = pending[s][arm]
             pending[s][arm] = 0.0
             val signal = Signal.entries[s]
-            if (earned[s] <= 0.0 || !earns(arm, signal)) continue
+            if (earned[s] <= 0.0 || !eligible(arm, signal)) continue
             signals++
-            val othersWork = (0 until arms).sumOf { if (it != arm && earns(it, signal)) spentByArm[it] else 0L }
+            val othersWork = (0 until arms).sumOf { if (it != arm && eligible(it, signal)) spentByArm[it] else 0L }
             val ownRate = own / segmentWork
             val othersRate = if (othersWork > 0L) (earned[s] - earnedByArm[s][arm]) / othersWork else 0.0
             if (ownRate > 0.0) share += ownRate / (ownRate + othersRate)
@@ -116,6 +128,10 @@ internal val COUNTED_SIGNALS: Set<Signal> = setOf(Signal.FirstSolution, Signal.I
 internal val SEARCH_SIGNALS: Set<Signal> =
     setOf(Signal.FirstSolution, Signal.Improvement, Signal.RootFixings, Signal.Glue)
 
+// Branch-and-bound backends that do not populate CP root-fixing or glue-clause counters; unless a backend
+// actually emits those stats, grading it on them depresses its reward relative to pure-CP arms.
+private val NO_CP_DIAGNOSTIC_BACKENDS: Set<String> = setOf("bnb", "spatial-bnb")
+
 // Graded credit a search earns before it has a solution to show. Root fixings are the one progress no later search
 // undoes; counting the most the arm has shown keeps a re-seeded handle from earning the same fixings twice. Violation
 // credit is the share of the pool's record removed, so matching the best so far earns nothing.
@@ -131,11 +147,16 @@ internal class ProgressCredit(arms: Int) {
     // stats are cumulative for a resumable handle, else one segment's.
     fun observe(ledger: RewardLedger, arm: Int, stats: SolveStats) {
         val fixed = stats.search.rootFixed.max
+        val glue = stats.search.glueClauses.sum
+        if (stats.run.backend in NO_CP_DIAGNOSTIC_BACKENDS) {
+            if (fixed.isFinite()) ledger.allow(arm, Signal.RootFixings) else ledger.suppress(arm, Signal.RootFixings)
+            if (glue > 0.0) ledger.allow(arm, Signal.Glue) else ledger.suppress(arm, Signal.Glue)
+        }
         if (fixed > rootFixedSeen[arm]) {
             ledger.credit(arm, Signal.RootFixings, fixed - rootFixedSeen[arm])
             rootFixedSeen[arm] = fixed
         }
-        creditGrowth(ledger, arm, Signal.Glue, stats.search.glueClauses.sum, glueSeen)
+        creditGrowth(ledger, arm, Signal.Glue, glue, glueSeen)
         val violation = stats.ls.incumbentViolation
         if (violation.isNaN() || violation >= recordViolation) return
         if (recordViolation.isFinite()) {

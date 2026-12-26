@@ -50,8 +50,11 @@ them. Each needed role is filled by the best suited worker, a role can be needed
 and any remaining places go to the highest ranked workers left.
 
 The order counts too. For a satisfaction problem, local search goes first because its
-first solution ends the run. For optimization a learning worker goes first, since it can
-settle an easy problem outright and local search never can.
+first solution ends the run. For optimization, conflict-driven and LP-bounded complete
+workers go before local search so easy optima settle without waiting on heuristic walks
+and the relaxation can publish a root point and dual bound early; neighborhood search
+joins once an incumbent exists. On a single core, workers are built lazily when they
+first take a turn, and each takes a short initial probe before the main schedule begins.
 
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.

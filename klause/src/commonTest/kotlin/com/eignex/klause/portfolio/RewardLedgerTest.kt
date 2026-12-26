@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.stats.LocalSearchStats
+import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.kumulant.stat.summary.MaxResult
@@ -144,5 +145,48 @@ class RewardLedgerTest {
 
         assertEquals(0.0, ledger.settle(1, 100))
         assertEquals(1.0, ledger.settle(2, 100))
+    }
+
+    @Test
+    fun `a branch and bound backend without CP diagnostics should not be penalized for Glue or RootFixings`() {
+        val ledger = RewardLedger(2) { _, signal -> signal in SEARCH_SIGNALS || signal == Signal.Floor }
+        val progress = ProgressCredit(2)
+
+        progress.observe(
+            ledger,
+            0,
+            SolveStats(
+                run = RunStats(backend = "backtrack"),
+                search = SearchStats(rootFixed = MaxResult(4.0), glueClauses = SumResult(12.0)),
+            ),
+        )
+        ledger.settle(0, 100)
+
+        progress.observe(ledger, 1, SolveStats(run = RunStats(backend = "bnb")))
+        ledger.credit(1, Signal.Floor, 5.0)
+        ledger.credit(1, Signal.Improvement, 1.0)
+
+        assertEquals(1.0, ledger.settle(1, 100), 1e-9)
+    }
+
+    @Test
+    fun `a branch and bound backend emitting root fixings or glue should receive normal credit`() {
+        val ledger = RewardLedger(2) { _, signal -> signal in SEARCH_SIGNALS }
+        val progress = ProgressCredit(2)
+
+        progress.observe(ledger, 0, SolveStats(run = RunStats(backend = "bnb")))
+        ledger.settle(0, 100)
+
+        progress.observe(
+            ledger,
+            0,
+            SolveStats(
+                run = RunStats(backend = "bnb"),
+                search = SearchStats(rootFixed = MaxResult(3.0), glueClauses = SumResult(2.0)),
+            ),
+        )
+
+        assertEquals(1.0, ledger.settle(0, 100), 1e-9)
+        assertEquals(0.0, ledger.settle(1, 100), 1e-9)
     }
 }

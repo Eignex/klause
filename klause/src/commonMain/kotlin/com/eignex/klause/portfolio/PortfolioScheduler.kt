@@ -34,8 +34,8 @@ internal class PortfolioScheduler(
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
     private val probed = BooleanArray(workers.size)
-    private val probeWorkLeft = LongArray(workers.size) { settings.slices.baseWork }
-    private val probeMillisLeft = LongArray(workers.size) { settings.slices.baseMillis }
+    private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
+    private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
     private var segmentIndex = 0L
     private var feasibilityComplete = false
     private val improving get() = rewards.improving

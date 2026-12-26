@@ -144,6 +144,11 @@ class Portfolio(
     // Physical progress stream; it grants no deterministic scheduling or proof authority.
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
+    internal var probeSliceWork: Long = baseSliceWork
+        set(value) {
+            require(value > 0) { "probeSliceWork must be > 0" }
+            field = value
+        }
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var reproducible: Boolean = false
     internal var workerExitReporting: Boolean = onProgress != null
@@ -911,9 +916,18 @@ class Portfolio(
         val arm = claim.arm
         val worker = workers[arm]
         val opening = run.handles[arm] == null
+        val materializationFailure = if (opening) {
+            runCatching { worker.ensureMaterialized() }.exceptionOrNull()
+        } else {
+            null
+        }
         val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
         val setup = runTimeSource.markNow()
-        val opened = runCatching { run.handles[arm] ?: segment.open(armToken)?.also { run.handles[arm] = it } }
+        val opened = if (materializationFailure != null) {
+            Result.failure(materializationFailure)
+        } else {
+            runCatching { run.handles[arm] ?: segment.open(armToken)?.also { run.handles[arm] = it } }
+        }
         val handle = opened.getOrNull()
         val openingFailure = opened.exceptionOrNull()
         if (opening && (handle != null || openingFailure != null)) {
@@ -1161,7 +1175,15 @@ class Portfolio(
         val scheduler = PortfolioScheduler(
             SchedulingRoster(workers.map { it.schedulingArm() }, snapshots, busy, retired),
             SchedulerSettings(
-                SliceLimits(baseSliceMillis, maxSliceMillis, baseSliceWork, maxSliceWork, sliceGrowth),
+                SliceLimits(
+                    baseSliceMillis,
+                    maxSliceMillis,
+                    baseSliceWork,
+                    maxSliceWork,
+                    sliceGrowth,
+                    probeMillis = minOf(baseSliceMillis, probeSliceMillis),
+                    probeWork = minOf(baseSliceWork, probeSliceWork),
+                ),
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
                 reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
                 reserveByNodeBudget = reserveByNodeBudget,
@@ -1209,7 +1231,7 @@ class Portfolio(
             diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
             for ((arm, worker) in workers.withIndex()) {
                 if (diagnostics != null) {
-                    worker.sharingMeter?.onImport = { channel, cursor, count ->
+                    worker.onSharingImport = { channel, cursor, count ->
                         diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
                     }
                 }
@@ -1258,7 +1280,7 @@ class Portfolio(
             }
             for (i in workers.indices) {
                 val worker = workers[i]
-                worker.sharingMeter?.onImport = null
+                worker.onSharingImport = null
                 worker.onLifecycle = null
             }
             if (startedRun) {
@@ -1628,6 +1650,8 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     permitsSourceProofs = permitsSourceProofs,
     acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
+    restartingSearchProvider = { restartingSearch },
+    constructionNanosProvider = { constructionNanos },
 )
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.

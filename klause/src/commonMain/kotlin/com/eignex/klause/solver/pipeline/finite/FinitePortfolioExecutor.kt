@@ -136,7 +136,7 @@ internal fun FinitePipeline.portfolioExecutor(
                 sharingInvocation = binding,
                 provesResults = worker.permitsSourceProofs,
             )
-        }) { slot ->
+        }, descriptor = factory.descriptor) { slot ->
             // The leading numerical probe does not renumber the finite workers' seed positions.
             factory.materialize(slot.index - companionArms.finiteSeedOffset, slot.baseSeed, slot.nodeBudget)
         }
