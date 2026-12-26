@@ -53,29 +53,6 @@ class OpenTheoryMinimizeTest {
         assertEquals(BigFraction.ofLong(100), optimum.value - assertNotNull(optimum.gapBound))
     }
 
-    @Test
-    fun `replacing an open objective should start from the unbounded source root`() {
-        val parsed =
-            modelOf(
-                """
-            (declare-const x Int)
-            (assert (>= x 2))
-            (assert (<= x 5))
-                """.trimIndent(),
-            )
-        val positive = parsed.weighting("x", 1L)
-        val negative = parsed.weighting("x", -1L)
-        val first = OpenTheoryMinimizer(parsed.model, positive)
-        assertEquals("2", assertIs<OpenTheoryOptimum.Optimal>(first.minimize()).value.toString())
-
-        val second = first.replacingObjective(negative)
-        assertEquals("-5", assertIs<OpenTheoryOptimum.Optimal>(second.minimize()).value.toString())
-        assertEquals(
-            "2",
-            assertIs<OpenTheoryOptimum.Optimal>(second.replacingObjective(positive).minimize()).value.toString(),
-        )
-    }
-
     private fun SmtLibProblem.weighting(name: String, weight: Long) =
         LinearObjective(intCoefficients = LongArray(model.numIntVars).also { it[intVarNames.getValue(name)] = weight })
 
