@@ -45,6 +45,7 @@ internal class MatrixPassState(
     val parallelRows = MatrixParallelRows()
     val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
+    val cliqueCursor = MatrixChangeCursor()
     val globalCursor = MatrixChangeCursor()
     val affineCursor = MatrixChangeCursor()
     val aggregateCursor = MatrixChangeCursor()
@@ -375,7 +376,7 @@ enum class PresolvePass(
                 p12.interrupted -> MatrixPassResult(changed = p12.changed, interrupted = true)
                 else -> {
                     val p35Changed = RedundantConstraints.applyPhases3To5OnMatrix(
-                        matrix, state.subsets, state.subsetCursor, state.globalCursor, control,
+                        matrix, state.subsets, state.subsetCursor, state.cliqueCursor, state.globalCursor, control,
                     )
                     MatrixPassResult(
                         changed = p12.changed || p35Changed,

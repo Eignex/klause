@@ -201,12 +201,80 @@ class PresolveRoundEngineTest {
         val expensive = PresolvePass.BREAK_SYMMETRIES
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
-            1_000, mapOf(cheap to listOf(50L, 50L)), budget = PresolveBudget(Long.MAX_VALUE),
+            1_000, mapOf(cheap to listOf(50L, 50L)), decreasingComplexity = true,
+            budget = PresolveBudget(Long.MAX_VALUE),
             work = mapOf(expensive to 100L), interrupted = setOf(expensive),
         )
 
         val runs = runs(listOf(expensive, cheap), host)
 
         assertEquals(listOf(expensive, cheap, cheap, expensive, cheap), runs)
+    }
+
+    @Test
+    fun `a multi-pass round should split its slice fairly across passes and leave budget for later rounds`() {
+        val budget = PresolveBudget(16_000L)
+        val passes = listOf(
+            PresolvePass.STRENGTHEN_COEFFICIENTS,
+            PresolvePass.BREAK_SYMMETRIES,
+            PresolvePass.DUAL_FIX,
+            PresolvePass.SUBSUME_CLAUSES,
+        )
+        val round1Shares = ArrayList<Long>()
+        val host = object : PresolveRoundEngine.RoundHost {
+            var round1Passes = 0
+            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
+                val share = slice?.admission?.quotaRemaining ?: 0L
+                if (round1Passes < passes.size) {
+                    round1Shares.add(share)
+                    round1Passes++
+                }
+                budget.charge(share)
+                return PassOutcome.UNCHANGED
+            }
+            override fun complexity(): Long = 100L
+            override fun modelSize(): Long = 100L
+            override fun changedUnits(): Long = 0L
+        }
+
+        PresolveRoundEngine.run(passes, 4, budget.orSpent(ExecutionControl.Never), budget, host)
+
+        assertEquals(passes.size, round1Shares.size)
+        for (share in round1Shares) {
+            assertEquals(1_000L, share)
+        }
+        assertEquals(12_000L, budget.remaining())
+    }
+
+    @Test
+    fun `an interrupted fast pass should enter cooldown instead of repeating on minor changes`() {
+        val fastHeavy = PresolvePass.REMOVE_REDUNDANT
+        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val host = ScriptedHost(
+            1_000,
+            mapOf(cheap to listOf(10L, 10L, 10L)),
+            decreasingComplexity = true,
+            budget = PresolveBudget(Long.MAX_VALUE),
+            work = mapOf(fastHeavy to 200L),
+            interrupted = setOf(fastHeavy),
+        )
+
+        val runs = runs(listOf(fastHeavy, cheap), host)
+
+        assertEquals(1, runs.count { it == fastHeavy })
+    }
+
+    @Test
+    fun `consecutive non-shrinking rounds should abort under a positive abort fraction`() {
+        val pass = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val host = ScriptedHost(
+            1_000,
+            mapOf(pass to listOf(1L, 1L, 1L, 1L, 1L)),
+            decreasingComplexity = false,
+        )
+
+        PresolveRoundEngine.run(listOf(pass), 16, ExecutionControl.Never, null, host, abortFraction = 0.001)
+
+        assertEquals(2, host.runs.size)
     }
 }

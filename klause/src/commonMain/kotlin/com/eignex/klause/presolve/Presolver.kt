@@ -358,6 +358,9 @@ private class MatrixRoundHost(
         return parityRevision
     }
 
+    override fun isEligible(pass: PresolvePass): Boolean =
+        pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem))
+
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
         return ctx.presolveBudget.observeRoundPass(

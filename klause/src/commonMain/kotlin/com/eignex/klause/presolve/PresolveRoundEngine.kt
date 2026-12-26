@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilDivLong
@@ -45,6 +46,9 @@ internal object PresolveRoundEngine {
 
         // Null parks the pass permanently.
         fun inputRevision(pass: PresolvePass): Long? = null
+
+        // Cheap applicability check used only to count passes sharing a round's budget slice.
+        fun isEligible(pass: PresolvePass): Boolean = true
     }
 
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
@@ -75,6 +79,7 @@ internal object PresolveRoundEngine {
         var infeasible = false
         var round = 0
         var roundStartComplexity = host.complexity()
+        var nonShrinkingRounds = 0
 
         fun due(pass: PresolvePass): Boolean {
             if (ranAtVersion[pass] == version) return false
@@ -92,18 +97,22 @@ internal object PresolveRoundEngine {
         while (round < maxRounds && !cancellation.presolveStopped()) {
             budget?.recordRound()
             var ranAny = false
-            var eligible = passes.count(::due)
+            val activeEligible = passes.count { due(it) && host.isEligible(it) }
+            val roundBudget = budget?.let {
+                roundSliceBudget(it, cancellation, maxRounds - round, passes.size, activeEligible, maxPassSliceDivisor)
+            }
             for (pass in passes) {
                 if (cancellation.presolveStopped()) break
                 if (!due(pass)) continue
                 ranAtVersion[pass] = version
                 ranAny = true
-                val slice = budget?.let { sliceOf(it, cancellation, eligible, maxPassSliceDivisor) }
-                eligible--
+                val passShare = roundBudget?.nextShare(budget, cancellation) ?: 0L
+                val slice = budget?.let { it.slice(passShare) or cancellation }
                 val size = host.modelSize()
                 budget?.recordPass(pass)
                 val before = budget?.lastInvocation
-                when (host.runPass(pass, slice)) {
+                val outcome = host.runPass(pass, slice)
+                when (outcome) {
                     PassOutcome.INFEASIBLE -> {
                         fired.add(pass)
                         infeasible = true
@@ -119,20 +128,29 @@ internal object PresolveRoundEngine {
                     PassOutcome.UNFUNDED -> continue
                 }
                 if (infeasible) break
-                if (pass.timing != PresolveTiming.FAST) {
+                val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
+                if (shouldCooldown(pass, outcome, observation, passShare)) {
                     unitsAfterRun[pass] = host.changedUnits()
                     sizeAtRun[pass] = size
-                    val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
                     changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
+                } else {
+                    unitsAfterRun.remove(pass)
+                    sizeAtRun.remove(pass)
+                    changeForCost.remove(pass)
                 }
                 host.afterPass(pass)
             }
-            if (infeasible) break
-            if (!ranAny) break
+            if (infeasible || !ranAny) break
             round++
             val roundEndComplexity = host.complexity()
             val reduced = roundStartComplexity - roundEndComplexity
-            if (reduced > 0 && reduced.toDouble() < abortFraction * roundStartComplexity) break
+            if (reduced > 0) {
+                nonShrinkingRounds = 0
+                if (abortFraction > 0.0 && reduced.toDouble() < abortFraction * roundStartComplexity) break
+            } else if (abortFraction > 0.0 && roundStartComplexity > 0L) {
+                nonShrinkingRounds++
+                if (nonShrinkingRounds >= 2) break
+            }
             roundStartComplexity = roundEndComplexity
         }
         return Result(fired.toList(), infeasible)
@@ -145,17 +163,55 @@ internal object PresolveRoundEngine {
         { sample -> reconstructs.foldRight(sample) { f, acc -> f(acc) } }
     }
 
-    private fun sliceOf(
+    private class RoundSliceBudget(
+        private val startSpent: Long,
+        private val allowance: Long,
+        private val fairPassShare: Long,
+    ) {
+        fun nextShare(budget: PresolveBudget, cancellation: ExecutionControl): Long {
+            val roundRemaining = (allowance - (budget.spent() - startSpent)).coerceAtLeast(0L)
+            val avail = minOf(remainingBudget(budget, cancellation), roundRemaining)
+            return minOf(avail, fairPassShare)
+        }
+    }
+
+    private fun roundSliceBudget(
         budget: PresolveBudget,
         cancellation: ExecutionControl,
-        eligible: Int,
+        roundsRemaining: Int,
+        totalPasses: Int,
+        activeEligible: Int,
         maxPassSliceDivisor: Int,
-    ): ExecutionControl {
+    ): RoundSliceBudget {
+        val left = remainingBudget(budget, cancellation)
+        val roundDivisor = if (roundsRemaining > 1 && totalPasses > 1) {
+            minOf(roundsRemaining, maxPassSliceDivisor)
+        } else {
+            1
+        }
+        val allowance = if (left <= 0L) 0L else maxOf(1L, left / roundDivisor)
+        val passDivisor = if (activeEligible > 1) maxOf(activeEligible, maxPassSliceDivisor) else 1
+        val fairPassShare = if (allowance <= 0L) 0L else maxOf(1L, allowance / passDivisor)
+        return RoundSliceBudget(budget.spent(), allowance, fairPassShare)
+    }
+
+    private fun shouldCooldown(
+        pass: PresolvePass,
+        outcome: PassOutcome,
+        observation: PresolveInvocationStats?,
+        passShare: Long,
+    ): Boolean {
+        if (pass.timing != PresolveTiming.FAST) return true
+        return outcome == PassOutcome.INTERRUPTED ||
+            observation?.outcome == PresolveInvocationOutcome.INTERRUPTED ||
+            (outcome != PassOutcome.CHANGED && observation != null &&
+                passShare > 0L && observation.work >= passShare / 2)
+    }
+
+    private fun remainingBudget(budget: PresolveBudget, cancellation: ExecutionControl): Long {
         val budgetLeft = budget.remaining()
         val quotaLeft = cancellation.admission?.takeIf { it.quotaOwner === budget }?.quotaRemaining
-        val left = if (quotaLeft != null) minOf(budgetLeft, quotaLeft) else budgetLeft
-        val share = if (eligible > 1) left / minOf(eligible, maxPassSliceDivisor) else left
-        return budget.slice(share) or cancellation
+        return if (quotaLeft != null) minOf(budgetLeft, quotaLeft) else budgetLeft
     }
 }
 

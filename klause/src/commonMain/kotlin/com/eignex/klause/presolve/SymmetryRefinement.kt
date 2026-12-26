@@ -225,6 +225,7 @@ internal fun equitablePartition(
             }
         }
         if (cancellation()) return intColour to boolColour
+        cancellation.charge(DEFAULT_PASS_WORK_WEIGHT * (nInt.toLong() + nBool))
         val next = assignColours(Array(nInt) { sigInt[it]!! }, Array(nBool) { sigBool[it]!! }, intColour, boolColour)
         if (next == numColours) return intColour to boolColour
         numColours = next

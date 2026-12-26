@@ -555,4 +555,50 @@ class RedundantConstraintsTest {
         )
         checkPreserved("real-alldiff", problem, expectDrop = false)
     }
+
+    @Test
+    fun `clique implied knapsack check should stop within tight budget and skip unchanged rounds`() {
+        val n = 10
+        val factors = ArrayList<Factor>()
+        for (i in 0 until n) {
+            for (j in i + 1 until n) {
+                factors.add(Clause(intArrayOf(Lit.make(i, false), Lit.make(j, false))))
+            }
+        }
+        factors.add(PseudoBoolean(LongArray(n) { 2L }, IntArray(n) { pos(it) }, PbOp.LE, 2L))
+        val problem = Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tightBudget = PresolveBudget(400L)
+        val tightChanged = RedundantConstraints.applyPhases3To5OnMatrix(
+            tightMatrix,
+            SubsetDomination(),
+            tightMatrix.newCursor(),
+            tightMatrix.newCursor(),
+            tightMatrix.newCursor(),
+            tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(tightChanged)
+        assertTrue(tightBudget.spent() <= tightBudget.allowance)
+
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cliqueCursor = fullMatrix.newCursor()
+        val subsetCursor = fullMatrix.newCursor()
+        val globalCursor = fullMatrix.newCursor()
+        val fullBudget = PresolveBudget(1_000_000L)
+        val token = fullBudget.orSpent(ExecutionControl.Never)
+        val first = RedundantConstraints.applyPhases3To5OnMatrix(
+            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
+        )
+        assertTrue(first)
+        val afterFirst = fullBudget.spent()
+
+        // Narrowing an unrelated integer column should not trigger a second clique merge.
+        fullMatrix.tightenIntUpper(0, 5L, ExecutionControl.Never)
+        val second = RedundantConstraints.applyPhases3To5OnMatrix(
+            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
+        )
+        assertFalse(second)
+        assertTrue(fullBudget.spent() - afterFirst < afterFirst / 10)
+    }
 }

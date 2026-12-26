@@ -162,4 +162,29 @@ class AmoCliqueMergeTest {
             ),
         )
     }
+
+    @Test
+    fun `finite clique merging should honor budget funding without overshooting`() {
+        val n = 12
+        val clauses = ArrayList<Clause>()
+        for (i in 0 until n) {
+            for (j in i + 1 until n) {
+                clauses.add(clause(neg(i), neg(j)))
+            }
+        }
+        val baked = Problem(n, 0, emptyArray(), clauses).bake()
+        val budget = PresolveBudget(600L)
+        val config = PresolveConfig.parse("off,+amo-clique").withEffort(maxRounds = 1)
+
+        val presolved = Presolver.run(
+            baked,
+            config,
+            PresolveContext.EMPTY.withPresolveBudget(budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(budget.spent() <= budget.allowance)
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
+        assertEquals(clauses.size, presolved.problem.factors.size)
+    }
 }

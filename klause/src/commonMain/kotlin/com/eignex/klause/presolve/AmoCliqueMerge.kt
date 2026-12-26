@@ -36,11 +36,8 @@ internal object AmoCliqueMerge {
         }
         if (control()) return MatrixPassResult.INTERRUPTED
 
-        val fundWork = control.workFunding()
-        val fundMatch: (Long) -> Boolean = if (source) fundWork else { work ->
-            control.charge(work)
-            true
-        }
+        val fundWork = control.amoWorkFunding()
+        val fundOrCharge: (Long) -> Boolean = fundWork ?: { true }
 
         val amoMatchWeight = AMO_MATCH_WORK_WEIGHT
         val amoIndexPerLit = AMO_INDEX_WORK_PER_LITERAL
@@ -72,9 +69,9 @@ internal object AmoCliqueMerge {
             amoSlots.add(slot)
             return true
         }
-        val collectOk = if (source) {
+        val collectOk = if (fundWork != null) {
             ScanMeter(control).use { scan ->
-                val fund: (Long) -> Boolean = { scan.visit(it) }
+                val fund: (Long) -> Boolean = { work -> fundWork(work) && scan.check() }
                 for (slot in 0 until slotCount) {
                     if (!matrix.isLive(slot)) continue
                     if (!fund(amoCollectPerSlot) || !collect(slot, fund)) return@use false
@@ -95,7 +92,7 @@ internal object AmoCliqueMerge {
         val cliques = maximalPersistentAmoCliquesFromBase(
             cliques = baseCliques,
             cancellation = control,
-            fundWork = fundWork.takeIf { source },
+            fundWork = fundWork,
             slotCountForCharge = matrix.liveSlotCount,
         ).filter { it.size >= MIN_CLIQUE_SIZE }
         if (control()) return MatrixPassResult.INTERRUPTED
@@ -108,7 +105,7 @@ internal object AmoCliqueMerge {
         for (ci in cliques.indices) {
             if ((ci and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val clique = cliques[ci]
-            if (!fundWork(clique.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
+            if (!fundOrCharge(clique.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
             for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
         }
 
@@ -117,7 +114,7 @@ internal object AmoCliqueMerge {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = aloSlots[k]
             val c = matrix.factorOrNull(slot) as? Clause ?: continue
-            if (!fundWork(c.literals.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
+            if (!fundOrCharge(c.literals.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
             atLeastOne.getOrPut(c.literals.toHashSet()) { slot }
         }
 
@@ -126,13 +123,13 @@ internal object AmoCliqueMerge {
         for (k in 0 until amoSlots.size) {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = amoSlots[k]
-            if (!fundMatch(amoMatchWeight)) return MatrixPassResult.INTERRUPTED
+            if (!fundOrCharge(amoMatchWeight)) return MatrixPassResult.INTERRUPTED
             val fp = matrixSlotFootprint(matrix, slot) { literals ->
-                if (source && !fundWork(literals * amoFootprintPerLit)) return MatrixPassResult.INTERRUPTED
+                if (!fundOrCharge(literals * amoFootprintPerLit)) return MatrixPassResult.INTERRUPTED
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
             val matchWork = amoMatchWeight * cand.size * fp.size
-            if (!fundMatch(matchWork)) return MatrixPassResult.INTERRUPTED
+            if (!fundOrCharge(matchWork)) return MatrixPassResult.INTERRUPTED
             for (m in 0 until cand.size) {
                 val ci = cand[m]
                 val c = cliques[ci]
@@ -224,8 +221,8 @@ internal object AmoCliqueMerge {
         return atMostOneLiterals(row)?.also { fund(row.size) }
     }
 
-    private fun ExecutionControl.workFunding(): (Long) -> Boolean {
-        val meter = accounting ?: return { true }
+    internal fun ExecutionControl.amoWorkFunding(): ((Long) -> Boolean)? {
+        val meter = accounting ?: return null
         val grant = admission
         val budget = presolveBudget()
         return { work ->
