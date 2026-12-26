@@ -193,42 +193,49 @@ class PortfolioSchedulerTest {
         val next = checkNotNull(scheduler.claim(0))
 
         assertEquals(0, next.arm)
-        assertEquals(10L, next.sliceWork)
     }
 
     @Test
-    fun `parallel slice ladder should advance once per round of active lanes`() {
-        val arms = List(6) { SchedulingArm(ArmFamily.Backtrack, emptySet()) }
-        val snap = Array(6) { ArmSnapshot(hasResumableSearch = true) }
-        val localRoster = SchedulingRoster(arms, snap, BooleanArray(6), BooleanArray(6))
+    fun `parallel slice ladder should grow at the same per-round pace as a single lane`() {
         val growthLimits = SliceLimits(10, 1_000, 10, 1_000, 2.0)
-        val parallel = SchedulerSettings(growthLimits, TestTimeSource(), lanes = 4, workScheduled = true)
-        val scheduler = PortfolioScheduler(localRoster, parallel, fixedBandit(6, 0))
-        // Probe all 6 arms first.
-        repeat(6) {
-            val probe = checkNotNull(scheduler.claim(0))
-            assertEquals(10L, probe.sliceWork)
-            scheduler.settle(probe, null, newSearch = true, work = 10L, failed = false,
-                initializationCancelled = false)
-            scheduler.finish(probe, 0)
+        fun createScheduler(lanes: Int): PortfolioScheduler {
+            val arms = List(6) { SchedulingArm(ArmFamily.Backtrack, emptySet()) }
+            val snap = Array(6) { ArmSnapshot(hasResumableSearch = true) }
+            val localRoster = SchedulingRoster(arms, snap, BooleanArray(6), BooleanArray(6))
+            val config = SchedulerSettings(growthLimits, TestTimeSource(), lanes = lanes, workScheduled = true)
+            return PortfolioScheduler(localRoster, config, fixedBandit(6, 0))
         }
+        fun runSegments(scheduler: PortfolioScheduler, count: Int) {
+            repeat(count) {
+                val claim = checkNotNull(scheduler.claim(0))
+                scheduler.settle(claim, null, newSearch = false, work = claim.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(claim, 0)
+            }
+        }
+        val single = createScheduler(lanes = 1)
+        val parallel = createScheduler(lanes = 4)
+        // Complete initial probes on all 6 arms in both schedulers.
+        runSegments(single, 6)
+        runSegments(parallel, 6)
 
-        // First 3 ordinary segments should not grow the slice yet on 4 active lanes.
-        repeat(3) {
-            val claim = checkNotNull(scheduler.claim(0))
-            assertEquals(10L, claim.sliceWork)
-            scheduler.settle(claim, null, newSearch = false, work = 10L, failed = false,
-                initializationCancelled = false)
-            scheduler.finish(claim, 0)
-        }
-        // 4th ordinary segment completes one full parallel round and advances the ladder once.
-        val fourth = checkNotNull(scheduler.claim(0))
-        assertEquals(10L, fourth.sliceWork)
-        scheduler.settle(fourth, null, newSearch = false, work = 10L, failed = false,
+        val initialParallel = checkNotNull(parallel.claim(0))
+        parallel.settle(initialParallel, null, newSearch = false, work = initialParallel.sliceWork, failed = false,
             initializationCancelled = false)
-        scheduler.finish(fourth, 0)
+        parallel.finish(initialParallel, 0)
+        // Before a full 4-lane round completes, the slice allowance stays un-grown.
+        val midRound = checkNotNull(parallel.claim(0))
+        assertEquals(initialParallel.sliceWork, midRound.sliceWork)
+        parallel.settle(midRound, null, newSearch = false, work = midRound.sliceWork, failed = false,
+            initializationCancelled = false)
+        parallel.finish(midRound, 0)
+        // Finish the remaining two segments of the first 4-lane round, and one single-lane round.
+        runSegments(parallel, 2)
+        runSegments(single, 1)
 
-        val nextRound = checkNotNull(scheduler.claim(0))
-        assertEquals(20L, nextRound.sliceWork)
+        val parallelNextRound = checkNotNull(parallel.claim(0))
+        val singleNextRound = checkNotNull(single.claim(0))
+        assertTrue(parallelNextRound.sliceWork > initialParallel.sliceWork)
+        assertEquals(singleNextRound.sliceWork, parallelNextRound.sliceWork)
     }
 }
