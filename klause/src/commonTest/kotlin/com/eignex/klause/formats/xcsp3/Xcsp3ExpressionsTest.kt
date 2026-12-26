@@ -66,6 +66,35 @@ class Xcsp3ExpressionsTest {
         assertMembers("<intension>notin($expression,{-1..1,3})</intension>", setOf(1L, 2L, 3L, 4L))
     }
 
+    @Test
+    fun `cyclic equalities should not record self referencing defined variables`() {
+        val cyclic = listOf(
+            "<intension>eq(x,x)</intension>",
+            "<intension>eq(x,add(x,y))</intension>",
+            "<intension>eq(add(x,y),x)</intension>",
+            "<intension>eq(x,abs(x))</intension>",
+            "<sum><list>x y</list><condition>(eq,x)</condition></sum>",
+            "<sum><list>eq(x,1) y</list><condition>(eq,x)</condition></sum>",
+            "<sum><list>x y</list><coeffs>x y</coeffs><condition>(eq,x)</condition></sum>",
+        )
+        for (constraint in cyclic) {
+            val parsed = Xcsp3.parse(
+                """<instance><variables><var id="x">0..4</var><var id="y">0..4</var></variables>
+                    <constraints>$constraint</constraints></instance>""",
+                settings = ProblemSettings(),
+            )
+            val xId = parsed.intVarNames.getValue("x")
+
+            assertEquals(false, xId in parsed.definedVars, constraint)
+        }
+        val acyclic = Xcsp3.parse(
+            """<instance><variables><var id="x">0..4</var><var id="y">0..4</var><var id="z">0..8</var></variables>
+                <constraints><intension>eq(z,add(x,y))</intension></constraints></instance>""",
+            settings = ProblemSettings(),
+        )
+        assertEquals(true, acyclic.intVarNames.getValue("z") in acyclic.definedVars)
+    }
+
     private fun assertMembers(constraint: String, expected: Set<Long>) {
         val problem = parse(constraint).problem
 

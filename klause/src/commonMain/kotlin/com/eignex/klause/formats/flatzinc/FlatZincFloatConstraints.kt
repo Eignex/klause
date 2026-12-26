@@ -38,9 +38,7 @@ internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint, reified: Boolean
 internal fun FlatZincCompiler.emitInt2Float(c: FznConstraint) {
     expectArity(c, 2)
     val xInt = resolveIntVar(c.args[0])
-    val yName = (c.args[1] as? FznExpr.Ident)?.name
-        ?: failHere("int2float: second arg must be a float var identifier")
-    val yBk = floatVars[yName] ?: failHere("`$yName` is not a float var")
+    val yBk = resolveFloatElement(c.args[1])
 
     // y (real) = x (int): the mixed row 1·x − 1·y = 0.
     factors.add(

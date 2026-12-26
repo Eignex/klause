@@ -514,4 +514,67 @@ class FlatZincCompilerTest {
         assertTrue("__set_s_1 = false;" in output)
         assertTrue("s = {1" in output)
     }
+
+    @Test
+    fun `bool parameters and bool parameter arrays should resolve in arrays and constraints`() {
+        val program = parseFlatZinc(
+            """
+            bool: p = true;
+            bool: q = false;
+            array[1..2] of bool: bs = [p, q];
+            array[1..2] of bool: cs = [bs[2], p];
+            var bool: x :: output_var;
+            var bool: y :: output_var;
+            var bool: z :: output_var = p;
+            var bool: w :: output_var = bs[2];
+            constraint bool_eq(x, p);
+            constraint bool_eq(y, cs[1]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val result = program.solve()
+
+        val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
+        assertTrue("x = true;" in output, output)
+        assertTrue("y = false;" in output, output)
+        assertTrue("z = true;" in output, output)
+        assertTrue("w = false;" in output, output)
+    }
+
+    @Test
+    fun `interleaved predicate and annotation declarations should parse`() {
+        val program = parseFlatZinc(
+            """
+            predicate custom_a(var int: x);
+            annotation custom_ann_a;
+            predicate custom_b(var bool: b);
+            annotation custom_ann_b(int: k);
+            var 1..2: x :: output_var;
+            constraint int_eq(x, 2);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val result = program.solve()
+
+        val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
+        assertTrue("x = 2;" in output, output)
+    }
+
+    @Test
+    fun `empty integer ranges should produce unsat int domains and empty set universes`() {
+        for (unsat in listOf("var 1..0: x; solve satisfy;", "var {}: x; solve satisfy;")) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(unsat), unsat)
+        }
+        val emptySetVar = parseFlatZinc("var set of 1..0: s :: output_var; solve satisfy;")
+        val setOutput = writeFlatZincSolution(
+            emptySetVar,
+            assertIs<SolveResult.Sat>(emptySetVar.solve()).assignment,
+        )
+        assertTrue("s = {};" in setOutput, setOutput)
+
+        val emptyArray = parseFlatZinc("array[1..0] of var 1..0: xs = []; solve satisfy;")
+        assertIs<SolveResult.Sat>(emptyArray.solve())
+    }
 }

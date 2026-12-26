@@ -9,6 +9,8 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.CostMddExpr
+import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.Iff
@@ -19,9 +21,12 @@ import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.IntSum
+import com.eignex.klause.model.MddExpr
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
+import com.eignex.klause.model.RegularExpr
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
@@ -43,7 +48,6 @@ import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -177,21 +181,55 @@ class CompilerTest {
     }
 
     @Test
-    fun `a constant false equality should fail at compile time`() {
-        class S : VariableSchema() {
+    fun `constant false comparisons should compile to unsat`() {
+        class FalseEq : VariableSchema() {
             val x by intVar(min = 0, max = 5)
             val cap by constraint { (x - x) eq 5 }
         }
-        assertFails { S().compile() }
-    }
-
-    @Test
-    fun `a constant false inequality should fail at compile time`() {
-        class S : VariableSchema() {
+        class FalseLe : VariableSchema() {
             val x by intVar(min = 0, max = 5)
             val cap by constraint { (x - x + 5) le 1 }
         }
-        assertFails { S().compile() }
+        for (schema in listOf(FalseEq(), FalseLe())) {
+            val compiled = schema.compile()
+
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Unsat>(result)
+        }
+    }
+
+    @Test
+    fun `empty relation table and automaton constraints should compile to unsat`() {
+        val x = listOf(IntRef("x"))
+        val c = IntRef("c")
+        val constraints = listOf(
+            "falseTable" to TableConstraint(listOf(IntLit(0)), listOf(listOf(1)), negative = false),
+            "emptyRegular" to RegularExpr(x, 1, 2, listOf(0, 0), q0 = 1, accepting = emptyList()),
+            "emptyMddTransitions" to MddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0)),
+            "emptyMddAccepting" to MddExpr(x, listOf(1, 1), listOf(0, 3), listOf(0, 1, 0), 0, emptyList()),
+            "emptyCostRegularTransitions" to
+                CostRegularExpr(x, 1, 2, listOf(0, 0), listOf(0, 0), 0, listOf(0), c),
+            "emptyCostRegularAccepting" to
+                CostRegularExpr(x, 1, 2, listOf(1, 1), listOf(1, 1), 0, emptyList(), c),
+            "emptyCostMddTransitions" to
+                CostMddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0), c),
+            "emptyCostMddAccepting" to
+                CostMddExpr(x, listOf(1, 1), listOf(0, 4), listOf(0, 1, 0, 1), 0, emptyList(), c),
+        )
+        for ((label, expr) in constraints) {
+            val compiled = SchemaDef<SchemaEntry>(
+                mapOf(
+                    "x" to IntSpec(1, 2),
+                    "c" to IntSpec(0, 5),
+                    "constraint" to NamedConstraint(expr),
+                ),
+            ).compile()
+
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Unsat>(result, label)
+        }
     }
 
     @Test

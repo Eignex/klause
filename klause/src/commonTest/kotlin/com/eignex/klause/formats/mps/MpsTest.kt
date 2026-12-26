@@ -619,12 +619,18 @@ class MpsTest {
         val cases = listOf(
             "OBJSENSE MAX" to ObjectiveSense.MAXIMIZE,
             "OBJSENSE\n maximize" to ObjectiveSense.MAXIMIZE,
+            "OBJSENSE\nMAX" to ObjectiveSense.MAXIMIZE,
+            "OBJSENSE\nMAXIMIZE" to ObjectiveSense.MAXIMIZE,
             "OBJSENSE MINIMIZE" to ObjectiveSense.MINIMIZE,
             "OBJSENSE\n min" to ObjectiveSense.MINIMIZE,
+            "OBJSENSE\nMIN" to ObjectiveSense.MINIMIZE,
+            "OBJSENSE\nMINIMIZE" to ObjectiveSense.MINIMIZE,
         )
         for ((section, expected) in cases) {
             val text = listOf(section, "ROWS", " N COST", "ENDATA").joinToString("\n")
-            assertEquals(expected, Mps.parse(text).sense, section)
+            val model = Mps.parse(text)
+            assertEquals(expected, model.sense, section)
+            assertEquals("COST", model.objective.name, section)
         }
     }
 

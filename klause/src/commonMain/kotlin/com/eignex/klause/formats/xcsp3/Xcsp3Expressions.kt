@@ -37,31 +37,46 @@ import com.eignex.util.numbers.unaryMinus
 internal fun Compiler.Builder.sum(e: XmlElement) {
     // Terms may be plain variables or expressions (e.g. `ne(x,0)` counting occurrences);
     // each expression is reified/linearized into an int var carrying its value.
-    val tokens = requireNotNull(e.child("list")).textContent.splitWhitespace()
-    val termVars = tokens.flatMap { tok -> expandNames(tok).map { termVar(it, shareIndicators = true) } }
-        .toIntArray()
+    val termTokens = requireNotNull(e.child("list")).textContent.splitWhitespace().flatMap { expandNames(it) }
+    val termVars = IntArray(termTokens.size) { termVar(termTokens[it], shareIndicators = true) }
     if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("sum: empty <list>")
     val condText = requireNotNull(e.child("condition")).textContent.trim()
+    val targetName = equalityTargetName(condText)
     val coeffsText = e.child("coeffs")?.textContent
     val constCoeffs = if (coeffsText == null) IntArray(termVars.size) { 1 } else parseInts(coeffsText)
     if (constCoeffs != null) {
         require(constCoeffs.size == termVars.size) { "sum: <coeffs> length != term count" }
-        postCondition(constCoeffs, termVars, condText)
+        val cyclic = targetName != null && termTokens.any { tokenReadsVariable(it, targetName) }
+        postCondition(constCoeffs, termVars, condText, allowDefined = !cyclic)
         return
     }
     // A variable coefficient is multiplied by its matching term before the condition reads the sum.
-    val coeffVars = requireNotNull(coeffsText).splitWhitespace()
-        .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
+    val coeffTokens = requireNotNull(coeffsText).splitWhitespace().flatMap { expandNames(it) }
+    val coeffVars = IntArray(coeffTokens.size) { termVar(coeffTokens[it]) }
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
+    val cyclic = targetName != null &&
+        (termTokens.any { tokenReadsVariable(it, targetName) } ||
+            coeffTokens.any { tokenReadsVariable(it, targetName) })
     val products = termVars.indices.map { i ->
         productTerm(intVariableTerm(coeffVars[i]), intVariableTerm(termVars[i]))
     }
     if (products.all { it is IntComb.Narrow }) {
         val columns = products.map { (it as IntComb.Narrow).lin.coeffs.keys.single() }.toIntArray()
-        postCondition(IntArray(columns.size) { 1 }, columns, condText)
+        postCondition(IntArray(columns.size) { 1 }, columns, condText, allowDefined = !cyclic)
     } else {
-        postTermCondition(sumIntCombs(products), condText)
+        postTermCondition(sumIntCombs(products), condText, allowDefined = !cyclic)
     }
+}
+
+private fun equalityTargetName(condText: String): String? {
+    val (opTok, rhs) = splitCondition(condText)
+    return if (opTok == "eq" && rhs.toLongOrNull() == null) rhs else null
+}
+
+private fun Compiler.Builder.tokenReadsVariable(tok: String, name: String): Boolean {
+    if (tok == name) return true
+    if (tok in varIds) return false
+    return readsVariable(FExpr.parse(tok), name)
 }
 
 // With `shareIndicators`, a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
@@ -109,7 +124,12 @@ internal fun Compiler.Builder.sumCondition(text: String): Triple<LinearOp, Long,
     return if (k != null) Triple(op, k.toLong() + delta, null) else Triple(op, delta.toLong(), ref(rhs))
 }
 
-internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, condText: String) {
+internal fun Compiler.Builder.postCondition(
+    coeffs: IntArray,
+    vars: IntArray,
+    condText: String,
+    allowDefined: Boolean = true,
+) {
     val (opTok, operand) = splitCondition(condText)
     if (opTok == "in" || opTok == "notin") {
         val term = IntComb.Narrow(LinComb(linMap(coeffs, vars), 0L))
@@ -123,11 +143,11 @@ internal fun Compiler.Builder.postCondition(coeffs: IntArray, vars: IntArray, co
         factors.add(Linear(LongArray(coeffs.size + 1) { if (it < coeffs.size) coeffs[it].toLong() else -1L },
             vars + rhsVar, op, k))
         // Orienting a bare equality could pick a decision var as the output, so the definition is recorded here.
-        if (op == LinearOp.EQ) definedVars.add(rhsVar)
+        if (op == LinearOp.EQ && allowDefined && rhsVar !in vars) definedVars.add(rhsVar)
     }
 }
 
-private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
+private fun Compiler.Builder.postTermCondition(term: IntComb, text: String, allowDefined: Boolean = true) {
     val (operator, rhs) = splitCondition(text)
     if (operator == "in" || operator == "notin") {
         postSetCondition(term, rhs, negated = operator == "notin")
@@ -138,8 +158,13 @@ private fun Compiler.Builder.postTermCondition(term: IntComb, text: String) {
         postTermBound(term, op, bound)
     } else {
         postRel(RelParts(intCombDiff(term, intVariableTerm(rhsVar), bound), op))
-        if (op == LinearOp.EQ) definedVars.add(rhsVar)
+        if (op == LinearOp.EQ && allowDefined && !term.containsVar(rhsVar)) definedVars.add(rhsVar)
     }
+}
+
+private fun IntComb.containsVar(varId: Int): Boolean = when (this) {
+    is IntComb.Narrow -> (lin.coeffs[varId] ?: 0L) != 0L
+    is IntComb.Wide -> lin.coeffs[varId]?.let { it.signum() != 0 } ?: false
 }
 
 private fun termBound(term: IntComb, op: LinearOp, bound: Long): RelParts =
@@ -229,7 +254,8 @@ internal fun Compiler.Builder.intension(node: FExpr) {
     }
     if (node is FExpr.Call && node.fn in REL && node.args.size == 2) {
         if (node.fn == "eq") {
-            val output = node.args.firstOrNull { it is FExpr.Ref } as? FExpr.Ref
+            val output = definedEqualityOutput(node.args[0], node.args[1])
+                ?: definedEqualityOutput(node.args[1], node.args[0])
             if (output != null) definedVars.add(ref(output.name))
         }
         postRel(relationParts(node))
@@ -433,6 +459,9 @@ private fun Compiler.Builder.postDeclaredExtreme(output: FExpr, expression: FExp
     defineExtreme(result, inputs, maximum)
     return true
 }
+
+private fun Compiler.Builder.definedEqualityOutput(candidate: FExpr, other: FExpr): FExpr.Ref? =
+    (candidate as? FExpr.Ref)?.takeIf { !readsVariable(other, it.name) }
 
 private fun Compiler.Builder.readsVariable(expression: FExpr, name: String): Boolean = when (expression) {
     is FExpr.Ref -> expression.name == name

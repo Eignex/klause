@@ -87,4 +87,36 @@ class FlatZincFloatConstraintsTest {
 
         assertEquals(9007199254740994.0, result.assignment.reals[0])
     }
+
+    @Test
+    fun `int2float should accept float array accesses and float constants`() {
+        val satCases = listOf(
+            """
+            array[1..2] of var 0.0..5.0: fs;
+            var 1..5: x;
+            constraint int2float(x, fs[1]);
+            constraint float_eq(fs[1], 3.0);
+            solve satisfy;
+            """.trimIndent() to 3L,
+            """
+            var 1..5: x;
+            constraint int2float(x, 4.0);
+            solve satisfy;
+            """.trimIndent() to 4L,
+            """
+            float: target = 2.0;
+            var 1..5: x;
+            constraint int2float(x, target);
+            solve satisfy;
+            """.trimIndent() to 2L,
+        )
+        for ((src, expected) in satCases) {
+            val program = parseFlatZinc(src)
+            val result = assertIs<SolveResult.Sat>(program.solve(), src)
+            assertEquals(expected, result.assignment.ints[program.intVarsByName.getValue("x")], src)
+        }
+        assertIs<SolveResult.Unsat>(
+            solveFlatZinc("var 1..5: x; constraint int2float(x, 2.5); solve satisfy;"),
+        )
+    }
 }

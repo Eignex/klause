@@ -7,11 +7,9 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
     private var lookahead: FznToken? = null
 
     fun parse(): FznModel {
-        while (peek() is FznToken.Kw && (peek() as FznToken.Kw).keyword == "predicate") {
-            skipUntilSemicolon()
-        }
-        while (peek() is FznToken.Kw && (peek() as FznToken.Kw).keyword == "annotation") {
-            skipUntilSemicolon()
+        while (true) {
+            val kw = (peek() as? FznToken.Kw)?.keyword
+            if (kw == "predicate" || kw == "annotation") skipUntilSemicolon() else break
         }
         val decls = ArrayList<FznVarDecl>()
         while (isStartOfVarDecl()) {
@@ -117,7 +115,6 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
             advance()
             expect("..", "expected `..` in int range")
             val hi = expectIntLit()
-            if (lo > hi) failHere("empty int range $lo..$hi is not supported")
             return FznType.IntRange(lo, hi)
         }
         if (tok is FznToken.FloatLit) {

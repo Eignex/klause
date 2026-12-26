@@ -203,9 +203,20 @@ internal fun Compiler.Builder.channel(e: XmlElement) {
     }
 }
 
-// XCSP3 Semantics 33: exactly one `xs[i]` is 1, the one at `v = i + start`.
+// XCSP3 Semantics 33: each `xs[i]` is 0/1, with `xs[i] = 1 ⇔ v = i + start` and `v ∈ start..start + |xs| - 1`.
 internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
+    if (xs.isEmpty()) {
+        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
+    }
+    val lo = start.toLong()
+    val hi = lo + xs.size - 1L
+    if (domains[v].min < lo) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, lo))
+    if (domains[v].max > hi) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.LE, hi))
     for (i in xs.indices) {
+        val dom = domains[xs[i]]
+        if (dom.min < 0L) factors.add(Linear(longArrayOf(1L), intArrayOf(xs[i]), LinearOp.GE, 0L))
+        if (dom.max > 1L) factors.add(Linear(longArrayOf(1L), intArrayOf(xs[i]), LinearOp.LE, 1L))
         val selected = reifyLinear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, i.toLong() + start)
         val one = reifyLinear(intArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, 1)
         factors.add(Clause(intArrayOf(Lit.negate(selected), one)))
@@ -214,14 +225,20 @@ internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
     factors.add(Linear(IntArray(xs.size) { 1 }, xs, LinearOp.EQ, 1))
 }
 
-// XCSP3 Semantics 32: `∀i,j: x[i]=j ⟹ y[j]=i` only; a `y[j]` whose `j` no `x[i]` takes is unconstrained.
+// XCSP3 Semantics 32: `∀i: x[i] ∈ yStart..yStart + |Y| - 1 ∧ y[x[i] - yStart] = i + xStart`;
+// a `y[j]` whose `j` no `x[i]` takes is unconstrained.
 internal fun Compiler.Builder.channelPartial(x: IntArray, y: IntArray, xStart: Int, yStart: Int) {
+    val cells = y.widenToLong()
     for (i in x.indices) {
-        for (j in y.indices) {
-            val xij = reifyLinear(longArrayOf(1L), intArrayOf(x[i]), LinearOp.EQ, j.toLong() + yStart)
-            val yji = reifyLinear(longArrayOf(1L), intArrayOf(y[j]), LinearOp.EQ, i.toLong() + xStart)
-            factors.add(Clause(intArrayOf(Lit.negate(xij), yji))) // x[i]=j ⟹ y[j]=i
-        }
+        factors.add(
+            Element(
+                idx = x[i],
+                result = constVar(i.toLong() + xStart),
+                arr = cells,
+                arrIsVars = true,
+                indexOffset = yStart,
+            ),
+        )
     }
 }
 
