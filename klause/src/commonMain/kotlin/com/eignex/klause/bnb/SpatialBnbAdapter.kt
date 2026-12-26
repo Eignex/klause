@@ -183,6 +183,7 @@ internal class SpatialBnbAdapter(
     }
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
     private var yieldedNodeLp: BnbNode? = null
+    private var lastPauseCallback: (() -> Boolean)? = null
 
     var lastConflictColumn: Int? = null
         private set
@@ -253,6 +254,7 @@ internal class SpatialBnbAdapter(
             return BnbPropagationOutcome.Consistent()
         }
         yieldedNodeLp = null
+        lastPauseCallback = null
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -354,6 +356,7 @@ internal class SpatialBnbAdapter(
             return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
         val allowance = spatialNodeLpAllowance()
+        lastPauseCallback = shouldPause
         val outcome = driver.solveNodeFloat(
             node, warm, stop, sink.lp, shouldPause, allowance = allowance,
         )
@@ -756,9 +759,14 @@ internal class SpatialBnbAdapter(
             return unresolvedLeaf(node, result)
         }
         yieldedNodeLp = null
+        val pause = lastPauseCallback
+        lastPauseCallback = null
         // Before declaring an unsplittable leaf unresolved, finish the yielded LP under the
         // containing solve budget so no deduction is dropped while solve work remains.
-        val outcome = driver.solveNodeFloat(node, warm = null, stop = stop, stats = sink.lp, allowance = null)
+        val outcome = driver.solveNodeFloat(
+            node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
+        )
+        if (outcome.paused) return BnbIncumbentCheck.Paused
         return when (val escalated = interpretNumericalLpResult(
             node, outcome.termination, outcome.result, outcome.pivots, stop,
         )) {
