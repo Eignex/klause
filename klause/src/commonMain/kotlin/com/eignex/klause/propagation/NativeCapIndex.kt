@@ -54,8 +54,6 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
     private var observedRevision = 0L
     private var cleanupRevision = 0L
     private var serial = 0L
-    var classifications = 0L
-        private set
     var activeBudget: ReclamationPreparation? = null
         private set
 
@@ -281,7 +279,6 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
                     } finally {
                         callback = false
                     }
-                    classifications++
                     stage = Stage.Mark
                     changed()
                 }

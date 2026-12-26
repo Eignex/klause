@@ -40,7 +40,6 @@ import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.UnsatCore
@@ -103,7 +102,6 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
@@ -140,12 +138,12 @@ internal class ResumableMinimize(
     // A containing search charges private work and owns its overspend debt.
     private val ownsWorkDebt: Boolean = true,
     initialCandidate: Sample? = null,
-    private val problem: BakedProblem = solver.problem,
     preparedSession: PropagationSession? = null,
     preparationBudget: SliceBudget? = null,
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
 ) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+    private val problem: BakedProblem = solver.problem
     override var repaidWork: Long = 0L
         private set
 
@@ -164,7 +162,6 @@ internal class ResumableMinimize(
     override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
     private var initialCandidate = initialCandidate
     private var initialPoolVersion = 0L
-    private var replaced = false
     private var clauseExchangeEnded = false
 
     // Unproved leaf coverage cannot become infeasibility or optimality, including under shared cutoffs.
@@ -738,32 +735,6 @@ internal class ResumableMinimize(
         installationWorkAllowance?.let { return it() }
         val remaining = slice.remainingLpWork(reserveNodes = 1L) ?: return null
         return minOf(remaining, (scopedLpWorkEnd - lpWork).coerceAtLeast(0L))
-    }
-
-    internal fun replacingObjective(next: LinearObjective, freshParams: BacktrackParams): ResumableMinimize {
-        check(!replaced) { "search has been replaced" }
-        val sample = incumbents.current()?.assignment?.let {
-            Sample.fromOwned(it.bools, it.ints)
-        }
-        val root = solver.problem.conditionedRoot(freshParams.assumptions, freshParams.cancellation)
-        val replacement = ResumableMinimize(
-            solver,
-            next,
-            freshParams,
-            pausable,
-            ownsWorkDebt = ownsWorkDebt,
-            initialCandidate = sample,
-            problem = root,
-        )
-        try {
-            if (freshParams.cancellation()) throw CancellationException("objective replacement cancelled")
-            replaced = true
-            close()
-        } catch (primary: Throwable) {
-            replacement.closeAfter(primary)
-            throw primary
-        }
-        return replacement
     }
 
     override fun close() {

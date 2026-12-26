@@ -14,7 +14,6 @@ private class PollBudgetCancellation(private val pollLimit: Int) : ExecutionCont
 }
 
 internal class LpExactReplayStep(
-    val eventIndex: Int,
     val state: LpExactState,
     val accepted: Boolean,
     val result: CertifiedLpResult?,
@@ -55,7 +54,6 @@ internal object LpExactReplay {
                     val result = if (event is LpExactReplayEvent.Solve) solver.solve(event.warm) else null
                     val accepted = if (event is LpExactReplayEvent.Solve) result != null else solver.applyEdit(event)
                     steps += LpExactReplayStep(
-                        index,
                         solver.state,
                         accepted,
                         result,

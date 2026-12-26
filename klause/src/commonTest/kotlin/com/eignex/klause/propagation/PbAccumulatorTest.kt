@@ -67,7 +67,7 @@ class PbAccumulatorTest {
     fun `division should round the degree before reducing negative coefficients`() {
         val value = acc { loadPb(longArrayOf(3, 3), intArrayOf(Lit.make(0, false), Lit.make(1, true)), 4) }
 
-        value.divideRoundUp(3)
+        value.divideKeepingCompact(Lit.NONE, 3) { true }
 
         assertEquals(bigIntOf(-1), value.coefOf(0))
         assertEquals(bigIntOf(2), value.positiveDegree())
@@ -129,7 +129,7 @@ class PbAccumulatorTest {
     fun `divide-and-round-up should yield a valid cutting plane`() {
         // 3·x0 + 3·x1 ≥ 4  ⇔  x0+x1 ≥ 2. Divide by 3, round up: x0 + x1 ≥ 2.
         val a = acc { loadPb(longArrayOf(3, 3), intArrayOf(Lit.make(0, true), Lit.make(1, true)), geBound = 4) }
-        a.divideRoundUp(3)
+        a.divideKeepingCompact(Lit.NONE, 3) { true }
         assertEquals(1L, a.coefOf(0).toLongExact())
         assertEquals(1L, a.coefOf(1).toLongExact())
         assertEquals(2L, a.positiveDegree().toLongExact())
