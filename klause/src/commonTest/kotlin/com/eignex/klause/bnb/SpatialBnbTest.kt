@@ -1242,7 +1242,7 @@ class SpatialBnbTest {
 
     @Test
     fun `syncToNode retains FBBT discrete pins on PropagationSession for child nodes`() {
-        val problem = intProblem(arrayOf(IntDomain.range(0, 10), IntDomain.range(0, 10)))
+        val problem = intProblem(arrayOf(IntDomain(0, 10), IntDomain(0, 10)))
         val session = PropagationSession(problem.bake(), ExecutionControl.Never)
         // x0 in [0, 10] (intVar 0), x1 in [0, 10] (intVar 1), real y in [0, 4] with y = x0^2 -> FBBT tightens x0 <= 2.
         val graph = SpatialExpressionGraph(
