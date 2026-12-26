@@ -117,7 +117,7 @@ import kotlin.time.TimeSource
 // In numerical mode (`solveContext.numericalDeductions == true`), performs zero exact certification.
 internal class FiniteBnbAdapter(
     val problem: BakedProblem,
-    val objective: LinearObjective,
+    val objective: LinearObjective?,
     val params: BacktrackParams,
     val plan: LpPlan,
     val lpConfig: LpConfig,
@@ -221,9 +221,13 @@ internal class FiniteBnbAdapter(
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
 
     override val numColumns: Int get() = relaxation.model.n
-    override val integralObjective: Boolean =
-        !hasReals && (objective.realCoefficientValues.isEmpty() || objective.realCoefficientValues.all { it == 0.0 })
+    override val integralObjective: Boolean = objective == null || (
+        !hasReals &&
+            (objective.realCoefficientValues.isEmpty() || objective.realCoefficientValues.all { it == 0.0 })
+        )
     override val numericalMode: Boolean get() = solveContext.numericalDeductions
+
+    override fun isSatisfactionComplete(): Boolean = objective == null
 
     var rootCutRoundsRun: Int = 0
         private set
@@ -573,6 +577,7 @@ internal class FiniteBnbAdapter(
         res: FloatLpResult,
         stop: ExecutionControl,
     ): Pair<Double, BigFraction?> {
+        if (objective == null) return 0.0 to (if (numericalMode) null else BigFraction.ZERO)
         if (workingModel == null || stop()) return Double.NEGATIVE_INFINITY to null
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         if (numericalMode) {
@@ -674,6 +679,7 @@ internal class FiniteBnbAdapter(
                 intCut == null || addToCutPool(intCut, relaxation, allowGlobalExport = cut.global)
             },
             tuning = lpTuning.cut,
+            checkTailingOff = objective != null,
             resolve = { round, point -> resolveRootCuts(node, round, point.basis, cutStop) },
         )
         if (result !is BnbNodeLpResult.Infeasible && cutStop() && rootCutRoundsRun < maxRounds &&
@@ -950,7 +956,7 @@ internal class FiniteBnbAdapter(
         ex.onSearchStart(session)
         if (session.pendingClauseAttachments > before || session.explanationState.learned.unitsPending) {
             importedPeerClauses = true
-            importedPeerDeductions = true
+            if (objective != null) importedPeerDeductions = true
             when (settleImportedClauses(session, stop)) {
                 false -> {
                     globalUnsat = true
@@ -1044,7 +1050,7 @@ internal class FiniteBnbAdapter(
             return false
         }
         importedPeerClauses = true
-        importedPeerDeductions = true
+        if (objective != null) importedPeerDeductions = true
         if (settleImportedClauses(session, stop) == false) globalUnsat = true
         return true
     }
@@ -1195,7 +1201,7 @@ internal class FiniteBnbAdapter(
         cutoff: Double,
         stop: ExecutionControl,
     ): BnbPropagationOutcome {
-        if (!numericalMode || result.isFallback || !cutoff.isFinite() || stop()) {
+        if (objective == null || !numericalMode || result.isFallback || !cutoff.isFinite() || stop()) {
             return BnbPropagationOutcome.Consistent()
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
@@ -1360,7 +1366,7 @@ internal class FiniteBnbAdapter(
                     val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
                         outcome.check.objective <= result.objective + objectiveClosureTolerance
-                    return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
+                    return outcome.check.copy(canCloseLeaf = isSatisfactionComplete() || fixedLeaf || numLpOptimal)
                 }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
                 is LeafOutcome.Indeterminate -> return BnbIncumbentCheck.Indeterminate(outcome.reason)
@@ -1397,6 +1403,7 @@ internal class FiniteBnbAdapter(
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
     ): Any? {
+        val obj = objective ?: return null
         if (!hasReals || stop() || findUnfixedCpBranch() != null) return null
         val solver = leafRealSolver ?: return null
         val bools = BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: return null }
@@ -1418,8 +1425,8 @@ internal class FiniteBnbAdapter(
         val accepted = params.toleranceCheck?.invoke(sample) ?: discreteRows.hold(sample, numericalMode)
         if (!accepted) return null
         val exactObj = (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(sample)
-            ?: if (!numericalMode && integralObjective) exactIntegralObjective(sample) else null
-        val objDouble = exactObj?.toDouble() ?: objective.evaluate(sample)
+            ?: if (!numericalMode && integralObjective) exactIntegralObjective(obj, sample) else null
+        val objDouble = exactObj?.toDouble() ?: obj.evaluate(sample)
         if (!objDouble.isFinite()) return null
         return FiniteBnbUnboundedWitness(sample, objDouble, direction)
     }
@@ -1534,6 +1541,7 @@ internal class FiniteBnbAdapter(
         val guide = guidedIncumbent
         val standingCutoff = minOf(guidedIncumbentObjective, externalIncumbentCutoff())
         var best = tryDirectedRounding(result.primal, guide, stop)
+        if (best != null && isSatisfactionComplete()) return best
 
         fun adopt(candidate: BnbIncumbentCheck.Feasible?) {
             if (candidate != null && (best == null || candidate.objective < checkNotNull(best).objective)) {
@@ -1543,6 +1551,7 @@ internal class FiniteBnbAdapter(
 
         if (guide != null && !stop()) {
             adopt(tryGuidedCrossover(result.primal, guide, stop))
+            if (best != null && isSatisfactionComplete()) return best
         }
 
         val needsDive = best == null || (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
@@ -1550,14 +1559,17 @@ internal class FiniteBnbAdapter(
             (node.depth == 0 || divingAttempts++ % primalTuning.divingCadence == 0L)
         if (runDive) {
             adopt(tryLpDiving(result, guide, stop))
+            if (best != null && isSatisfactionComplete()) return best
         }
 
-        val rinsGuide = best?.witness as? Sample ?: guide
-        val rinsCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
-        val runRins = rinsGuide != null && !stop() &&
-            (node.depth == 0 || rinsAttempts++ % primalTuning.rinsCadence == 0L)
-        if (runRins) {
-            adopt(tryLpRins(result, checkNotNull(rinsGuide), rinsCutoff, stop))
+        if (!isSatisfactionComplete()) {
+            val rinsGuide = best?.witness as? Sample ?: guide
+            val rinsCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
+            val runRins = rinsGuide != null && !stop() &&
+                (node.depth == 0 || rinsAttempts++ % primalTuning.rinsCadence == 0L)
+            if (runRins) {
+                adopt(tryLpRins(result, checkNotNull(rinsGuide), rinsCutoff, stop))
+            }
         }
 
         if (node.depth == 0 && !rootPumpAttempted && best == null && guide == null && !stop()) {
@@ -1848,22 +1860,29 @@ internal class FiniteBnbAdapter(
         // Source acceptance reads every row under its own tolerance.
         val accepted = params.toleranceCheck?.invoke(sample) ?: discreteRows.hold(sample, numericalMode)
         if (!accepted) return LeafOutcome.Infeasible
+        val obj = objective
+        if (obj == null) {
+            return LeafOutcome.Feasible(
+                BnbIncumbentCheck.Feasible(0.0, if (numericalMode) null else BigFraction.ZERO, sample),
+                optimalCompletion = true,
+            )
+        }
         val exactObj = (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(sample)
-            ?: if (!numericalMode && integralObjective) exactIntegralObjective(sample) else null
-        val objDouble = exactObj?.toDouble() ?: objective.evaluate(sample)
+            ?: if (!numericalMode && integralObjective) exactIntegralObjective(obj, sample) else null
+        val objDouble = exactObj?.toDouble() ?: obj.evaluate(sample)
         if (!objDouble.isFinite()) return LeafOutcome.Indeterminate(TerminationReason.RepresentationDeclined)
         return LeafOutcome.Feasible(BnbIncumbentCheck.Feasible(objDouble, exactObj, sample), optimalCompletion)
     }
 
-    private fun exactIntegralObjective(sample: Sample): BigFraction {
-        var total = BigFraction.ofLong(objective.constant)
-        val bw = objective.boolWeightValues
+    private fun exactIntegralObjective(obj: LinearObjective, sample: Sample): BigFraction {
+        var total = BigFraction.ofLong(obj.constant)
+        val bw = obj.boolWeightValues
         for (i in bw.indices) {
             if (i < sample.bools.size && sample.bools[i] && bw[i] != 0L) {
                 total += BigFraction.ofLong(bw[i])
             }
         }
-        val ic = objective.intCoefficientValues
+        val ic = obj.intCoefficientValues
         for (i in ic.indices) {
             if (i < sample.ints.size && ic[i] != 0L && sample.ints[i] != 0L) {
                 total += BigFraction.ofLong(ic[i]) * BigFraction.ofLong(sample.ints[i])
@@ -1939,11 +1958,13 @@ internal class FiniteBnbAdapter(
     )
 
     override fun externalIncumbentCutoff(): Double {
+        if (objective == null) return Double.POSITIVE_INFINITY
         val ext = boundSupplier()
         return if (ext.isFinite()) ext else Double.POSITIVE_INFINITY
     }
 
     override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
+        if (objective == null) return
         if (bound.isFinite()) {
             val published = if (importedPeerDeductions) {
                 minOf(bound, externalIncumbentCutoff())
@@ -1978,6 +1999,7 @@ internal class FiniteBnbAdapter(
         bound: Double,
         exactBound: BigFraction?,
     ): Boolean {
+        if (objective == null) return false
         val gap = params.optimalityGap ?: return false
         val inc = exactIncumbent ?: BigFraction.ofDouble(incumbent) ?: return false
         val bnd = exactBound ?: BigFraction.ofDouble(bound) ?: return false
@@ -2039,7 +2061,7 @@ internal class FiniteBnbAdapter(
         @Suppress("LongParameterList")
         fun open(
             problem: BakedProblem,
-            objective: LinearObjective,
+            objective: LinearObjective?,
             params: BacktrackParams,
             lpConfig: LpConfig,
             solveContext: LpSolveContext,
@@ -2062,6 +2084,9 @@ internal class FiniteBnbAdapter(
             if (!plan.bounding) return OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
             fun decline(outcome: OpenOutcome): OpenOutcome {
+                if (outcome != OpenOutcome.Unsupported) {
+                    params.variableSelector.onSessionCreated(session)
+                }
                 session.releaseRetainedState()
                 return outcome
             }
@@ -2154,6 +2179,7 @@ internal class FiniteBnbAdapter(
                 lastPublishedHi = lastPublishedHi,
                 initialPeerDeductions = peerDeductions,
             )
+            params.variableSelector.onSessionCreated(session)
             adapter.exchangeCuts(stop)
             adapter.pollPooledIncumbent()
             return OpenOutcome.Ready(adapter)

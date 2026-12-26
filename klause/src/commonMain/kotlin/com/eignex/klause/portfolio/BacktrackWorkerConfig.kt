@@ -15,6 +15,7 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.FiniteBnbSearch
+import com.eignex.klause.bnb.FiniteBnbSolve
 import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
@@ -258,8 +259,7 @@ internal data class BacktrackWorkerConfig(
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
         val bnbLpConfig = params.lpConfig
-        val useBnbEngine = objective != null &&
-            bnbLpConfig != null &&
+        val useBnbEngine = bnbLpConfig != null &&
             bnbLpConfig.resolved(LpTechnique.BOUNDING) &&
             params.componentFactory == null &&
             !problem.requiresRealCompletionSearch() &&
@@ -274,7 +274,7 @@ internal data class BacktrackWorkerConfig(
             val cfg = requireNotNull(bnbLpConfig)
             fun bnbSearch(searchParams: BacktrackParams, readBound: () -> Double) = FiniteBnbSearch(
                 problem = problem,
-                objective = requireNotNull(objective),
+                objective = objective,
                 params = searchParams,
                 lpConfig = cfg,
                 solveContext = context,
@@ -296,27 +296,47 @@ internal data class BacktrackWorkerConfig(
                     } else {
                         0.0
                     },
+                    dfsTieBreak = objective == null,
                     tuning = bnbTuning,
                     lpTuning = lpTuning,
                 ),
                 backtrackTuning = backtrackTuning,
             )
-            worker = PortfolioWorker.ofMinimize(
-                label = workerLabel,
-                armId = site.armId,
-                resumable = { readBound -> bnbSearch(bnbParams, readBound) },
-            ) { readBound, _, cancel, _ ->
-                sequence {
-                    bnbSearch(bnbParams.withCancellation(cancel), readBound).use { search ->
-                        val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
-                        val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
-                        for (inc in emitted) yield(inc)
-                        terminal?.let { yield(it) }
+            worker = if (objective != null) {
+                PortfolioWorker.ofMinimize(
+                    label = workerLabel,
+                    armId = site.armId,
+                    resumable = { readBound -> bnbSearch(bnbParams, readBound) },
+                    assumptions = bnbParams.assumptions,
+                ) { readBound, _, cancel, _ ->
+                    sequence {
+                        bnbSearch(bnbParams.withCancellation(cancel), readBound).use { search ->
+                            val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
+                            val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
+                            for (inc in emitted) yield(inc)
+                            terminal?.let { yield(it) }
+                        }
                     }
                 }
+            } else {
+                PortfolioWorker.ofSolve(
+                    label = workerLabel,
+                    armId = site.armId,
+                    resumable = { FiniteBnbSolve(bnbSearch(bnbParams) { Double.POSITIVE_INFINITY }) },
+                    assumptions = bnbParams.assumptions,
+                ) { cancel, _ ->
+                    FiniteBnbSolve(bnbSearch(bnbParams.withCancellation(cancel)) { Double.POSITIVE_INFINITY })
+                        .use { search ->
+                            search.runSlice(cancel, Long.MAX_VALUE, -1L)
+                                ?: com.eignex.klause.result.SolveResult.Unknown(
+                                    com.eignex.klause.result.TerminationReason.Cancelled,
+                                    search.stats,
+                                )
+                        }
+                }
             }.bindEvidence(evidenceModel).also {
-                it.controlsObjectiveCutoff = true
-                it.atomicOptimizationOpening = true
+                it.controlsObjectiveCutoff = objective != null
+                it.atomicOptimizationOpening = objective != null
                 it.sharedPools = matchedPools
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes

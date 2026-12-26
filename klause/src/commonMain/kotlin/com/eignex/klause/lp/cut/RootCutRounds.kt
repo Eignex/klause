@@ -59,6 +59,7 @@ internal fun <R> LpScopedSolver.separateRootCuts(
     onModelCutWork: (Long) -> Unit = {},
     tuning: CutTuning = CutTuning.DEFAULT,
     workLimit: Long = tuning.rootCutWorkLimit,
+    checkTailingOff: Boolean = true,
     resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
     val rootWorkLimit = workLimit.coerceAtLeast(0L)
@@ -111,11 +112,13 @@ internal fun <R> LpScopedSolver.separateRootCuts(
         totalCuts = round.totalCuts
         val previous = current.objective
         current = next
-        if (next.objective - previous <= tuning.cutTailingOffRelative * maxOf(1.0, abs(previous))) {
-            stalledRounds++
-            if (stalledRounds >= 2) break
-        } else {
-            stalledRounds = 0
+        if (checkTailingOff) {
+            if (next.objective - previous <= tuning.cutTailingOffRelative * maxOf(1.0, abs(previous))) {
+                stalledRounds++
+                if (stalledRounds >= 2) break
+            } else {
+                stalledRounds = 0
+            }
         }
     }
     return current.result

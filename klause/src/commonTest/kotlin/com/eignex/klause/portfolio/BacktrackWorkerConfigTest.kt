@@ -23,6 +23,7 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -329,5 +330,74 @@ class BacktrackWorkerConfigTest {
         assertTrue(400L * x[0] + 10L * x[1] + 7L * x[2] >= 7L)
         assertTrue(10L * x[1] - 3L * x[5] <= 8L)
         assertTrue(2L * x[3] + 2L * x[4] >= 1L)
+    }
+
+    @Test
+    fun `lp default and lp aggressive route linear feasibility models through bnb`() {
+        val feasibleLinear = intProblem(
+            Array(3) { IntDomain(0, 2) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
+        ).bake()
+        val infeasibleLinear = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+        ).bake()
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
+        ).bake()
+        val pureSat = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ).bake()
+
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val observedSessions = mutableListOf<String>()
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+                .withSessionObserver { label, _ -> observedSessions += label }
+
+            val satWorker = config.materializeAlone(feasibleLinear, objective = null, allPools())
+            val satResult = satWorker.use { worker ->
+                val handle = assertNotNull(worker.newResumableSolve())
+                handle.use { h ->
+                    var polls = 0
+                    val clock = ExecutionControl { ++polls > 20_000 }
+                    var done: SolveResult? = null
+                    while (done == null && !clock()) {
+                        done = h.runSlice(clock, Long.MAX_VALUE, 2L)
+                    }
+                    done
+                }
+            }
+            val sat = assertIs<SolveResult.Sat>(satResult)
+            assertEquals("bnb", sat.stats.run.backend, armLabel)
+            assertEquals(listOf("bt/$armLabel"), observedSessions, armLabel)
+            val sum = sat.assignment.ints.sum()
+            assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
+            assertTrue(Contribution.Clause in satWorker.sharing, armLabel)
+            assertTrue(Contribution.Cut in satWorker.sharing, armLabel)
+            assertTrue(Contribution.Floor !in satWorker.sharing, armLabel)
+            assertTrue(Contribution.Bound !in satWorker.sharing, armLabel)
+
+            val unsatResult = config.materializeAlone(infeasibleLinear, objective = null, allPools()).use {
+                it.solve(ExecutionControl.Never)
+            }
+            assertIs<SolveResult.Unsat>(unsatResult)
+            assertEquals("bnb", unsatResult.stats.run.backend, armLabel)
+
+            val globalResult = config.materializeAlone(globalProblem, objective = null, allPools()).use {
+                it.solve(ExecutionControl.Never)
+            }
+            assertIs<SolveResult.Sat>(globalResult)
+            assertTrue(globalResult.stats.run.backend != "bnb", armLabel)
+
+            val pureSatResult = config.materializeAlone(pureSat, objective = null, allPools()).use {
+                it.solve(ExecutionControl.Never)
+            }
+            assertIs<SolveResult.Sat>(pureSatResult)
+            assertTrue(pureSatResult.stats.run.backend != "bnb", armLabel)
+        }
     }
 }
