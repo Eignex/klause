@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,10 +13,14 @@ class SourceLpFundingTest {
         funding.grant(20_000_000L)
         funding.charge(10_000_000L)
 
-        val allowance = SparseSourceLpPolicy().funded(funding.remainingWork)
+        val unboundedIterations = SparseSourceLpPolicy().funded(funding.remainingWork)
+        val scaled = SparseSourceLpPolicy(floating = LpFloatAllowance(150_000_000L, 1024))
+            .funded(funding.remainingWork)
 
-        assertEquals(590_000_000L, allowance.work)
-        assertEquals(4096, allowance.iterations)
+        assertEquals(590_000_000L, unboundedIterations.work)
+        assertEquals(0, unboundedIterations.iterations)
+        assertEquals(590_000_000L, scaled.work)
+        assertEquals(4096, scaled.iterations)
         assertEquals(10_000_000L, funding.availableWork)
     }
 

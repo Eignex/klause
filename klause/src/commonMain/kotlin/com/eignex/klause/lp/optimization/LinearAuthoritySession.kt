@@ -74,7 +74,7 @@ internal class LinearAuthoritySession(
         callerAllocationDeclined = false
         currentToken = cancellation
         var current = owner
-        val profile = allowance ?: effort ?: LpFloatAllowance(2_000_000L, 1024)
+        val profile = allowance ?: effort
         val changedObjective = objective?.let { !sameObjective(it, costs) } == true
         if (current == null || appendPending || current.state.model.n != packed.columns.size ||
             !sameRows(rows, packed.rows) || (changedObjective && sparse != null)) {
@@ -93,7 +93,8 @@ internal class LinearAuthoritySession(
                 if (cancellation() || budget.paused) return null
                 currentToken = cancellation
                 current = LpScopedSolver(LpExactState(model), token, context = budget.context,
-                    iterationLimit = profile.iterations, workLimit = profile.work)
+                    iterationLimit = profile?.iterations ?: 0,
+                    workLimit = profile?.work ?: budget.solveWorkLimit())
                 owner = current
                 preparations++
                 onLifecycle("OwnerPrepared", 1L)

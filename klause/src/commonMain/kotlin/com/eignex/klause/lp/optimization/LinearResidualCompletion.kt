@@ -4,7 +4,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpSparseAdmission
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpClaim
@@ -15,7 +14,6 @@ import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.engine.verifyExactBasis
-import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -107,14 +105,15 @@ internal class LinearResidualCompletion(
                 currentToken = active
                 val funding = budget.funding
                 if (funding?.paused == true) return@resumeSparse null
-                val profile = lifetime ?: (lifetimeLimit ?: funding?.let { policy.funded(it.remainingWork) }
+                val profile = lifetime ?: (lifetimeLimit
+                    ?: funding?.remainingWork?.takeIf { it > 0L }?.let(policy::funded)
                     ?: policy.floating)
-                    .also { lifetime = it }
+                    ?.also { lifetime = it }
                 val quantum = minOf(policy.quantum, funding?.availableWork ?: policy.quantum)
                 if (quantum <= 0L) return@resumeSparse null
                 val current = owner ?: LpScopedSolver(LpExactState(prepared.model), token,
-                    context = budget.context, iterationLimit = profile.iterations,
-                    workLimit = profile.work).also { owner = it }
+                    context = budget.context, iterationLimit = profile?.iterations ?: 0,
+                    workLimit = profile?.work ?: 0L).also { owner = it }
                 val result = floating ?: run {
                     val preparation = current.metrics.preparationWork
                     try {
@@ -143,8 +142,8 @@ internal class LinearResidualCompletion(
                 }
                 if (budget.funding?.paused == true) return@resumeSparse null
                 val model = checkNotNull(current.state.ownerWorkingModel())
-                val certWork = funding?.availableWork
-                    ?: solveCertificationWork(profile.work, current.lastMetrics.workOps, token)
+                val certWork = funding?.remainingWork
+                    ?: solveCertificationWork(profile?.work ?: 0L, current.lastMetrics.workOps, token)
                 val limits = budget.context.reconstructionLimits(model, certWork, funding?.remainingAllocation)
                 val reconstructed = reconstructCertificate(model, primal = result.primal, basis = result.basis,
                     cancellation = token, limits = limits, claim = LpClaim.FEASIBLE_COMPLETION,
@@ -157,12 +156,13 @@ internal class LinearResidualCompletion(
                 point = budget.context.certificationPolicy.acceptNullable(LpCertifier.RATIONAL,
                     reconstructed.witness)?.primal
                 if (point == null && !token()) {
+                    val remainingWork = (limits.maxWork - reconstructed.metrics.work).coerceAtLeast(0L)
+                    val remainingAllocation = (limits.maxAllocation - reconstructed.metrics.allocation)
+                        .coerceAtLeast(0L)
                     val checked = verifyExactBasis(model, result.basis, cancellation = token,
-                        limits = ExactBasisLimits(
-                            RationalBasisLimits(dimension = 512,
-                                work = limits.maxWork - reconstructed.metrics.work,
-                                allocationBytes = limits.maxAllocation - reconstructed.metrics.allocation),
-                            limits), primalOnly = true)
+                        limits = budget.context.basisLimits.fundedFor(remainingWork, remainingAllocation)
+                            .copy(verification = limits.copy(maxWork = remainingWork,
+                                maxAllocation = remainingAllocation)), primalOnly = true)
                     budget.observe(refinement = checked.metrics.work)
                     budget.funding?.charge(0L, checked.metrics.allocation)
                     observe("PrimalRecoverySparseBasisWork", checked.metrics.work)

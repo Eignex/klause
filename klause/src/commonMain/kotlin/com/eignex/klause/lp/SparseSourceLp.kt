@@ -12,11 +12,18 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal data class SparseSourceLpLimits(val work: Long, val allocation: Long, val scalarBits: Int = 4096) {
+internal data class SparseSourceLpLimits(
+    val work: Long = Long.MAX_VALUE,
+    val allocation: Long = Long.MAX_VALUE,
+    val scalarBits: Int? = null,
+) {
     init {
-        require(work >= 0L && allocation >= 0L && scalarBits > 0)
+        require(work >= 0L && allocation >= 0L && (scalarBits == null || scalarBits > 0))
     }
 }
+
+// JVM arrays cannot be allocated at or near Int.MAX_VALUE; reject before reserving or allocating column arrays.
+private const val MAX_SPARSE_DIMENSION: Long = Int.MAX_VALUE - 8L
 
 internal enum class SparseSourceLpDecline { CANCELLED, SHAPE, SCALAR_WIDTH, WORK, ALLOCATION, CALLER_ALLOCATION }
 
@@ -94,7 +101,7 @@ internal class SparseSourceLp private constructor(
         for (row in weights.indices) {
             if (cancellation()) return null
             val weight = weights[row]
-            if (!weight.admittedSourceScalar()) return null
+            cancellation.charge(1L + (weight.maxBitLength() / 64L))
             if (weight < BigFraction.ZERO) {
                 val opposite = oppositeRows[row]
                 if (opposite < 0) return null
@@ -135,7 +142,7 @@ internal class SparseSourceLp private constructor(
             }
             val marginColumn = columns.size.takeIf { strict }
             val structuralColumns = columns.size.toLong() + if (marginColumn == null) 0L else 1L
-            if (columns.size != costs.size || structuralColumns + rows.size > Int.MAX_VALUE) {
+            if (columns.size != costs.size || structuralColumns + rows.size > MAX_SPARSE_DIMENSION) {
                 meter.decline = SparseSourceLpDecline.SHAPE
                 return result()
             }
@@ -253,8 +260,10 @@ internal class SparseSourceLp private constructor(
             funding: SourceLpFunding? = null,
         ): SparseSourceLpPreparation {
             val safety = policy.preparation
+            val work = minOf(safety.work, funding?.remainingWork ?: Long.MAX_VALUE)
             val bytes = minOf(safety.allocation, funding?.remainingAllocation ?: Long.MAX_VALUE)
-            val limits = if (bytes == safety.allocation) safety else safety.copy(allocation = bytes)
+            val limits = if (work == safety.work && bytes == safety.allocation) safety
+            else safety.copy(work = work, allocation = bytes)
             val result = prepare(rows, columns, costs, constant, limits, cancellation, policy.rowPolicy, pointMargin)
             return if (result.decline == SparseSourceLpDecline.ALLOCATION && bytes < safety.allocation) {
                 result.copy(decline = SparseSourceLpDecline.CALLER_ALLOCATION)
@@ -296,7 +305,7 @@ private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
         if (!reserve(1L, 0L)) return false
         val numerator = value.numeratorBitLength()
         val denominator = value.denominatorBitLength()
-        if (maxOf(numerator, denominator) > limits.scalarBits) {
+        if (limits.scalarBits != null && maxOf(numerator, denominator) > limits.scalarBits) {
             decline = SparseSourceLpDecline.SCALAR_WIDTH
             return false
         }

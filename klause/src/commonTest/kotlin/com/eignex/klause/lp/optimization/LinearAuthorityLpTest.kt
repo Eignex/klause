@@ -1,14 +1,57 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.exactColumnLower
+import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LinearAuthorityLpTest {
+    @Test
+    fun `exact solve should admit wide scalars and more than 128 variables when funded`() {
+        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val variables = 135
+        val rows = listOf(
+            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), wide.negated()),
+        ) + List(variables - 1) { index ->
+            exactColumnLower(index + 1, BigFraction.ZERO)
+        }
+        val costs = List(variables) { if (it == 0) BigFraction.ONE else BigFraction.ZERO }
+
+        val solved = LinearAuthorityLp(SourceLpBudget()).use { lp ->
+            lp.solve(rows, costs, BigFraction.ZERO, ExecutionControl.Never)
+        }
+
+        val outcome = assertNotNull(solved)
+        assertEquals(wide, outcome.result.lowerBound)
+        assertEquals(wide, assertNotNull(outcome.result.exactPrimal)[0])
+        assertEquals(BigFraction.ONE, assertNotNull(outcome.boundWeights)[0])
+    }
+
+    @Test
+    fun `exact solve should stop when caller funding is exhausted`() {
+        val funding = SourceLpFunding(1024L, Long.MAX_VALUE).also { it.grant(1024L) }
+        val rows = listOf(exactColumnLower(0, BigFraction.ONE))
+
+        val solved = LinearAuthorityLp(SourceLpBudget(funding = funding)).use { lp ->
+            lp.solve(rows, listOf(BigFraction.ONE), BigFraction.ZERO, ExecutionControl.Never)
+        }
+
+        assertNull(solved)
+        assertTrue(funding.exhausted)
+    }
+
     @Test
     fun `advice outside a present side should use its exact endpoint`() {
         val lower = ExactLpSide(ExactLpNumber.of(0L))

@@ -119,7 +119,6 @@ internal class ExactLiraReductionCache(
         Int.MAX_VALUE,
         solveContext = solveContext,
         onWork = onWork,
-        boundedInput = false,
         lpTuning = lpTuning,
     )
     private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)

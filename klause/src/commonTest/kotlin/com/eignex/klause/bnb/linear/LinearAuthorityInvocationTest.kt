@@ -317,7 +317,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `frontier should consume a sparse residual rejected by small scalar admission`() {
+    fun `frontier should recover an exact witness on a wide multi-column residual`() {
         val reals = (0 until 129).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val coefficients = reals.take(65).associateWith { checkNotNull(BigFraction.ofDouble(3.141592653589793)) }
         val value = checkNotNull(BigFraction.ofDouble(0.1))
@@ -328,9 +328,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).runToEnd()
 
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalPrimalRecoveryExactAdmissionInputBits"])
-        assertEquals(1L, stages["numericalPrimalRecoverySparseCompleted"])
         assertNotNull(result.incumbent)
         assertChecked(source, assertNotNull(result.terminal))
     }

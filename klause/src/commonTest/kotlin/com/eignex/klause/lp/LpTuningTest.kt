@@ -250,18 +250,6 @@ class LpTuningTest {
     }
 
     @Test
-    fun `source lp budget should honor overridden default max operations from tuning`() {
-        val budget = SourceLpBudget(lpTuning = LpTuning.DEFAULT.copy(sourceLpDefaultMaxOperations = 1))
-
-        val first = budget.run(emptyList(), 0, ExecutionControl.Never) { "ok" }
-        val second = budget.run(emptyList(), 0, ExecutionControl.Never) { "ok" }
-
-        assertEquals("ok", first)
-        assertNull(second)
-        assertTrue(budget.operationDenied)
-    }
-
-    @Test
     fun `root cut rounds should skip separation when max root cuts per round is zero`() {
         val model = ExactLpModel(
             matrix = listOf(

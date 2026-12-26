@@ -4,6 +4,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpLimits
 import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -91,6 +92,36 @@ class LinearResidualCompletionTest {
 
         assertEquals(129, assertNotNull(point).size)
         assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `sparse completion should verify an exact basis beyond 512 rows when funded`() {
+        val dimension = 514
+        val prime = BigFraction.ofLong(3_037_000_499L)
+        val rows = buildList {
+            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime, BigFraction.ONE), BigFraction.ofLong(2L)))
+            add(ExactRationalInequality(intArrayOf(0, 1), listOf(prime.negated(), BigFraction.MINUS_ONE),
+                BigFraction.ofLong(-2L)))
+            for (column in 1 until dimension - 1) {
+                add(ExactRationalInequality(intArrayOf(column, column + 1),
+                    listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO))
+                add(ExactRationalInequality(intArrayOf(column, column + 1),
+                    listOf(BigFraction.MINUS_ONE, BigFraction.ONE), BigFraction.ZERO))
+            }
+            add(ExactRationalInequality(intArrayOf(dimension - 1), listOf(BigFraction.ONE), BigFraction.ONE))
+            add(ExactRationalInequality(intArrayOf(dimension - 1), listOf(BigFraction.MINUS_ONE),
+                BigFraction.MINUS_ONE))
+        }
+        val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
+
+        val point = LinearResidualCompletion(SourceLpBudget(), policy).use {
+            it.complete(rows, dimension, ExecutionControl.Never, { _, _ -> }, small = { null })
+        }
+
+        val recovered = assertNotNull(point)
+        assertEquals(dimension, recovered.size)
+        assertEquals(prime.reciprocal(), recovered[0])
+        assertTrue(recovered.satisfiesSourceRows(rows))
     }
 
     @Test

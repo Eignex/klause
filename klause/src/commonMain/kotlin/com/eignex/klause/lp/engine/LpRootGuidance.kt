@@ -25,7 +25,7 @@ internal class LpRootGuidance(
 // The caller owns the scoped source session and maps heuristic coordinates back to its source.
 internal fun LpScopedSolver.advanceRootGuidance(
     quantum: Long,
-    allowance: LpFloatAllowance,
+    allowance: LpFloatAllowance?,
     certificateLimits: ReconstructionLimits? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
@@ -37,7 +37,7 @@ internal fun LpScopedSolver.advanceRootGuidance(
     fun certificateLimitsFor(model: LpModel): ReconstructionLimits {
         if (certificateLimits != null) return certificateLimits
         val grant = certificateFunding?.invoke()
-        val work = grant?.work ?: solveCertificationWork(allowance.work, lastMetrics.workOps, token)
+        val work = grant?.work ?: solveCertificationWork(allowance?.work ?: 0L, lastMetrics.workOps, token)
         return ReconstructionLimits(maxAttempts = 1).sizedFor(model, work, grant?.allocation)
     }
     val result = attempt?.second
