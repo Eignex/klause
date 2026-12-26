@@ -317,11 +317,14 @@ private class NumericalPolynomialExecution(
                     logisticRecession != null || quadraticRays != null -> { primal, direction, checkStop ->
                         var confirmed: Any? = null
                         val plan = logisticRecession
-                        if (plan != null && !prepared.changed) {
+                        val realCount = model.source.numRealVars
+                        if (plan != null && build.realOffset + realCount <= primal.size &&
+                            build.realOffset + realCount <= direction.size
+                        ) {
                             val leaf = build.toSample(primal, config.integralityTolerance)?.let(::reconstruct)
                             if (leaf != null) {
-                                val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
-                                val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
+                                val rayPoint = DoubleArray(realCount) { primal[build.realOffset + it] }
+                                val rayDir = DoubleArray(realCount) { direction[build.realOffset + it] }
                                 if (considerRay(leaf, rayPoint, rayDir, plan)) {
                                     confirmed = unbounded
                                 }

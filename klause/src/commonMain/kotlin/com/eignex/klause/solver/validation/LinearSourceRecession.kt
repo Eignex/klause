@@ -114,7 +114,8 @@ internal fun checkNumericalQuadraticSourceRecession(
     val objective = source.objective ?: return false
     val origCount = quadratic.originalColumnCount
     val totalCount = source.variableValues.size
-    if (direction.size != origCount || base.values.size < origCount || stop()) return false
+    val baseValues = base.values
+    if (direction.size != origCount || baseValues.size < origCount || stop()) return false
     val poll = Poll(stop)
 
     val c0 = arrayOfNulls<FloatInterval>(totalCount)
@@ -132,7 +133,7 @@ internal fun checkNumericalQuadraticSourceRecession(
         ) {
             return false
         }
-        c0[index] = base.values[index].outwardInterval()
+        c0[index] = baseValues[index].outwardInterval()
         c1[index] = FloatInterval(step, step)
     }
 
@@ -297,7 +298,8 @@ private fun checkQuadraticSourceRecession(
     val objective = source.objective ?: return false
     val origCount = quadratic.originalColumnCount
     val totalCount = source.variableValues.size
-    if (direction.size != origCount || base.values.size < origCount || stop()) return false
+    val baseValues = base.values
+    if (direction.size != origCount || baseValues.size < origCount || stop()) return false
     val poll = Poll(stop)
 
     val c0 = Array(totalCount) { BigFraction.ZERO }
@@ -316,7 +318,7 @@ private fun checkQuadraticSourceRecession(
         ) {
             return false
         }
-        c0[index] = base.values[index]
+        c0[index] = baseValues[index]
         c1[index] = step
         exactValue[index] = true
     }
@@ -325,7 +327,9 @@ private fun checkQuadraticSourceRecession(
 
     fun safeMul(a: BigFraction, b: BigFraction): BigFraction? {
         if (a.isZero || b.isZero) return BigFraction.ZERO
-        if (a.maxBitLength() + b.maxBitLength() > MAX_RECESSION_PRODUCT_BITS) return null
+        val words = maxOf(1L, (a.maxBitLength().toLong() + b.maxBitLength().toLong() + 63L) / 64L)
+        stop.charge(words)
+        if (stop()) return null
         return a * b
     }
 
@@ -601,10 +605,6 @@ private fun Double.isExactBinary64Integer(): Boolean =
 private fun FloatInterval.isExactIntegerSingleton(): Boolean = isSingleton && lo.isExactBinary64Integer()
 
 private val ZERO_INTERVAL = FloatInterval(0.0, 0.0)
-
-// Guard against pathological bit-length growth when evaluating deep nested Product definitions along a ray in
-// exact mode; exceeding it declines recession confirmation and leaves the node to spatial branching.
-private const val MAX_RECESSION_PRODUCT_BITS: Int = 16_384
 
 // A row's slope along a ray, with the magnitudes and count of the products it sums.
 private class Slope(val value: BigFraction, val magnitude: BigFraction, val terms: Int) {

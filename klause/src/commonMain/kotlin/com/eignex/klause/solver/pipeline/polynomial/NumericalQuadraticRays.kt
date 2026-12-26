@@ -125,7 +125,8 @@ internal class NumericalQuadraticRays(
             }
         }
 
-        val anchorKey = DoubleArray(origCount) { col -> base.values[col].toDouble() }
+        val baseValues = base.values
+        val anchorKey = DoubleArray(origCount) { col -> baseValues[col].toDouble() }
         if (probedAnchor?.contentEquals(anchorKey) != true) {
             probedAnchor = anchorKey
             coneHoldLargerDone = false
