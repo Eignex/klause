@@ -25,6 +25,7 @@ internal class MatrixUndoJournal(
     val savedModified: Boolean,
     val savedMatrixInfeasible: Boolean,
     val savedObjective: LinearObjective?,
+    val savedObjectiveOffset: Double,
     val savedRebuildSize: Int,
     val savedSlotLogSize: Int,
     val savedBoolColLogSize: Int,
@@ -186,6 +187,9 @@ internal class PresolveMatrix internal constructor(
     var objective: LinearObjective? = initialObjective
         private set
 
+    var objectiveOffset: Double = 0.0
+        private set
+
     val slotCount: Int get() = rows.size
 
     var liveSlotCount: Int = 0
@@ -230,6 +234,12 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
+    fun addObjectiveOffset(delta: Double) {
+        if (delta == 0.0) return
+        objectiveOffset += delta
+        modified = true
+    }
+
     fun pushRebuild(rebuilds: SourceRebuilds) {
         if (rebuilds.isEmpty) return
         for (step in rebuilds.steps) {
@@ -238,6 +248,7 @@ internal class PresolveMatrix internal constructor(
                 is RebuildStep.CopyLiteral -> markBoolEliminated(step.variable)
                 is RebuildStep.ComparisonValue -> markBoolEliminated(step.variable)
                 is RebuildStep.RepairClause -> if (step.clause.size == 1) markBoolEliminated(Lit.variable(step.literal))
+                is RebuildStep.RealAffineValue -> columns.markRealEliminated(step.variable)
                 else -> Unit
             }
         }
@@ -786,6 +797,7 @@ internal class PresolveMatrix internal constructor(
             savedModified = modified,
             savedMatrixInfeasible = matrixInfeasible,
             savedObjective = objective,
+            savedObjectiveOffset = objectiveOffset,
             savedRebuildSize = rebuildStack.size,
             savedSlotLogSize = changeLog.slotLogSize,
             savedBoolColLogSize = changeLog.boolColLogSize,
@@ -880,6 +892,7 @@ internal class PresolveMatrix internal constructor(
         modified = journal.savedModified
         matrixInfeasible = journal.savedMatrixInfeasible
         objective = journal.savedObjective
+        objectiveOffset = journal.savedObjectiveOffset
         if (!journal.savedColumnsInfeasible && columns.infeasible) {
             // InfeasibleLatch without a column mutation entry is restored via savedColumnsInfeasible.
             restoreColumnsFeasible()

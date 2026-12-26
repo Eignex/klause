@@ -356,4 +356,30 @@ class MatrixRowSweepTest {
 
         assertFalse(res.infeasible)
     }
+
+    @Test
+    fun `numerical sweep tightens open and finite real bounds while exact sweep leaves them untouched`() {
+        val exactProblem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(2.0, 0.0),
+            realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
+        )
+        val exactMatrix = assertNotNull(PresolveMatrixCodec.load(exactProblem, foldSingleVar = false))
+        val exactRes = MatrixRowSweep.sweep(exactMatrix, exactMatrix.newCursor())
+        assertFalse(exactRes.changed)
+        assertEquals(Double.POSITIVE_INFINITY, exactMatrix.columns.realUpper(1))
+
+        val numericalProblem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(2.0, 0.0),
+            realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val numericalMatrix = assertNotNull(PresolveMatrixCodec.load(numericalProblem, foldSingleVar = false))
+        val numericalRes = MatrixRowSweep.sweep(numericalMatrix, numericalMatrix.newCursor())
+        assertTrue(numericalRes.changed)
+        assertFalse(numericalRes.infeasible)
+        assertTrue(numericalMatrix.columns.realUpper(1).isFinite())
+        assertTrue(numericalMatrix.columns.realUpper(1) >= 3.0)
+        assertTrue(numericalMatrix.columns.realUpper(1) <= 3.0 + 1e-4)
+    }
 }

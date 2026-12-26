@@ -990,10 +990,22 @@ internal object MatrixRowSweep {
             }
             return !matrix.infeasible
         }
-        // Numerical mode leaves real column boxes untouched during activity tightening: rows stay live
-        // for the LP engine, and outward-rounded binary64 endpoints inject 53-bit denominators that can
-        // trigger scalar representation declines without shrinking the LP relaxation.
-        return true
+        // Numerical mode tightens real column boxes with outward-rounded binary64 endpoints while keeping
+        // the originating rows live until proven vacuous at zero slack, guarding against Zeno ping-pong.
+        val r = Term.realVar(ref)
+        val columns = matrix.columns
+        val curLo = columns.realLower(r)
+        val curHi = columns.realUpper(r)
+        if (tightenUpperSide) {
+            val improves = !curHi.isFinite() || safe <= curLo ||
+                (curHi - safe > maxOf(ROW_SWEEP_REAL_MIN_ABS, ROW_SWEEP_REAL_MIN_REL * maxOf(abs(curHi), abs(safe))))
+            if (improves) matrix.tightenRealUpper(r, safe, scan)
+        } else {
+            val improves = !curLo.isFinite() || safe >= curHi ||
+                (safe - curLo > maxOf(ROW_SWEEP_REAL_MIN_ABS, ROW_SWEEP_REAL_MIN_REL * maxOf(abs(curLo), abs(safe))))
+            if (improves) matrix.tightenRealLower(r, safe, scan)
+        }
+        return !matrix.infeasible
     }
 
     private fun handleViolatedRow(matrix: PresolveMatrix, row: MatrixRow, scan: PresolveScan): RowOutcome {

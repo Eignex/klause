@@ -237,7 +237,8 @@ private class SourceScoreLift(private val mapping: SourceMapping?, private val f
 
             is RebuildStep.AffineValue -> affine(index, step)
 
-            is RebuildStep.SatisfyClauses, is RebuildStep.RepairClause, is RebuildStep.QuotientValue -> false
+            is RebuildStep.SatisfyClauses, is RebuildStep.RepairClause, is RebuildStep.QuotientValue,
+            is RebuildStep.RealAffineValue, -> false
         }
 
         private fun settled(variable: Int): Boolean =

@@ -27,14 +27,24 @@ internal object DominatedVariables {
         objectiveBoolCoeffs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
         coverResume: CoverDominanceResumeState = CoverDominanceResumeState(),
+        objectiveRealCoeffs: DoubleArray? = null,
+        allowRealReductions: Boolean = false,
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (coverResume.nextBoolVar == 0 && matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
+        val fixReals = allowRealReductions && matrix.numRealVars > 0 && matrix.columns.relaxesRows &&
+            matrix.columns.relTolerance < 1.0
+        if (matrix.numIntVars == 0 && matrix.numBoolVars == 0 && !fixReals) {
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.UNCHANGED
+        }
+        if (coverResume.nextBoolVar == 0 &&
+            matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = fixReals)
+        ) {
             return MatrixPassResult.UNCHANGED
         }
         if (control()) return MatrixPassResult.INTERRUPTED
 
-        val safety = ScanMeter(control).use { scan -> scanSafetyOnMatrix(matrix, scan, control) }
+        val safety = ScanMeter(control).use { scan -> scanSafetyOnMatrix(matrix, scan, control, fixReals) }
         if (control() || safety == null) return MatrixPassResult.INTERRUPTED
 
         val columns = matrix.columns
@@ -68,10 +78,49 @@ internal object DominatedVariables {
             if (matrix.infeasible) return MatrixPassResult.REFUTED
         }
 
-        val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control, coverResume)
-        if (coverResult.changed) changed = true
-        if (matrix.infeasible) return MatrixPassResult.REFUTED
-        val interrupted = coverResult.interrupted
+        if (fixReals) {
+            val activeObjective = matrix.objective
+            for (r in 0 until matrix.numRealVars) {
+                if (!safety.realEligible[r] || columns.isRealFixed(r) || columns.isRealEliminated(r)) continue
+                val deg = occ.realDegree(r)
+                val c = activeObjective?.realCoefficientValues?.getOrElse(r) { 0.0 }
+                    ?: objectiveRealCoeffs?.getOrElse(r) { 0.0 }
+                    ?: 0.0
+                if (!c.isFinite()) continue
+                val lo = columns.realLower(r)
+                val hi = columns.realUpper(r)
+                if (deg == 0) {
+                    val target = when {
+                        c > 0.0 && lo.isFinite() -> lo
+                        c < 0.0 && hi.isFinite() -> hi
+                        c == 0.0 && lo <= 0.0 && 0.0 <= hi -> 0.0
+                        c == 0.0 && lo.isFinite() -> lo
+                        c == 0.0 && hi.isFinite() -> hi
+                        else -> Double.NaN
+                    }
+                    if (target.isFinite()) {
+                        if (matrix.tightenRealLower(r, target, control)) changed = true
+                        if (!matrix.infeasible && matrix.tightenRealUpper(r, target, control)) changed = true
+                    }
+                } else {
+                    when {
+                        safety.realDownSafe[r] && c >= 0.0 && lo.isFinite() ->
+                            if (matrix.tightenRealUpper(r, lo, control)) changed = true
+                        safety.realUpSafe[r] && c <= 0.0 && hi.isFinite() ->
+                            if (matrix.tightenRealLower(r, hi, control)) changed = true
+                    }
+                }
+                if (matrix.infeasible) return MatrixPassResult.REFUTED
+            }
+        }
+
+        var interrupted = false
+        if (matrix.numBoolVars > 0) {
+            val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control, coverResume)
+            if (coverResult.changed) changed = true
+            if (matrix.infeasible) return MatrixPassResult.REFUTED
+            interrupted = coverResult.interrupted
+        }
         if (!interrupted) matrix.syncCursor(cursor)
         return MatrixPassResult(changed = changed, interrupted = interrupted)
     }
@@ -83,10 +132,19 @@ internal object DominatedVariables {
         val trueSafe: BooleanArray,
         val falseSafe: BooleanArray,
         val boolEligible: BooleanArray,
+        val realDownSafe: BooleanArray,
+        val realUpSafe: BooleanArray,
+        val realEligible: BooleanArray,
     )
 
-    private fun scanSafetyOnMatrix(matrix: PresolveMatrix, scan: ScanMeter, control: ExecutionControl): Safety? {
+    private fun scanSafetyOnMatrix(
+        matrix: PresolveMatrix,
+        scan: ScanMeter,
+        control: ExecutionControl,
+        fixReals: Boolean,
+    ): Safety? {
         val visitWork = DOMINANCE_SAFETY_VISIT_WORK
+        val nReal = if (fixReals) matrix.numRealVars else 0
         val safety = Safety(
             downSafe = BooleanArray(matrix.numIntVars) { true },
             upSafe = BooleanArray(matrix.numIntVars) { true },
@@ -94,6 +152,9 @@ internal object DominatedVariables {
             trueSafe = BooleanArray(matrix.numBoolVars) { true },
             falseSafe = BooleanArray(matrix.numBoolVars) { true },
             boolEligible = BooleanArray(matrix.numBoolVars) { true },
+            realDownSafe = BooleanArray(nReal) { true },
+            realUpSafe = BooleanArray(nReal) { true },
+            realEligible = BooleanArray(nReal) { true },
         )
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
@@ -101,61 +162,91 @@ internal object DominatedVariables {
             val row = matrix.rowOrNull(slot)
             if (row != null) {
                 PresolveMatrix.recordRowVisit(control, 1L)
-                if (!scanMatrixRow(row, safety, scan, visitWork)) return null
+                if (!scanMatrixRow(row, safety, scan, visitWork, fixReals)) return null
             } else {
                 val factor = matrix.factorOrNull(slot) ?: continue
-                if (!scanNonLinearFactor(factor, safety, scan, visitWork)) return null
+                if (!scanNonLinearFactor(factor, safety, scan, visitWork, fixReals)) return null
             }
         }
         return safety
     }
 
-    private fun scanMatrixRow(row: MatrixRow, safety: Safety, scan: ScanMeter, visitWork: Long): Boolean {
+    private fun scanMatrixRow(
+        row: MatrixRow,
+        safety: Safety,
+        scan: ScanMeter,
+        visitWork: Long,
+        fixReals: Boolean,
+    ): Boolean {
         val longRow = row as? MatrixRow.LongRow
-        val monotone = longRow != null && longRow.isUnconditional && !longRow.excluded &&
+        val monotoneDiscrete = longRow != null && longRow.isUnconditional && !longRow.excluded &&
             !longRow.lowerStrict && !longRow.upperStrict &&
             longRow.lowerDivisor == BIG_ONE && longRow.upperDivisor == BIG_ONE &&
             !longRow.hasReals && (longRow.hasLower || longRow.hasUpper)
-        if (!monotone) {
-            for (k in 0 until row.size) {
+        if (monotoneDiscrete) {
+            val lowerVacuous = !longRow.hasLower ||
+                (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = false, scan, visitWork) ?: return false))
+            val upperVacuous = !longRow.hasUpper ||
+                (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = true, scan, visitWork) ?: return false))
+            for (k in 0 until longRow.size) {
                 if (!scan.visit(visitWork)) return false
-                val ref = row.refs[k]
-                if (Term.isInt(ref)) safety.intEligible[Term.intVar(ref)] = false
-                else if (Term.isBool(ref)) safety.boolEligible[Lit.variable(Term.lit(ref))] = false
-            }
-            if (!row.isUnconditional) {
-                if (!scan.visit(visitWork)) return false
-                safety.boolEligible[row.activator] = false
+                val ref = longRow.refs[k]
+                val a = longRow.coeffs[k]
+                if (a == 0L) continue
+                if (Term.isInt(ref)) {
+                    val v = Term.intVar(ref)
+                    if (!upperVacuous) {
+                        if (a > 0L) safety.upSafe[v] = false else safety.downSafe[v] = false
+                    }
+                    if (!lowerVacuous) {
+                        if (a > 0L) safety.downSafe[v] = false else safety.upSafe[v] = false
+                    }
+                } else if (Term.isBool(ref)) {
+                    // MatrixRow canonicalizes Boolean refs to positive polarity.
+                    val b = Lit.variable(Term.lit(ref))
+                    if (!upperVacuous) {
+                        if (a > 0L) safety.trueSafe[b] = false else safety.falseSafe[b] = false
+                    }
+                    if (!lowerVacuous) {
+                        if (a > 0L) safety.falseSafe[b] = false else safety.trueSafe[b] = false
+                    }
+                }
             }
             return true
         }
-        val lowerVacuous = !longRow.hasLower ||
-            (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = false, scan, visitWork) ?: return false))
-        val upperVacuous = !longRow.hasUpper ||
-            (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = true, scan, visitWork) ?: return false))
-        for (k in 0 until longRow.size) {
+        val monotoneReal = fixReals && row.hasReals && row.isUnconditional && !row.excluded &&
+            !row.lowerStrict && !row.upperStrict && (row.hasLower || row.hasUpper) &&
+            (row is MatrixRow.DoubleRow || (row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE))
+        val dbl = if (monotoneReal) row.inDoubles() else null
+        for (k in 0 until row.size) {
             if (!scan.visit(visitWork)) return false
-            val ref = longRow.refs[k]
-            val a = longRow.coeffs[k]
-            if (a == 0L) continue
-            if (Term.isInt(ref)) {
-                val v = Term.intVar(ref)
-                if (!upperVacuous) {
-                    if (a > 0L) safety.upSafe[v] = false else safety.downSafe[v] = false
-                }
-                if (!lowerVacuous) {
-                    if (a > 0L) safety.downSafe[v] = false else safety.upSafe[v] = false
-                }
-            } else if (Term.isBool(ref)) {
-                // MatrixRow canonicalizes Boolean refs to positive polarity.
-                val b = Lit.variable(Term.lit(ref))
-                if (!upperVacuous) {
-                    if (a > 0L) safety.trueSafe[b] = false else safety.falseSafe[b] = false
-                }
-                if (!lowerVacuous) {
-                    if (a > 0L) safety.falseSafe[b] = false else safety.trueSafe[b] = false
+            val ref = row.refs[k]
+            when {
+                Term.isInt(ref) -> safety.intEligible[Term.intVar(ref)] = false
+                Term.isBool(ref) -> safety.boolEligible[Lit.variable(Term.lit(ref))] = false
+                fixReals -> {
+                    val r = Term.realVar(ref)
+                    if (dbl == null) {
+                        safety.realEligible[r] = false
+                    } else {
+                        val a = dbl.coeffs[k]
+                        if (!a.isFinite()) {
+                            safety.realEligible[r] = false
+                        } else if (a != 0.0) {
+                            if (row.hasUpper) {
+                                if (a > 0.0) safety.realUpSafe[r] = false else safety.realDownSafe[r] = false
+                            }
+                            if (row.hasLower) {
+                                if (a > 0.0) safety.realDownSafe[r] = false else safety.realUpSafe[r] = false
+                            }
+                        }
+                    }
                 }
             }
+        }
+        if (!row.isUnconditional) {
+            if (!scan.visit(visitWork)) return false
+            safety.boolEligible[row.activator] = false
         }
         return true
     }
@@ -181,7 +272,19 @@ internal object DominatedVariables {
         return if (upper) extreme <= row.upper else extreme >= row.lower
     }
 
-    private fun scanNonLinearFactor(f: Factor, safety: Safety, scan: ScanMeter, visitWork: Long): Boolean {
+    private fun scanNonLinearFactor(
+        f: Factor,
+        safety: Safety,
+        scan: ScanMeter,
+        visitWork: Long,
+        fixReals: Boolean,
+    ): Boolean {
+        if (fixReals) {
+            for (r in f.variables.reals) {
+                if (!scan.visit(visitWork)) return false
+                safety.realEligible[r] = false
+            }
+        }
         if (f is Clause) {
             for (lit in f.literals) {
                 if (!scan.visit(visitWork)) return false

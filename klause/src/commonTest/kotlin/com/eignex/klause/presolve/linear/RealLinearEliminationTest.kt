@@ -1,0 +1,224 @@
+package com.eignex.klause.presolve.linear
+
+import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class RealLinearEliminationTest {
+
+    @Test
+    fun `free singleton real column in equality is eliminated and reconstructed with objective offset`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 6.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(3.0, 1.0))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(0, prepared.problem.factors.size)
+        val reducedObj = assertNotNull(prepared.objective)
+        assertEquals(0.0, reducedObj.realCoefficientValues[0])
+        assertEquals(-5.0, reducedObj.realCoefficientValues[1])
+        assertEquals(BigFraction.ofLong(18L), prepared.mapping.objectiveAdjustment.offset)
+
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = LongArray(0),
+            reals = doubleArrayOf(0.0, 2.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(2.5)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(1.0, lifted.reals[0], 1e-12)
+        assertEquals(2.5, lifted.reals[1], 1e-12)
+        assertEquals(BigFraction.ONE, assertNotNull(lifted.exactReals)[0])
+        assertEquals(
+            objective.evaluate(lifted),
+            reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble(),
+            1e-12,
+        )
+    }
+
+    @Test
+    fun `bounded slack real column in equality folds into inequality and clamps on reconstruction`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 5.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 4.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(2, prepared.problem.factors.size)
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = LongArray(0),
+            reals = doubleArrayOf(0.0, 2.0, 3.0 + 1e-7),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofLong(2L), BigFraction.ofDouble(3.0 + 1e-7)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertTrue(lifted.reals[0] >= 0.0)
+        assertTrue(abs(lifted.reals[0] + lifted.reals[1] + lifted.reals[2] - 5.0) <= 1e-6)
+    }
+
+    @Test
+    fun `doubleton real equality transfers bounds onto partner and substitutes out of other rows`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), LinearOp.EQ, 4.0),
+            realRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 8.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(2, prepared.problem.factors.size)
+        assertTrue(prepared.problem.realLower[1] >= 2.0 - 1e-12)
+        assertTrue(prepared.problem.realUpper[1] <= 4.0 + 1e-12)
+
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = LongArray(0),
+            reals = doubleArrayOf(0.0, 3.0, 2.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofLong(3L), BigFraction.ofDouble(2.5)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(0.5, lifted.reals[0], 1e-12)
+        assertEquals(4.0, 2.0 * lifted.reals[0] + lifted.reals[1], 1e-12)
+        assertTrue(lifted.reals[0] + lifted.reals[2] <= 3.0 + 1e-12)
+    }
+
+    @Test
+    fun `implied free real column in multi-term equality substitutes within fill-in cap`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 10.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 6.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(20.0, 3.0, 3.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(2, prepared.problem.factors.size)
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = LongArray(0),
+            reals = doubleArrayOf(0.0, 2.0, 2.0),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofLong(2L), BigFraction.ofLong(2L)),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(6.0, lifted.reals[0], 1e-12)
+        assertEquals(10.0, lifted.reals[0] + lifted.reals[1] + lifted.reals[2], 1e-12)
+        assertTrue(lifted.reals[0] - lifted.reals[1] <= 6.0 + 1e-12)
+    }
+
+    @Test
+    fun `one-sided real singleton inequality with open relaxing side is projected and reconstructed`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(2.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(0, prepared.problem.factors.size)
+        val liftedHigh = prepared.mapping.reconstructFrom(
+            prepared.problem,
+            Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 1.0)),
+        )
+        assertEquals(2.0, liftedHigh.reals[0], 1e-12)
+        assertTrue(liftedHigh.reals[0] + liftedHigh.reals[1] <= 5.0 + 1e-12)
+
+        val liftedTight = prepared.mapping.reconstructFrom(
+            prepared.problem,
+            Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 4.0)),
+        )
+        assertEquals(1.0, liftedTight.reals[0], 1e-12)
+        assertTrue(liftedTight.reals[0] + liftedTight.reals[1] <= 5.0 + 1e-12)
+    }
+
+    @Test
+    fun `exact mode leaves real equalities untouched`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 6.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0),
+        )
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine,+singleton-column").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.changed)
+        assertEquals(1, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `pure real continuous model marks discrete-only passes ineligible`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        assertFalse(PresolvePass.PROBE_OPEN_RANGES.namespaceEligible(problem))
+        assertFalse(PresolvePass.PROBE.namespaceEligible(problem))
+        assertFalse(PresolvePass.BREAK_SYMMETRIES.namespaceEligible(problem))
+        assertFalse(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.namespaceEligible(problem))
+        assertFalse(PresolvePass.DERIVE_XOR_UNITS.namespaceEligible(problem))
+        assertFalse(PresolvePass.MERGE_AMO_CLIQUES.namespaceEligible(problem))
+        assertTrue(PresolvePass.ELIMINATE_AFFINE_SINGLETONS.namespaceEligible(problem))
+        assertTrue(PresolvePass.PROJECT_SINGLETON_INEQUALITIES.namespaceEligible(problem))
+    }
+}

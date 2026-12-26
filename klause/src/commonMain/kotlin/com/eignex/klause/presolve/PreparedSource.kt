@@ -32,10 +32,12 @@ internal class PreparedSource(
     val solutionCoverage: Boolean = false,
     // Originating factor index in [source] for each factor in [problem], or -1 if newly synthesized.
     val sourceFactorIds: IntArray? = null,
+    val objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
 ) {
     val mapping: SourceMapping = SourceMapping(
         source, problem,
         passesFired.transformationGuarantees(PresolveContext(solutionCoverage = solutionCoverage)), rebuild,
+        objectiveAdjustment = objectiveAdjustment,
     )
 
     var components: IndependentComponentStats? = null

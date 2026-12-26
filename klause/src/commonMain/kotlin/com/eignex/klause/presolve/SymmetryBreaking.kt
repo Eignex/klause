@@ -39,7 +39,8 @@ internal object SymmetryBreaking {
     )
 
     fun sourceExaminesOnMatrix(matrix: PresolveMatrix): Boolean =
-        matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) }
+        (matrix.numBoolVars > 0 || matrix.numIntVars > 0) &&
+            (matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) })
 
     fun supportsObjectiveSymmetriesOnMatrix(
         @Suppress("UNUSED_PARAMETER") matrix: PresolveMatrix,
@@ -391,6 +392,7 @@ internal object SymmetryBreaking {
     // same columns with root-propagated domains. Models with real columns stay eligible here so open and
     // polynomial routes (which never enter the finite lane) still receive scalar symmetry orders.
     fun sourceExamines(problem: Problem): Boolean {
+        if (problem.numBoolVars == 0 && problem.numIntVars == 0) return false
         val bounds = problem.intBounds
         return problem.numRealVars > 0 ||
             (0 until problem.numIntVars).any { !bounds.hasLower(it) || !bounds.hasUpper(it) }

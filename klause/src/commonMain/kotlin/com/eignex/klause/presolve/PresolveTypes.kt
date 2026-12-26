@@ -34,6 +34,8 @@ internal class SourcePresolved(
     // Recovers eliminated columns in reverse transformation order.
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     val objective: LinearObjective? = null,
+    // Constant objective shift accumulated by numerical real-column substitution.
+    val objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
     // For each surviving factor index in [problem], its originating factor index in the input, or -1 if synthesized.
     val sourceFactorIds: IntArray? = null,
 )

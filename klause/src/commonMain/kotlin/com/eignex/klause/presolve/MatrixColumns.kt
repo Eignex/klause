@@ -78,6 +78,7 @@ internal class MatrixColumns private constructor(
 
     private var consumedInitialBoolPins: Bits = Bits(numBoolVars)
     private var eliminatedBools: Bits = Bits(numBoolVars)
+    private var eliminatedReals: Bits = Bits(numRealVars)
 
     internal fun boundSlack(bound: Double): Double {
         if (!relaxesRows || !bound.isFinite()) return 0.0
@@ -128,6 +129,12 @@ internal class MatrixColumns private constructor(
     fun isInitialBoolPinConsumed(v: Int): Boolean = consumedInitialBoolPins[v]
 
     fun isBoolEliminated(v: Int): Boolean = eliminatedBools[v]
+
+    fun isRealEliminated(r: Int): Boolean = r in 0 until numRealVars && eliminatedReals[r]
+
+    fun markRealEliminated(r: Int) {
+        if (r in 0 until numRealVars) eliminatedReals.set(r)
+    }
 
     fun markInitialBoolPinConsumed(v: Int, journal: MatrixUndoJournal? = null) {
         if (v !in 0 until numBoolVars || !initialBoolPins[v] || consumedInitialBoolPins[v]) return

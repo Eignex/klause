@@ -116,6 +116,8 @@ internal fun SourceMapping.retainedCoordinates(
                 is RebuildStep.IntegerFromLiteral -> if (step.variable in ints.indices) ints[step.variable] = -1
 
                 is RebuildStep.QuotientValue -> if (step.variable in ints.indices) ints[step.variable] = -1
+
+                is RebuildStep.RealAffineValue -> return null
             }
         }
     }

@@ -47,6 +47,10 @@ internal object StructuralReduction {
         if (matrix.infeasible) {
             return StructuralReductionResult(changed = false, infeasible = true, interrupted = false)
         }
+        if (matrix.numBoolVars == 0 && matrix.numIntVars == 0 && matrix.liveNonLinearCount == 0) {
+            matrix.syncCursor(cursor)
+            return StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
+        }
         if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
         }

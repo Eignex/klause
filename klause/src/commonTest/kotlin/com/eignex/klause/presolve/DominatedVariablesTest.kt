@@ -5,7 +5,11 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -217,5 +221,29 @@ class DominatedVariablesTest {
 
         assertEquals(6L, out.intBounds.lower(0))
         assertEquals(6L, out.intBounds.upper(0))
+    }
+
+    @Test
+    fun `real dual fixing pins monotone real columns to safe finite bounds in numerical mode`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(1.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(2.0, -1.0))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(1.0, prepared.problem.realLower[0])
+        assertEquals(1.0, prepared.problem.realUpper[0])
+        assertEquals(0.0, prepared.problem.realLower[1])
+        assertEquals(10.0, prepared.problem.realUpper[1])
     }
 }
