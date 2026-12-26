@@ -49,10 +49,13 @@ internal data class LpEngineTuning(
     val dualStallThreshold: Int = 48,
     val dualStallRelief: Int = 4,
     val theorySampleLimit: Int = 8,
-    // Dual pricing. A Devex weight below devexWeightThreshold of the computed pivotal-row norm is corrected. The
-    // steepest-edge constants decide when dense weight solves switch the pricing to Devex. Models with fewer rows
-    // than minIndexedLeavingRows use a dense scan instead of the indexed leaving heap.
+    // Dual pricing. A Devex weight below devexWeightThreshold of the computed pivotal-row norm is corrected up to
+    // devexMaxCorrectionRetries times per iteration (exceeding accepts the current row with its exact weight so
+    // underestimated rows cannot trigger an unbounded BTRAN storm). The steepest-edge constants decide when dense
+    // weight solves switch the pricing to Devex. Models with fewer rows than minIndexedLeavingRows use a dense scan
+    // instead of the indexed leaving heap.
     val devexWeightThreshold: Double = 0.25,
+    val devexMaxCorrectionRetries: Int = 4,
     val dseMinWeight: Double = DEFAULT_DSE_MIN_WEIGHT,
     val dseMinAdaptiveRows: Int = 32,
     val dseMaxDensity: Double = 0.08,
@@ -158,6 +161,7 @@ internal data class LpEngineTuning(
         require(devexWeightThreshold.isFinite() && devexWeightThreshold > 0.0 && devexWeightThreshold <= 1.0) {
             "devexWeightThreshold must be in (0, 1]"
         }
+        require(devexMaxCorrectionRetries >= 1) { "devexMaxCorrectionRetries must be positive" }
         require(dseMinWeight.isFinite() && dseMinWeight > 0.0) { "dseMinWeight must be positive" }
         require(dseMinAdaptiveRows >= 1) { "dseMinAdaptiveRows must be positive" }
         require(dseMaxDensity.isFinite() && dseMaxDensity > 0.0 && dseMaxDensity <= 1.0) {

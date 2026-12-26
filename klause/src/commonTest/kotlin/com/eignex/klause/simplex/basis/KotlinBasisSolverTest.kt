@@ -623,4 +623,68 @@ class KotlinBasisSolverTest {
             solver.close()
         }
     }
+
+    @Test
+    fun `ftranForUpdate should reuse the intermediate column across updates and fall back if mutated`() {
+        val n = 16
+        val source = ftSource("spiked", n)
+        val basis = IntArray(n) { it }
+        KotlinBasisSolver(source, updateLimit = 32, fillFactor = 100.0).use { solver ->
+            assertTrue(solver.refactorize(basis))
+            val spike = IndexedVector(n)
+            val probe = IndexedVector(n)
+            for (step in 0 until 6) {
+                val slot = (step * 3) % n
+                val entering = n + slot
+                spike.scatterColumn(source, entering)
+                solver.ftranForUpdate(spike, 0.0)
+                // An unrelated ftran on a different carrier must not clobber the retained spike intermediate.
+                probe.unit((slot + 1) % n)
+                solver.ftran(probe, 0.0)
+                val outcome = solver.update(slot, entering, spike)
+                assertEquals(BasisUpdate.APPLIED, outcome)
+                basis[slot] = entering
+
+                val rhs = DoubleArray(n) { if (it == slot) 1.0 else 0.0 }
+                probe.scatter(rhs)
+                solver.ftran(probe, 0.0)
+                assertTrue(ftResidual(source, basis, rhs, probe, transpose = false) <= 1e-11)
+                assertTrue(solver.solveQuality(rhs, probe, transpose = false).relativeResidual <= 1e-11)
+            }
+            // Mutating the spike carrier invalidates the retained intermediate and falls back cleanly.
+            val slot = 2
+            val entering = n + 7
+            spike.scatterColumn(source, entering)
+            solver.ftranForUpdate(spike, 0.0)
+            val saved = spike.toDoubleArray()
+            spike.clear()
+            spike.scatter(saved)
+            assertEquals(BasisUpdate.APPLIED, solver.update(slot, entering, spike))
+            basis[slot] = entering
+            val rhs = DoubleArray(n) { (it + 1).toDouble() }
+            probe.scatter(rhs)
+            solver.ftran(probe, 1.0)
+            assertTrue(ftResidual(source, basis, rhs, probe, transpose = false) <= 1e-11)
+        }
+    }
+
+    @Test
+    fun `stale retained pivot order should be skipped after many basis column replacements`() {
+        val n = 20
+        val source = ftSource("dense", n)
+        val initialBasis = IntArray(n) { it }
+        val replacedBasis = IntArray(n) { if (it < 10) n + it else it }
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(initialBasis))
+            assertTrue(solver.refactorize(initialBasis))
+            val sameBasisBuild = assertNotNull(solver.basisWork.build)
+            assertEquals(1L, sameBasisBuild.orderingAttempts)
+            assertEquals(1L, sameBasisBuild.reusedOrders)
+
+            assertTrue(solver.refactorize(replacedBasis))
+            val replacedBuild = assertNotNull(solver.basisWork.build)
+            assertEquals(0L, replacedBuild.orderingAttempts)
+            assertEquals(0L, replacedBuild.fallbacks)
+        }
+    }
 }

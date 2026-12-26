@@ -19,6 +19,8 @@ internal class IndexedVector(val size: Int) {
     private val stored = IntArray(size)
     var count: Int = 0
         private set
+    internal var version: Long = 0L
+        private set
     val density: Double get() = if (size == 0) 0.0 else count.toDouble() / size
 
     operator fun get(i: Int): Double = values[i]
@@ -43,11 +45,13 @@ internal class IndexedVector(val size: Int) {
         stored[i] = 1
         indices[count++] = i
         values[i] = value
+        version++
     }
 
     fun clear() {
         SparseSlices.clearTouchedUnchecked(indices, 0, count, values, stored)
         count = 0
+        version++
     }
 
     fun unit(i: Int) {
@@ -69,6 +73,7 @@ internal class IndexedVector(val size: Int) {
             1.0, indices, indexOffset, source, valueOffset, count,
             values, stored, 1, this.indices, 0, 0,
         )
+        version++
     }
 
     // Accumulates alpha * source into stored positions; indices within the slice must be unique.
@@ -86,6 +91,7 @@ internal class IndexedVector(val size: Int) {
             alpha, indices, indexOffset, source, valueOffset, count,
             values, stored, 1, this.indices, 0, this.count,
         )
+        version++
     }
 
     fun scatter(dense: DoubleArray) {

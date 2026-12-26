@@ -64,9 +64,9 @@ class RevisedSimplexPricingTest {
     @Test
     fun `large dual steps on a poorly scaled basis should reprice before the next pivot`() {
         val model = LpBuilder().apply {
-            val smallPivot = addRealVar(0.0, 4_194_304.0, cost = 4.0)
+            val smallPivot = addRealVar(0.0, 268_435_456.0, cost = 4.0)
             val unitPivot = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(smallPivot), doubleArrayOf(1.0 / 1_048_576.0), Relation.GE, 2.0)
+            addRealRow(intArrayOf(smallPivot), doubleArrayOf(1.0 / 67_108_864.0), Relation.GE, 2.0)
             addRealRow(intArrayOf(unitPivot), doubleArrayOf(1.0), Relation.GE, 1.0)
         }.build(Sense.MINIMIZE).authorityWorkingModel()
 
@@ -75,7 +75,7 @@ class RevisedSimplexPricingTest {
 
             val certified = certifyLpResult(model, solver, result)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
-            assertEquals(BigFraction.ofLong(8_388_609L), certified.lowerBound)
+            assertEquals(BigFraction.ofLong(536_870_913L), certified.lowerBound)
             assertEquals(2, result.pivots)
             assertEquals(4L, solver.lastMetrics.objectiveTransposeSolves)
             assertEquals(0L, solver.lastMetrics.dualTerminalColumnEntries)

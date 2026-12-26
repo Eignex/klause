@@ -197,6 +197,29 @@ class RevisedSimplexPrimalTest {
             assertTrue(recession.direction[open] > 0.0)
         }
     }
+
+    @Test
+    fun `primal Harris ratio test should prefer the larger pivot on degenerate ties`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 10.0, cost = -5.0)
+        val y = builder.addRealVar(0.0, 10.0, cost = -1.0)
+        // Both rows block x at t = 0: row 0 has a tiny pivot 1e-5, row 1 has a unit pivot 1.0.
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1e-5), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 3.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solvePrimal())
+
+            assertTrue(result.optimal)
+            assertEquals(-3.0, result.objective, 1e-9)
+            assertEquals(0.0, result.primal[x], 1e-7)
+            assertEquals(3.0, result.primal[y], 1e-7)
+            // Harris selects row 1 (pivot 1.0) over row 0 (pivot 1e-5) when x enters on the degenerate tie.
+            assertEquals(x, result.basis.basicVars[1])
+        }
+    }
 }
 
 private class PersistentlyBadQualitySolver(private val delegate: BasisSolver) : BasisSolver by delegate {

@@ -317,6 +317,39 @@ class BasisFactorsTest {
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
     }
 
+    @Test
+    fun `dense Schur switch should factorize a dense active kernel accurately and deterministically`() {
+        val n = 40
+        val random = Random(6694)
+        val dense = Array(n) { DoubleArray(n) }
+        for (i in 0 until 8) {
+            dense[i][i] = 2.0
+            dense[i][8 + i] = 0.5
+        }
+        for (i in 8 until n) {
+            for (j in 8 until n) {
+                if (i == j) {
+                    dense[i][j] = 15.0
+                } else if (random.nextDouble() < 0.6) {
+                    dense[i][j] = (random.nextInt(5) - 2).let { if (it == 0) 1 else it }.toDouble()
+                }
+            }
+        }
+        val matrix = sparse(dense)
+        val basis = IntArray(n) { it }
+        val builder = BasisFactors(matrix)
+
+        val first = assertIs<LuBuildResult.Built>(builder.build(basis))
+        val second = assertIs<LuBuildResult.Built>(builder.build(basis))
+
+        assertTrue(first.work.singletonPivots >= 8)
+        assertTrue(first.work.kernelDimension >= 32)
+        assertTrue(reconstructionResidual(matrix, basis, first.factors) <= 1e-11)
+        assertEquals(first.work, second.work)
+        assertEquals(first.factors.lower, second.factors.lower)
+        assertEquals(first.factors.upper, second.factors.upper)
+    }
+
     private fun sparse(values: Array<DoubleArray>): SparseMatrix {
         val cols = values.firstOrNull()?.size ?: 0
         return SparseMatrix.ofColumns(

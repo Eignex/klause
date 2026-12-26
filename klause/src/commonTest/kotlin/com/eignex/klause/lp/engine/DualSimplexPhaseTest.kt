@@ -409,6 +409,108 @@ class DualSimplexPhaseTest {
         }
     }
 
+    @Test
+    fun `devex weight corrections should stay bounded per pivot across refactorizations`() {
+        val builder = LpBuilder()
+        val vars = IntArray(12) { builder.addVar(0L, 20L, cost = (it + 1).toLong()) }
+        for (row in 0 until 10) {
+            builder.addRow(
+                intArrayOf(vars[row], vars[row + 1], vars[row + 2]),
+                longArrayOf(2L, 3L, 1L),
+                Relation.GE,
+                6L,
+            )
+        }
+        val model = builder.build(Sense.MINIMIZE)
+        val tuning = LpEngineTuning.DEFAULT.copy(devexMaxCorrectionRetries = 2)
+        var distortions = 0
+
+        RevisedSimplex(
+            model,
+            refactorUpdateLimit = 2,
+            scalingOptions = LpScalingOptions(enabled = false),
+            tuning = tuning,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        val unitRhs = x.count == 1
+                        delegate.btran(x, expectedDensity)
+                        if (unitRhs && delegate.updateCount > 0 && distortions < 16) {
+                            val scaled = x.toDoubleArray()
+                            for (i in scaled.indices) scaled[i] *= 8.0
+                            x.scatter(scaled)
+                            distortions++
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val checked = verifyExactBasis(model, result.basis)
+
+            assertTrue(result.optimal)
+            assertTrue(checked.complementary)
+            assertTrue(distortions > 0)
+            assertTrue(solver.lastDevexWeightCorrections <= tuning.devexMaxCorrectionRetries * (result.pivots + 2))
+        }
+    }
+
+    @Test
+    fun `carried dual pricing should survive large cost scales across pivots`() {
+        val builder = LpBuilder()
+        val shared = builder.addVar(0L, 10L, cost = 100_000L)
+        repeat(8) { i ->
+            val dedicated = builder.addVar(0L, 10L, cost = (i + 1) * 10_000L)
+            builder.addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)
+        }
+        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = certifyLpResult(model, solver, result)
+
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertTrue(result.pivots >= 6)
+            val transposeSolves = solver.lastMetrics.objectiveTransposeSolves
+            assertTrue(
+                transposeSolves < result.pivots.toLong(),
+                "expected carried duals across ${result.pivots} pivots, got $transposeSolves",
+            )
+        }
+    }
+
+    @Test
+    fun `prepared crash start should solve multi-column objectives accurately`() {
+        val builder = LpBuilder()
+        val c1 = builder.addVar(0L, 10L, cost = 3L)
+        val c2 = builder.addVar(0L, 10L, cost = 5L)
+        val freeHelpers = IntArray(8) { builder.addVar(0L, 20L, cost = 0L) }
+        for (i in freeHelpers.indices) {
+            builder.addRow(
+                intArrayOf(freeHelpers[i], c1, c2),
+                longArrayOf(1L, 1L, if (i % 2 == 0) 1L else 0L),
+                Relation.GE,
+                4L,
+            )
+        }
+        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        RevisedSimplex(
+            model,
+            pricing = LpPricingOptions(crashViolatedLogicals = true, numericalMode = true),
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            assertNotNull(solver.prepareLogicals())
+            val result = assertNotNull(solver.resolveBounds())
+            val checked = verifyExactBasis(model, result.basis)
+
+            assertTrue(result.optimal)
+            assertTrue(checked.complementary)
+            assertEquals(0.0, result.objective, 1e-9)
+        }
+    }
+
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)

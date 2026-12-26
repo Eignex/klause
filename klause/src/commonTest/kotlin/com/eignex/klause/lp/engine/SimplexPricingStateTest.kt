@@ -113,4 +113,32 @@ class SimplexPricingStateTest {
         assertFalse(pricing.steepestEdge)
         assertTrue(pricing.gamma.all { it == 1.0 })
     }
+
+    @Test
+    fun `switching from steepest edge to Devex should preserve weights above one`() {
+        val rows = 40
+        val pricing = SimplexPricingState(rows, rows * 2).apply { initSteepestEdge() }
+        pricing.correctWeight(5, 25.0)
+        pricing.correctWeight(12, 0.25)
+        val alpha = IndexedVector(rows).apply {
+            store(0, 1.0)
+            store(1, 1.0)
+        }
+        val denseTau = IndexedVector(rows).apply {
+            for (i in 0 until 10) store(i, 1.0)
+        }
+
+        var switched = false
+        for (step in 0 until 10) {
+            if (pricing.updateDse(alpha, denseTau, r = 0, trueWeight = 1.0, pivotRowNorm = 1.0)) {
+                switched = true
+                break
+            }
+        }
+
+        assertTrue(switched)
+        assertFalse(pricing.steepestEdge)
+        assertEquals(25.0, pricing.gamma[5], 1e-12)
+        assertEquals(1.0, pricing.gamma[12], 1e-12)
+    }
 }

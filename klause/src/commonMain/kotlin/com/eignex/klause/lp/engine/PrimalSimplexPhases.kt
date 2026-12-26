@@ -296,6 +296,18 @@ internal class PrimalSimplexPhases(
         val blandStall = (2L * (m + numVars) + tuning.blandStallBase).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val reducedCosts = workspace.enteringRatios
         val carryDuals = m > 1
+        val useDevex = m > 1
+        val primalWeights = if (useDevex) DoubleArray(numVars) { 1.0 } else null
+        val primalRef = if (useDevex) BooleanArray(numVars) { status[it] != VarStatus.BASIC } else null
+        val devexResetCadence = maxOf(250, m)
+        var devexPivots = 0
+        fun resetPrimalDevex() {
+            val weights = primalWeights ?: return
+            val ref = primalRef ?: return
+            for (j in 0 until numVars) ref[j] = status[j] != VarStatus.BASIC
+            weights.fill(1.0)
+            devexPivots = 0
+        }
         workspace.beginDualPass()
         var epoch = 0
         var valueUpdates = 0
@@ -344,7 +356,7 @@ internal class PrimalSimplexPhases(
             }
             var q = -1
             var qAtLower = true
-            var best = primalPricingTolerance
+            var bestScore = 0.0
             monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
             monitor.profiled(SimplexProfilePhase.PRICING) {
                 for (j in 0 until numVars) {
@@ -361,8 +373,9 @@ internal class PrimalSimplexPhases(
                         qAtLower = atLower
                         break
                     }
-                    if (gain > best) {
-                        best = gain
+                    val score = if (primalWeights != null) gain * gain / primalWeights[j] else gain
+                    if (score > bestScore) {
+                        bestScore = score
                         q = j
                         qAtLower = atLower
                     }
@@ -403,40 +416,93 @@ internal class PrimalSimplexPhases(
 
             val spike = operations.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
-            // Ratio test with the entering variable's own bound flip as a candidate blocker.
-            var tMax = numerical.boundRangeD(q)
+            val boundRange = numerical.boundRangeD(q)
+            var tMax = boundRange
             var leaving = -1
             var leavingToUpper = false
             var leavingVar = Int.MAX_VALUE
-            spike.forEachStored { i, alphaI ->
-                val rate = -alphaI * dir // dβ_i/dt
-                var t = Double.MAX_VALUE
-                var toUpper = false
-                val v = basicVar[i]
-                if (rate < -tolerance && model.hasFiniteLower(v)) {
-                    t = (beta[i] - numerical.lowerD(v)) / -rate
-                } else if (rate > tolerance && model.hasFiniteUpper(v)) {
-                    t = (numerical.upperD(v) - beta[i]) / rate // β_i rises to its upper bound
-                    toUpper = true
+            var minTrueStep = boundRange
+            if (bland) {
+                spike.forEachStored { i, alphaI ->
+                    val rate = -alphaI * dir // dβ_i/dt
+                    var t = Double.MAX_VALUE
+                    var toUpper = false
+                    val v = basicVar[i]
+                    if (rate < -tolerance && model.hasFiniteLower(v)) {
+                        t = (beta[i] - numerical.lowerD(v)) / -rate
+                    } else if (rate > tolerance && model.hasFiniteUpper(v)) {
+                        t = (numerical.upperD(v) - beta[i]) / rate // β_i rises to its upper bound
+                        toUpper = true
+                    }
+                    if (t == Double.MAX_VALUE) return@forEachStored
+                    if (t < minTrueStep) minTrueStep = t
+                    val accept =
+                        t < tMax - tolerance ||
+                            (leaving != -1 && t <= tMax + tolerance && v < leavingVar)
+                    if (accept) {
+                        if (t < tMax) tMax = t
+                        leaving = i
+                        leavingToUpper = toUpper
+                        leavingVar = v
+                    }
                 }
-                if (t == Double.MAX_VALUE) return@forEachStored
-                val accept =
-                    t < tMax - tolerance ||
-                        (leaving != -1 && t <= tMax + tolerance && if (bland) v < leavingVar else i < leaving)
-                if (accept) {
-                    if (t < tMax) tMax = t
-                    leaving = i
-                    leavingToUpper = toUpper
-                    leavingVar = v
+            } else {
+                // Harris two-pass ratio test: pass 1 finds the relaxed step ceiling allowing 0.5*feasibilityTolerance
+                // slip; pass 2 selects the largest pivot among blockers within that ceiling (or flips q if free).
+                val harrisTol = 0.5 * feasibilityTolerance
+                var harrisMax = boundRange
+                spike.forEachStored { i, alphaI ->
+                    val rate = -alphaI * dir
+                    val v = basicVar[i]
+                    if (rate < -tolerance && model.hasFiniteLower(v)) {
+                        val lo = numerical.lowerD(v)
+                        val t = (beta[i] - lo) / -rate
+                        if (t < minTrueStep) minTrueStep = t
+                        val relaxed = (beta[i] - (lo - harrisTol)) / -rate
+                        if (relaxed < harrisMax) harrisMax = relaxed
+                    } else if (rate > tolerance && model.hasFiniteUpper(v)) {
+                        val hi = numerical.upperD(v)
+                        val t = (hi - beta[i]) / rate
+                        if (t < minTrueStep) minTrueStep = t
+                        val relaxed = ((hi + harrisTol) - beta[i]) / rate
+                        if (relaxed < harrisMax) harrisMax = relaxed
+                    }
+                }
+                if (minTrueStep < Double.MAX_VALUE && (boundRange >= Double.MAX_VALUE || boundRange > harrisMax)) {
+                    val limit = maxOf(harrisMax, minTrueStep)
+                    var bestMag = -1.0
+                    var chosenT = Double.MAX_VALUE
+                    spike.forEachStored { i, alphaI ->
+                        val rate = -alphaI * dir
+                        val v = basicVar[i]
+                        var t = Double.MAX_VALUE
+                        var toUpper = false
+                        if (rate < -tolerance && model.hasFiniteLower(v)) {
+                            t = (beta[i] - numerical.lowerD(v)) / -rate
+                        } else if (rate > tolerance && model.hasFiniteUpper(v)) {
+                            t = (numerical.upperD(v) - beta[i]) / rate
+                            toUpper = true
+                        }
+                        if (t > limit) return@forEachStored
+                        val mag = abs(rate)
+                        if (mag > bestMag || (mag == bestMag && (t < chosenT || (t == chosenT && i < leaving)))) {
+                            bestMag = mag
+                            chosenT = t
+                            leaving = i
+                            leavingToUpper = toUpper
+                            leavingVar = v
+                        }
+                    }
+                    tMax = maxOf(0.0, chosenT)
                 }
             }
-            if (tMax < -feasibilityTolerance && valueUpdates > 0) {
+            if (minTrueStep < -feasibilityTolerance && valueUpdates > 0) {
                 operations.basicValues(beta)
                 valueUpdates = 0
                 progress.primalIterations--
                 continue
             }
-            if (tMax >= Double.MAX_VALUE) {
+            if (minTrueStep >= Double.MAX_VALUE) {
                 if (valueUpdates > 0 || dualUpdates > 0) {
                     if (valueUpdates > 0) {
                         operations.basicValues(beta)
@@ -493,6 +559,7 @@ internal class PrimalSimplexPhases(
             val evicted = basicVar[leaving]
             val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
+            var touchedCount = 0
             val currentDuals = duals
             if (carryDuals && dualUpdates < tuning.primalRefreshInterval - 1) {
                 val pivotRow = operations.pivotalRow(leaving)
@@ -502,7 +569,7 @@ internal class PrimalSimplexPhases(
                     epoch = 0
                 }
                 epoch++
-                val touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
+                touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
                 val advanced = monitor.profiled(SimplexProfilePhase.PRICING) {
                     advancePhaseTwoDuals(
                         model, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
@@ -518,6 +585,27 @@ internal class PrimalSimplexPhases(
             } else {
                 duals = null
                 dualUpdates = 0
+            }
+            if (primalWeights != null && primalRef != null) {
+                var trueWeight = if (primalRef[q]) 1.0 else 0.0
+                spike.forEachStored { i, alphaI ->
+                    if (primalRef[basicVar[i]]) trueWeight += alphaI * alphaI
+                }
+                if (!trueWeight.isFinite() || trueWeight < 1.0) trueWeight = 1.0
+                val evictedWeight = trueWeight / (spikePivot * spikePivot)
+                primalWeights[evicted] = if (evictedWeight.isFinite() && evictedWeight > 1.0) evictedWeight else 1.0
+                if (computedPivotRow) {
+                    val touched = workspace.touchedColumns
+                    val entries = workspace.pivotRowEntries
+                    for (t in 0 until touchedCount) {
+                        val col = touched[t]
+                        if (col == q || col == evicted || status[col] == VarStatus.BASIC || model.fixed(col)) continue
+                        val ratio = entries[col] / spikePivot
+                        val cand = (if (primalRef[col]) 1.0 else 0.0) + ratio * ratio * trueWeight
+                        if (cand.isFinite() && cand > primalWeights[col]) primalWeights[col] = cand
+                    }
+                }
+                if (++devexPivots >= devexResetCadence) resetPrimalDevex()
             }
             val carriedValues = valueUpdates < tuning.primalRefreshInterval - 1 &&
                 carryPhaseTwoPivotValues(
@@ -639,12 +727,14 @@ internal class PrimalSimplexPhases(
         val alpha = entries[entering]
         val step = reducedCosts[entering] / alpha
         val pivotError = abs(alpha - spikePivot)
-        val driftAllowance = 0.25 * tolerance
+        val driftAllowance = carriedStateDriftAllowance(tolerance)
+        val stepScale = maxOf(1.0, abs(step))
         val rowNorm = pivotRow.nrm2()
         if (!step.isFinite() || !spikePivot.isFinite() ||
-            pivotError > abs(alpha) * pivotRelativeError(tolerance) || abs(step) * pivotError > driftAllowance ||
-            !(abs(entries[leaving] - 1.0) <= driftAllowance / maxOf(1.0, abs(step))) ||
-            !(abs(step) * rowNorm <= driftAllowance / ROUNDING_MARGIN)
+            pivotError > abs(alpha) * pivotRelativeError(tolerance) ||
+            (abs(step) * pivotError) / stepScale > driftAllowance ||
+            abs(entries[leaving] - 1.0) > driftAllowance ||
+            abs(step) * rowNorm * ROUNDING_MARGIN > driftAllowance
         ) return false
 
         work.add(touchedCount.toLong() + 2L * pivotRow.count)
@@ -655,11 +745,13 @@ internal class PrimalSimplexPhases(
             val change = step * entries[column]
             if (!change.isFinite()) return false
             if (status[column] == VarStatus.BASIC) {
-                if (abs(change) > driftAllowance) return false
+                if (abs(change) / stepScale > driftAllowance) return false
             } else {
                 val value = reducedCosts[column]
                 val updated = value - change
-                if (!updated.isFinite() || maxOf(abs(value), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
+                if (!updated.isFinite() ||
+                    maxOf(abs(value), abs(change)) * ROUNDING_MARGIN > maxOf(1.0, abs(updated)) * driftAllowance
+                ) {
                     return false
                 }
                 reducedCosts[column] = updated
@@ -669,7 +761,9 @@ internal class PrimalSimplexPhases(
         pivotRow.forEachStored { i, rho ->
             val change = step * rho
             val value = duals[i] + change
-            if (!value.isFinite() || maxOf(abs(duals[i]), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
+            if (!value.isFinite() ||
+                maxOf(abs(duals[i]), abs(change)) * ROUNDING_MARGIN > maxOf(1.0, abs(value)) * driftAllowance
+            ) {
                 return false
             }
             next[i] = value

@@ -65,6 +65,19 @@ internal class SimplexPricingState(
         denseWeightSolves = 0
     }
 
+    // Retains existing valid DSE weights >= 1.0 when switching to Devex so the switch does not trigger a
+    // weight-correction storm across all violated rows.
+    private fun switchToDevex() {
+        for (i in gamma.indices) {
+            val weight = gamma[i]
+            if (!weight.isFinite() || weight < 1.0) gamma[i] = 1.0
+        }
+        steepestEdge = false
+        weightsValid = true
+        pendingWeightPrefix = -1
+        denseWeightSolves = 0
+    }
+
     fun resetDevexReference() {
         if (!steepestEdge) gamma.fill(1.0)
     }
@@ -90,7 +103,7 @@ internal class SimplexPricingState(
         if (tau != null && tau.size >= tuning.dseMinAdaptiveRows) {
             if (tau.density > tuning.dseMaxDensity) {
                 if (++denseWeightSolves >= tuning.dseDenseSwitchCount) {
-                    initDevex()
+                    switchToDevex()
                     return true
                 }
             } else if (denseWeightSolves > 0) {

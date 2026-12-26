@@ -141,6 +141,9 @@ internal interface BasisSolver : AutoCloseable {
 
     fun refactorize(basicIndex: IntArray): Boolean
     fun ftran(x: IndexedVector, expectedDensity: Double = 1.0)
+    // Solves like [ftran], allowing the backend to retain its pre-U intermediate `w = T L^-1 P x` for a
+    // subsequent [update] receiving the same unmodified [x] carrier.
+    fun ftranForUpdate(x: IndexedVector, expectedDensity: Double = 1.0) = ftran(x, expectedDensity)
     fun btran(x: IndexedVector, expectedDensity: Double = 1.0)
     fun update(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector? = null): BasisUpdate
     fun solveQuality(rhs: DoubleArray, solution: IndexedVector, transpose: Boolean = false): BasisSolveQuality
