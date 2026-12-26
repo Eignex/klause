@@ -1,6 +1,7 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.Optimizer
 import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -10,6 +11,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
 
 // A null repair could not reach feasibility; ALNS scores it as a rejected iteration.
@@ -42,17 +44,25 @@ internal data class RepairContext(
     val repairSearch: RepairSearch? = null,
     val bestObjective: Double = Double.POSITIVE_INFINITY,
     val recordInnerWork: ((nodes: Long, moves: Long) -> Unit)? = null,
+    // Total CP work units (decisions plus scaled propagation/LP work) spent by a CP repair call.
+    val recordInnerCpWork: ((work: Long) -> Unit)? = null,
     val recordRepairResult: ((MinimizeResult) -> Unit)? = null,
     val weightedObjective: WeightedClauseObjective? = null,
     // Value of incumbent when only a caller's score knows it.
     val incumbentScore: Double? = null,
+    // Remaining repair decision allowance for the containing slice or node budget.
+    val maxRepairDecisions: Long = Long.MAX_VALUE,
 ) {
     fun evaluate(sample: Sample): Double = weightedObjective?.evaluate(sample) ?: objective.evaluate(sample)
 }
 
 internal class InnerLsRepair(val label: String = "standard", val flipsOverride: Long? = null) : RepairOperator {
     override fun repair(context: RepairContext): Sample? {
-        val params = if (flipsOverride != null) context.params.copy(maxFlips = flipsOverride) else context.params
+        val params = if (flipsOverride != null) {
+            context.params.copy(maxFlips = minOf(flipsOverride, context.params.maxFlips))
+        } else {
+            context.params
+        }
         val merged = params.withAssumptions(context.pinAssumptions)
         // The session carries weight learning and activity recency across iterations.
         val result = context.session?.minimize(context.objective, merged)
@@ -71,14 +81,18 @@ internal class InnerLsRepair(val label: String = "standard", val flipsOverride: 
 // incumbent objective so a hopeless fragment is abandoned early and only a strictly improving completion returns.
 internal class BacktrackRepair(val label: String = "standard", val maxDecisions: Long = 2_000L) : RepairOperator {
     override fun repair(context: RepairContext): Sample? {
+        val decisionBudget = minOf(maxDecisions, context.maxRepairDecisions)
         // The reused session's accumulated objective bounds only tighten, so it needs the monotone cutoff.
         context.repairSearch?.let {
             val record = context.recordInnerWork
+            val recordCpWork = context.recordInnerCpWork
             val before = if (record != null) it.stats.search.nodes.sum.toLong() else 0L
+            val workBefore = if (recordCpWork != null) it.work else 0L
             val step = it.repairStep(
-                context.pinAssumptions, maxDecisions, context.bestObjective, context.params.cancellation,
+                context.pinAssumptions, decisionBudget, context.bestObjective, context.params.cancellation,
             )
             record?.invoke(it.stats.search.nodes.sum.toLong() - before, 0L)
+            recordCpWork?.invoke((it.work - workBefore).coerceAtLeast(0L))
             context.recordRepairResult?.invoke(step.sample?.let { sample ->
                 MinimizeResult.BestFound(sample, context.evaluate(sample),
                     checkNotNull(step.reason), it.stats)
@@ -91,15 +105,16 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(
-                maxDecisions = maxDecisions,
+                maxDecisions = decisionBudget,
                 objectiveBoundSupplier = { incumbentObjective },
                 sharedIncumbents = null,
                 cancellation = base.cancellation or context.params.cancellation,
             )
         val result = engine.minimize(context.objective, pinned)
-        context.recordInnerWork?.invoke(
-            result.stats.search.nodes.sum.toLong(), result.stats.ls.moves.sum.toLong(),
-        )
+        val nodes = result.stats.search.nodes.sum.toLong()
+        val propWork = result.stats.search.propagationWork.sum.toLong() / PROPAGATION_WORK_PER_NODE
+        context.recordInnerWork?.invoke(nodes, result.stats.ls.moves.sum.toLong())
+        context.recordInnerCpWork?.invoke(saturatedAdd(nodes, propWork))
         context.recordRepairResult?.invoke(result)
         return result.assignment
     }

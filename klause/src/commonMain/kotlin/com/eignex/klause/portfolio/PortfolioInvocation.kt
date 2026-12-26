@@ -31,7 +31,8 @@ internal data class PortfolioInvocationControls(
     val sliceGrowth: Double = 1.5,
     val baseSliceMillis: Long = 2_000,
     val maxSliceMillis: Long = 60_000,
-    val probeSliceMillis: Long = 1_000,
+    val probeSliceMillis: Long = DEFAULT_PROBE_SLICE_MILLIS,
+    val probeSliceWork: Long = baseSliceWork,
     val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
@@ -91,10 +92,30 @@ internal class PortfolioInvocation(
     private val workers = ArrayList<PortfolioWorker>()
     private val portfolio: Portfolio = try {
         for (slot in resources.slots) {
-            val construction = TimeSource.Monotonic.markNow()
-            val worker = this.factories[slot.index % this.factories.size].materialize(preparedPlan, slot)
-            worker.constructionNanos = construction.elapsedNow().inWholeNanoseconds
-            worker.createdNanos = started.elapsedNow().inWholeNanoseconds
+            val factory = this.factories[slot.index % this.factories.size]
+            val descriptor = factory.descriptor
+            val worker = if (resources.lanes == 1 && descriptor != null) {
+                // Sequential solves defer engine construction until the scheduler actually claims the seat,
+                // avoiding cold compilation and setup work for arms that fast winners never reach.
+                PortfolioWorker.lazy(descriptor) {
+                    val construction = TimeSource.Monotonic.markNow()
+                    val built = factory.materialize(preparedPlan, slot)
+                    built.constructionNanos = construction.elapsedNow().inWholeNanoseconds
+                    built.createdNanos = started.elapsedNow().inWholeNanoseconds
+                    require(built.sourceBinding?.preparedPlan === preparedPlan) {
+                        "source portfolio requires a complete worker binding"
+                    }
+                    built
+                }.also { lazyWorker ->
+                    factory.bind(lazyWorker, preparedPlan)
+                }
+            } else {
+                val construction = TimeSource.Monotonic.markNow()
+                factory.materialize(preparedPlan, slot).also {
+                    it.constructionNanos = construction.elapsedNow().inWholeNanoseconds
+                    it.createdNanos = started.elapsedNow().inWholeNanoseconds
+                }
+            }
             workers += worker
             require(worker.sourceBinding?.preparedPlan === preparedPlan) {
                 "source portfolio requires a complete worker binding"
@@ -117,6 +138,7 @@ internal class PortfolioInvocation(
                 }
             } ?: controls.onProgress,
         ).also {
+            it.probeSliceWork = controls.probeSliceWork
             it.reproducible = controls.reproducible || controls.cancellation.workScheduled()
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started

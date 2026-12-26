@@ -21,6 +21,10 @@ internal const val DEFAULT_MAX_SLICE_WORK: Long = 150_000L
 internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
 internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
 
+// Initial wall-clock probe slice bound for sequential portfolio warm-up: short enough to trim multi-second
+// initial probes while letting fast sub-300ms seat-0 closures finish without waking slower arms.
+internal const val DEFAULT_PROBE_SLICE_MILLIS: Long = 300L
+
 // Share of an arm's time that checking its candidates may take; deferred candidates are checked at segment end.
 internal const val CANDIDATE_CHECK_SHARE: Double = 0.2
 

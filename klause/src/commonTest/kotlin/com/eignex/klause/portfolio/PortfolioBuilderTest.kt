@@ -392,6 +392,7 @@ class PortfolioBuilderTest {
                 workers.filter { it.improvementOnly && it.family == ArmFamily.LocalSearch }.map { it.label },
             )
             assertTrue(workers.filter { !it.improvementOnly }.any { it.label == "bt/satOptimized" })
+            assertTrue(workers.single { it.label == "alns/balanced" }.improvementOnly)
         }
     }
 

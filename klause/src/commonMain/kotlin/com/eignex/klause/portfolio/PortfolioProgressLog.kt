@@ -6,7 +6,7 @@ import com.eignex.klause.stats.PortfolioLifecycleStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.PortfolioPhaseStats
 
-internal class PortfolioProgressLog(workers: List<PortfolioWorker>) {
+internal class PortfolioProgressLog(private val workers: List<PortfolioWorker>) {
     private val phases = Array(workers.size) {
         Array(PortfolioPhase.entries.size) { phase ->
             PortfolioPhaseStats(PortfolioPhase.entries[phase])
@@ -60,5 +60,10 @@ internal class PortfolioProgressLog(workers: List<PortfolioWorker>) {
     }
 
     fun phases(arm: Int): List<PortfolioPhaseStats> = phases[arm].filter { it.segments > 0 || it.credit.isNotEmpty() }
-    fun lifecycle(arm: Int): PortfolioLifecycleStats = lifecycle[arm]
+    fun lifecycle(arm: Int): PortfolioLifecycleStats = lifecycle[arm].let { current ->
+        val created = workers[arm].createdNanos
+        val construction = workers[arm].constructionNanos
+        if (current.createdNanos == created && current.constructionNanos == construction) current
+        else current.copy(createdNanos = created, constructionNanos = construction)
+    }
 }
