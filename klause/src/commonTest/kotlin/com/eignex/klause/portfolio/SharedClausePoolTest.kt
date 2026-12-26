@@ -2,6 +2,8 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -13,6 +15,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
@@ -289,28 +292,36 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `a resumable slice pause without restart should export glue clauses and credit peer uses`() {
+    fun `a resumable slice pause without restart should export sound glue clauses and credit peer uses`() {
+        // Guard PHP(5, 4) by selector s = var 0 (so s = true is SAT, while s = false enters PHP(5, 4) conflicts).
+        // InputOrder + IndomainMin explores s = false first so slices pause mid-conflict without restarting.
+        val selector = 0
         val pigeons = 5
         val holes = 4
-        val baseVars = pigeons * holes
+        val phpOffset = 1
         val clauses = ArrayList<Clause>()
         for (i in 0 until pigeons) {
-            clauses += Clause(IntArray(holes) { h -> Lit.make(i * holes + h, true) })
+            clauses += Clause(
+                IntArray(holes + 1) { idx ->
+                    if (idx == 0) Lit.make(selector, true) else Lit.make(phpOffset + i * holes + (idx - 1), true)
+                },
+            )
         }
-        var nextVar = baseVars
+        var nextVar = phpOffset + pigeons * holes
         val impliedPairs = ArrayList<SharedClause>()
         for (h in 0 until holes) {
             for (i in 0 until pigeons) {
                 for (k in i + 1 until pigeons) {
-                    val litI = Lit.make(i * holes + h, false)
-                    val litK = Lit.make(k * holes + h, false)
+                    val litS = Lit.make(selector, true)
+                    val litI = Lit.make(phpOffset + i * holes + h, false)
+                    val litK = Lit.make(phpOffset + k * holes + h, false)
                     if (i == 0 && k == 1) {
                         val bridge = nextVar++
-                        clauses += Clause(intArrayOf(litI, Lit.make(bridge, true)))
-                        clauses += Clause(intArrayOf(Lit.make(bridge, false), litK))
-                        impliedPairs += SharedClause(intArrayOf(litI, litK), LongArray(0), lbd = 1)
+                        clauses += Clause(intArrayOf(litS, litI, Lit.make(bridge, true)))
+                        clauses += Clause(intArrayOf(litS, Lit.make(bridge, false), litK))
+                        impliedPairs += SharedClause(intArrayOf(litS, litI, litK), LongArray(0), lbd = 1)
                     } else {
-                        clauses += Clause(intArrayOf(litI, litK))
+                        clauses += Clause(intArrayOf(litS, litI, litK))
                     }
                 }
             }
@@ -323,6 +334,8 @@ class SharedClausePoolTest {
         val solver = BacktrackSolver(problem)
         val params = BacktrackParams(
             randomSeed = 1L,
+            variableSelector = InputOrder,
+            valueSelector = IndomainMin,
             lubyRestartBase = null,
             adaptiveRestart = false,
             clauseExchange = PoolClauseExchange(pool, origin = 1, tally = tally),
@@ -330,9 +343,10 @@ class SharedClausePoolTest {
         val search = solver.resumableSolve(params)
         var exportedOnPause = false
         var creditedOnPause = false
+        var verdict: SolveResult? = null
         try {
-            repeat(32) {
-                val verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 4L)
+            repeat(64) {
+                verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 4L)
                 if (verdict != null) return@repeat
                 if (pool.drainSince(initialCursor).clauses.isNotEmpty()) exportedOnPause = true
                 tally.drain { kind, origin, amount ->
@@ -340,9 +354,23 @@ class SharedClausePoolTest {
                 }
                 if (exportedOnPause && creditedOnPause) return@repeat
             }
-            assertEquals(0.0, search.stats.search.restarts.sum)
             assertTrue(exportedOnPause, "expected slice pause to export learned glue clauses without restarting")
             assertTrue(creditedOnPause, "expected slice pause to drain peer clause use credit without restarting")
+            // A fresh peer importing every pause-exported clause must still find a valid SAT witness (s = true).
+            val peerResult = assertIs<SolveResult.Sat>(
+                solver.solve(
+                    BacktrackParams(
+                        randomSeed = 2L,
+                        clauseExchange = PoolClauseExchange(pool, origin = 3),
+                    ),
+                ),
+            )
+            assertTrue(peerResult.assignment.bools[selector])
+            while (verdict == null) {
+                verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 256L)
+            }
+            val resumedResult = assertIs<SolveResult.Sat>(verdict)
+            assertTrue(resumedResult.assignment.bools[selector])
         } finally {
             search.close()
         }

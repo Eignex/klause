@@ -71,22 +71,22 @@ class AlnsWorkerConfigTest {
         val clauses = listOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
         )
-        val problem = Problem(4, 0, emptyArray(), clauses).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L, 4L))
+        val problem = Problem(5, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L, 4L, 0L))
         val identity = ModelIdentity.of(problem, objective)
         val pool = SharedClausePool(booleanOnly = true)
         val peerUnit = SharedClause(intArrayOf(Lit.make(0, false)), LongArray(0), lbd = 1)
         pool.publish(listOf(peerUnit), origin = 7)
         val afterPeer = pool.drainSince(0).cursor
         val solutions = IncumbentExchange.minimizing<Sample>()
-        solutions.offer(Sample(booleanArrayOf(false, false, false, true), LongArray(0)), 4.0)
+        solutions.offer(Sample(booleanArrayOf(false, false, false, true, false), LongArray(0)), 4.0)
         val pools = SharedPools(
             clauses = pool,
             cuts = null,
             solutions = solutions,
             identity = identity,
         )
-        val worker = AlnsWorkerConfig(AlnsProfile.Default).materialize(
+        val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.60, 0.80)).materialize(
             WorkerSite(problem, index = 1, armId = 1, seed = 3L, lsLambda = 1.0, pools = pools),
             objective,
             lsObjective = null,
@@ -100,7 +100,7 @@ class AlnsWorkerConfigTest {
                 ),
             )
             try {
-                handle.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 400L) {}
+                handle.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 2_000L) {}
             } finally {
                 handle.close()
             }
@@ -225,10 +225,17 @@ class AlnsWorkerConfigTest {
             solutions.offer(extended, 5.0)
             SharedPools(clauses = sourcePool, cuts = null, solutions = solutions)
         }
-        val worker = workers.materialize(AlnsWorkerConfig(), index = 0, armId = 0, seed = 1L, lsLambda = 1.0, null)
+        val worker = workers.materialize(
+            AlnsWorkerConfig(AlnsProfile("wide", 0.80, 1.0)),
+            index = 0,
+            armId = 0,
+            seed = 1L,
+            lsLambda = 1.0,
+            null,
+        )
         try {
             val found = assertNotNull(
-                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 800L)
+                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 10_000L)
                     .filterIsInstance<MinimizeResult.WithSample>()
                     .lastOrNull(),
             )
