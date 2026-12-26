@@ -654,10 +654,10 @@ private sealed class PreparedPortfolioExecution {
 
 private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
     val requestedBooleanTasks = request.executionOptions.bound[ExecutionOption.booleanProofTasks]
-    val booleanTaskScope = !request.optimize && request.cores == 1 &&
+    val booleanTaskScope = !request.optimize &&
         (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
     if (requestedBooleanTasks == true && !booleanTaskScope) {
-        pipelineConfigError("boolean-proof-tasks requires single-core finite satisfaction")
+        pipelineConfigError("boolean-proof-tasks requires finite satisfaction")
     }
     val booleanProofTasks = if (booleanTaskScope) requestedBooleanTasks else false
     val plan = FinitePipeline.planPortfolio(

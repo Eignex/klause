@@ -193,12 +193,11 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `explicit and parallel pools should use every arm for a first solution`() {
+    fun `explicit and non-mixed pools should use every arm for a first solution`() {
         val scenarios = listOf(
             PortfolioScenario.sequential(Kind.CSP, arms = 12),
             PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 12),
             PortfolioScenario.sequential(Kind.COP, engine = EngineMix.LOCAL_SEARCH, arms = 12),
-            PortfolioScenario.parallel(4, Kind.COP, arms = 12),
             PortfolioScenario.sequential(Kind.COP, arms = 12)
                 .copy(btPool = listOf { BacktrackCatalog.byLabel("conflictDriven") }),
             PortfolioScenario.sequential(Kind.COP, arms = 12)
@@ -209,6 +208,21 @@ class PortfolioCompositionTest {
 
             assertEquals(plan.arms.size, plan.firstSolutionCount, "$scenario")
         }
+    }
+
+    @Test
+    fun `curated parallel mixed optimization should defer arms beyond its active roster`() {
+        val fourCore = PortfolioComposition.plan(
+            PortfolioScenario.parallel(4, Kind.COP, arms = 12),
+            ProblemFacts.assumed(Kind.COP),
+        )
+        val eightCore = PortfolioComposition.plan(
+            PortfolioScenario.parallel(8, Kind.COP, arms = 16),
+            ProblemFacts.assumed(Kind.COP),
+        )
+
+        assertEquals(PortfolioScenario.DEFAULT_ARMS, fourCore.firstSolutionCount)
+        assertEquals(9, eightCore.firstSolutionCount)
     }
 
     @Test

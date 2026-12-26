@@ -58,6 +58,7 @@ class FinitePortfolioExecutorTest {
             1 to PortfolioScenario.DEFAULT_ARMS,
             1 to 12,
             2 to PortfolioScenario.DEFAULT_ARMS,
+            4 to 4,
         )) {
             val workers = PortfolioBuilder.build(
                 problem,
@@ -68,7 +69,7 @@ class FinitePortfolioExecutorTest {
             try {
                 val shares = booleanIncumbentShares(workers)
 
-                if (cores == 1) {
+                if (arms > cores || cores == 1) {
                     val families = workers.map { it.family }.distinct().size
                     assertEquals(1.0 / families, shares.sum())
                     for ((index, worker) in workers.withIndex()) {

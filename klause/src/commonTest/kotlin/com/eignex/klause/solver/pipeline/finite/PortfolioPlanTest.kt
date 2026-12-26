@@ -38,9 +38,8 @@ class PortfolioPlanTest {
     private fun mixedOptimization(params: List<String>, seed: Long = 1L, cores: Int = 1) =
         buildPortfolioScenario(ExecutionOptions.parse(params).reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6)
 
-    // Scenarios that the automatic policy of a sequential clausal satisfaction leaves alone.
+    // Scenarios that the automatic policy of a clausal satisfaction leaves alone.
     private fun requestedScenarios() = listOf(
-        satisfaction.copy(cores = 2),
         satisfaction.copy(kind = Kind.COP),
         satisfaction.copy(engine = EngineMix.BACKTRACK),
         satisfaction.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
@@ -70,7 +69,7 @@ class PortfolioPlanTest {
 
     @Test
     fun `explicit counts and recipes should keep the requested pool size`() {
-        for (control in requestedScenarios()) {
+        for (control in requestedScenarios() + satisfaction.copy(cores = 2)) {
             assertEquals(
                 control.arms,
                 clausalDefaultScenario(control, clausal, autoArms(1), explicitArms = false).arms,
@@ -95,6 +94,13 @@ class PortfolioPlanTest {
         val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
         assertTrue(clausalProofShares(satisfaction, pseudoBoolean, identities).isEmpty())
         assertTrue(clausalProofShares(satisfaction, clausal, listOf(BacktrackArm.SatOptimized)).isEmpty())
+    }
+
+    @Test
+    fun `curated parallel clausal satisfaction should also reserve proof share`() {
+        val identities = listOf(null, BacktrackArm.ClausalBalanced)
+
+        assertEquals(listOf(0.0, 0.98), clausalProofShares(satisfaction.copy(cores = 2), clausal, identities).toList())
     }
 
     @Test
@@ -139,6 +145,15 @@ class PortfolioPlanTest {
     }
 
     @Test
+    fun `curated parallel continuous optimization should also reserve LP descent time`() {
+        val shares = continuousLpShares(
+            optimization.copy(cores = 4), mixedInteger, lpIdentities, continuousObjective,
+        )
+
+        assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
+    }
+
+    @Test
     fun `continuous majority general integers should leave LP time to family scheduling`() {
         val shares = continuousLpShares(
             optimization, mixedInteger, lpIdentities, continuousObjective, continuousMajority = true,
@@ -161,7 +176,6 @@ class PortfolioPlanTest {
     fun `explicit and inapplicable scenarios should keep their requested scheduling`() {
         val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault)
         val scenarios = listOf(
-            optimization.copy(cores = 2),
             optimization.copy(kind = Kind.CSP),
             optimization.copy(engine = EngineMix.BACKTRACK),
             optimization.copy(lpCeiling = LpConfig.OFF),

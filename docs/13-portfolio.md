@@ -57,7 +57,7 @@ strategy parameters. An explicit choice is respected as given.
 ## Dividing the effort
 
 When there is a core for every worker, everybody simply runs. By default there are more
-workers than that: at least six, and two per core beyond three cores. They take short
+workers than that: at least six, and two more than the core count beyond four cores. They take short
 turns, and each worker pauses at the end of its turn with its state intact. Turns start
 small, so that everyone gets an early chance, and grow as the solve goes on, so that
 searches can go deeper. They grow equally for everyone, which keeps the shares comparable.
@@ -142,7 +142,7 @@ optimal.
 
 The method excels when the optimum breaks only a few preferences, as in many MaxSAT
 problems, and it can be hopeless when costs are spread thinly over many variables. In a
-single-core portfolio the core worker usually joins only after there is a first solution
+mixed portfolio the core worker usually joins only after there is a first solution
 and the ordinary complete workers have stalled. Boolean problems with differing weights
 are the exception. There it gets a short trial early on.
 

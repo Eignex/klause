@@ -109,8 +109,10 @@ internal class RewardSettlement(
     ) {
         val arm = claim.arm
         val denom = claim.fullSliceWork.coerceAtLeast(1L)
-        val weight = if (progress.failed) maxOf(paidWork, denom) else paidWork
-        updateArm(arm, reward, weight.toDouble() / denom)
+        // One segment contributes at most one full-slice observation; an uninterruptible step that overshoots its
+        // work allowance must not wipe peer history via exponential decay or bury this arm in failures.
+        val boundedWork = if (progress.failed) denom else paidWork.coerceIn(0L, denom)
+        updateArm(arm, reward, boundedWork.toDouble() / denom)
         val family = policyFamily(arm)
         val observable = family.observable && progress.work > 0L && !claim.preparing && !initializationCancelled
         if (reward > 0.0 || !claim.turnCapped || paidWork >= denom) {

@@ -177,7 +177,7 @@ internal class OpenPortfolio(
                 .bindInvocation(binding, lifetime.includingStop( cancellation),
                 ),
         ) { workers ->
-            val probeWeights = if (lanes == 1 && request?.route == ProblemPipeline.EXACT_LRA) {
+            val probeWeights = if (request?.route == ProblemPipeline.EXACT_LRA) {
                 leadingProbeWeights(workers)
             } else intArrayOf()
             PortfolioInvocationPolicy(
@@ -414,7 +414,7 @@ internal class OpenPortfolio(
         }
         private val search = ResumableOpenTheory(
             OpenTheoryPipeline.engineFor(request, lpTuning), params,
-            automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
+            automaticRealLinearScheduling = request.route == ProblemPipeline.EXACT_LRA &&
                 params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
             clauseExchange = exchange,

@@ -22,6 +22,8 @@ internal class SharedVarBounds(
     private val lo = LongArray(numIntVars) { Long.MIN_VALUE }
     private val hi = LongArray(numIntVars) { Long.MAX_VALUE }
     private var invocation: EngineInvocation? = null
+    private var verifier: ModelEvidenceVerifier<Unit, Pair<Long, Long>>? =
+        identity?.let { ModelEvidenceVerifier(it, CandidateVerifier.trusting()) }
 
     fun bindInvocation(binding: EngineInvocation) = lock.withLock {
         require(identity?.sameModel(binding.model) != false) { "integer pool belongs to another execution model" }
@@ -30,6 +32,9 @@ internal class SharedVarBounds(
             "integer pool already contains unscoped bounds"
         }
         invocation = binding
+        if (verifier == null) {
+            verifier = ModelEvidenceVerifier(binding.model.forObjective(null), CandidateVerifier.trusting())
+        }
     }
 
     fun publish(publication: CompletedEnginePublication.IntegerWindow, origin: Int = NO_ORIGIN) = publish(
@@ -49,13 +54,13 @@ internal class SharedVarBounds(
     ) {
         if (varId !in lo.indices) return
         lock.withLock {
-            val expected = identity ?: invocation?.model?.forObjective(null)
+            if (lower <= lo[varId] && upper >= hi[varId]) return@withLock
             if (certificate?.publication != null && invocation == null) return@withLock
-            if (expected != null) {
+            val activeVerifier = verifier
+            if (activeVerifier != null) {
                 if (model == null) return@withLock
-                val verifier = ModelEvidenceVerifier<Unit, Pair<Long, Long>>(expected, CandidateVerifier.trusting())
-                val verified = verifier.verify(ModelEvidence.IntegerWindow(model, varId, lower, upper, certificate),
-                    invocation?.scope, invocation)
+                val verified = activeVerifier.verify(ModelEvidence.IntegerWindow(model, varId, lower, upper,
+                    certificate), invocation?.scope, invocation)
                 if (verified !is Verification.Accepted) return@withLock
             }
             if (lower > lo[varId]) {

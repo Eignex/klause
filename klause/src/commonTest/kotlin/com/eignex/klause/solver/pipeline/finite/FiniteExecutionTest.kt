@@ -855,17 +855,34 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `Boolean proof controls should reject optimization and parallel lanes`() {
-        for (request in requestsWithoutProofTasks("boolean-proof-tasks=true")) {
-            assertFailsWith<PipelineConfigException> {
-                FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-            }
+    fun `Boolean proof controls should reject optimization`() {
+        val optimizeRequest = requestsWithoutProofTasks("boolean-proof-tasks=true").single()
+
+        assertFailsWith<PipelineConfigException> {
+            FinitePipeline.solve(optimizeRequest, FiniteSolveCallbacks({}, {}))
         }
     }
 
-    // An optimization and a parallel search, neither of which can run Boolean proof tasks.
+    @Test
+    fun `Boolean proof controls should accept parallel satisfaction`() {
+        val parallelRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+            FiniteSolveShape(eitherColumn(), optimize = false, maximize = false, linearObjective = null),
+            FiniteEngine.BACKTRACK,
+            presolveConfig = PresolveConfig.NONE,
+            cores = 2,
+            executionOptions = ExecutionOptions.parse(
+                listOf("arms=2", "bt-arm=first-fail", "boolean-proof-tasks=true"),
+            ),
+        )
+
+        val completed = parallelRequest.complete()
+
+        assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
+    }
+
+    // Optimization cannot run Boolean proof tasks.
     private fun requestsWithoutProofTasks(vararg settings: String) =
-        listOf(true to 1, false to 2).map { (optimize, cores) ->
+        listOf(true to 1).map { (optimize, cores) ->
             val problem = Problem.of(2, 0, emptyArray(), emptyArray())
             val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
             SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
@@ -876,7 +893,7 @@ class FiniteExecutionTest {
         }
 
     @Test
-    fun `automatic Boolean tasks should bypass optimization and parallel execution`() {
+    fun `automatic Boolean tasks should bypass optimization`() {
         for (request in requestsWithoutProofTasks("arms=2", "bt-arm=first-fail")) {
             val completed = request.complete()
 

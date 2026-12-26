@@ -24,6 +24,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.concurrent.Mutex
 import kotlin.uuid.Uuid
 
 @Suppress("TooGenericExceptionCaught") // preserve primary failures while releasing retained worker state
@@ -36,6 +37,7 @@ internal class BooleanProofPortfolio private constructor(
     private val reservations: List<(ExecutionControl, () -> ResumableSolve) -> ResumableSolve>? = null,
     private val probeFirst: Boolean = false,
     private val solvers: List<BacktrackSolver>? = null,
+    private val concurrent: Boolean = false,
 ) : AutoCloseable {
     constructor(
         problem: BakedProblem,
@@ -45,10 +47,13 @@ internal class BooleanProofPortfolio private constructor(
         reservations: List<(ExecutionControl, () -> ResumableSolve) -> ResumableSolve>? = null,
         probeFirst: Boolean = false,
         solvers: List<BacktrackSolver>? = null,
+        concurrent: Boolean = false,
     ) : this(problem, context.scope.condition, { context }, splitVariables, parameters,
-        reservations, probeFirst, solvers) {
+        reservations, probeFirst, solvers, concurrent) {
         require(context.scope.objective == null && context.cutoff == null)
     }
+
+    private val lock = Mutex(concurrent = concurrent)
 
     private var taskContext: BooleanProofContext? = null
     private val openingTokens = Array(parameters.size) { ExecutionControl.Never }
@@ -98,23 +103,33 @@ internal class BooleanProofPortfolio private constructor(
             require(it.scope.condition == condition && it.scope.objective == null && it.cutoff == null)
             taskContext = it
         }
-        return BooleanProofScheduler(problem, context, splits, parameters, true, solvers)
+        return BooleanProofScheduler(problem, context, splits, parameters, true, solvers, concurrent = concurrent)
     }
 
-    private fun workerWork(worker: Int): Long = retiredWork[worker] +
-        (scheduler?.workerWork(worker) ?: probes[worker]?.work ?: 0L)
+    private fun workerWork(worker: Int): Long = lock.withLock {
+        retiredWork[worker] + (scheduler?.workerWork(worker) ?: probes[worker]?.work ?: 0L)
+    }
 
-    private fun workerStats(worker: Int): SolveStats = retiredStats[worker].mergedWith(
-        scheduler?.workerStats(worker) ?: probes[worker]?.stats ?: SolveStats.EMPTY,
-    )
+    private fun workerStats(worker: Int): SolveStats = lock.withLock {
+        retiredStats[worker].mergedWith(scheduler?.workerStats(worker) ?: probes[worker]?.stats ?: SolveStats.EMPTY)
+    }
 
-    fun available(worker: Int): Boolean = !closed && !terminal && handles[worker]?.closed != true &&
-        (scheduler?.hasTask(worker) ?: (probeOwner == null || probeOwner == worker))
+    fun available(worker: Int): Boolean = lock.withLock {
+        !closed && !terminal && handles[worker]?.closed != true &&
+            (scheduler?.hasTask(worker) ?: (probeOwner == null || probeOwner == worker))
+    }
 
     fun open(worker: Int, cancellation: ExecutionControl): ResumableSolve {
-        check(!closed && handles[worker] == null)
-        openingTokens[worker] = cancellation
-        val open = { Lane(worker).also { handles[worker] = it } }
+        lock.withLock {
+            check(!closed && handles[worker] == null)
+            openingTokens[worker] = cancellation
+        }
+        val open = {
+            lock.withLock {
+                check(!closed && handles[worker] == null)
+                Lane(worker).also { handles[worker] = it }
+            }
+        }
         return reservations?.get(worker)?.invoke(cancellation, open) ?: open()
     }
 
@@ -139,10 +154,15 @@ internal class BooleanProofPortfolio private constructor(
 
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
             done?.let { return it }
-            check(!closed && !this@BooleanProofPortfolio.closed) { "search is closed" }
+            val (board, canRun) = lock.withLock {
+                check(!closed && !this@BooleanProofPortfolio.closed) { "search is closed" }
+                val active = !closed && !terminal && !this@BooleanProofPortfolio.closed &&
+                    (scheduler?.hasTask(worker) ?: (probeOwner == null || probeOwner == worker))
+                scheduler to active
+            }
             if (global()) return finish(SolveResult.Unknown(TerminationReason.Cancelled, semantics = problem.semantics))
-            if (sliceMillis <= 0L || sliceNodes == 0L || !available(worker)) return null
-            val board = scheduler ?: return probe(global, sliceMillis, if (sliceNodes < 0L) 5000L else sliceNodes)
+            if (sliceMillis <= 0L || sliceNodes == 0L || !canRun) return null
+            if (board == null) return probe(global, sliceMillis, if (sliceNodes < 0L) 5000L else sliceNodes)
             val step = board.runSlice(worker, global, sliceMillis, if (sliceNodes < 0L) 5000L else sliceNodes)
             step.sample?.let { return finish(SolveResult.Sat(it, semantics = problem.semantics)) }
             if (board.nativeCoverageComplete) return finish(SolveResult.Unsat(
@@ -156,27 +176,30 @@ internal class BooleanProofPortfolio private constructor(
 
         private fun probe(global: ExecutionControl, millis: Long, work: Long): SolveResult? {
             val before = workerWork(worker)
-            probeSegments++
+            lock.withLock { probeSegments++ }
             return try {
                 probeStep(global, millis, work)
             } finally {
-                probeWork += (workerWork(worker) - before).coerceAtLeast(0L)
+                val delta = (workerWork(worker) - before).coerceAtLeast(0L)
+                lock.withLock { probeWork += delta }
             }
         }
 
         private fun probeStep(global: ExecutionControl, millis: Long, work: Long): SolveResult? {
-            if (probeOwner == null) probeOwner = worker
-            val search = probes[worker] ?: try {
+            lock.withLock { if (probeOwner == null) probeOwner = worker }
+            val search = lock.withLock { probes[worker] } ?: try {
                 val params = parameters[worker].copy(assumptions = Assumptions.None)
                 (solvers?.get(worker) ?: BacktrackSolver(problem)).openBooleanProof(params).also {
-                    probes[worker] = it
+                    lock.withLock { probes[worker] = it }
                     it.begin(Assumptions(bools = condition.bools), params.maxDecisions,
                         Double.POSITIVE_INFINITY, global)
                 }
             } catch (failure: SearchInitializationCancelled) {
-                if (probes[worker] == null) {
-                    retiredWork[worker] += failure.work
-                    retiredStats[worker] = retiredStats[worker].mergedWith(failure.stats)
+                lock.withLock {
+                    if (probes[worker] == null) {
+                        retiredWork[worker] += failure.work
+                        retiredStats[worker] = retiredStats[worker].mergedWith(failure.stats)
+                    }
                 }
                 throw failure
             }
@@ -188,42 +211,53 @@ internal class BooleanProofPortfolio private constructor(
                 ) else SolveResult.Unknown(step.reason, semantics = problem.semantics),
             )
             if (!global()) search.splitLiteral()?.let { literal ->
-                val replacement = board(listOf(Lit.variable(literal)))
-                try {
-                    if (replacement.adopt(worker, search, literal)) retainedProbes++
-                } catch (failure: Throwable) {
-                    failure.suppressing { replacement.close() }
-                    throw failure
+                lock.withLock {
+                    val replacement = board(listOf(Lit.variable(literal)))
+                    try {
+                        if (replacement.adopt(worker, search, literal)) retainedProbes++
+                    } catch (failure: Throwable) {
+                        failure.suppressing { replacement.close() }
+                        throw failure
+                    }
+                    scheduler = replacement
+                    partitionLiteral = literal
+                    probes[worker] = null
+                    probeOwner = null
                 }
-                scheduler = replacement
-                partitionLiteral = literal
-                probes[worker] = null
-                probeOwner = null
             }
             return null
         }
 
         private fun finish(result: SolveResult): SolveResult {
-            if (result is SolveResult.Sat || result is SolveResult.Unsat) terminal = true
+            lock.withLock { if (result is SolveResult.Sat || result is SolveResult.Unsat) terminal = true }
             close()
             return result.withStats(stats).also { done = it }
         }
 
         override fun close() {
-            if (closed) return
-            closed = true
-            if (!this@BooleanProofPortfolio.closed) {
-                scheduler?.loseWorker(worker)
-                retireProbe(worker)
-                if (probeOwner == worker) probeOwner = null
+            lock.withLock {
+                if (closed) return@withLock
+                closed = true
+                if (!this@BooleanProofPortfolio.closed) {
+                    scheduler?.loseWorker(worker)
+                    retireProbe(worker)
+                    if (probeOwner == worker) probeOwner = null
+                }
             }
         }
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        runAll({ parameters.indices.runAll { retireProbe(it) } }, { scheduler?.close() })
+        var shouldClose = false
+        val board = lock.withLock {
+            if (!closed) {
+                closed = true
+                shouldClose = true
+                scheduler
+            } else null
+        }
+        if (!shouldClose) return
+        runAll({ parameters.indices.runAll { lock.withLock { retireProbe(it) } } }, { board?.close() })
     }
 
     companion object {
@@ -243,6 +277,7 @@ internal class BooleanProofPortfolio private constructor(
             nativeOnly: Boolean = false,
             cancellation: ExecutionControl = ExecutionControl.Never,
             newIdentity: () -> String = { Uuid.random().toString() },
+            concurrent: Boolean = false,
             declined: (String) -> Unit = {},
         ): BooleanProofPortfolio? {
             fun decline(reason: String): BooleanProofPortfolio? {
@@ -311,7 +346,8 @@ internal class BooleanProofPortfolio private constructor(
                 BooleanProofContext(scope, identity + "/identity-bool-v1")
             }
             return BooleanProofPortfolio(problem, condition, createContext,
-                splits, params, recipes.map { it.reserve }, probeFirst, recipes.map { it.solver })
+                splits, params, recipes.map { it.reserve }, probeFirst, recipes.map { it.solver },
+                concurrent = concurrent)
         }
     }
 }

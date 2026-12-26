@@ -654,4 +654,89 @@ class PortfolioSchedulingTest {
         assertIs<MinimizeResult.BestFound>(result)
         assertEquals(4, slices[1])
     }
+
+    @Test
+    fun `an overshooting slice should not wipe peer bandit history`() {
+        val slices = IntArray(3)
+        val reliable = object : SlicedSearch() {
+            private var nextObjective = 1_000.0
+            override var work: Long = 0L
+                private set
+            override fun advance(slice: Slice): MinimizeResult? {
+                if (slices[0]++ < 30) slice.publish(--nextObjective)
+                work += 5_000L
+                return null
+            }
+        }
+        val idle = object : SlicedSearch() {
+            override var work: Long = 0L
+                private set
+            override fun advance(slice: Slice): MinimizeResult? {
+                slices[1]++
+                work += 5_000L
+                return null
+            }
+        }
+        val overshooting = object : SlicedSearch() {
+            override var work: Long = 0L
+                private set
+            override fun advance(slice: Slice): MinimizeResult? {
+                slices[2]++
+                if (slices[2] == 1) {
+                    work += 5_000L
+                    return null
+                }
+                work += 10_000_000L
+                return MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+            }
+        }
+        val workers = listOf(
+            trackingWorker("reliable", 0, reliable).also { it.restartingSearch = true },
+            trackingWorker("idle", 1, idle).also { it.restartingSearch = true },
+            trackingWorker("overshooting", 2, overshooting).also { it.restartingSearch = true },
+        )
+
+        Portfolio.thompson(workers, seed = 7L, baseSliceWork = 5_000L, maxSliceWork = 5_000L, sliceGrowth = 1.0,
+            reseedStaleThreshold = 0).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 140 })
+        }
+
+        assertTrue(slices[0] > 3 * slices[1], "reliable=${slices[0]}, idle=${slices[1]}, overshoot=${slices[2]}")
+    }
+
+    @Test
+    fun `an overshooting slice should not bury the arm under massive failure mass`() {
+        val slices = IntArray(2)
+        val idle = object : SlicedSearch() {
+            override var work: Long = 0L
+                private set
+            override fun advance(slice: Slice): MinimizeResult? {
+                if (slices[0]++ == 0) slice.publish(1_000.0)
+                work += 5_000L
+                return null
+            }
+        }
+        val recovering = object : SlicedSearch() {
+            private var nextObjective = 500.0
+            override var work: Long = 0L
+                private set
+            override fun advance(slice: Slice): MinimizeResult? {
+                val index = ++slices[1]
+                if (index >= 3) slice.publish(--nextObjective)
+                work += if (index == 2) 10_000_000L else 5_000L
+                return null
+            }
+        }
+        val workers = listOf(
+            trackingWorker("idle", 0, idle).also { it.restartingSearch = true },
+            trackingWorker("recovering", 1, recovering).also { it.restartingSearch = true },
+        )
+
+        Portfolio.thompson(workers, seed = 11L, baseSliceWork = 5_000L, maxSliceWork = 5_000L, sliceGrowth = 1.0,
+            reseedStaleThreshold = 0).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 50 })
+        }
+
+        assertTrue(slices[1] > slices[0], "recovering=${slices[1]}, idle=${slices[0]}")
+    }
 }
