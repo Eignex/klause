@@ -9,6 +9,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.LpCertificationPolicy
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -40,6 +42,9 @@ class RationalTheoryDescentTest {
     // 129 real columns from 0 to 1.
     private val wideBox = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
     private val firstColumn = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
+    private val declinedAuthority: () -> LpSolveContext = {
+        LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
+    }
 
     private fun RationalTheoryDescent.descend(work: Long = -1, onIncumbent: (MinimizeResult.WithSample) -> Unit = {}) =
         runSlice(ExecutionControl.Never, Long.MAX_VALUE, work, onIncumbent)
@@ -153,7 +158,8 @@ class RationalTheoryDescentTest {
     @Test
     fun `declined numerical authority should keep a checked fallback witness without a terminal`() {
         var candidate: MinimizeResult.WithSample? = null
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8))
+        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8),
+            solveContext = declinedAuthority)
 
         val result = descent.use { it.descend { point -> candidate = point } }
 
@@ -170,7 +176,8 @@ class RationalTheoryDescentTest {
     @Test
     fun `declined numerical authority should not renew containing work or checks`() {
         for (params in listOf(TheoryParams(openWorkLimit = 1), TheoryParams(openWorkLimit = 8, maxLeaves = 1))) {
-            val result = RationalTheoryDescent(wideBox, firstColumn, params).use { it.descend() }
+            val result = RationalTheoryDescent(wideBox, firstColumn, params, solveContext = declinedAuthority)
+                .use { it.descend() }
 
             val unknown = assertIs<MinimizeResult.Unknown>(result)
             assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
@@ -182,7 +189,8 @@ class RationalTheoryDescentTest {
     @Test
     fun `declined numerical authority should not renew a retained slice`() {
         var candidate: MinimizeResult.WithSample? = null
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8))
+        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8),
+            solveContext = declinedAuthority)
 
         descent.use {
             val paused = it.descend(work = 1) { point -> candidate = point }
@@ -205,7 +213,8 @@ class RationalTheoryDescentTest {
             exactReals = List(129) { BigFraction.ONE },
         )
         val values = ArrayList<BigFraction>()
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8)) {
+        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8),
+            solveContext = declinedAuthority) {
             external to BigFraction.ONE
         }
 
@@ -231,7 +240,8 @@ class RationalTheoryDescentTest {
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val scoped = wideBox.minimizedSource(firstColumn)
             .restrictedTo(SourceCondition(lower = mapOf(real to BigFraction.ONE)))
-        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8), scoped)
+        val descent = RationalTheoryDescent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8), scoped,
+            solveContext = declinedAuthority)
         val originalWitness = Sample(booleanArrayOf(), longArrayOf(), DoubleArray(129),
             exactReals = List(129) { BigFraction.ZERO })
         assertWitness(wideBox, firstColumn, originalWitness, 0.0)

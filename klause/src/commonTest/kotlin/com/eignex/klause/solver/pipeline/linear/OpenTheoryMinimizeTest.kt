@@ -97,6 +97,25 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
+    fun `minimizing an unbounded model above 128 factors should report unbounded`() {
+        val count = 135
+        val body = buildString {
+            for (i in 0 until count) {
+                appendLine("(declare-const x$i Int)")
+                appendLine("(assert (<= x$i 0))")
+            }
+        }
+        val parsed = modelOf(body)
+
+        val result = parsed.minimize(
+            parsed.weighting("x0", 1L),
+            TheoryParams(maxLeaves = 10),
+        )
+
+        assertIs<OpenTheoryOptimum.Unbounded>(result)
+    }
+
+    @Test
     fun `a sliced descent should reach the optimum an unsliced one proves`() {
         val parsed = stepped()
         val objective = parsed.weighting("x", -1L)

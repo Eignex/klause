@@ -147,12 +147,12 @@ internal class NumericalLinearLp(
         if (!appended || active()) return@resumeSparse null
         rootCutsAdded += rows.size
         rootCutRounds++
-        val available = budget.funding?.availableWork ?: policy.floating.work
-        if (available <= 0L) return@resumeSparse null
-        val allowance = if (budget.funding == null) policy.floating else policy.funded(available)
+        val available = budget.funding?.availableWork ?: policy.floating?.work
+        if (available != null && available <= 0L) return@resumeSparse null
+        val allowance = if (budget.funding != null) policy.funded(checkNotNull(available)) else policy.floating
         val warm = warmBasis?.adaptedTo(owner.state.model)
         val solved = if (warm != null) {
-            owner.solveRefinementFloat(warm, active, allowance)
+            owner.solveRefinementFloat(warm, active, allowance ?: LpFloatAllowance(0L, 0))
         } else {
             owner.solveFloat(warm = null, token = active, allowance = allowance)
         }
@@ -197,7 +197,7 @@ internal class NumericalLinearLp(
                 warmBasis = { model -> parentBasis?.adaptedTo(model) },
                 workAllowance = {
                     val available = budget.funding?.availableWork
-                    if (available != null && available <= 0L) null else available ?: policy.floating.work
+                    if (available != null && available <= 0L) null else available ?: policy.floating?.work ?: 0L
                 },
                 onSolved = { metrics -> budget.observe(floatWork = metrics.workOps) },
             )
@@ -275,7 +275,8 @@ internal class NumericalLinearLp(
         val defaultAllowance = budget.funding?.totalRemainingWork?.takeIf { it > 0L }?.let(policy::funded)
             ?: policy.floating
         return Region(rows, receipt, LpScopedSolver(LpExactState(receipt.prepared.model), stop,
-            context = budget.context, iterationLimit = defaultAllowance.iterations, workLimit = defaultAllowance.work))
+            context = budget.context, iterationLimit = defaultAllowance?.iterations ?: 0,
+            workLimit = defaultAllowance?.work ?: 0L))
     }
 
     private fun prepareRegion(
@@ -395,26 +396,32 @@ internal class NumericalLinearLp(
                 }
                 query.boundsInstalled = true
                 val prepared = owner.metrics.preparationWork - preparation.preparationWork
-                val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating.work
-                if (available == 0L) return@resumeSparse if (canPause && !active()) NumericalLinearLpResult.Paused
-                else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
+                val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating?.work
+                if (available != null && available == 0L) {
+                    return@resumeSparse if (canPause && !active()) NumericalLinearLpResult.Paused
+                    else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
+                }
                 val allowance = if (funding == null) {
                     policy.floating
                 } else if (quantum == null) {
-                    policy.funded(available)
+                    policy.funded(checkNotNull(available))
                 } else {
                     query.allowance ?: policy.funded(
-                        (funding.totalRemainingWork - prepared).coerceAtLeast(available),
+                        (funding.totalRemainingWork - prepared).coerceAtLeast(checkNotNull(available)),
                     ).also { query.allowance = it }
                 }
                 val effectiveWarm = if (quantum == null) warm?.adaptedTo(owner.state.model) else null
                 val solved = if (quantum == null) {
                     if (effectiveWarm != null) {
-                        owner.solveRefinementFloat(effectiveWarm, active, allowance)
+                        owner.solveRefinementFloat(effectiveWarm, active, allowance ?: LpFloatAllowance(0L, 0))
                     } else {
                         owner.solveFloat(warm = null, token = active, allowance = allowance)
                     }
-                } else owner.advanceFloat(minOf(quantum, available), allowance, token = active)
+                } else owner.advanceFloat(
+                    if (available != null) minOf(quantum, available) else quantum,
+                    allowance,
+                    token = active,
+                )
                 floatWork = owner.lastMetrics.workOps
                 if (owner.floatPaused) return@resumeSparse NumericalLinearLpResult.Paused
                 val termination = owner.lastFloatTermination

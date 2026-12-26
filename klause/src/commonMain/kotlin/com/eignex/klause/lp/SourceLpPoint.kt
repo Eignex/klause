@@ -28,39 +28,41 @@ internal fun sourceLpPoint(
             ConstantList(variables, BigFraction.ZERO), BigFraction.ZERO, policy, token,
             pointMargin = true, funding = budget.funding)
     }) { prepared, token ->
+        val active = budget.solveToken(token)
+        if (active()) return@runSparse null
         val observer = object : LpCertificationObserver {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 if (cost is LpCertifierCost.Metered) {
-                    token.charge(cost.work)
+                    active.charge(cost.work)
                     budget.observe(refinement = cost.work)
                 }
             }
             override fun observeExactInput(accepted: Boolean) = Unit
             override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
             override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-                token.charge(metrics.work)
+                active.charge(metrics.work)
                 budget.observe(refinement = metrics.work)
             }
             override fun observeContinuation(metrics: ExactContinuationMetrics) {
-                token.charge(metrics.work)
+                active.charge(metrics.work)
                 budget.observe(continuation = metrics.work)
             }
         }
-        val owner = LpScopedSolver(LpExactState(prepared.model), token, context = budget.context,
-            iterationLimit = policy.floating.iterations, workLimit = policy.floating.work)
+        val owner = LpScopedSolver(LpExactState(prepared.model), active, context = budget.context,
+            iterationLimit = 0, workLimit = 0L)
         try {
             val margin = prepared.pointMarginColumn
-            val result = owner.solve(token = token, observer = observer, sparsePointRecovery = true,
+            val result = owner.solve(token = active, observer = observer, sparsePointRecovery = true,
                 claim = if (margin == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM)
             val primal = result?.exactPrimal ?: return@runSparse null
             if (margin != null && primal.getOrNull(margin)?.signum() != 1) return@runSparse null
             val validationWork = variables.toLong() + rows.sumOf { it.columns.size.toLong() + 1L }
-            token.charge(validationWork)
+            active.charge(validationWork)
             budget.observe(refinement = validationWork)
-            if (token()) return@runSparse null
+            if (active()) return@runSparse null
             val point = primal.take(variables)
             point.takeIf {
-                it.size == variables && it.admittedSourcePoint() && it.satisfiesSourceRows(rows, token) && !token()
+                it.size == variables && it.satisfiesSourceRows(rows, active) && !active()
             }
         } finally {
             budget.observe(preparation = owner.metrics.preparationWork, floatWork = owner.lastMetrics.workOps)

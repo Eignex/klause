@@ -1,19 +1,16 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 // The witness fixes every conditional row, disjunct and disequality side, leaving a polyhedron inside the
 // model that contains it; a rational recession direction strictly decreasing the objective is then a ray of
@@ -34,13 +31,17 @@ internal fun Problem.objectiveUnboundedBelow(
 ): Boolean? {
     val budget = SourceLpBudget(onWork = onWork, lpTuning = lpTuning)
     return budget.run(emptyList(), numRealVars + numIntVars, cancellation) { token ->
-        if (terms.size > 128 || !admitsDirectionPreparation(token)) return@run null
+        if (token()) return@run null
         if (terms.isEmpty() || descentSidesClosed(terms, coefficients)) return@run false
-        val point = List(numRealVars + numIntVars, witness::at)
-        if (!point.admittedSourcePoint() ||
-            (numRealVars until point.size).any { !point[it].isInteger }
-        ) {
-            return@run null
+        val totalVars = numRealVars + numIntVars
+        token.charge(totalVars.toLong() + 1L)
+        val point = List(totalVars) { column ->
+            if (token()) return@run null
+            witness.at(column)
+        }
+        for (column in numRealVars until point.size) {
+            if (token()) return@run null
+            if (!point[column].isInteger) return@run null
         }
         val rows = branchRowsAt(witness, token) ?: return@run null
         budget.run(rows, point.size, token) checked@{ checkedToken ->
@@ -48,6 +49,7 @@ internal fun Problem.objectiveUnboundedBelow(
             val activity = HashMap<Int, BigFraction>()
             for (index in terms.indices) {
                 if (checkedToken()) return@checked null
+                checkedToken.charge(1L)
                 activity.add(numRealVars + terms[index], BigFraction.ofLong(coefficients[index]))
             }
             sourceDescendingDirection(
@@ -59,61 +61,6 @@ internal fun Problem.objectiveUnboundedBelow(
             )
         }
     }
-}
-
-private fun Problem.admitsDirectionPreparation(token: ExecutionControl): Boolean {
-    if (numBoolVars > 512 || factors.size > 128) return false
-    var terms = 0L
-    var rows = 0L
-    var bits = 0L
-    fun admit(value: BigFraction): Boolean {
-        if (token() || value.maxBitLength() > 4096) return false
-        bits += value.numeratorBitLength().toLong() + value.denominatorBitLength()
-        return bits <= 8192L
-    }
-    for (integer in 0 until numIntVars) {
-        val lower = intBounds.lowerAsBigInteger(integer)
-        val upper = intBounds.upperAsBigInteger(integer)
-        if (lower != null && (lower.magnitudeBitLength() > 4096 || !admit(lower.asFraction()))) return false
-        if (upper != null && (upper.magnitudeBitLength() > 4096 || !admit(upper.asFraction()))) return false
-    }
-    for (real in 0 until numRealVars) {
-        if (realLower[real].isFinite() && !admit(realLower[real].asFraction())) return false
-        if (realUpper[real].isFinite() && !admit(realUpper[real].asFraction())) return false
-    }
-    for (factor in factors) {
-        if (token() || factor.intVars.size > 512 || factor.variables.reals.size > 512) return false
-        val linear = factor.linearRows
-        if (linear.size > 128) return false
-        for (row in linear) {
-            rows++
-            terms += row.authoredSize
-            if (rows > 128L || terms > 512L) return false
-            when (val constants = row.constants) {
-                is IntegralConstants -> {
-                    if (constants.exactBound.magnitudeBitLength() > 4096 || !admit(
-                            constants.exactBound.asFraction(),
-                        )
-                    ) {
-                        return false
-                    }
-                    for (index in 0 until row.size) {
-                        val coefficient = constants.exactCoeff(index)
-                        if (coefficient.magnitudeBitLength() > 4096 || !admit(coefficient.asFraction())) return false
-                    }
-                }
-
-                is RealConstants -> {
-                    if (!constants.bound.isFinite() || !admit(constants.bound.asFraction())) return false
-                    for (index in 0 until row.size) {
-                        val coefficient = constants.exactCoeff(index) ?: return false
-                        if (!admit(coefficient)) return false
-                    }
-                }
-            }
-        }
-    }
-    return !token()
 }
 
 // A model with no disjunct, conditional row or disequality states one cone, so a descent can ask
@@ -135,11 +82,15 @@ private fun Problem.descentSidesClosed(terms: IntArray, coefficients: LongArray)
 private fun Problem.branchRowsAt(witness: ExactWitness, token: ExecutionControl): List<ExactRationalInequality>? {
     val rows = ArrayList<ExactRationalInequality>()
     for (integer in 0 until numIntVars) {
+        if (token()) return null
+        token.charge(1L)
         val column = numRealVars + integer
         intBounds.lowerAsBigInteger(integer)?.let { rows += exactColumnLower(column, it.asFraction()) }
         intBounds.upperAsBigInteger(integer)?.let { rows += exactColumnUpper(column, it.asFraction()) }
     }
     for (real in 0 until numRealVars) {
+        if (token()) return null
+        token.charge(1L)
         realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
         realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
     }
@@ -149,6 +100,13 @@ private fun Problem.branchRowsAt(witness: ExactWitness, token: ExecutionControl)
         if (factor.linearForm is LinearForm.Relaxation || factor.linearForm == null) return null
         val comparisons = factor.linearRows.map { row ->
             if (token()) return null
+            token.charge(row.size.toLong() + 1L)
+            val constants = row.constants
+            if (constants is RealConstants &&
+                (!constants.bound.isFinite() || (0 until row.size).any { constants.exactCoeff(it) == null })
+            ) {
+                return null
+            }
             row.exactComparison(
                 numRealVars,
                 row.activator == LinearRow.ALWAYS || witness.truth(row.activator),
@@ -162,7 +120,7 @@ private fun Problem.branchRowsAt(witness: ExactWitness, token: ExecutionControl)
             for (comparison in comparisons) comparison.rowsInto(rows, witness)
         }
     }
-    return rows
+    return rows.takeUnless { token() }
 }
 
 // Such a factor's homogeneous row reads `0 ≤ 0`, so leaving it out relaxes nothing; this is the only way a

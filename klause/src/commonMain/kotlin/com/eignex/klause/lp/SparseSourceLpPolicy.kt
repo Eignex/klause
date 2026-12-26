@@ -4,21 +4,23 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.ReconstructionLimits
 
 internal data class SparseSourceLpPolicy(
-    val preparation: SparseSourceLpLimits = SparseSourceLpLimits(2_000_000L, 64L * 1024L * 1024L),
-    val floating: LpFloatAllowance = LpFloatAllowance(150_000_000L, 1024),
+    val preparation: SparseSourceLpLimits = SparseSourceLpLimits(),
+    val floating: LpFloatAllowance? = null,
     val quantum: Long = LpTuning.DEFAULT.sourceLpWorkQuantum,
     val certificate: ReconstructionLimits? = null,
     val rowPolicy: SparseSourceLpRowPolicy = SparseSourceLpRowPolicy.IDENTITY,
 ) {
     init {
-        require(floating.work > 0L && floating.iterations > 0 && quantum > 0L)
+        require((floating == null || floating.work > 0L) && quantum > 0L)
     }
 
     fun funded(work: Long): LpFloatAllowance {
         require(work > 0L)
-        val blocks = work / floating.work + if (work % floating.work == 0L) 0L else 1L
-        val iterations = if (blocks > Int.MAX_VALUE / floating.iterations) Int.MAX_VALUE
-        else (blocks * floating.iterations).toInt()
+        val baseline = floating ?: return LpFloatAllowance(work, 0)
+        if (baseline.iterations == 0) return LpFloatAllowance(work, 0)
+        val blocks = work / baseline.work + if (work % baseline.work == 0L) 0L else 1L
+        val iterations = if (blocks > Int.MAX_VALUE / baseline.iterations) Int.MAX_VALUE
+        else (blocks * baseline.iterations).toInt()
         return LpFloatAllowance(work, iterations)
     }
 }

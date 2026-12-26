@@ -215,7 +215,6 @@ internal class IncrementalLiraCore(
         Int.MAX_VALUE,
         solveContext = solveContext,
         onWork = onWork,
-        boundedInput = false,
         lpTuning = lpTuning,
     )
 

@@ -7,7 +7,9 @@ import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -183,10 +185,27 @@ class SparseSourceLpTest {
 
         val preparation = prepare(rows, limits)
 
-        assertFalse(SourceLpBudget().admitsDimensions(1, rows.size.toLong()))
         assertEquals(129, assertNotNull(preparation.prepared).model.m)
         assertTrue(preparation.metrics.work < limits.work)
         assertTrue(preparation.metrics.allocation < limits.allocation)
+    }
+
+    @Test
+    fun `default sparse policy should admit scalars wider than 4096 bits and fund preparation from caller`() {
+        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide))
+        val policy = SparseSourceLpPolicy()
+
+        val admitted = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
+            BigFraction.ZERO, policy, ExecutionControl.Never)
+        val prepared = assertNotNull(admitted.prepared)
+        val weights = assertNotNull(prepared.sourceRowWeights(listOf(wide)))
+        val tightlyFunded = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
+            BigFraction.ZERO, policy, ExecutionControl.Never, funding = SourceLpFunding(10L, Long.MAX_VALUE))
+
+        assertEquals(listOf(wide), weights)
+        assertNull(tightlyFunded.prepared)
+        assertEquals(SparseSourceLpDecline.WORK, tightlyFunded.decline)
     }
 
     @Test

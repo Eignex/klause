@@ -397,7 +397,7 @@ internal class LinearAuthority(
             val evidence = refutation(solved)
             if (evidence != null) return LinearAuthorityResult(evidence = evidence, lpConflict = true,
                 cutConflictFamilies = conflictFamilies)
-            return if (guide != null && budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
+            return if (guide != null) {
                 observePrimal("ConflictExactFallback")
                 checkExact(source, cancellation, cuts)
             } else LinearAuthorityResult()
@@ -502,13 +502,9 @@ internal class LinearAuthority(
             if (fractions.isNotEmpty()) return LinearAuthorityResult(bound = bound,
                 cutBoundFamilies = boundFamilies, incumbent = candidate,
                 split = fractions.first().floorSplit(), fractional = fractions)
-            if (budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
-                observePrimal("PrimalExactFallback")
-                val exact = checkExact(source, cancellation, cuts)
-                return exact.retainingBound(bound, boundFamilies).copy(incumbent = exact.incumbent ?: candidate)
-            }
-            if (candidate == null) observePrimal("PrimalExactDimension")
-            return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies, incumbent = candidate)
+            observePrimal("PrimalExactFallback")
+            val exact = checkExact(source, cancellation, cuts)
+            return exact.retainingBound(bound, boundFamilies).copy(incumbent = exact.incumbent ?: candidate)
         }
         val endpoint = closure.exactPrimal?.take(coordinates.size)
         fractional(coordinates, endpoint).takeIf { it.isNotEmpty() }?.let {

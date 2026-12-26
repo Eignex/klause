@@ -5,7 +5,10 @@ import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,26 +22,77 @@ import kotlin.time.TimeSource
 
 class SourceLpTest {
     @Test
-    fun `small input admission should distinguish dimension entry and scalar bit declines`() {
+    fun `source lp admission should accept large dimensions entries and wide scalars when funded`() {
+        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
         val cases = listOf(
-            "Dimension" to SourceLpInput(emptyList(), 129, emptyList()),
-            "Entries" to SourceLpInput(List(9) {
+            SourceLpInput(emptyList(), 129, emptyList()),
+            SourceLpInput(List(9) {
                 ExactRationalInequality(IntArray(64) { it }, List(64) { BigFraction.ONE }, BigFraction.ZERO)
             }, 64, emptyList()),
-            "InputBits" to SourceLpInput(List(2) {
+            SourceLpInput(List(2) {
                 ExactRationalInequality(IntArray(65) { it }, List(65) { BigFraction.ofLong(Long.MAX_VALUE) },
                     BigFraction.ZERO)
             }, 65, emptyList()),
+            SourceLpInput(listOf(exactColumnLower(0, wide)), 1, listOf(wide)),
         )
-        for ((reason, input) in cases) {
-            val declines = mutableListOf<String>()
+        for (input in cases) {
+            val result = SourceLpBudget().runPrepared(ExecutionControl.Never, prepare = { input }) { true }
 
-            val result = SourceLpBudget().runPrepared(ExecutionControl.Never, prepare = { input },
-                onDecline = { declines += it }) { error("declined input") }
-
-            assertNull(result)
-            assertEquals(listOf(reason), declines)
+            assertEquals(true, result)
         }
+    }
+
+    @Test
+    fun `default source lp budget should continue past 256 operations when budget remains`() {
+        val budget = SourceLpBudget()
+
+        repeat(260) {
+            assertEquals(true, budget.run(emptyList(), 0, ExecutionControl.Never) { true })
+        }
+
+        assertEquals(260, budget.operations)
+        assertFalse(budget.operationDenied)
+    }
+
+    @Test
+    fun `source lp should solve beyond legacy dimension and scalar width ceilings`() {
+        val wide = BigFraction.of((BIG_ONE shl 4200) + BIG_ONE, BIG_ONE shl 4200)
+        val rows = listOf(exactColumnLower(0, wide)) + List(129) { column ->
+            exactColumnLower(column + 1, BigFraction.ZERO)
+        }
+
+        val result = SourceLp(rows, 130, SourceLpBudget()).use { owner ->
+            owner.solve(ExecutionControl.Never)
+        }
+
+        val primal = assertNotNull(assertNotNull(result).exactPrimal)
+        assertTrue(primal.take(130).satisfiesSourceRows(rows))
+        assertTrue(primal[0] >= wide)
+    }
+
+    @Test
+    fun `a short funding grant should leave funding paused instead of silently declining preparation`() {
+        val funding = SourceLpFunding(10_000_000L, Long.MAX_VALUE)
+        val budget = SourceLpBudget(funding = funding)
+        val rows = List(16) { i ->
+            val next = (i + 1) % 16
+            ExactRationalInequality(
+                intArrayOf(minOf(i, next), maxOf(i, next)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ofLong(10L),
+            )
+        }
+        funding.grant(SOURCE_LP_ADMISSION_WORK + 1L)
+
+        val first = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
+
+        assertNull(first)
+        assertTrue(funding.paused)
+        assertFalse(funding.exhausted)
+
+        funding.grant(1_000_000L)
+        val resumed = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
+        assertNotNull(resumed)
     }
 
     @Test
@@ -183,7 +237,6 @@ class SourceLpTest {
             assertEquals(spent, budget.reservedWork)
             assertEquals(allocated, budget.reservedAllocation)
             assertTrue(spent > 0L)
-            assertTrue(allocated > 0L)
         }
     }
 
@@ -260,7 +313,6 @@ class SourceLpTest {
 
         assertEquals(1, budget.operations)
         assertTrue(budget.reservedWork > 0L)
-        assertTrue(budget.reservedAllocation > 0L)
     }
 
     @Test

@@ -4,7 +4,9 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntIndexedCollection
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -155,5 +157,30 @@ class LinearPrimalRecoveryTest {
             complete = { _, columns, _ -> List(columns.size) { BigFraction.ofLong(it + 1L) } }, observe = { _, _ -> })
 
         assertEquals(List(3) { BigFraction.ofLong(it + 1L) }, point)
+    }
+
+    @Test
+    fun `recovery should admit scalars wider than 4096 bits and more than 65536 entries`() {
+        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wideRows = listOf(
+            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide),
+            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), wide.negated()),
+        )
+
+        val widePoint = recoverLinearPrimal(listOf(real), listOf(wide), wideRows, emptySet(),
+            ExecutionControl.Never, complete = { _, _, _ -> error("already feasible") }, observe = { _, _ -> })
+
+        assertEquals(listOf(wide), widePoint)
+
+        val cols = 700
+        val coords = List(cols) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
+        val denseRow = ExactRationalInequality(IntArray(cols) { it }, List(cols) { BigFraction.ONE },
+            BigFraction.ofLong(cols.toLong()))
+        val manyRows = List(100) { denseRow }
+
+        val manyPoint = recoverLinearPrimal(coords, List(cols) { BigFraction.ZERO }, manyRows, emptySet(),
+            ExecutionControl.Never, complete = { _, _, _ -> error("already feasible") }, observe = { _, _ -> })
+
+        assertEquals(List(cols) { BigFraction.ZERO }, manyPoint)
     }
 }

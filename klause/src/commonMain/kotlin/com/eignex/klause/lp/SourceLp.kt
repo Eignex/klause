@@ -26,7 +26,6 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
@@ -53,18 +52,18 @@ internal class SourceLpSparseAdmission internal constructor(
 }
 
 internal class SourceLpBudget(
-    maxOperations: Int? = null,
-    // Unset by default: operation count and each operation's work and pivot limits bound the work, and only a caller
-    // that asks for one gets a clock cap.
+    private val maxOperations: Int = Int.MAX_VALUE,
+    // Unset by default: funding and the stop token bound the work; only a caller that asks for one gets a clock cap.
     private val maxActiveNanos: Long? = null,
     private val solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     private val onWork: (SourceLpWorkStats) -> Unit = {},
     val funding: SourceLpFunding? = null,
-    // Sizes the modeled reservation of one operation. Without it, funding and the stop token alone bound the work.
-    val boundedInput: Boolean = true,
     val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
-    private val maxOperations: Int = maxOperations ?: lpTuning.sourceLpDefaultMaxOperations
+    init {
+        require(maxOperations >= 0) { "maxOperations must be >= 0" }
+    }
+
     val context: LpSolveContext get() = solveContext()
     private var finishingExactQuery = false
     val paused: Boolean get() = if (finishingExactQuery) funding?.exhausted == true else funding?.paused == true
@@ -94,18 +93,15 @@ internal class SourceLpBudget(
         }
         return object : ExecutionControl(cancellation) {
             override val accounting: WorkMeter get() = meter
-            override fun isCancelled(): Boolean = granted.paused || cancellation()
+            override fun isCancelled(): Boolean = paused || cancellation()
         }
     }
 
     // An unbounded operation has no work limit of its own, so a stop for lack of work always leaves the funding paused.
     fun solveToken(cancellation: ExecutionControl): ExecutionControl {
         prepaid = 0L
-        if (boundedInput) return cancellation
         return metered(cancellation) { prepaid += minOf(it, Long.MAX_VALUE - prepaid) }
     }
-
-    fun admitsScalars(values: List<BigFraction>): Boolean = !boundedInput || values.admittedSourcePoint()
 
     var operations: Int = 0
         private set
@@ -218,24 +214,21 @@ internal class SourceLpBudget(
         variables: Int,
         cancellation: ExecutionControl,
         additional: List<List<ExactRationalInequality>> = emptyList(),
-        rhs: List<BigFraction> = emptyList(),
         block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(rows, variables, cancellation, additional, rhs, false, block)
+    ): T? = runAdmitted(rows, variables, cancellation, additional, block)
 
     fun <T> runPairing(
         rows: List<ExactRationalInequality>,
         variables: Int,
         cancellation: ExecutionControl,
         block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(rows, variables, cancellation, emptyList(), emptyList(), true, block)
+    ): T? = runAdmitted(rows, variables, cancellation, emptyList(), block)
 
     fun <T> runPrepared(
         cancellation: ExecutionControl,
         prepare: (ExecutionControl) -> SourceLpInput?,
-        onDecline: (String) -> Unit = {},
         block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(emptyList(), 0, cancellation, emptyList(), emptyList(), false, block, prepare,
-        onDecline = onDecline)
+    ): T? = runAdmitted(emptyList(), 0, cancellation, emptyList(), block, prepare)
 
     fun <T> runSparse(
         cancellation: ExecutionControl,
@@ -244,7 +237,7 @@ internal class SourceLpBudget(
     ): T? {
         var prepared: SparseSourceLp? = null
         return runAdmitted(
-            emptyList(), 0, cancellation, emptyList(), emptyList(), false,
+            emptyList(), 0, cancellation, emptyList(),
             block = { token -> prepared?.let { block(it, token) } },
             sparse = { token -> prepare(token).also { prepared = it.prepared } },
         )
@@ -269,25 +262,19 @@ internal class SourceLpBudget(
     ): T? {
         require(admission.budget === this)
         if (admission.closed) return null
-        return runAdmitted(emptyList(), 0, cancellation, emptyList(), emptyList(), false,
+        return runAdmitted(emptyList(), 0, cancellation, emptyList(),
             block = { token -> block(admission.prepared, token) }, resumed = admission)
     }
-
-    fun admitsDimensions(variables: Int, rows: Long): Boolean =
-        variables >= 0 && rows >= 0L && variables.toLong() + rows <= 128L
 
     private fun <T> runAdmitted(
         rows: List<ExactRationalInequality>,
         variables: Int,
         cancellation: ExecutionControl,
         additional: List<List<ExactRationalInequality>>,
-        rhs: List<BigFraction>,
-        pairing: Boolean,
         block: (ExecutionControl) -> T?,
         prepare: ((ExecutionControl) -> SourceLpInput?)? = null,
         sparse: ((ExecutionControl) -> SparseSourceLpPreparation)? = null,
         resumed: SourceLpSparseAdmission? = null,
-        onDecline: (String) -> Unit = {},
     ): T? {
         val activeCap = if (cancellation.workScheduled()) null else maxActiveNanos
         if (cancellation() || paused) return null
@@ -325,71 +312,16 @@ internal class SourceLpBudget(
             val prepared = prepare?.invoke(token)
             if (prepare != null && (prepared == null || token() || funding?.exhausted == true)) return null
             val admittedVariables = prepared?.variables ?: variables
-            val admittedRhs = prepared?.rhs ?: rhs
+            if (admittedVariables < 0) return null
             val groups = listOf(prepared?.rows ?: rows) + additional
-            if (!boundedInput) {
-                if (groups.any { group -> group.any { row -> row.columns.any { it !in 0 until admittedVariables } } }) {
-                    return null
-                }
-                return block(token).takeUnless { token() }
-            }
-            val rowCount = groups.sumOf { it.size.toLong() }
-            if (!admitsDimensions(admittedVariables, rowCount) || admittedRhs.size > 128) {
-                onDecline("Dimension")
-                return null
-            }
-            var entries = 0L
-            var bits = 0L
-            fun admit(number: BigFraction): Boolean {
-                if (token()) return false
-                val numerator = number.numeratorBitLength()
-                val denominator = number.denominatorBitLength()
-                if (numerator > 4096 || denominator > 4096) {
-                    onDecline("ScalarWidth")
-                    return false
-                }
-                bits += numerator.toLong() + denominator
-                return (bits <= 8192L).also { if (!it) onDecline("InputBits") }
-            }
             for (group in groups) {
                 for (row in group) {
                     if (token()) return null
-                    entries += row.columns.size
-                    if (entries > 512L) {
-                        onDecline("Entries")
-                        return null
-                    }
+                    token.charge(row.columns.size.toLong() + 1L)
                     if (row.columns.any { it !in 0 until admittedVariables }) return null
-                    if (!admit(row.rhs) || row.coefficients.any { !admit(it) }) return null
                 }
             }
-            if (admittedRhs.any { !admit(it) }) return null
-            // Hadamard's inequality: a minor of the scaled rows has at most their bits plus log2(n)/2 per row, so this
-            // bounds every exact basis intermediate without charging a fixed width per row.
-            val dimension = admittedVariables + rowCount
-            val width = if (pairing) {
-                4L * bits + 64L
-            } else {
-                bits + dimension * (Long.SIZE_BITS - dimension.countLeadingZeroBits()) + 64L
-            }
-            val visits = 32L * if (pairing) {
-                entries + rowCount * entries + rowCount * rowCount + admittedVariables + 1L
-            } else {
-                entries + admittedVariables + rowCount * 2L + 1L
-            }
-            val words = (width + 63L) / 64L
-            val work = (if (pairing) 0L else 400_000_000L) + visits * words * words
-            val allocation = (if (pairing) 0L else 1_073_741_824L) + visits * (64L + 16L * width)
-            if (work > 1_000_000_000_000L) {
-                onDecline("WorkReservation")
-                return null
-            }
-            if (allocation > 2_147_483_648L) {
-                onDecline("AllocationReservation")
-                return null
-            }
-            reservedWork += minOf(work, Long.MAX_VALUE - reservedWork)
-            reservedAllocation += minOf(allocation, Long.MAX_VALUE - reservedAllocation)
+            if (token()) return null
             return block(token).takeUnless { token() }
         } finally {
             if (outermost) {
@@ -411,6 +343,14 @@ internal class SourceLp(
     private val rows: List<ExactRationalInequality> get() = checkNotNull(frozenRows)
     private var owner: LpScopedSolver? = null
     private var currentToken = ExecutionControl.Never
+    private val ownerToken = object : ExecutionControl() {
+        override fun isCancelled(): Boolean = currentToken()
+        override fun deadline() = currentToken.deadline()
+        override val accounting get() = currentToken.accounting
+        override val admission get() = admissionFrom(currentToken)
+        override val workScheduled get() = currentToken.workScheduled
+        override val stopPolling get() = currentToken.stopPolling
+    }
     private val definitions = LinkedHashMap<List<Pair<Int, BigFraction>>, Int>()
     private val definitionRows = ArrayList<ExactRationalInequality>()
     private var installedRhs: List<BigFraction>? = null
@@ -445,10 +385,10 @@ internal class SourceLp(
                 variables,
                 cancellation,
                 listOf(definitionRows, branches),
-                rhs ?: emptyList(),
             ) { admitted ->
                 val token = budget.solveToken(admitted)
                 currentToken = token
+                if (token()) return@run null
                 if (frozenRows == null) {
                     frozenRows = admittedRows.map {
                         ExactRationalInequality(it.columns.copyOf(), it.coefficients.toList(), it.rhs, it.strict)
@@ -459,12 +399,12 @@ internal class SourceLp(
                     ExactRationalInequality(row.columns, row.coefficients, requestedRhs[i], row.strict)
                 }
                 val current = owner ?: LpScopedSolver(
-                    LpExactState(model()),
-                    cancelledWhen({ currentToken.deadline() }) { currentToken() },
+                    LpExactState(model(token) ?: return@run null),
+                    ownerToken,
                     context = budget.context,
-                    iterationLimit = if (budget.boundedInput) 1024 else 0,
-                    workLimit = if (budget.boundedInput) 2_000_000L else 0L,
-                    maxRetainedRows = if (budget.boundedInput) 128 else Int.MAX_VALUE,
+                    iterationLimit = 0,
+                    workLimit = 0L,
+                    maxRetainedRows = Int.MAX_VALUE,
                 ).also {
                     owner = it
                     installedRhs = rows.map { row -> row.rhs }
@@ -484,7 +424,6 @@ internal class SourceLp(
                     if (row.columns.size == 1 && !row.coefficients.single().isZero) continue
                     val terms = row.columns.indices.map { row.columns[it] to row.coefficients[it] }
                     if (terms in definitions) continue
-                    if (budget.boundedInput && current.state.model.numVars >= 128) return@run null
                     val column = current.state.model.numVars
                     val appended = budget.run(
                         rows,
@@ -539,7 +478,6 @@ internal class SourceLp(
                         } else {
                             row.rhs.negated()
                         }
-                        if (!budget.admitsScalars(listOf(side))) return@run null
                         assertions += LpBoundAssertion(
                             column,
                             singleton && row.coefficients.single() > BigFraction.ZERO,
@@ -562,13 +500,12 @@ internal class SourceLp(
                     val result = solved ?: return@run null
                     val point = result.exactPrimal?.take(variables)
                     if (point != null && (
-                            !budget.admitsScalars(point) || !point.satisfiesSourceRows(currentRows, token) ||
+                            !point.satisfiesSourceRows(currentRows, token) ||
                                 !point.satisfiesSourceRows(branches, token)
                             )
                     ) {
                         return@run null
                     }
-                    if (result.lowerBound?.let { !budget.admitsScalars(listOf(it)) } == true) return@run null
                     result
                 }
             }.also { if (it == null) failed = true }
@@ -587,10 +524,12 @@ internal class SourceLp(
         recordedPreparation = preparation
     }
 
-    private fun model(): ExactLpModel {
+    private fun model(token: ExecutionControl): ExactLpModel? {
         val zero = ExactLpNumber.of(0L)
         val columns = List(variables) { ArrayList<ExactLpEntry>() }
         for ((index, row) in rows.withIndex()) {
+            if (token()) return null
+            token.charge(row.columns.size.toLong() + 1L)
             for (entry in row.columns.indices) {
                 columns[row.columns[entry]] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
             }
@@ -615,10 +554,6 @@ internal class SourceLp(
     }
 }
 
-internal fun BigFraction.admittedSourceScalar(): Boolean = maxBitLength() <= 4096
-
-internal fun List<BigFraction>.admittedSourcePoint(): Boolean = all { it.admittedSourceScalar() }
-
 internal fun List<BigFraction>.satisfiesSourceRows(
     rows: List<ExactRationalInequality>,
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -627,7 +562,9 @@ internal fun List<BigFraction>.satisfiesSourceRows(
     var value = BigFraction.ZERO
     for (i in row.columns.indices) {
         if (cancellation()) return@all false
-        value += this[row.columns[i]] * row.coefficients[i]
+        val term = this[row.columns[i]] * row.coefficients[i]
+        cancellation.charge(1L + (term.maxBitLength() / 64L))
+        value += term
     }
     if (row.strict) value < row.rhs else value <= row.rhs
 }

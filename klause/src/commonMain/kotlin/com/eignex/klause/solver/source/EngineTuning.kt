@@ -412,16 +412,13 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("max-unadmitted-component-owners", min = 1) { t, v ->
             t.copy(engine = t.engine.copy(maxUnadmittedComponentOwners = v))
         },
-        // lp (8 keys)
+        // lp (7 keys)
         intTuningField("obbt-max-lp-rows", min = 0) { t, v -> t.copy(obbtMaxLpRows = v) },
         intTuningField("obbt-neighborhood-rows", min = 1) { t, v -> t.copy(obbtNeighborhoodRows = v) },
         intTuningField("fbbt-max-passes", min = 0) { t, v -> t.copy(fbbtMaxPasses = v) },
         intTuningField("max-refutation-rounds", min = 0) { t, v -> t.copy(maxRefutationRounds = v) },
         intTuningField("max-refutation-eliminations", min = 0) { t, v -> t.copy(maxRefutationEliminations = v) },
         intTuningField("max-refutation-row-terms", min = 1) { t, v -> t.copy(maxRefutationRowTerms = v) },
-        intTuningField("source-lp-default-max-operations", min = 0) { t, v ->
-            t.copy(sourceLpDefaultMaxOperations = v)
-        },
         longTuningField("source-lp-work-quantum", min = 1L) { t, v -> t.copy(sourceLpWorkQuantum = v) },
         // lp.bounding (37 keys)
         intTuningField("ladder-warmup", min = 1) { t, v ->

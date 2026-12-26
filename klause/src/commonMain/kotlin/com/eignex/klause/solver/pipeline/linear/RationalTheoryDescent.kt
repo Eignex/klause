@@ -64,6 +64,7 @@ internal class RationalTheoryDescent(
     } else source.semantics.effective.optimalityTolerance,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val solveContext: () -> LpSolveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
     private val external: () -> Pair<Sample, BigFraction>? = { null },
 ) : ResumableSearch {
     init {
@@ -86,7 +87,7 @@ internal class RationalTheoryDescent(
     private var linear = context?.let {
         LinearAuthorityInvocation(it, params, external = { external()?.first }, state = state,
             gapTolerance = gapTolerance,
-            solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
+            solveContext = solveContext,
             bnbTuning = bnbTuning,
             lpTuning = lpTuning)
     }

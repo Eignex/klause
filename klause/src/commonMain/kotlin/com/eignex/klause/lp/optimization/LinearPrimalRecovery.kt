@@ -10,10 +10,15 @@ import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BigFraction
 
 internal data class LinearPrimalRecoveryLimits(
-    val work: Long = 2_000_000L,
-    val allocation: Long = 64L * 1024L * 1024L,
-    val entries: Long = 65_536L,
-)
+    val work: Long = Long.MAX_VALUE,
+    val allocation: Long = Long.MAX_VALUE,
+    val entries: Long = Long.MAX_VALUE,
+    val scalarBits: Int? = null,
+) {
+    init {
+        require(work >= 0L && allocation >= 0L && entries >= 0L && (scalarBits == null || scalarBits > 0))
+    }
+}
 
 internal class LinearPrimalRecoveryProgress {
     var work: Long = 0L
@@ -197,9 +202,10 @@ internal fun refineLinearPrimal(
     cancellation: ExecutionControl,
     complete: (List<ExactRationalInequality>, List<BigFraction>, ExecutionControl) -> List<BigFraction>?,
     observe: (String, Long) -> Unit,
+    limits: LinearPrimalRecoveryLimits = LinearPrimalRecoveryLimits(),
 ): List<BigFraction>? {
     val progress = LinearPrimalRecoveryProgress()
-    val meter = LinearPrimalMeter(LinearPrimalRecoveryLimits(), cancellation, progress)
+    val meter = LinearPrimalMeter(limits, cancellation, progress)
     return try {
         meter.reserve(coordinates.size.toLong())
         if (coordinates.size != point.size || costs.size != point.size) return null
@@ -219,7 +225,7 @@ internal fun refineLinearPrimal(
             if (id in inactive) continue
             val row = rows[id]
             entries += row.columns.size + 1L
-            if (entries > LinearPrimalRecoveryLimits().entries) throw LinearPrimalStop("Entries")
+            if (entries > limits.entries) throw LinearPrimalStop("Entries")
             meter.reserve(row.columns.size.toLong() + 1L, 64L + 64L * row.columns.size)
             var rhs = meter.number(row.rhs)
             val columns = IntArrayList()
@@ -287,7 +293,7 @@ private class LinearPrimalMeter(
     fun number(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
         reserve(1L + bits / 64L, 32L + bits / 4L)
-        if (bits > 4096) throw LinearPrimalStop("ScalarLimit")
+        if (limits.scalarBits != null && bits > limits.scalarBits) throw LinearPrimalStop("ScalarLimit")
         return value
     }
 

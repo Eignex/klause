@@ -312,7 +312,7 @@ class EngineTuningTest {
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(125, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(124, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 

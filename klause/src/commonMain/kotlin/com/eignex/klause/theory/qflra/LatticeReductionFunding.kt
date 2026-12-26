@@ -15,11 +15,10 @@ internal class LatticeReductionFunding(
 ) {
     private val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE)
     private val budget = SourceLpBudget(Int.MAX_VALUE, solveContext = solveContext, onWork = onWork,
-        funding = funding, boundedInput = false)
+        funding = funding)
 
     // The search inside a finished reduction replaces the outer splits, so only its stop token bounds it.
-    val searchBudget = SourceLpBudget(Int.MAX_VALUE, solveContext = solveContext, onWork = onWork,
-        boundedInput = false)
+    val searchBudget = SourceLpBudget(Int.MAX_VALUE, solveContext = solveContext, onWork = onWork)
 
     private var searchWork = 0L
     private var needed = 0L

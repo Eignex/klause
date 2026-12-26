@@ -45,9 +45,7 @@ internal data class LpTuning(
     // Substitution densifies rows; past this width elimination stops early, keeping rows rewritten so far.
     val maxRefutationRowTerms: Int = 512,
 
-    // Source LP funding. Exceeding sourceLpDefaultMaxOperations declines subsequent non-resumed admissions; exceeding
-    // a quantum pauses the slice and resumes on the next quantum.
-    val sourceLpDefaultMaxOperations: Int = 256,
+    // Source LP funding. Exceeding a quantum pauses the slice and resumes on the next quantum.
     val sourceLpWorkQuantum: Long = 20_000_000L,
 
     val engine: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -67,7 +65,6 @@ internal data class LpTuning(
         require(maxRefutationRounds >= 0) { "maxRefutationRounds must be >= 0" }
         require(maxRefutationEliminations >= 0) { "maxRefutationEliminations must be >= 0" }
         require(maxRefutationRowTerms >= 1) { "maxRefutationRowTerms must be >= 1" }
-        require(sourceLpDefaultMaxOperations >= 0) { "sourceLpDefaultMaxOperations must be >= 0" }
         require(sourceLpWorkQuantum >= 1L) { "sourceLpWorkQuantum must be >= 1" }
     }
 

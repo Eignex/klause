@@ -5,7 +5,6 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
-import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -30,6 +29,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 
 internal data class LinearAuthorityLpShape(
     val inputRows: Int, val rows: Int, val columns: Int, val admitted: Boolean,
@@ -128,7 +128,6 @@ internal class LinearAuthorityLp(
         constant: BigFraction,
         cancellation: ExecutionControl,
         inactive: Set<Int> = emptySet(),
-        onDecline: (String) -> Unit = {},
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     ): LinearAuthorityLpResult? {
         val retained = session
@@ -136,7 +135,9 @@ internal class LinearAuthorityLp(
         return budget.runPrepared(cancellation, prepare = { token ->
             LinearAuthorityModel.prepare(rows, costs.size, token, inactive)?.also { prepared = it }
                 ?.input(costs, constant)
-        }, onDecline = onDecline) { token ->
+        }) { token ->
+            val active = budget.solveToken(token)
+            if (active()) return@runPrepared null
             val packed = checkNotNull(prepared)
             val workingRows = packed.rows
             val zero = ExactLpNumber.of(0L)
@@ -144,36 +145,43 @@ internal class LinearAuthorityLp(
                 costs.map(ExactLpNumber::of) + List(workingRows.size) { zero },
                 ExactLpNumber.of(constant),
             )
-            fun model() = ExactLpModel(
-                costs.indices.map { column ->
-                    workingRows.mapIndexedNotNull { index, row ->
-                        row.columns.indexOf(column).takeIf { it >= 0 }?.let {
-                            ExactLpEntry(index, ExactLpNumber.of(row.coefficients[it]))
-                        }
+            fun model(): ExactLpModel? {
+                val matrix = List(costs.size) { ArrayList<ExactLpEntry>() }
+                for ((index, row) in workingRows.withIndex()) {
+                    if (active()) return null
+                    active.charge(row.columns.size.toLong() + 1L)
+                    for (entry in row.columns.indices) {
+                        val column = row.columns[entry]
+                        if (column !in matrix.indices) return null
+                        matrix[column] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
                     }
-                },
-                workingRows.map { ExactLpNumber.of(it.rhs) },
-                (if (retained == null) packed.columns else packed.columns.map {
-                    it.copy(bounds = ExactLpBounds())
-                }) + workingRows.map {
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false)
-                },
-                workingRows.map { ExactLpRow(strict = it.strict) },
-                objective,
-            )
-            val owner = if (retained != null) retained.bind(packed, objective, token, ::model)
-                ?: return@runPrepared null else LpScopedSolver(LpExactState(model()), token, context = budget.context,
-                iterationLimit = 1024, workLimit = 2_000_000L)
+                }
+                return ExactLpModel(
+                    matrix,
+                    workingRows.map { ExactLpNumber.of(it.rhs) },
+                    (if (retained == null) packed.columns else packed.columns.map {
+                        it.copy(bounds = ExactLpBounds())
+                    }) + workingRows.map {
+                        ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false)
+                    },
+                    workingRows.map { ExactLpRow(strict = it.strict) },
+                    objective,
+                )
+            }
+            val owner = if (retained != null) {
+                retained.bind(packed, objective, active, ::model) ?: return@runPrepared null
+            } else {
+                val built = model() ?: return@runPrepared null
+                LpScopedSolver(LpExactState(built), active, context = budget.context,
+                    iterationLimit = 0, workLimit = 0L)
+            }
             val preparation = owner.metrics.preparationWork
             val refinement = owner.refinementCache.work
             try {
-                val solved = owner.solve(token = token, observer = observer, claim = claim)
-                val result = solved?.takeIf { result ->
-                    result.exactPrimal?.admittedSourcePoint() != false &&
-                        result.lowerBound?.let { listOf(it).admittedSourcePoint() } != false
-                } ?: return@runPrepared null
+                val result = owner.solve(token = active, observer = observer, claim = claim)
+                    ?: return@runPrepared null
                 val boundWeights = result.bound?.dualMultipliers?.map { it.negated() }
-                    ?.let { packed.lift(it, costs.map { cost -> cost.negated() }, token) }
+                    ?.let { packed.lift(it, costs.map { cost -> cost.negated() }, active) }
                 val conflict = result.rationalConflict
                 val conflictMultipliers = if (conflict != null) {
                     MutableList(workingRows.size) { BigFraction.ZERO }.also { weights ->
@@ -181,7 +189,7 @@ internal class LinearAuthorityLp(
                     }
                 } else result.farkasRay?.map { BigFraction.ofLong(it).negated() }
                 val conflictWeights = conflictMultipliers?.let {
-                    packed.lift(it, List(costs.size) { BigFraction.ZERO }, token)
+                    packed.lift(it, List(costs.size) { BigFraction.ZERO }, active)
                 }
                 LinearAuthorityLpResult(result, boundWeights, conflictWeights)
             } finally {
@@ -192,7 +200,7 @@ internal class LinearAuthorityLp(
         }.also {
             val workingRows = prepared?.rows?.size ?: rows.size
             onShape(LinearAuthorityLpShape(rows.size, workingRows, costs.size,
-                budget.admitsDimensions(costs.size, workingRows.toLong()), prepared = prepared != null))
+                it != null, prepared = prepared != null))
         }
     }
 
@@ -236,7 +244,7 @@ internal class LinearAuthorityLp(
             }
             phase = guide.phase.name
             workingRows = prepared.emittedRowCount
-            val bound = guide.bound?.takeIf { listOf(it.value).admittedSourcePoint() }
+            val bound = guide.bound
             val weights = bound?.dualMultipliers?.map { it.negated() }
                 ?.let { prepared.sourceRowWeights(it, token) }
                 ?.let { packed.lift(it, costs.map { cost -> cost.negated() }, token) }
@@ -279,6 +287,12 @@ internal class LinearAuthorityLp(
         inactive: Set<Int>, cancellation: ExecutionControl, observe: (String, Long) -> Unit,
         progress: LinearPrimalRecoveryProgress,
     ): List<BigFraction>? = session?.withGuidance(cancellation) { token ->
+        val recoveryLimits = budget.funding?.let {
+            LinearPrimalRecoveryLimits(
+                work = saturatedAdd(progress.work, it.remainingWork),
+                allocation = saturatedAdd(progress.allocation, it.remainingAllocation),
+            )
+        } ?: LinearPrimalRecoveryLimits()
         recoverLinearPrimal(coordinates, point, rows, inactive, token, complete = { residual, columns, active ->
             val retained = residualCompletion ?: LinearResidualCompletion(budget, guidancePolicy).also {
                 residualCompletion = it
@@ -289,11 +303,9 @@ internal class LinearAuthorityLp(
                     if (shape.prepared) {
                         observe("PrimalRecoveryComponentMaxColumns", shape.columns.toLong())
                         observe("PrimalRecoveryComponentMaxRows", shape.rows.toLong())
-                        if (!shape.admitted) observe("PrimalRecoveryComponentDimension", 1L)
                     }
                 }).use { completion ->
                     completion.solve(residual, List(columns.size) { BigFraction.ZERO }, BigFraction.ZERO, active,
-                        onDecline = { observe("PrimalRecoveryExactAdmission$it", 1L) },
                         claim = LpClaim.FEASIBLE_COMPLETION)
                         ?.result?.exactPrimal?.take(columns.size)
                 }
@@ -302,13 +314,16 @@ internal class LinearAuthorityLp(
             if (stage == "PrimalRecoveryWork") budget.observe(refinement = count)
             if (stage == "PrimalRecoveryAllocation") budget.funding?.charge(0L, count)
             observe(stage, count)
-        }, progress = progress)
+        }, limits = recoveryLimits, progress = progress)
     }
 
     fun refine(
         coordinates: List<SourceCoordinate>, point: List<BigFraction>, rows: List<ExactRationalInequality>,
         inactive: Set<Int>, costs: List<BigFraction>, cancellation: ExecutionControl, observe: (String, Long) -> Unit,
     ): List<BigFraction>? = session?.withGuidance(cancellation) { token ->
+        val refinementLimits = budget.funding?.let {
+            LinearPrimalRecoveryLimits(work = it.remainingWork, allocation = it.remainingAllocation)
+        } ?: LinearPrimalRecoveryLimits()
         refineLinearPrimal(coordinates, point, rows, inactive, costs, token, complete = { residual, objective, active ->
             val retained = objectiveCompletion ?: LinearResidualCompletion(budget, guidancePolicy,
                 guidancePolicy.floating).also { objectiveCompletion = it }
@@ -319,7 +334,7 @@ internal class LinearAuthorityLp(
             if (stage == "PrimalRefinementWork") budget.observe(refinement = count)
             if (stage == "PrimalRefinementAllocation") budget.funding?.charge(0L, count)
             observe(stage, count)
-        })
+        }, limits = refinementLimits)
     }
 
     fun combination(

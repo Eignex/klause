@@ -1,8 +1,6 @@
 package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpInput
-import com.eignex.klause.lp.admittedSourcePoint
-import com.eignex.klause.lp.admittedSourceScalar
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -54,8 +52,7 @@ internal class LinearAuthorityModel private constructor(
         target: List<BigFraction>,
         cancellation: ExecutionControl,
     ): List<BigFraction>? {
-        if (multipliers.size != rows.size || target.size != columns.size ||
-            !multipliers.admittedSourcePoint() || !target.admittedSourcePoint()) return null
+        if (multipliers.size != rows.size || target.size != columns.size) return null
         val weights = MutableList(original.size) { BigFraction.ZERO }
         val residual = target.toMutableList()
         for (id in rows.indices) {
@@ -68,8 +65,10 @@ internal class LinearAuthorityModel private constructor(
             for (entry in row.columns.indices) {
                 if (cancellation()) return null
                 val column = row.columns[entry]
-                residual[column] -= weight * row.coefficients[entry]
-                if (!residual[column].admittedSourceScalar()) return null
+                val product = weight * row.coefficients[entry]
+                val updated = residual[column] - product
+                cancellation.charge(1L + (updated.maxBitLength() / 64L))
+                residual[column] = updated
             }
         }
         for (column in residual.indices) {
@@ -77,9 +76,11 @@ internal class LinearAuthorityModel private constructor(
             val coefficient = residual[column]
             if (coefficient.isZero) continue
             val side = (if (coefficient > BigFraction.ZERO) upper[column] else lower[column]) ?: return null
-            weights[side.row] += coefficient * original[side.row].coefficients.single().reciprocal()
+            val scaled = coefficient * original[side.row].coefficients.single().reciprocal()
+            cancellation.charge(1L + (scaled.maxBitLength() / 64L))
+            weights[side.row] += scaled
         }
-        return weights.takeIf { it.admittedSourcePoint() }
+        return weights.takeUnless { cancellation() }
     }
 
     companion object {
@@ -96,6 +97,7 @@ internal class LinearAuthorityModel private constructor(
             val retained = ArrayList<Int>()
             for (id in rows.indices) {
                 if (cancellation()) return null
+                cancellation.charge(1L)
                 val row = rows[id]
                 if (row.strict || row.columns.size != 1 || row.coefficients.single().isZero) {
                     retained += id
@@ -104,12 +106,9 @@ internal class LinearAuthorityModel private constructor(
                 val column = row.columns.single()
                 if (id in inactive) continue
                 val coefficient = row.coefficients.single()
-                if (column !in 0 until variables || !coefficient.admittedSourceScalar() ||
-                    !row.rhs.admittedSourceScalar()) {
-                    return identity()
-                }
+                if (column !in 0 until variables) return identity()
                 val value = row.rhs * coefficient.reciprocal()
-                if (!value.admittedSourceScalar()) return identity()
+                cancellation.charge(1L + (value.maxBitLength() / 64L))
                 val bounds = if (coefficient < BigFraction.ZERO) lower else upper
                 val previous = bounds[column]
                 if (previous == null || if (coefficient < BigFraction.ZERO) value > previous.value
@@ -123,7 +122,7 @@ internal class LinearAuthorityModel private constructor(
                 val weights = MutableList(rows.size) { BigFraction.ZERO }
                 weights[lo.row] = rows[lo.row].coefficients.single().reciprocal().negated()
                 weights[hi.row] = rows[hi.row].coefficients.single().reciprocal()
-                return identity(weights.takeIf { it.admittedSourcePoint() })
+                return identity(weights)
             }
             return LinearAuthorityModel(rows, retained, lower, upper, inactive)
         }
