@@ -72,7 +72,7 @@ internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveSta
  */
 internal class OpenTheoryMinimizer(
     model: Problem,
-    objective: LinearObjective,
+    private val objective: LinearObjective,
     private val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
     private val solutionSetSensitive: Boolean = false,
     private val presolveCancellation: ExecutionControl = ExecutionControl.Never,
@@ -81,17 +81,6 @@ internal class OpenTheoryMinimizer(
     private val gapTolerance: OptimalityTolerance? = model.semantics.effective.optimalityTolerance,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
-
-    constructor(model: Problem, objective: LinearObjective) : this(
-        model,
-        objective,
-        PresolveConfig.DEFAULT,
-        false,
-        ExecutionControl.Never,
-        null,
-    )
-
-    private val objective = objective
     private val terms: IntArray
     private val coefficients: LongArray
     private val source: Problem
@@ -140,17 +129,6 @@ internal class OpenTheoryMinimizer(
      * descent actually runs is selected again from what preparation produced.
      */
     val theoryPipeline: ProblemPipeline get() = route
-
-    internal fun replacingObjective(next: LinearObjective): OpenTheoryMinimizer = OpenTheoryMinimizer(
-        source,
-        next,
-        presolveConfig,
-        solutionSetSensitive,
-        presolveCancellation,
-        presolveBudget,
-        projections,
-        gapTolerance,
-    )
 
     /** Minimizes the objective, tightening the bound until a round refutes it. */
     fun minimize(params: TheoryParams = TheoryParams()): OpenTheoryOptimum = descent(params).use { descent ->

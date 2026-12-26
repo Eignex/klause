@@ -703,10 +703,6 @@ internal class PbAccumulator(initialVars: Int = 0) {
         }
     }
 
-    fun divideRoundUp(divisor: Long) = divideKeepingCompact(Lit.NONE, divisor) { true }
-
-    fun divideRoundUp(divisor: BigInt) = divideKeeping(Lit.NONE, divisor) { true }
-
     fun divideKeepingCompact(keepVar: Int, divisor: Long, isFalse: (Int) -> Boolean) {
         if (divisor <= 1L) return
         if (wideMode) {
