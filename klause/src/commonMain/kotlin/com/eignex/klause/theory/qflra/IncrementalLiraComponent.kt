@@ -51,64 +51,72 @@ import com.eignex.util.numbers.BigInt
  * persistent sessions) to introduce fresh real/integer coordinates and linear constraints at any
  * decision level while sharing one exact LP state.
  */
-class IncrementalLiraComponent internal constructor(
-    private val solveContext: LpSolveContext,
-) : SearchComponent,
+class IncrementalLiraComponent : SearchComponent,
     SearchBrancher,
     SearchBranchProposal,
     AutoCloseable {
-    constructor() : this(LpSolveContext.Production)
-
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
+    private var solveContext: LpSolveContext = LpSolveContext.Production
     private var context: SearchContext? = null
     private var operationStop = ExecutionControl.Never
     private val lpStop = LinearOperationCancellation({ operationStop }) { context?.cancelled() == true }
 
-    private val lp: LpPropagator = LpPropagator(
-        policy = object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        },
-        effort = {
-            LpEffortProfile(
-                continuation = ExactContinuationLimits(maxRows = Int.MAX_VALUE),
-            )
-        },
-        solveContext = solveContext,
-        cancellation = lpStop,
-        certificationObserver = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                if (cost is LpCertifierCost.Metered) chargeRelaxation(cost.work)
-            }
+    private val lpDelegate: Lazy<LpPropagator> = lazy {
+        LpPropagator(
+            policy = object : LpSearchPolicy {
+                override val eagerAssertionScopes: Boolean get() = false
+            },
+            effort = {
+                LpEffortProfile(
+                    continuation = ExactContinuationLimits(maxRows = Int.MAX_VALUE),
+                )
+            },
+            solveContext = solveContext,
+            cancellation = lpStop,
+            certificationObserver = object : LpCertificationObserver {
+                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                    if (cost is LpCertifierCost.Metered) chargeRelaxation(cost.work)
+                }
 
-            override fun observeExactInput(accepted: Boolean) = Unit
+                override fun observeExactInput(accepted: Boolean) = Unit
 
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
-                chargeRelaxation(metrics.workOps)
-            }
+                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
+                    chargeRelaxation(metrics.workOps)
+                }
 
-            override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-                chargeRelaxation(metrics.work)
-            }
+                override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                    chargeRelaxation(metrics.work)
+                }
 
-            override fun observeContinuation(metrics: ExactContinuationMetrics) {
-                chargeRelaxation(metrics.work)
-            }
-        },
-        onEdit = { work -> lpStop.charge(work) },
-    )
+                override fun observeContinuation(metrics: ExactContinuationMetrics) {
+                    chargeRelaxation(metrics.work)
+                }
+            },
+            onEdit = { work -> lpStop.charge(work) },
+        )
+    }
+    private val lp: LpPropagator by lpDelegate
 
-    internal val core: IncrementalLiraCore = IncrementalLiraCore(
-        lp = lp,
-        modelKey = Any(),
-        marginPosition = MarginPosition.Leading,
-        solveContext = { solveContext },
-        onWork = { stats ->
-            lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork)
-        },
-    ).apply {
-        enableTableauGmi()
-        enableMixedPointCompletion()
+    private val coreDelegate: Lazy<IncrementalLiraCore> = lazy {
+        IncrementalLiraCore(
+            lp = lp,
+            modelKey = Any(),
+            marginPosition = MarginPosition.Leading,
+            solveContext = { solveContext },
+            onWork = { stats ->
+                lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork)
+            },
+        ).apply {
+            enableTableauGmi()
+            enableMixedPointCompletion()
+        }
+    }
+    internal val core: IncrementalLiraCore by coreDelegate
+
+    internal fun solveWith(context: LpSolveContext) {
+        check(this.context == null && !lpDelegate.isInitialized() && !coreDelegate.isInitialized())
+        solveContext = context
     }
 
     /** Number of real variables currently registered with this component. */
@@ -487,7 +495,11 @@ class IncrementalLiraComponent internal constructor(
     }
 
     override fun close() {
-        core.close()
+        if (coreDelegate.isInitialized()) {
+            core.close()
+        } else if (lpDelegate.isInitialized()) {
+            lp.close()
+        }
     }
 
     private fun clearLeafConflict() {

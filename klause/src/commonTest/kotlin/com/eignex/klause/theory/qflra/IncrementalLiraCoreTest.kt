@@ -493,7 +493,8 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `incremental component should recover an exact witness when exact LP reconstruction declines`() {
-        IncrementalLiraComponent(declinedReconstruction(column = 1)).use { lira ->
+        IncrementalLiraComponent().use { lira ->
+            lira.solveWith(declinedReconstruction(column = 1))
             val x = lira.addIntVariable()
             val y = lira.addIntVariable()
             val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ONE)
@@ -511,7 +512,8 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `incremental component should recover a fractional relaxation point when exact LP reconstruction declines`() {
-        IncrementalLiraComponent(declinedReconstruction(column = 1, error = 1e-8)).use { lira ->
+        IncrementalLiraComponent().use { lira ->
+            lira.solveWith(declinedReconstruction(column = 1, error = 1e-8))
             val x = lira.addIntVariable()
             val y = lira.addIntVariable()
             val xTerm = SourceBoundTerm(SearchIntValue(x), BigFraction.ofLong(2))
@@ -530,7 +532,8 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `incremental component should refute a strict mixed residual citing only active guards`() {
-        IncrementalLiraComponent(declinedReconstruction(column = 1)).use { lira ->
+        IncrementalLiraComponent().use { lira ->
+            lira.solveWith(declinedReconstruction(column = 1))
             val r0 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
             val r1 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
             val r2 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
@@ -562,7 +565,8 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `incremental component mixed completion should split to exclude a refuted integer guess`() {
-        IncrementalLiraComponent(declinedReconstruction(column = 5, error = 1.0)).use { lira ->
+        IncrementalLiraComponent().use { lira ->
+            lira.solveWith(declinedReconstruction(column = 5, error = 1.0))
             val r0 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
             val r1 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
             val r2 = lira.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(8))
