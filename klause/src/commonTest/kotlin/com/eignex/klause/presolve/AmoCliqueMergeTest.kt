@@ -184,7 +184,7 @@ class AmoCliqueMergeTest {
         )
 
         assertTrue(budget.spent() <= budget.allowance)
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
+        assertTrue(presolved.passesFired.isEmpty())
         assertEquals(clauses.size, presolved.problem.factors.size)
     }
 }

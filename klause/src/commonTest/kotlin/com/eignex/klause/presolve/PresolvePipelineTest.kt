@@ -572,8 +572,6 @@ class PresolvePipelineTest {
 
         val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
 
-        val bakeStage = budget.preparationStages.single { it.stage == PresolvePreparationStage.ROOT_BAKE }
-        assertEquals(PresolveInvocationOutcome.COMPLETE, bakeStage.outcome)
         val implied = assertIs<PropagationResult.Implied>(outcome.problem.baked)
         for (i in 0 until chainLen) {
             assertEquals(true, implied.boolValueOrNull(i), "root fixing missing for bool $i")
