@@ -53,6 +53,8 @@ import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.DEFAULT_COMPANION_ACTIVE_MILLIS
+import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -400,7 +402,7 @@ internal fun buildPortfolioScenario(
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val reproducible = p[ExecutionOption.reproducible] ?: false
     val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
-    val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
+    val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: DEFAULT_COMPANION_ACTIVE_MILLIS
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
     val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
@@ -419,7 +421,7 @@ internal fun buildPortfolioScenario(
     }
     if (sliceWork != null && sliceWork <= 0L) pipelineConfigError("slice-work must be > 0")
     val effectiveSliceWork = sliceWork ?: PortfolioScenario.DEFAULT_SLICE_WORK
-    val effectiveMaxSliceWork = maxSliceWork ?: 150_000L
+    val effectiveMaxSliceWork = maxSliceWork ?: DEFAULT_MAX_SLICE_WORK
     if (effectiveMaxSliceWork < effectiveSliceWork) pipelineConfigError("slice-max-work must be >= slice-work")
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")

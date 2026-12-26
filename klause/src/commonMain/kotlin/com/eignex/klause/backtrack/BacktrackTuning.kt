@@ -41,16 +41,17 @@ internal data class BacktrackTuning(
     val probeImplicationLimit: Int = 64,
     // Subsumption: caps clauses indexed in one slice; the round-robin cursor continues on the next restart.
     val subsumptionIndexClauses: Int = 1024,
-    // Parity inprocessing: exceeding parityWorkCap or parityMaxBytes (per-component scratch limit and total attached
-    // Gaussian XOR byte cap) aborts the pass or skips attaching further Gaussian XOR components (leaving clauses to
-    // normal CDCL/CP); learned binaries past parityMaxLearnedBinaryScan are omitted from parity cube extraction.
+    // Parity inprocessing: default work cap when BacktrackParams.inprocessingRootWork is unlimited (Long.MAX_VALUE),
+    // and parityMaxBytes (per-component scratch limit and total attached Gaussian XOR byte cap); exceeding aborts the
+    // pass or skips attaching further Gaussian XOR components (leaving clauses to normal CDCL/CP). Learned binaries
+    // past parityMaxLearnedBinaryScan are omitted from parity cube extraction.
     val parityWorkCap: Long = 4_194_304L,
     val parityMaxBytes: Long = 4L * 1024L * 1024L,
     val parityMaxLearnedBinaryScan: Int = 256,
-    // Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
-    // token: it bounds a run with budget to spare whose completion runs away. Exceeding drops that initial candidate
-    // without adopting it and starts search normally.
-    val lpVerifyBudgetMillis: Long = 100L,
+    // Share of the effective root LP work allowance (`rootWorkLimit / lpVerifyWorkDivisor`, 2_000_000 ops at default
+    // `rootMaxWork = 200_000_000`) granted to admitting a pooled or previous candidate (pin check, discrete float rows,
+    // and real completion). Exceeding drops that initial candidate without adopting it and starts search normally.
+    val lpVerifyWorkDivisor: Long = 100L,
     // Clause primal: private repairs that propose models of an all-clause problem to the search.
     // Work-funded from the solve: the primal starts with `clausePrimalInitialWork` node equivalents (one default
     // portfolio slice, so small all-clause problems can seed an incumbent up front) and earns one more node
@@ -69,11 +70,10 @@ internal data class BacktrackTuning(
     // Directional history: observations beyond directionalHistoryMaxDepth are ignored, keeping baseline ordering.
     val directionalHistoryMaxDepth: Int = 128,
     // Checked directional history: the divisor of the engine's solve work its probes may spend, and the least
-    // allowance a probe starts with and the most it gets. Exceeding skips checked-history probing and keeps baseline
-    // variable/value order.
+    // allowance a probe starts with (upper-bounded by the active node LP probe allowance). Exceeding skips
+    // checked-history probing and keeps baseline variable/value order.
     val checkedHistoryWorkShare: Long = 32L,
     val checkedHistoryMinWork: Long = 16_384L,
-    val checkedHistoryMaxWork: Long = 125_000L,
     // Feasibility pump: exceeding rounds or restarts ends the pump and returns null; exceeding storage caps declines
     // caching/reusing pump relaxation preparation and rebuilds per step.
     val pumpRounds: Int = 20,
@@ -103,7 +103,7 @@ internal data class BacktrackTuning(
         require(parityWorkCap >= 0L) { "parityWorkCap must be non-negative" }
         require(parityMaxBytes >= 0L) { "parityMaxBytes must be non-negative" }
         require(parityMaxLearnedBinaryScan >= 0) { "parityMaxLearnedBinaryScan must be non-negative" }
-        require(lpVerifyBudgetMillis >= 0L) { "lpVerifyBudgetMillis must be non-negative" }
+        require(lpVerifyWorkDivisor >= 1L) { "lpVerifyWorkDivisor must be positive" }
         require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
         require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }
     }
@@ -115,7 +115,6 @@ internal data class BacktrackTuning(
         require(directionalHistoryMaxDepth >= 0) { "directionalHistoryMaxDepth must be non-negative" }
         require(checkedHistoryWorkShare >= 1L) { "checkedHistoryWorkShare must be positive" }
         require(checkedHistoryMinWork >= 0L) { "checkedHistoryMinWork must be non-negative" }
-        require(checkedHistoryMaxWork >= 0L) { "checkedHistoryMaxWork must be non-negative" }
         require(pumpRounds >= 0) { "pumpRounds must be non-negative" }
         require(pumpMaxRestarts >= 0) { "pumpMaxRestarts must be non-negative" }
         require(pumpMinFlip >= 1) { "pumpMinFlip must be positive" }

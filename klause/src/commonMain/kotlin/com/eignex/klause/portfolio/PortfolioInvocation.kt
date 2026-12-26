@@ -32,7 +32,7 @@ internal data class PortfolioInvocationControls(
     val baseSliceMillis: Long = 2_000,
     val maxSliceMillis: Long = 60_000,
     val probeSliceMillis: Long = 1_000,
-    val reseedStaleThreshold: Int = 3,
+    val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,

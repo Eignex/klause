@@ -104,7 +104,7 @@ data class PortfolioScenario(
      * equivalent base work segments. Whole lanes count each positive-work return. Zero disables reseeding.
      * Complete search without a restart schedule retains its traversal across tighter incumbent cutoffs.
      */
-    val reseedStaleThreshold: Int = 3,
+    val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     /** Optional solve-spanning decision-node allowance. Applied here so every arm that runs a backtrack engine
      *  spends the one counter, including arms that build their own [BacktrackParams] instead of drawing a
      *  [BacktrackRecipe] from a pool. */
@@ -114,9 +114,9 @@ data class PortfolioScenario(
     /** Record the ordinary local-search arms' active phase times. */
     val reportLsPhaseTimes: Boolean = false,
     /** Maximum node-equivalent allowance of a counted segment. */
-    val maxSliceWork: Long = 150_000L,
+    val maxSliceWork: Long = DEFAULT_MAX_SLICE_WORK,
     /** Geometric growth after an ordinary scheduled segment; preparation revisits keep the base allowance. */
-    val sliceGrowth: Double = 1.5,
+    val sliceGrowth: Double = DEFAULT_SLICE_GROWTH,
     /** Opt-in single-lane diagnostic allowance in charged node-equivalents; null uses elapsed policy. */
     val diagnosticWorkLimit: Long? = null,
     /** Trial the bounded curated core before heuristic probes after ordinary complete-worker coverage. */
@@ -124,7 +124,7 @@ data class PortfolioScenario(
     /** Bounded private objective-core refinement. */
     val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     /** Per-companion active lifetime inside the containing solve deadline. */
-    val companionActiveMillis: Long = 4_000,
+    val companionActiveMillis: Long = DEFAULT_COMPANION_ACTIVE_MILLIS,
     /** Stream physical phase/lifecycle events independently of work scheduling. */
     val reportPortfolioProgress: Boolean = false,
     /** Whether the caller selected arm counts, including the ordinary default count. */

@@ -17,6 +17,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.MutableLongObjectMap
+import com.eignex.util.numbers.saturatedAdd
 
 internal class CompactFrontierRefutations(
     private val source: SourceProofContext,
@@ -26,9 +27,7 @@ internal class CompactFrontierRefutations(
     tuning: BnbTuning = BnbTuning.DEFAULT,
 ) {
     private val maxEntries = tuning.frontierRefutationMaxEntries
-    private val maxWork = tuning.frontierRefutationMaxWork
-    private val maxVerifySteps = tuning.frontierRefutationMaxVerifySteps
-    private val maxVerifyPolls = tuning.frontierRefutationMaxVerifyPolls
+    private val workDivisor = tuning.frontierRefutationWorkDivisor
     private val compactMaxDepth = tuning.compactRefutationMaxDepth
     private val compactMaxVisited = tuning.compactRefutationMaxVisited
     private class Entry(
@@ -227,19 +226,29 @@ internal class CompactFrontierRefutations(
         }
     }
 
+    private fun remainingWorkAllowance(): Long =
+        (saturatedAdd(funding.spent, funding.availableWork) / workDivisor - work).coerceAtLeast(0L)
+
     private fun checkingControl(): ExecutionControl {
-        val maxPolls = minOf(maxVerifyPolls, funding.availableWork / 8L)
+        val allowance = minOf(remainingWorkAllowance(), funding.availableWork / workDivisor) / workDivisor
         var polls = 0L
-        var steps = 0L
+        var charged = 0L
+        var settled = 0L
         return ExecutionControl(
-            Cancellation { ++polls > maxPolls || steps > maxVerifySteps || !pay(1L) },
-            WorkMeter { units -> steps += units },
+            Cancellation {
+                val delta = (charged - settled).coerceAtLeast(0L)
+                settled = charged
+                polls++
+                val step = saturatedAdd(delta, 1L)
+                polls > allowance || charged > allowance || !pay(step)
+            },
+            WorkMeter { units -> charged = saturatedAdd(charged, units) },
         )
     }
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {
-        if (stop() || units >= funding.availableWork / 8L || units > maxWork - work ||
-            bytes > funding.remainingAllocation / 8L
+        if (stop() || units > remainingWorkAllowance() || units >= funding.availableWork / workDivisor ||
+            bytes > funding.remainingAllocation / workDivisor
         ) return false
         budget.observe(conflictCertification = units)
         funding.charge(0L, bytes)

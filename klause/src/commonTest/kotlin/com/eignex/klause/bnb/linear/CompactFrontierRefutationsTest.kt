@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
@@ -164,6 +165,25 @@ class CompactFrontierRefutationsTest {
         stopped = false
 
         assertNotNull(learning.find(receiver))
+    }
+
+    @Test
+    fun `work funded refutation allowance should pause when exhausted and resume after fresh funding`() {
+        val source = source()
+        val funding = SourceLpFunding(1_000_000L, 1_000_000L).also { it.grant(80L) }
+        val learning = CompactFrontierRefutations(
+            source,
+            SourceLpBudget(funding = funding),
+            funding,
+            ExecutionControl.Never,
+            BnbTuning.DEFAULT.copy(frontierRefutationWorkDivisor = 8L),
+        )
+        val evidence = SourceEvidence(scope.copy(condition = producer), SourceClaim.Refutation, proof)
+
+        assertNull(learning.establish(evidence))
+
+        funding.grant(100_000L)
+        assertNotNull(learning.establish(evidence))
     }
 
     private fun confirm(learning: CompactFrontierRefutations, condition: SourceCondition) {

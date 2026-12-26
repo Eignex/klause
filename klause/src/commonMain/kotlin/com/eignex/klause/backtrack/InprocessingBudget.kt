@@ -29,7 +29,8 @@ internal class InprocessingSpending(
             InprocessingKind.Probe -> params.inprocessingProbeWork
             InprocessingKind.Subsumption -> params.inprocessingSubsumeWork
             InprocessingKind.Vivification -> params.inprocessingVivifyWork
-            InprocessingKind.Parity -> minOf(params.inprocessingRootWork, tuning.parityWorkCap)
+            InprocessingKind.Parity ->
+                if (params.inprocessingRootWork == Long.MAX_VALUE) tuning.parityWorkCap else params.inprocessingRootWork
         }
         val repaid = minOf(debt, limit)
         debt -= repaid
