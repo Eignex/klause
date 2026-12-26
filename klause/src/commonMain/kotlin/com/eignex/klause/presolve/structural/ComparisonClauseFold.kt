@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.mirrored
 import com.eignex.klause.presolve.BinaryColumnSubstitution
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
@@ -147,7 +148,7 @@ internal object ComparisonClauseFold {
             var interrupted = false
             val allRebuilds = ArrayList<RebuildStep>()
 
-            val foldWorkWeight = matrix.tuning.comparisonFoldWorkWeight
+            val foldWorkWeight = DEFAULT_PASS_WORK_WEIGHT
             for (clauseSlot in orderedClauses) {
                 if (scan.poll()) {
                     interrupted = true

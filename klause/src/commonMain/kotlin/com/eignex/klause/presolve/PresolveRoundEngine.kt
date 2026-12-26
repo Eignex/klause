@@ -63,7 +63,6 @@ internal object PresolveRoundEngine {
     ): Result {
         val rerunChangeFraction = tuning.rerunChangeFraction
         val maxPassSliceDivisor = tuning.maxPassSliceDivisor
-        val defaultPassBaseWorkWeight = tuning.defaultPassBaseWorkWeight
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
         // The host's change counter just after an expensive pass last ran, so its own change never counts
@@ -124,7 +123,7 @@ internal object PresolveRoundEngine {
                     unitsAfterRun[pass] = host.changedUnits()
                     sizeAtRun[pass] = size
                     val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                    changeForCost[pass] = observation?.changeForCost(pass, defaultPassBaseWorkWeight) ?: 0L
+                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
                 }
                 host.afterPass(pass)
             }
@@ -160,10 +159,7 @@ internal object PresolveRoundEngine {
     }
 }
 
-private fun PresolveInvocationStats.changeForCost(
-    pass: PresolvePass,
-    defaultPassBaseWorkWeight: Long,
-): Long {
+private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
     val removedOccurrences = input.occurrences?.let { before -> output.occurrences?.let { before - it } } ?: 0L
     // Added factors and replaced rows alone do not establish useful yield. Tightening and net
     // representation reductions are proxies; neither promises better propagation or learning.
@@ -173,6 +169,6 @@ private fun PresolveInvocationStats.changeForCost(
     )
     // Self-metered passes charge visits directly; other passes normalize by their entry weight.
     // Ceiling divisions avoid overflow and make a costly empty or interrupted call require more change.
-    val entries = ceilDivLong(work, pass.baseWorkWeight(defaultPassBaseWorkWeight).coerceAtLeast(1L))
+    val entries = ceilDivLong(work, pass.baseWorkWeight().coerceAtLeast(1L))
     return ceilDivLong(entries, yield)
 }

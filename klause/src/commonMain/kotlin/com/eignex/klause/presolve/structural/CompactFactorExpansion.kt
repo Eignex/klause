@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.COMPACT_EXPANSION_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.fitsPresolveWork
@@ -40,7 +41,7 @@ internal object CompactFactorExpansion {
         scan: PresolveScan,
     ): ExpansionOutcome {
         val tuning = matrix.tuning
-        val expansion = FactorExpansion(matrix, slot, scan, tuning.compactExpansionWorkWeight)
+        val expansion = FactorExpansion(matrix, slot, scan, COMPACT_EXPANSION_WORK_WEIGHT)
         val emitted = expansion.emitted
         val status = when (factor) {
             is BinPacking -> buildBinPacking(matrix, factor, emitted, expansion::visit, expansion::freshBool)

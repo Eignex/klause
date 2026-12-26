@@ -49,7 +49,7 @@ import kotlin.math.nextUp
 internal class MatrixParallelRows {
     private val cursor = MatrixChangeCursor()
     private var needsRebuild = false
-    private var workWeight = PresolveTuning.DEFAULT.parallelRowsWorkWeight
+    private val workWeight = DEFAULT_PASS_WORK_WEIGHT
 
     // Discrete integral buckets (all Bool/Int, no Reals).
     private val integralBuckets = RowBuckets<IntegralKey, IntegralEntry>()
@@ -86,7 +86,6 @@ internal class MatrixParallelRows {
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
-        workWeight = matrix.tuning.parallelRowsWorkWeight
 
         val slotLogStart = matrix.changeLog.slotLogSize
         PresolveScan(control).use { scan ->
@@ -302,7 +301,7 @@ internal class MatrixParallelRows {
         row: MatrixRow,
         scan: PresolveScan,
     ): Boolean {
-        scan.charge(matrix.tuning.parallelRowsWorkWeight * (1L + row.size))
+        scan.charge(DEFAULT_PASS_WORK_WEIGHT * (1L + row.size))
         if (scan.poll()) return false
         if (row.size == 0) return true
 

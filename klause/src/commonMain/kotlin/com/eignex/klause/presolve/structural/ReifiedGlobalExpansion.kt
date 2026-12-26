@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.util.collections.IntArrayList
@@ -32,7 +33,7 @@ internal object ReifiedGlobalExpansion {
         factor: Reified,
         scan: PresolveScan,
     ): ExpansionOutcome {
-        val expansion = FactorExpansion(matrix, slot, scan, matrix.tuning.reifiedExpansionWorkWeight)
+        val expansion = FactorExpansion(matrix, slot, scan, DEFAULT_PASS_WORK_WEIGHT)
         val emitted = expansion.emitted
 
         fun resetToUnit(auxBoolVar: Int, positive: Boolean) =

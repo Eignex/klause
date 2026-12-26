@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
@@ -33,7 +34,7 @@ internal object SingletonInequalityProjection {
         if (control()) return MatrixPassResult.INTERRUPTED
 
         PresolveScan(control).use { scan ->
-            val workWeight = matrix.tuning.projectionWorkWeight
+            val workWeight = DEFAULT_PASS_WORK_WEIGHT
             val columns = matrix.columns
             val occ = matrix.occurrences
             val steps = ArrayList<RebuildStep>()

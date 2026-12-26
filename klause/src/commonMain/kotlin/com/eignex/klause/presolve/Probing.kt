@@ -344,11 +344,7 @@ private class MatrixIntervalProbe(
     private val cancellation: ExecutionControl,
 ) : IntervalBounds {
     private val cols = matrix.columns
-    private val tuning = matrix.tuning
-    private val probeSourceWorkWeight = tuning.probeSourceWorkWeight
-    private val probeSourceVisitsPerRow = tuning.probeSourceVisitsPerRow
-    private val probeRealMinAbs = tuning.probeRealMinAbs
-    private val probeRealMinRel = tuning.probeRealMinRel
+    private val probeSourceVisitsPerRow = matrix.tuning.probeSourceVisitsPerRow
     private val numInts = matrix.numIntVars
     private val numBools = matrix.numBoolVars
     private val numReals = matrix.numRealVars
@@ -416,8 +412,8 @@ private class MatrixIntervalProbe(
 
     private fun visit(): Boolean {
         if (stopped) return false
-        meter?.charge(probeSourceWorkWeight)
-        if (poll.due(probeSourceWorkWeight)) checkStop()
+        meter?.charge(DEFAULT_PASS_WORK_WEIGHT)
+        if (poll.due(DEFAULT_PASS_WORK_WEIGHT)) checkStop()
         return !stopped
     }
 
@@ -748,7 +744,7 @@ private class MatrixIntervalProbe(
         if (value.isNaN() || value == Double.NEGATIVE_INFINITY) return
         val curLo = realLo[r]
         if (value <= curLo) return
-        if (curLo.isFinite() && value - curLo < maxOf(probeRealMinAbs, probeRealMinRel * abs(curLo))) return
+        if (curLo.isFinite() && value - curLo < maxOf(PROBE_REAL_MIN_ABS, PROBE_REAL_MIN_REL * abs(curLo))) return
         val curHi = realHi[r]
         if (value > curHi) {
             if (cols.relaxesRows) {
@@ -769,7 +765,7 @@ private class MatrixIntervalProbe(
         if (value.isNaN() || value == Double.POSITIVE_INFINITY) return
         val curHi = realHi[r]
         if (value >= curHi) return
-        if (curHi.isFinite() && curHi - value < maxOf(probeRealMinAbs, probeRealMinRel * abs(curHi))) return
+        if (curHi.isFinite() && curHi - value < maxOf(PROBE_REAL_MIN_ABS, PROBE_REAL_MIN_REL * abs(curHi))) return
         val curLo = realLo[r]
         if (value < curLo) {
             if (cols.relaxesRows) {

@@ -206,9 +206,7 @@ internal fun ExecutionControl.fitsPresolveWork(work: Long): Boolean {
 
 internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
     if (units == null) return false
-    val defaultWeight = presolveBudget()?.tuning?.defaultPassBaseWorkWeight
-        ?: PresolveTuning.DEFAULT.defaultPassBaseWorkWeight
-    val work = saturatedMul(pass.baseWorkWeight(defaultWeight), units)
+    val work = saturatedMul(pass.baseWorkWeight(), units)
     if (!fitsPresolveEntry(work)) return false
     charge(work)
     return true

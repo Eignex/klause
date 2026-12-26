@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
@@ -74,7 +75,7 @@ internal class MatrixAffineState(
 ) {
     private val promoted = IntArrayList(0)
     private val promotedSet = IntHashSet()
-    private val workWeight = matrix.tuning.affineWorkWeight
+    private val workWeight = DEFAULT_PASS_WORK_WEIGHT
     private val foldAbsorbCap = matrix.tuning.foldAbsorbCap
 
     // Folds absorbed per slot, grown lazily as new rows are added.

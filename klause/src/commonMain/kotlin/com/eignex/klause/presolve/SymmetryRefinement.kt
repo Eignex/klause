@@ -170,14 +170,12 @@ internal class SymmetryIncidence private constructor(
 // Weisfeiler–Leman refinement to an equitable partition, shared by candidate seeding and the
 // individualization–refinement generator search. Colours are assigned in canonical order, so a discrete
 // partition's colouring is a labeling comparable across individualization branches.
-@Suppress("LongParameterList")
 internal fun equitablePartition(
     problem: Problem,
     seedInt: Array<RefineKey>,
     seedBool: Array<RefineKey>,
     cancellation: ExecutionControl = ExecutionControl.Never,
     incidence: SymmetryIncidence = checkNotNull(SymmetryIncidence.build(problem)),
-    keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
 ): Pair<IntArray, IntArray> {
     require(incidence.problem === problem)
     val nInt = problem.numIntVars
@@ -209,7 +207,7 @@ internal fun equitablePartition(
                 sigInt[v] = settledSignature(SPACE_INT, colour)
                 cancellation.charge(1L)
             } else {
-                cancellation.charge(1L + keyWorkWeight * incidence.intVisits[v])
+                cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.intVisits[v])
                 if (cancellation()) return intColour to boolColour
                 sigInt[v] = portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, colour)
             }
@@ -221,7 +219,7 @@ internal fun equitablePartition(
                 sigBool[v] = settledSignature(SPACE_BOOL, colour)
                 cancellation.charge(1L)
             } else {
-                cancellation.charge(1L + keyWorkWeight * incidence.boolVisits[v])
+                cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.boolVisits[v])
                 if (cancellation()) return intColour to boolColour
                 sigBool[v] = portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, colour)
             }

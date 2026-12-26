@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
 import com.eignex.klause.presolve.linear.AffineSingletons.PivotScan
 import com.eignex.klause.presolve.linear.AffineSingletons.candidateInSlot
@@ -15,7 +16,7 @@ import com.eignex.util.collections.LongArrayList
 internal class AffinePivotQueue(private val pivots: PivotScan) {
     private val state = pivots.state
     private val scan = pivots.scan
-    private val workWeight = state.matrix.tuning.affineWorkWeight
+    private val workWeight = DEFAULT_PASS_WORK_WEIGHT
     private val heap = PivotHeap()
     private var seeded = false
     private var promotionsQueued = 0

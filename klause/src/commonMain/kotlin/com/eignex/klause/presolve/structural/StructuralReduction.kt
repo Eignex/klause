@@ -16,6 +16,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -89,7 +90,7 @@ internal object StructuralReduction {
                 candidateSlots = collected.toIntArray().also { it.sort() }
             }
 
-            val workWeight = matrix.tuning.structuralWorkWeight
+            val workWeight = DEFAULT_PASS_WORK_WEIGHT
             var domains: Array<IntDomain>? = null
             var clippedDeclarations = false
             var changed = false

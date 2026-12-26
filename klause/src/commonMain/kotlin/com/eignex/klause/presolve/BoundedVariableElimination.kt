@@ -66,9 +66,8 @@ internal object BoundedVariableElimination {
         }
         if (control()) return MatrixPassResult.INTERRUPTED
 
-        val tuning = matrix.tuning
         val savedCursor = cursor.copy()
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, tuning.bveWorkWeight, control)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
@@ -154,13 +153,12 @@ internal object BoundedVariableElimination {
         eligible: BooleanArray,
         control: ExecutionControl,
     ): IntArray? {
-        val bveWorkWeight = matrix.tuning.bveWorkWeight
         val nb = matrix.numBoolVars
         val occ = matrix.occurrences
         val candidates = IntArrayList()
         val degrees = LongArray(nb)
         for (v in 0 until nb) {
-            if (control.stoppedAfter(bveWorkWeight)) return null
+            if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return null
             if (!eligible[v]) continue
             val deg = occ.boolDegree(v)
             if (deg == 0) continue
@@ -179,7 +177,7 @@ internal object BoundedVariableElimination {
                 var left = lo
                 var right = mid
                 for (out in lo until hi) {
-                    if (control.stoppedAfter(bveWorkWeight)) return null
+                    if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return null
                     scratch[out] = if (left < mid && (right >= hi || degrees[order[left]] <= degrees[order[right]])) {
                         order[left++]
                     } else {
@@ -205,7 +203,7 @@ internal object BoundedVariableElimination {
         eliminations: ArrayList<VarElim>,
         control: ExecutionControl,
     ): Int {
-        val work = PivotWork(control, matrix.tuning.bveWorkWeight)
+        val work = PivotWork(control, DEFAULT_PASS_WORK_WEIGHT)
         if (!work.visit()) return -2
         val posLit = Lit.make(v, true)
         val negLit = Lit.make(v, false)

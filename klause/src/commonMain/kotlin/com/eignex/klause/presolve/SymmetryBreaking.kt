@@ -116,8 +116,6 @@ internal object SymmetryBreaking {
         modelBreaksSymmetry: Boolean,
         control: PresolveScan,
     ): SymmetryBreakingResult {
-        val tuning = matrix.tuning
-        val keyWorkWeight = tuning.symmetryKeyWorkWeight
         // Build lightweight live-factor snapshot reusing unmodified factors/origins directly.
         val liveFactors = ArrayList<Factor>(matrix.liveSlotCount)
         var roundCost = 0L
@@ -138,7 +136,7 @@ internal object SymmetryBreaking {
                     roundCost += (emitted.intVars.size + emitted.boolVars.size).toLong() * emitted.structuralKeyWeight
                 }
             }
-            if (!control.fitsPresolveWork(saturatedMul(roundCost, keyWorkWeight))) {
+            if (!control.fitsPresolveWork(saturatedMul(roundCost, SYMMETRY_KEY_WORK_WEIGHT))) {
                 return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
             }
         }
@@ -177,8 +175,8 @@ internal object SymmetryBreaking {
             val heldInts = active.heldInts(objectiveIntVars)
             val heldBools = active.heldBools(objectiveBoolVars)
             val added = ArrayList<Factor>()
-            added.addAll(transpositionOrders(view, active, heldInts, heldBools, control, tuning))
-            added.addAll(breakValueSymmetry(view, active, heldInts, control, chainPrecedence = false, tuning = tuning))
+            added.addAll(transpositionOrders(view, active, heldInts, heldBools, control))
+            added.addAll(breakValueSymmetry(view, active, heldInts, control, chainPrecedence = false))
             extra = added
             if (extra.isNotEmpty() && clipped.isNotEmpty()) {
                 val work = matrix.numIntVars.toLong()
@@ -204,9 +202,9 @@ internal object SymmetryBreaking {
                 }
                 val objInts = ints.indices.filter { ints[it] != 0L }.toSet()
                 val objBools = bools.indices.filter { bools[it] != 0L }.toSet()
-                extra = breakingsWithActive(view, active, objInts, objBools, control, obj, tuning)
+                extra = breakingsWithActive(view, active, objInts, objBools, control, obj)
             } else {
-                extra = breakingsWithActive(view, active, objectiveIntVars, objectiveBoolVars, control, null, tuning)
+                extra = breakingsWithActive(view, active, objectiveIntVars, objectiveBoolVars, control, null)
             }
         }
 
@@ -242,14 +240,13 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         cancellation: ExecutionControl,
         objective: LinearObjective?,
-        tuning: PresolveTuning,
     ): List<Factor> {
         val heldInts = active.heldInts(objectiveIntVars)
         val heldBools = active.heldBools(objectiveBoolVars)
         val variableHeldInts = if (objective == null) heldInts else active.heldInts(emptySet())
         val variableHeldBools = if (objective == null) heldBools else active.heldBools(emptySet())
         val generators = findGenerators(
-            problem, active, variableHeldInts, variableHeldBools, cancellation, objective, tuning,
+            problem, active, variableHeldInts, variableHeldBools, cancellation, objective,
         )
         val scalarLex = scalarTotalOrders(
             problem,
@@ -258,10 +255,9 @@ internal object SymmetryBreaking {
             variableHeldBools,
             objective,
             cancellation,
-            tuning.symmetryKeyWorkWeight,
         )
         val valuePins = breakValueSymmetry(
-            problem, active, heldInts, cancellation, chainPrecedence = true, tuning = tuning,
+            problem, active, heldInts, cancellation, chainPrecedence = true,
         )
         val extra = ArrayList<Factor>()
         if (generators.isNotEmpty()) {
@@ -359,7 +355,6 @@ internal object SymmetryBreaking {
         heldInts: Set<Int>,
         heldBools: Set<Int>,
         cancellation: ExecutionControl,
-        tuning: PresolveTuning,
     ): List<Factor> {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
@@ -371,7 +366,7 @@ internal object SymmetryBreaking {
         val seedBool = Array(nBool) { v -> if (v in heldBools) objectiveSeed(SPACE_BOOL, v) else columns.boolSeed(v) }
         val incidence = SymmetryIncidence.build(problem, cancellation) ?: return emptyList()
         val (intColour, boolColour) = equitablePartition(
-            problem, seedInt, seedBool, cancellation, incidence, tuning.symmetryKeyWorkWeight,
+            problem, seedInt, seedBool, cancellation, incidence,
         )
         if (cancellation()) return emptyList()
         val intMap = IntArray(nInt) { it }
@@ -459,9 +454,8 @@ internal object SymmetryBreaking {
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
         chainPrecedence: Boolean,
-        tuning: PresolveTuning,
     ): List<Factor> {
-        val orbits = verifiedValueOrbits(problem, columns, cancellation, tuning) ?: return emptyList()
+        val orbits = verifiedValueOrbits(problem, columns, cancellation) ?: return emptyList()
         val extra = ArrayList<Factor>()
         for (orbit in orbits) {
             if (objectiveIntVars.any { columns.contains(it, orbit.first()) }) continue
@@ -495,7 +489,6 @@ internal object SymmetryBreaking {
         problem: Problem,
         columns: SymmetryColumns,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): List<List<Long>>? {
         if (problem.numIntVars == 0 || cancellation()) return null
         val active = (0 until problem.numIntVars).filter { columns.active(it) }
@@ -507,7 +500,7 @@ internal object SymmetryBreaking {
                 if (f is Linear && !f.isValueAnonymous()) return null
                 keyCost += f.structuralKeyWeight.toLong()
             }
-            val cost = saturatedMul(keyCost, tuning.symmetryKeyWorkWeight)
+            val cost = saturatedMul(keyCost, SYMMETRY_KEY_WORK_WEIGHT)
             if (!cancellation.fitsSymmetryWork(cost)) return null
             cost
         } else {
@@ -700,14 +693,12 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
         objective: LinearObjective? = null,
-        tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): List<Pair<IntArray, IntArray>> {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
         if (nInt + nBool == 0 || cancellation()) return emptyList()
 
-        val keyWorkWeight = tuning.symmetryKeyWorkWeight
-        if (!cancellation.fitsSymmetryWork(saturatedMul(generatorRoundCost(problem), keyWorkWeight))) {
+        if (!cancellation.fitsSymmetryWork(saturatedMul(generatorRoundCost(problem), SYMMETRY_KEY_WORK_WEIGHT))) {
             return emptyList()
         }
 
@@ -726,7 +717,7 @@ internal object SymmetryBreaking {
         // Cells of the base equitable partition: only same-colour variables can be interchangeable.
         val incidence = SymmetryIncidence.build(problem, cancellation) ?: return emptyList()
         val (intColour, boolColour) = equitablePartition(
-            problem, seedIntBase, seedBoolBase, cancellation, incidence, keyWorkWeight,
+            problem, seedIntBase, seedBoolBase, cancellation, incidence,
         )
         if (cancellation()) return emptyList()
         val cells = MutableIntObjectMap<MutableList<Int>>()
@@ -738,7 +729,7 @@ internal object SymmetryBreaking {
         cells.forEach { _, members -> if (members.size >= 2) cellMembers.add(members) }
         // Without a candidate cell no generator exists, so the model is never keyed.
         if (cellMembers.isEmpty()) return emptyList()
-        val checkCost = automorphismCheckCost(problem, keyWorkWeight)
+        val checkCost = automorphismCheckCost(problem)
         if (!cancellation.fitsSymmetryWork(checkCost)) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
         cancellation.charge(checkCost)
@@ -750,7 +741,7 @@ internal object SymmetryBreaking {
             val sorted = members.sorted()
             val r = sorted[0]
             val refLeaf = refineToDiscrete(
-                problem, incidence, intColour, boolColour, r, cancellation, keyWorkWeight,
+                problem, incidence, intColour, boolColour, r, cancellation,
             ) ?: continue
             // Disjoint set over this cell's members tracks r's orbit under generators found so far, so
             // a member already in the orbit is skipped (it would only re-derive an existing element).
@@ -761,7 +752,7 @@ internal object SymmetryBreaking {
                 if (v == r || cancellation()) continue
                 if (orbit.connected(index.getOrDefault(r, 0), index.getOrDefault(v, 0))) continue
                 val leaf = refineToDiscrete(
-                    problem, incidence, intColour, boolColour, v, cancellation, keyWorkWeight,
+                    problem, incidence, intColour, boolColour, v, cancellation,
                 ) ?: continue
                 val perm = buildPerm(refLeaf, leaf, nInt, nBool) ?: continue
                 // A permutation maps solutions to solutions only if it also maps every column's values onto
@@ -792,7 +783,6 @@ internal object SymmetryBreaking {
         boolBaseColour: IntArray,
         firstIndiv: Int,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
     ): IntArray? {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
@@ -813,7 +803,7 @@ internal object SymmetryBreaking {
             // A partial partition that is already discrete is equitable, since refinement never splits a singleton.
             if (cancellation()) return null
             val (ic, bc) = equitablePartition(
-                problem, seedInt, seedBool, cancellation, incidence, keyWorkWeight,
+                problem, seedInt, seedBool, cancellation, incidence,
             )
             if (cancellation()) return null
             val leaf = IntArray(n) { -1 }
@@ -872,12 +862,11 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         objective: LinearObjective? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        keyWorkWeight: Long = PresolveTuning.DEFAULT.symmetryKeyWorkWeight,
     ): List<Factor> {
         // Skips building the (potentially expensive) structural-key multiset when there is nothing to order.
         if (generators.isEmpty()) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
-        val checkCost = automorphismCheckCost(problem, keyWorkWeight)
+        val checkCost = automorphismCheckCost(problem)
         val dsInt = IntDisjointSet(problem.numIntVars)
         val dsBool = IntDisjointSet(problem.numBoolVars)
         for ((intMap, boolMap) in generators) {
@@ -927,8 +916,8 @@ internal object SymmetryBreaking {
     }
 
     // A check remaps and rekeys every factor.
-    private fun automorphismCheckCost(problem: Problem, keyWorkWeight: Long): Long =
-        problem.factors.size + keyWorkWeight * problem.factors.sumOf { it.structuralKeyWeight.toLong() }
+    private fun automorphismCheckCost(problem: Problem): Long =
+        problem.factors.size + SYMMETRY_KEY_WORK_WEIGHT * problem.factors.sumOf { it.structuralKeyWeight.toLong() }
 
     private fun isAutomorphism(
         problem: Problem,

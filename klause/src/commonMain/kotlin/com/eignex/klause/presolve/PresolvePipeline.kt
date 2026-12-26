@@ -94,7 +94,7 @@ object PresolvePipeline {
         val sourceControl = if (finiteLane && presolveBudget != null) {
             val minBakeWork = saturatedMul(
                 problem.rootConstructionEntries(problem.numFactors.toLong()),
-                tuning.rootConstructionWeight,
+                ROOT_CONSTRUCTION_WEIGHT,
             )
             val remaining = presolveBudget.remaining()
             val sourceAllowance = when {
