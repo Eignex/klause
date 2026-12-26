@@ -27,8 +27,13 @@ import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -208,6 +213,34 @@ class NonlinearRealWorkerAdapterTest {
 
         assertTrue(sample.approximateRealValue(0).isNaN())
         assertEquals(listOf(expMillion), sample.symbolicReals)
+    }
+
+    @Test
+    fun `default transcendental theory params should solve beyond former bit cap`() {
+        val scale = BIG_ONE shl 65_536
+        val rhs = ((BIG_ONE shl 65_535) * bigIntOf(5L)) + BIG_ONE
+        val source = TranscendentalProblem(
+            TranscendentalFormula.Atom(
+                TranscendentalExpression.Product(
+                    listOf(
+                        TranscendentalExpression.Constant(PolynomialExpression.Constant.of(scale)),
+                        TranscendentalExpression.Function(
+                            TranscendentalFunction.EXP,
+                            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ONE)),
+                        ),
+                    ),
+                ),
+                PolynomialRelation.GT,
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rhs)),
+            ),
+            emptyMap(),
+            emptyMap(),
+            emptyMap(),
+        )
+
+        val execution = backtrackWorker(source).use { it.execute() }
+
+        assertIs<OpenTheoryResult.Sat>(execution.result)
     }
 
     private fun trueFormula() =

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
@@ -16,8 +17,10 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -143,5 +146,38 @@ class ProblemSourceEvidenceTest {
         val checked = SourceEvidenceVerifier(context).verify(SourceEvidence(scoped, claim, SourceDerivation.SourceRay))
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
+    }
+
+    @Test
+    fun `source proof context should retain linear rows with more than 8 Booleans`() {
+        val count = 12
+        val refs = IntArray(count) { Term.ofLit(Lit.make(it, true)) }
+        val coeffs = List(count) { BigFraction.ONE }
+        val row = Linear.exact(refs, coeffs, LinearOp.GE, BigFraction.ONE)
+        val source = Problem(count, 0, emptyArray(), arrayOf(row))
+        val context = assertNotNull(source.sourceProofContext(scope))
+        val verifier = SourceEvidenceVerifier(context)
+        val pinnedScope = scope.copy(condition = SourceCondition(bools = (0 until count).associateWith { false }))
+        val proof = SourceDerivation.Combination(
+            listOf(
+                SourceDerivation.Combination.Term(
+                    BigFraction.ONE,
+                    SourceDerivation.Premise("factor/0/row/0/booleans/0/side/0"),
+                ),
+            ) + (0 until count).map { id ->
+                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("bool/$id/false"))
+            },
+        )
+        val clause = SourceClaim.Clause((0 until count).associateWith { true })
+        val discharge = SourceDerivation.Discharge(SourceEvidence(pinnedScope, SourceClaim.Refutation, proof))
+        val allFalse = Sample(BooleanArray(count), longArrayOf())
+        val oneTrue = Sample(BooleanArray(count) { it == 0 }, longArrayOf())
+
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            verifier.verify(SourceEvidence(scope, clause, discharge)),
+        )
+        assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(witness(allFalse)))
+        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(witness(oneTrue)))
     }
 }

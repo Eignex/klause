@@ -25,7 +25,6 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
         ExactRealArithmetic(
             TranscendentalArithmetic(stop, compactArctangentEnclosure = true),
             algebraic,
-            maximumComparisonTerms = SOURCE_ENCLOSURE_TERMS,
             compactExponentialSquaring = true,
         )
     }
@@ -135,7 +134,7 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
             try {
                 return symbolic.enclose(value, terms)
             } catch (failure: RealCertificationUnavailable) {
-                if (terms == SOURCE_ENCLOSURE_TERMS) throw failure
+                if (stop() || terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) throw failure
                 terms *= 2
             } catch (_: TranscendentalResourceLimit) {
                 throw RealCertificationUnavailable()

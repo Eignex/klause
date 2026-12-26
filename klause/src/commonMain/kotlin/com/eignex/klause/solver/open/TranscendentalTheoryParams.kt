@@ -9,12 +9,12 @@ import com.eignex.util.numbers.BigFraction
 data class TranscendentalTheoryParams(
     /** Cumulative native arithmetic cap across every query and strategy; null leaves it to the caller's budget. */
     val maximumWork: Long? = null,
-    /** Conservative rational intermediate bit cap, checked before cross products. */
-    val maximumBits: Int = 65536,
+    /** Conservative rational intermediate bit cap, checked before cross products; null leaves it to caller work. */
+    val maximumBits: Int? = null,
     /** Maximum real/integer split depth; null deepens the splits until the caller's budget ends. */
     val maximumDepth: Int? = null,
-    /** Dense polynomial relaxation coefficient cap. */
-    val maximumDenseCoefficients: Int? = 65536,
+    /** Dense polynomial relaxation coefficient cap; null leaves it to caller work. */
+    val maximumDenseCoefficients: Int? = null,
     /** Polynomial matrix cell ceiling. Minus one uses automatic admission, and null disables both ceilings. */
     val maximumMatrixCells: Long? = PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
     /** Whole-invocation wall-time token. */
@@ -36,7 +36,7 @@ data class TranscendentalTheoryParams(
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
-        require(maximumBits > 0 && (maximumDepth == null || maximumDepth >= 0))
+        require((maximumBits == null || maximumBits > 0) && (maximumDepth == null || maximumDepth >= 0))
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
         require(
             maximumMatrixCells == null || maximumMatrixCells >= 0 ||

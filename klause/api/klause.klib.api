@@ -15210,12 +15210,12 @@ final class com.eignex.klause.solver.open/TranscendentalAssignment : com.eignex.
 }
 
 final class com.eignex.klause.solver.open/TranscendentalTheoryParams { // com.eignex.klause.solver.open/TranscendentalTheoryParams|null[0]
-    constructor <init>(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...) // com.eignex.klause.solver.open/TranscendentalTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.backtrack.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
+    constructor <init>(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...) // com.eignex.klause.solver.open/TranscendentalTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.backtrack.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
 
     final val cancellation // com.eignex.klause.solver.open/TranscendentalTheoryParams.cancellation|{}cancellation[0]
         final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val maximumBits // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumBits|{}maximumBits[0]
-        final fun <get-maximumBits>(): kotlin/Int // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumBits.<get-maximumBits>|<get-maximumBits>(){}[0]
+        final fun <get-maximumBits>(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumBits.<get-maximumBits>|<get-maximumBits>(){}[0]
     final val maximumDenseCoefficients // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDenseCoefficients|{}maximumDenseCoefficients[0]
         final fun <get-maximumDenseCoefficients>(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDenseCoefficients.<get-maximumDenseCoefficients>|<get-maximumDenseCoefficients>(){}[0]
     final val maximumDepth // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDepth|{}maximumDepth[0]
@@ -15244,7 +15244,7 @@ final class com.eignex.klause.solver.open/TranscendentalTheoryParams { // com.ei
     final fun component11(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component11|component11(){}[0]
     final fun component12(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component12|component12(){}[0]
     final fun component13(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component13|component13(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.solver.open/TranscendentalTheoryParams.component2|component2(){}[0]
+    final fun component2(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component2|component2(){}[0]
     final fun component3(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component3|component3(){}[0]
     final fun component4(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component4|component4(){}[0]
     final fun component5(): kotlin/Long? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component5|component5(){}[0]
@@ -15252,7 +15252,7 @@ final class com.eignex.klause.solver.open/TranscendentalTheoryParams { // com.ei
     final fun component7(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.component7|component7(){}[0]
     final fun component8(): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.component8|component8(){}[0]
     final fun component9(): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component9|component9(){}[0]
-    final fun copy(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.solver.open/TranscendentalTheoryParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.copy|copy(kotlin.Long?;kotlin.Int;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.backtrack.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
+    final fun copy(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.solver.open/TranscendentalTheoryParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.copy|copy(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.backtrack.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/TranscendentalTheoryParams.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/TranscendentalTheoryParams.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.open/TranscendentalTheoryParams.toString|toString(){}[0]
@@ -15945,16 +15945,16 @@ final class com.eignex.klause.solver.search/SourceBoundAtom : com.eignex.klause.
 }
 
 final class com.eignex.klause.solver.search/SourceBoundLimits { // com.eignex.klause.solver.search/SourceBoundLimits|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Int = ...) // com.eignex.klause.solver.search/SourceBoundLimits.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/Int? = ..., kotlin/Int? = ...) // com.eignex.klause.solver.search/SourceBoundLimits.<init>|<init>(kotlin.Int?;kotlin.Int?){}[0]
 
     final val maxBits // com.eignex.klause.solver.search/SourceBoundLimits.maxBits|{}maxBits[0]
-        final fun <get-maxBits>(): kotlin/Int // com.eignex.klause.solver.search/SourceBoundLimits.maxBits.<get-maxBits>|<get-maxBits>(){}[0]
+        final fun <get-maxBits>(): kotlin/Int? // com.eignex.klause.solver.search/SourceBoundLimits.maxBits.<get-maxBits>|<get-maxBits>(){}[0]
     final val maxTerms // com.eignex.klause.solver.search/SourceBoundLimits.maxTerms|{}maxTerms[0]
-        final fun <get-maxTerms>(): kotlin/Int // com.eignex.klause.solver.search/SourceBoundLimits.maxTerms.<get-maxTerms>|<get-maxTerms>(){}[0]
+        final fun <get-maxTerms>(): kotlin/Int? // com.eignex.klause.solver.search/SourceBoundLimits.maxTerms.<get-maxTerms>|<get-maxTerms>(){}[0]
 
-    final fun component1(): kotlin/Int // com.eignex.klause.solver.search/SourceBoundLimits.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.solver.search/SourceBoundLimits.component2|component2(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ...): com.eignex.klause.solver.search/SourceBoundLimits // com.eignex.klause.solver.search/SourceBoundLimits.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun component1(): kotlin/Int? // com.eignex.klause.solver.search/SourceBoundLimits.component1|component1(){}[0]
+    final fun component2(): kotlin/Int? // com.eignex.klause.solver.search/SourceBoundLimits.component2|component2(){}[0]
+    final fun copy(kotlin/Int? = ..., kotlin/Int? = ...): com.eignex.klause.solver.search/SourceBoundLimits // com.eignex.klause.solver.search/SourceBoundLimits.copy|copy(kotlin.Int?;kotlin.Int?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/SourceBoundLimits.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/SourceBoundLimits.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.search/SourceBoundLimits.toString|toString(){}[0]

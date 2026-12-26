@@ -278,7 +278,7 @@ class ExecutionOption<T> private constructor(
 
         /** Dense polynomial coefficient capacity; null means unlimited. */
         val nraDenseCoefficients: ExecutionOption<Long?> = allowance(
-            "nra-dense-coefficients", CAT_ARITHMETIC, "Dense polynomial coefficient representation cap.", "65536",
+            "nra-dense-coefficients", CAT_ARITHMETIC, "Dense polynomial coefficient representation cap.", "unlimited",
             POLYNOMIAL,
         )
 

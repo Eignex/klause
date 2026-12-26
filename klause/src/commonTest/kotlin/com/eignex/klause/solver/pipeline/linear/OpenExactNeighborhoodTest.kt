@@ -194,15 +194,22 @@ class OpenExactNeighborhoodTest {
     }
 
     @Test
-    fun `an unrepresentable condition should retract before a sibling query`() {
+    fun `a wide condition should solve cleanly while an interrupted condition retracts before a sibling query`() {
         val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
 
-        val unknown = adapter.checkBelow(huge)
+        val admitted = adapter.checkBelow(huge)
+        var spent = 0L
+        val bounded = ExecutionControl({ spent >= 10L }, WorkMeter { spent += it })
+        val interrupted = adapter.check(
+            ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), mapOf(0 to huge)),
+            bounded,
+        )
         val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
 
-        assertIs<ExactNeighborhoodResult.Undecided>(unknown)
+        assertIs<ExactNeighborhoodResult.Witness>(admitted)
+        assertIs<ExactNeighborhoodResult.Undecided>(interrupted)
         assertWitnessAt(BigFraction.ZERO, sibling)
         adapter.close()
     }

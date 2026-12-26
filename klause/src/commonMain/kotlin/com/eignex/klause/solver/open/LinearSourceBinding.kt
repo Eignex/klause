@@ -13,14 +13,13 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.uuid.Uuid
@@ -51,22 +50,13 @@ internal fun Problem.linearAuthorityContext(
         if (cancellation()) return null
         val implied = if (numericalIndicators && factor is Linear && factor.isImplied) factor.guardedForm else null
         val form = implied ?: (factor.linearForm as? LinearForm.Conjunction) ?: return null
-        val fixedBool = if (implied != null) Lit.variable((factor as Linear).activatorLit) else -1
         for (row in form.rows) {
+            if (cancellation.stoppedAfter()) return null
             if (row.relation == LinearOp.NE ||
                 (row.relation == LinearOp.EQ && row.activator != LinearRow.ALWAYS)
             ) {
                 return null
             }
-            val booleans = linkedSetOf<Int>()
-            if (row.activator != LinearRow.ALWAYS && row.activator != fixedBool) booleans += row.activator
-            for (id in 0 until row.size) {
-                if (Term.isBool(row.ref(id))) {
-                    val v = Lit.variable(Term.lit(row.ref(id)))
-                    if (v != fixedBool) booleans += v
-                }
-            }
-            if (booleans.size > LINEAR_AUTHORITY_MAX_ROW_BOOLEANS) return null
         }
     }
     val identity = Uuid.random().toString()

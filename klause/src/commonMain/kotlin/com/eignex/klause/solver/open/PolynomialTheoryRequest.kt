@@ -60,7 +60,7 @@ data class PolynomialTheoryParams(
     /** Native arithmetic cap; quadratic execution includes numerical work. Null disables it; zero prevents entry. */
     val maximumWork: Long? = null,
     /** Maximum dense coefficient count; null disables the cap subject to checked dimensions. */
-    val maximumDenseCoefficients: Int? = 65536,
+    val maximumDenseCoefficients: Int? = null,
     /** Matrix cell ceiling. Minus one uses automatic admission, and null disables both ceilings. */
     val maximumMatrixCells: Long? = PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
     /** Wall-time token retained separately for the common termination reason. */

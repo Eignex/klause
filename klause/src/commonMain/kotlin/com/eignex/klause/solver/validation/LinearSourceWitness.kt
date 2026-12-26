@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
 import com.eignex.util.numbers.BigFraction
 
 /** Checked declaration-order coordinates and their original source objective value. */
@@ -176,12 +177,14 @@ internal fun checkSourceFunctionWitnesses(
     recordViolation: (BigFraction) -> Unit,
 ): LinearSourceCheck? {
     fun reject(): LinearSourceCheck = if (stop()) LinearSourceCheck.Declined else LinearSourceCheck.Rejected
-    fun slack(magnitude: BigFraction): BigFraction {
-        val scaled = relative * magnitude
-        return if (absolute > scaled) absolute else scaled
-    }
+    fun bandDecided(band: RationalInterval?, expected: RationalInterval): Boolean =
+        band == null ||
+            (expected.lower >= band.lower && expected.upper <= band.upper) ||
+            expected.upper < band.lower || expected.lower > band.upper
     for (function in functions) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
+        val reported = values[function.result]
+        val band = acceptanceBand(reported, absolute, relative)
         val expected = when (function) {
             is SourceEuclideanNorm -> {
                 val missed = function.violation(values, absolute, relative, stop) ?: return reject()
@@ -196,30 +199,35 @@ internal fun checkSourceFunctionWitnesses(
                 }
                 continue
             }
-            is SourcePolynomialFunction -> function.valueBounds(values, stop)
+            is SourcePolynomialFunction -> function.valueBounds(values, stop) { bandDecided(band, it) }
             is SourceExponentialFunction -> function.valueBounds(values, stop)
             is SourceLogisticFunction -> function.valueBounds(values, stop)
             is SourceCircularFunction -> {
-                val precision = slack(values[function.result].magnitude())
-                function.circularValueBounds(values[function.input], precision, stop)
+                val precision = band?.let { it.upper - it.lower } ?: BigFraction.ONE
+                function.circularValueBounds(values[function.input], precision, stop) { bandDecided(band, it) }
             }
             is SourceLogarithmFunction -> {
                 val argument = values[function.input]
                 if (argument.signum() <= 0) return reject()
-                logarithmValueBounds(argument, stop, function.base)
+                logarithmValueBounds(
+                    argument,
+                    stop,
+                    function.base,
+                    exactCandidates = {
+                        if (function.base == null || band == null) emptyList()
+                        else if (band.lower == band.upper) listOf(band.lower)
+                        else listOf(band.lower, band.upper)
+                    },
+                ) { bandDecided(band, it) }
             }
         } ?: return LinearSourceCheck.Declined
-        val value = values[function.result]
         val lower = expected.lower
         val upper = expected.upper
-        val distanceLower = (value - lower).magnitude()
-        val distanceUpper = (value - upper).magnitude()
+        val distanceLower = (reported - lower).magnitude()
+        val distanceUpper = (reported - upper).magnitude()
         val farthest = if (distanceLower >= distanceUpper) distanceLower else distanceUpper
-        val expectedMagnitude = minimumMagnitude(lower, upper)
-        if (farthest > slack(value.magnitude() + expectedMagnitude)) {
-            val closest = minimumMagnitude(lower - value, upper - value)
-            val maximumMagnitude = if (lower.magnitude() >= upper.magnitude()) lower.magnitude() else upper.magnitude()
-            if (closest > slack(value.magnitude() + maximumMagnitude)) return reject()
+        if (band != null && (lower < band.lower || upper > band.upper)) {
+            if (upper < band.lower || lower > band.upper) return reject()
             return LinearSourceCheck.Declined
         }
         recordViolation(farthest)
@@ -227,8 +235,24 @@ internal fun checkSourceFunctionWitnesses(
     return null
 }
 
-private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFraction = when {
-    lower.signum() > 0 -> lower
-    upper.signum() < 0 -> upper.negated()
-    else -> BigFraction.ZERO
+// Exact acceptance interval `{x : |v - x| <= max(a, r * (|v| + |x|))}`; null when `r >= 1` accepts all reals.
+private fun acceptanceBand(
+    value: BigFraction,
+    absolute: BigFraction,
+    relative: BigFraction,
+): RationalInterval? {
+    if (relative >= BigFraction.ONE) return null
+    val absLower = value - absolute
+    val absUpper = value + absolute
+    if (relative.isZero || value.isZero) return RationalInterval(absLower, absUpper)
+    val plus = BigFraction.ONE + relative
+    val minus = BigFraction.ONE - relative
+    val first = value * minus * plus.reciprocal()
+    val second = value * plus * minus.reciprocal()
+    val relLower = if (first <= second) first else second
+    val relUpper = if (first >= second) first else second
+    return RationalInterval(
+        lower = if (absLower <= relLower) absLower else relLower,
+        upper = if (absUpper >= relUpper) absUpper else relUpper,
+    )
 }
