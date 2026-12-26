@@ -62,7 +62,7 @@ internal object BinaryColumnSubstitution {
             val objectiveChanged = currentObjective != null &&
                 moveObjectiveOntoLiterals(matrix, currentObjective, control)
             val protected = if (objectiveChanged) emptySet() else objectiveIntVars
-            if (control()) return@runTransaction interrupted
+            if (control() || (!objectiveChanged && matrix.numBoolVars > sourceBoolVars)) return@runTransaction null
 
             fun objectiveOnly(): MatrixBinarySubResult {
                 if (objectiveChanged && matrix.numBoolVars > sourceBoolVars) {
@@ -73,7 +73,7 @@ internal object BinaryColumnSubstitution {
 
             val elig = eligibilityOnMatrix(matrix, protected, control)
             if (elig == null) {
-                if (control()) return@runTransaction interrupted
+                if (control()) return@runTransaction null
                 return@runTransaction objectiveOnly()
             }
 
@@ -82,7 +82,7 @@ internal object BinaryColumnSubstitution {
             val valueLiterals = IntArray(numInts) { Lit.NONE }
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
-                if ((slot and 63) == 0 && control()) return@runTransaction interrupted
+                if ((slot and 63) == 0 && control()) return@runTransaction null
                 val ch = elig.channels[slot]
                 if (ch == Lit.NONE) continue
                 val row = matrix.rowOrNull(slot) ?: continue
@@ -92,7 +92,7 @@ internal object BinaryColumnSubstitution {
             val columns = IntArrayList()
             for (v in 0 until numInts) {
                 control.charge(1L)
-                if ((v and 63) == 0 && control()) return@runTransaction interrupted
+                if ((v and 63) == 0 && control()) return@runTransaction null
                 if (!elig.substitutable[v] || matrix.occurrences.intDegree(v) == 0) continue
                 if (valueLiterals[v] == Lit.NONE) {
                     val freshBool = matrix.addBoolColumn(control)
@@ -106,7 +106,7 @@ internal object BinaryColumnSubstitution {
 
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
-                if ((slot and 63) == 0 && control()) return@runTransaction interrupted
+                if ((slot and 63) == 0 && control()) return@runTransaction null
                 if (!elig.rewritable[slot] || !matrix.isLive(slot)) continue
                 val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow
                 if (row == null) {

@@ -191,6 +191,13 @@ internal fun ExecutionControl.presolveStopped(): Boolean {
     return true
 }
 
+// Unthrottled stop check for transaction boundaries where a throttled pollStop() can miss a live stop.
+internal fun ExecutionControl.presolveStoppedImmediately(): Boolean {
+    if (admission?.exhausted != true && !this()) return false
+    presolveBudget()?.activeInvocation?.interrupted = true
+    return true
+}
+
 // Entry work buys an analysis, so keep a unit in the slice for the first poll in that analysis.
 internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
     val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true

@@ -100,23 +100,24 @@ internal class MatrixParallelRows {
             val txResult = matrix.runTransaction(scan) {
                 val changedSlots = matrix.drainChangedSlotIds(cursor, scan)
                 for (slot in changedSlots) {
-                    if (scan.poll()) return@runTransaction false
+                    if (scan.poll()) return@runTransaction null
                     if (!firstVisit) {
                         retractSlot(slot)
                     }
                     if (!matrix.isLive(slot)) continue
                     val ok = indexLiveSlot(matrix, slot, scan)
                     if (matrix.infeasible) return@runTransaction true
-                    if (!ok) return@runTransaction false
+                    if (!ok) return@runTransaction null
                 }
 
                 // Merging floating rows can promote the result into an exact or integral bucket, so those run again.
-                reconcileIntegralBuckets(matrix, scan) && reconcileExactRealBuckets(matrix, scan) &&
+                val reconciled = reconcileIntegralBuckets(matrix, scan) && reconcileExactRealBuckets(matrix, scan) &&
                     doubleBuckets.reconcileTouched(matrix, scan) { key, entries ->
                         reconcileDoubleBucket(matrix, key, entries, scan)
                     } &&
                     reconcileExactRealBuckets(matrix, scan) && reconcileIntegralBuckets(matrix, scan) &&
                     (matrix.infeasible || !scan.poll())
+                if (reconciled) true else null
             }
 
             if (txResult != true) {
