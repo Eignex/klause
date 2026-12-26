@@ -377,17 +377,16 @@ internal fun reconstructRationalCertificate(
     primal: List<BigFraction>? = null,
     duals: List<BigFraction>? = null,
     basis: Basis? = null,
-    ray: List<BigFraction>? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): ReconstructedCertificate = reconstructCandidates(
-    model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
+    model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, 0,
     primal?.let { values -> { meter -> values.map(meter::fraction) } },
     duals?.let { values -> { meter -> values.map(meter::fraction) } },
-    ray?.let { values -> { meter -> values.map(meter::fraction) } },
+    null,
     basis, cancellation, limits,
-    capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
+    capture = { ReconstructionAuthority(model, it, includePremises = duals != null) },
     tuning = tuning,
 )
 

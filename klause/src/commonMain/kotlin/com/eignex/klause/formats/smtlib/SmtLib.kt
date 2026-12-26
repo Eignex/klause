@@ -149,13 +149,10 @@ object SmtLib {
 
     internal fun parseCommands(
         commands: List<SExpr>,
-        unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
-        unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-        semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): SmtLibDocument {
-        val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
-        return SmtLibDocument(
-            commands.toList(), unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
-        )
-    }
+        semanticOverrides: SemanticOverrides,
+    ): SmtLibDocument = SmtLibDocument(
+        commands.toList(), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
+        resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, semanticOverrides),
+        embeddedSmtObjectiveSense(commands),
+    )
 }

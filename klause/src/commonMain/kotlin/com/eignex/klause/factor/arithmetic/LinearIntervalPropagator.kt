@@ -62,10 +62,10 @@ internal class LinearIntervalPropagator private constructor(
         if (compact != null) {
             val bounds = linearSumRange(state, compact, vars)
             if (upper != null && bounds[0] > upper) {
-                return collectLinearDirAntecedents(state, compact, vars, excludeIdx = -1, extraLit = 0, useLo = true)
+                return collectLinearDirAntecedents(state, compact, vars, useLo = true)
             }
             if (lower != null && bounds[1] < lower) {
-                return collectLinearDirAntecedents(state, compact, vars, excludeIdx = -1, extraLit = 0, useLo = false)
+                return collectLinearDirAntecedents(state, compact, vars, useLo = false)
             }
         } else {
             val coefficients = checkNotNull(wide)

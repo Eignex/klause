@@ -406,8 +406,7 @@ internal class ObjectiveCutoffPropagator(
         val slack = overshoot - boolPremises(state, view, -1, if (overshoot < 0) 0L else overshoot, out)
         val integers = when {
             unbounded -> collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
-            slack < 0 ->
-                collectLinearDirAntecedents(state, coefficients, intVars, excludeIdx = -1, extraLit = 0, useLo = true)
+            slack < 0 -> collectLinearDirAntecedents(state, coefficients, intVars, useLo = true)
             else -> collectLinearLiftedAntecedents(state, coefficients, intVars, useLo = true, slack = slack)
         }
         integers?.let { for (literal in it) out.add(literal) }

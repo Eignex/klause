@@ -115,11 +115,10 @@ internal fun collectLinearDirAntecedents(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
-    excludeIdx: Int,
-    extraLit: Int,
-    includeExtraLit: Boolean = false,
     useLo: Boolean,
-): IntArray? = collectBoundAntecedents(state, vars, excludeIdx, extraLit, includeExtraLit) { j, lower ->
+): IntArray? = collectBoundAntecedents(
+    state, vars, excludeIdx = -1, extraLit = 0, includeExtraLit = false,
+) { j, lower ->
     coeffs[j] != 0L && lower == ((coeffs[j] > 0L) == useLo)
 }
 
