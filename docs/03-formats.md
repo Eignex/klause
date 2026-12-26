@@ -266,10 +266,11 @@ persistent search state alive across checks instead of rebuilding from scratch. 
 assertions and named assertions are guarded by activation Booleans, popping permanently
 disables a scope's guard while leaving learned clauses and theory lemmas intact, and
 `get-unsat-core` and `get-unsat-assumptions` extract minimal subsets directly from the
-search's assumption refutation. When a single-query pure linear or unsupported-theory file runs with multiple cores without
-unsat-core extraction or a deterministic resource limit, it routes through the parallel
-portfolio instead, while scripts with uninterpreted functions, arrays, datatypes, multiple checks,
-or streamed input keep the persistent session. Scripts that enter unsupported territory (such as bitvectors, nonlinear or
+search's assumption refutation. Single-query pure linear and unsupported-theory files without
+unsat-core extraction or a deterministic resource limit route through the snapshot pipeline
+instead (retaining full presolve and the parallel portfolio), while scripts with uninterpreted
+functions, arrays, datatypes, multiple checks, or streamed input keep the persistent session.
+Scripts that enter unsupported territory (such as bitvectors, nonlinear or
 transcendental arithmetic, objectives, recursive definitions or quantifiers) fall back
 transparently to solving an independent snapshot of the active assertions, with QuickXplain
 (Junker, 2004) for unsat cores.

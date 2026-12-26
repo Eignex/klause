@@ -595,4 +595,60 @@ class SearchLearningTest {
         assertEquals(1, learning.size)
         assertTrue(learning.usedLiteralInts < 2000)
     }
+
+    @Test
+    fun `recheck should repair falsified watches so later falsification still implies the remaining literal`() {
+        val session = SearchSession(emptyList())
+        // Level 1: falsify literal 0 (var 0 = false), Level 2: falsify literal 2 (var 1 = false),
+        // Level 3: falsify literal 4 (var 2 = false).
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(5)))
+        // Attach permanent clause (0 \/ 2 \/ 4) while all literals are false: watches sit on 4@3 and 2@2,
+        // with a deferred recheck queued for retracting below level 3.
+        assertIs<ComponentResult.Conflict>(session.addLemma(SearchExplanation(intArrayOf(0, 2, 4))))
+
+        // Retract to level 1 (so 2 and 4 are unassigned while 0 remains false at level 1), then propagate so
+        // recheck runs and must move the falsified watch off 0 onto the two unassigned literals (2, 4).
+        session.popTo(1)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        // Now falsifying literal 2 at level 2 must immediately imply literal 4 (var 2 = true).
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `recheck satisfied at a higher level should still defer recheck for lower backtracking`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(5)))
+        assertIs<ComponentResult.Conflict>(session.addLemma(SearchExplanation(intArrayOf(0, 2, 4))))
+        session.popTo(2)
+
+        // Decide literal 4 true at level 3 before propagate drains the queued recheck: recheck sees 4=T@3, 2=F@2.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(4)))
+
+        // Retracting back to level 2 unassigns 4 while 0 and 2 remain false, so 4 must be implied at level 2.
+        session.popTo(2)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `relearning an already stored clause should still recheck and imply its unit literal`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(5)))
+        assertIs<ComponentResult.Conflict>(session.addLemma(SearchExplanation(intArrayOf(0, 2, 4))))
+        session.popTo(2)
+
+        session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertEquals(1, session.learnedClauseCount)
+        assertEquals(true, session.boolValue(2))
+    }
 }

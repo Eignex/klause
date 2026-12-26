@@ -411,6 +411,39 @@ class SmtLibIncrementalSessionTest {
         assertTrue("(define-fun b () Box (box 4))" in replies[1], replies[1])
     }
 
+    @Test
+    fun `incremental session should satisfy equated stores with distinct base arrays in QF_AX`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AX)
+            (declare-sort Index 0)
+            (declare-sort Element 0)
+            (declare-const a1 (Array Index Element))
+            (declare-const a2 (Array Index Element))
+            (declare-const i1 Index)
+            (declare-const v1 Element)
+            (assert (= (store a1 i1 v1) (store a2 i1 v1)))
+            (assert (distinct a1 a2))
+            (check-sat)
+            (get-value ((= (store a1 i1 v1) (store a2 i1 v1)) (distinct a1 a2)))
+            (push 1)
+            (assert (= (select a1 i1) (select a2 i1)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "sat",
+                "(((= (store a1 i1 v1) (store a2 i1 v1)) true) ((distinct a1 a2) true))",
+                "unsat",
+            ),
+            replies,
+        )
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

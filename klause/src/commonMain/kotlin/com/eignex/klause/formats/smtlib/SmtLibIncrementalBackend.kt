@@ -1408,16 +1408,21 @@ internal class SmtLibIncrementalBackend(
                     } else {
                         SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
                     }
-                    val entries = ArrayList<Pair<SmtValue, SmtValue>>(baseArray.entries)
+                    val entryMap = LinkedHashMap<SmtValue, SmtValue>()
+                    for ((k, v) in baseArray.entries) entryMap[k] = v
                     for (sel in selectsByArrayRep[rep].orEmpty()) {
                         val idxVal = valueOfTerm(sel.index, sort.index)
                         val elemVal = valueOfTerm(sel.result, sort.element)
-                        entries.add(idxVal to elemVal)
+                        entryMap[idxVal] = elemVal
                     }
                     if (store != null) {
                         val idxVal = valueOfTerm(store.index, sort.index)
                         val elemVal = valueOfTerm(store.value, sort.element)
-                        entries.add(idxVal to elemVal)
+                        entryMap[idxVal] = elemVal
+                    }
+                    val entries = ArrayList<Pair<SmtValue, SmtValue>>(entryMap.size)
+                    for ((k, v) in entryMap) {
+                        if (v != baseArray.default) entries.add(k to v)
                     }
                     SmtValue.Array(sort, baseArray.default, entries)
                 } finally {

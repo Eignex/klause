@@ -67,8 +67,8 @@ internal object SmtLibMode : CliMode {
             var initialized = false
             try {
                 val reader = SExprReader(checkNotNull(source))
-                val prescan = if (shouldPrescanForParallelPortfolio(path, context)) {
-                    prescanForParallelSession(reader, stop)
+                val prescan = if (shouldPrescanSession(path, context)) {
+                    prescanSession(reader, stop)
                 } else {
                     null
                 }
@@ -384,10 +384,10 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
 }
 
 // Stdin cannot be pre-scanned without blocking interactive or piped multi-query sessions.
-internal fun shouldPrescanForParallelPortfolio(path: String, context: RunContext): Boolean =
-    path != "-" && (context.options.parallel ?: 1) > 1 && canUseIncrementalSession(context)
+internal fun shouldPrescanSession(path: String, context: RunContext): Boolean =
+    path != "-" && canUseIncrementalSession(context)
 
-internal fun prescanForParallelSession(
+internal fun prescanSession(
     reader: SExprReader,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): SmtScriptPrescan {

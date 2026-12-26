@@ -502,4 +502,32 @@ class SmtTermSessionTest {
             }
         }
     }
+
+    @Test
+    fun `extensional arrays should enforce upward read-over-write across equated stores`() {
+        SmtTermSession().use { smt ->
+            val idxSort = SmtTermSort.Uninterpreted("Index")
+            val elemSort = SmtTermSort.Uninterpreted("Element")
+            val arrSort = SmtTermSort.Array(idxSort, elemSort)
+            val a1 = smt.declareConst("a1", arrSort)
+            val a2 = smt.declareConst("a2", arrSort)
+            val i1 = smt.declareConst("i1", idxSort)
+            val v1 = smt.declareConst("v1", elemSort)
+
+            smt.assertFormula(smt.eq(smt.store(a1, i1, v1), smt.store(a2, i1, v1)))
+            smt.assertFormula(smt.distinct(listOf(a1, a2)))
+
+            // Since store(a1, i1, v1) = store(a2, i1, v1) and a1 != a2, a1 and a2 must differ at i1.
+            smt.push()
+            smt.assertFormula(smt.eq(smt.select(a1, i1), smt.select(a2, i1)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertNotEquals(
+                sat.model.representative(smt.select(a1, i1)),
+                sat.model.representative(smt.select(a2, i1)),
+            )
+        }
+    }
 }

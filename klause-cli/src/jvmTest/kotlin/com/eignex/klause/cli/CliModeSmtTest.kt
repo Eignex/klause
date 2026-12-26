@@ -46,7 +46,7 @@ class CliModeSmtTest {
             (check-sat)
             (exit)
             """.trimIndent(),
-            "-e", "cp", "-s", "--presolve", "default",
+            "-e", "cp", "-s",
         )
 
         assertEquals("unsat", output.lineSequence().first())
@@ -288,7 +288,7 @@ class CliModeSmtTest {
     fun `SMT-LIB statistics should include exact theory counters`() {
         val smt = sourceFile(".smt2", "(set-logic QF_LRA)\n(declare-const x Real)\n(assert (<= x 1))\n(check-sat)\n")
 
-        val output = captureStdout { runCli(arrayOf("-s", "--presolve", "default", smt.absolutePath)) }
+        val output = captureStdout { runCli(arrayOf("-s", smt.absolutePath)) }
 
         assertMentions(output, "; smtTheoryChecks=", "; smtWitnessCandidates=1")
         assertEquals("sat", output.lineSequence().first())
