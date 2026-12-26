@@ -301,8 +301,7 @@ internal class FlatLearnedClauseStore(
         permanentClauses.clear()
         permanentWitness.clear()
         permanentCursor = 0
-        permanentCursorAtLevel.clear()
-        permanentCursorAtLevel.add(0)
+        for (i in 0 until permanentCursorAtLevel.size) permanentCursorAtLevel[i] = 0
         freeClauseIds.clear()
         for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseWatches?.clear()
@@ -312,16 +311,18 @@ internal class FlatLearnedClauseStore(
     }
 
     // Steps the LBD-tier reduction pass within [budget], retiring eligible clauses worst-tier / highest-LBD /
-    // newest-first. Returns true when this call started a new reduction that retired at least one clause.
+    // newest-first. Invokes [onReductionStarted] immediately on the first retirement of a pass so an interrupted
+    // attempt still records the reduction.
     fun reduceToCap(
         cap: Int,
         budget: SharedReclamationBudget,
+        onReductionStarted: () -> Unit,
         onRetired: (Int) -> Unit,
-    ): Boolean {
+    ) {
         if (!capActive) {
             if (size <= cap) {
                 ageMidUsed(budget)
-                return false
+                return
             }
             budget.pay(8L, scratchBytes)
             capActive = true
@@ -332,14 +333,13 @@ internal class FlatLearnedClauseStore(
             capDropped = false
             capCursor = bucketTail[capBucket]
         }
-        var startedReduction = false
         while (capRemaining > 0) {
             while (capCursor < 0) {
                 capBucket--
                 if (capBucket < 0) {
                     capActive = false
                     prevReductionEpoch = capUseEpoch
-                    return startedReduction
+                    return
                 }
                 capCursor = bucketTail[capBucket]
             }
@@ -351,7 +351,7 @@ internal class FlatLearnedClauseStore(
                 onRetired(id)
                 if (!capDropped) {
                     capDropped = true
-                    startedReduction = true
+                    onReductionStarted()
                 }
                 capRemaining--
             }
@@ -361,7 +361,6 @@ internal class FlatLearnedClauseStore(
         capActive = false
         prevReductionEpoch = capUseEpoch
         ageMidUsed(budget)
-        return startedReduction
     }
 
     // Demotes stale MID_USED clauses untouched across the prior reduction window back to MID_IDLE or LOCAL.
@@ -513,6 +512,9 @@ internal class FlatLearnedClauseStore(
         }
         while (source < watching.size) watching[target++] = watching[source++]
         watching.truncateTo(target)
+        if (target == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
+            sparseWatches?.remove(falsified)
+        }
         return outcome
     }
 
@@ -668,9 +670,14 @@ internal class FlatLearnedClauseStore(
         }
         val sparseKeys = reclaimSparseKeys
         if (sparseKeys != null) {
+            val sparse = sparseWatches
             while (reclaimSparseIdx < sparseKeys.size) {
-                val list = sparseWatches?.get(sparseKeys[reclaimSparseIdx])
-                if (list != null && list.size > 0) sweepWatchList(list, budget)
+                val key = sparseKeys[reclaimSparseIdx]
+                val list = sparse?.get(key)
+                if (list != null) {
+                    if (list.size > 0) sweepWatchList(list, budget)
+                    if (list.size == 0) sparse.remove(key)
+                }
                 reclaimSparseIdx++
             }
             reclaimSparseKeys = null

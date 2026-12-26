@@ -521,12 +521,13 @@ class SearchLearningTest {
         val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 2, glueLbd = 2, reclamationWork = grant))
         val host = SearchSession(emptyList())
         learning.learn(intArrayOf(0, 2), host)
-        learning.learn(intArrayOf(4), host)
+        learning.learn(intArrayOf(4, 6), host)
         assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
-        assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(6)))
         assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(8)))
+        assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(10)))
         for (i in 0 until 1200) {
-            learning.learn(intArrayOf(7, 9, (i + 10) * 2), host)
+            val base = (i + 10) * 4
+            learning.learn(intArrayOf(9, 11, base, base + 2), host)
         }
         assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
         host.popTo(0)
@@ -538,15 +539,40 @@ class SearchLearningTest {
         }
 
         assertEquals(2, learning.size)
+        assertTrue(learning.snapshot().reductions >= 1L)
         val slotsAfterReclaim = learning.allocatedClauseSlots
         val literalsAfterReclaim = learning.usedLiteralInts
         assertTrue(literalsAfterReclaim < 64)
 
         // Newly learned clauses must reuse recycled slots instead of growing allocatedClauseSlots.
         for (i in 0 until 50) {
-            learning.learn(intArrayOf((i + 2000) * 2, (i + 2001) * 2), host)
+            learning.learn(intArrayOf((i + 6000) * 2, (i + 6001) * 2), host)
         }
         assertEquals(slotsAfterReclaim, learning.allocatedClauseSlots)
+    }
+
+    @Test
+    fun `ending an empty binding above root should keep permanent lemma cursor aligned with trail depth`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(sourceBooleanCount = 0))
+        val a = session.allocateBoolean()!! shl 1
+        val b = session.allocateBoolean()!! shl 1
+        val x = session.allocateBoolean()!! shl 1
+        val y = session.allocateBoolean()!! shl 1
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(a)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(b)))
+        session.beginBindingScope()
+        session.learn(SearchExplanation(intArrayOf(x, y)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(1)
+        session.endBindingScope()
+
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(x, y))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(x)))
+        assertEquals(null, session.unassignedLemmaBranch())
+
+        session.popTo(1)
+
+        assertTrue(session.unassignedLemmaBranch() != null)
     }
 
     @Test

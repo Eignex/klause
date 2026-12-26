@@ -81,12 +81,11 @@ internal class SearchLearning(
         try {
             val cap = learnedDb.maxClauses
             if (cap != null) {
-                val startedReduction = store.reduceToCap(cap, budget) { retiredId ->
+                store.reduceToCap(cap, budget, onReductionStarted = { reductions++ }) { retiredId ->
                     store.clearPendingRecheck(retiredId)
                     lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
                     droppedClauses++
                 }
-                if (startedReduction) reductions++
             }
             if (!inBindingScope && store.shouldReclaim()) {
                 store.advanceReclamation(budget, ::sweepExternalQueues)
