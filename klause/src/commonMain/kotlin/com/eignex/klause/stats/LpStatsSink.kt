@@ -242,7 +242,6 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     val rationalFallbacks: CountStat = CountStat()
     val certifyMaxRows: MaxStat = MaxStat()
     val farkasReconstructed: CountStat = CountStat()
-    val farkasExactBasis: CountStat = CountStat()
     val farkasRounded: CountStat = CountStat()
     val farkasNone: CountStat = CountStat()
 
@@ -555,9 +554,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         if (rows > 0) certifyMaxRows.update(rows.toDouble())
     }
 
-    fun observeFarkasRoute(reconstructed: Boolean, exactBasis: Boolean, rounded: Boolean, none: Boolean) {
+    fun observeFarkasRoute(reconstructed: Boolean, rounded: Boolean, none: Boolean) {
         if (reconstructed) farkasReconstructed.update(1.0)
-        if (exactBasis) farkasExactBasis.update(1.0)
         if (rounded) farkasRounded.update(1.0)
         if (none) farkasNone.update(1.0)
     }
@@ -638,7 +636,6 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         rationalFallbacks = rationalFallbacks.read(),
         certifyMaxRows = certifyMaxRows.read(),
         farkasReconstructed = farkasReconstructed.read(),
-        farkasExactBasis = farkasExactBasis.read(),
         farkasRounded = farkasRounded.read(),
         farkasNone = farkasNone.read(),
         integerCertify = certifierStats(LpCertifier.INTEGER),

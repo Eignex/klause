@@ -1060,7 +1060,6 @@ internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, si
         certifyLpFarkas(model.alsoCharged(this), floatRay, onRoute = {
             sink.lp.observeFarkasRoute(
                 it == FarkasRoute.RECONSTRUCTED,
-                it == FarkasRoute.EXACT_BASIS,
                 it == FarkasRoute.ROUNDED,
                 it == FarkasRoute.NONE,
             )

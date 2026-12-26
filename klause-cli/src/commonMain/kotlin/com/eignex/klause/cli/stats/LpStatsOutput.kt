@@ -89,12 +89,11 @@ internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
             out += "lpCertifyMaxRows" to "${stats.lp.certifyMaxRows.max.toLong()}"
         }
     }
-    val farkas = stats.lp.farkasReconstructed.sum + stats.lp.farkasExactBasis.sum +
+    val farkas = stats.lp.farkasReconstructed.sum +
         stats.lp.farkasRounded.sum + stats.lp.farkasNone.sum
     if (farkas > 0.0) {
         out += "lpFarkasAttempts" to "${farkas.toLong()}"
         out += "lpFarkasReconstructed" to "${stats.lp.farkasReconstructed.sum.toLong()}"
-        out += "lpFarkasExactBasis" to "${stats.lp.farkasExactBasis.sum.toLong()}"
         out += "lpFarkasRounded" to "${stats.lp.farkasRounded.sum.toLong()}"
         out += "lpFarkasNone" to "${stats.lp.farkasNone.sum.toLong()}"
     }

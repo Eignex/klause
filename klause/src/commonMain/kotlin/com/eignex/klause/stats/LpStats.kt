@@ -318,8 +318,6 @@ data class LpStats(
     val certifyMaxRows: MaxResult = NO_MAX,
     /** Farkas certificates produced by rational reconstruction of the float ray. */
     val farkasReconstructed: SumResult = ZERO_COUNT,
-    /** Farkas certificates produced by rational basis verification. */
-    val farkasExactBasis: SumResult = ZERO_COUNT,
     /** Farkas certificates produced by rounding the float ray. */
     val farkasRounded: SumResult = ZERO_COUNT,
     /** Dual-unbounded terminations no route could certify. */
@@ -442,7 +440,6 @@ data class LpStats(
         rationalFallbacks = rationalFallbacks + o.rationalFallbacks,
         certifyMaxRows = MaxResult(maxOf(certifyMaxRows.max, o.certifyMaxRows.max)),
         farkasReconstructed = farkasReconstructed + o.farkasReconstructed,
-        farkasExactBasis = farkasExactBasis + o.farkasExactBasis,
         farkasRounded = farkasRounded + o.farkasRounded,
         farkasNone = farkasNone + o.farkasNone,
         integerCertify = integerCertify.mergedWith(o.integerCertify),

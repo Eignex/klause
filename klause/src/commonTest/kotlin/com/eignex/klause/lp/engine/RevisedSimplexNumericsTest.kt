@@ -27,8 +27,6 @@ class RevisedSimplexNumericsTest {
             integerFarkasRay(
                 model,
                 assertNotNull(solver.infeasibleRay),
-                basis = solver.infeasibleBasis,
-                basisRow = solver.infeasibleRow,
             ),
         )
         solver.close()
@@ -138,7 +136,7 @@ class RevisedSimplexNumericsTest {
         assertEquals(2, simplex.lastRefactorizations)
         val ray = assertNotNull(simplex.infeasibleRay)
         assertNotNull(
-            integerFarkasRay(model, ray, basis = simplex.infeasibleBasis, basisRow = simplex.infeasibleRow),
+            integerFarkasRay(model, ray),
             "the retried float candidate must still certify against authoritative source data",
         )
     }

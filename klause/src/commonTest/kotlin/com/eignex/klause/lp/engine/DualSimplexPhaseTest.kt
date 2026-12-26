@@ -55,7 +55,7 @@ class DualSimplexPhaseTest {
             assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
             val ray = assertNotNull(solver.infeasibleRay)
             assertNotNull(
-                integerFarkasRay(compact, ray, basis = solver.infeasibleBasis, basisRow = solver.infeasibleRow),
+                integerFarkasRay(compact, ray),
             )
             RevisedSimplex(exact).use { exactSolver ->
                 assertNull(exactSolver.solve())
@@ -325,7 +325,7 @@ class DualSimplexPhaseTest {
             assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
             val ray = assertNotNull(solver.infeasibleRay)
             assertNotNull(
-                integerFarkasRay(model, ray, basis = solver.infeasibleBasis, basisRow = solver.infeasibleRow),
+                integerFarkasRay(model, ray),
             )
         }
     }

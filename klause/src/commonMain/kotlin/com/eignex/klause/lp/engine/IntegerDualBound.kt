@@ -365,17 +365,15 @@ internal class IntegerLpView private constructor(private val model: LpModel) {
     }
 }
 
-internal enum class FarkasRoute { RECONSTRUCTED, EXACT_BASIS, ROUNDED, NONE }
+internal enum class FarkasRoute { RECONSTRUCTED, ROUNDED, NONE }
 
-// `ray` is the float ρ = B⁻ᵀeᵣ from `RevisedSimplex.infeasibleRay`. It is tried through rational reconstruction, an
-// exact basis solve of `basis` at `basisRow`, then rounding; each candidate and its negation must pass the exact
-// Farkas condition, so a float-misled ray fails and the node is kept. Null when no route certifies or on cancellation.
+// `ray` is the float ρ = B⁻ᵀeᵣ from `RevisedSimplex.infeasibleRay`. It is tried through rational reconstruction,
+// then rounding; each candidate and its negation must pass the exact Farkas condition, so a float-misled ray fails
+// and the node is kept. Null when no route certifies or on cancellation.
 internal fun integerFarkasRay(
     model: LpModel,
     ray: DoubleArray,
     scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
-    basis: Basis? = null,
-    basisRow: Int = -1,
     onRoute: ((FarkasRoute) -> Unit)? = null,
     observer: LpCertificationObserver? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -441,16 +439,6 @@ internal fun integerFarkasRay(
         if (certifies(negated)) {
             onRoute?.invoke(FarkasRoute.RECONSTRUCTED)
             return negated
-        }
-    }
-    if (basis != null) {
-        val checked = verifyExactBasis(model, basis, rayRow = basisRow, cancellation = cancellation)
-        observer?.observeBasisVerification(checked.metrics)
-        val certified = checked.integerRay
-        observer?.observe(LpCertifier.EXACT_FARKAS, certified != null, LpCertifierCost.Reported)
-        if (certified != null) {
-            onRoute?.invoke(FarkasRoute.EXACT_BASIS)
-            return certified
         }
     }
     val rd = roundDuals(model, ray, scaleBits) ?: run {
