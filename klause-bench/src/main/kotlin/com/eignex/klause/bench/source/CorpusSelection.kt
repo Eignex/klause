@@ -41,6 +41,8 @@ internal object CorpusSelection {
     sealed interface Layout {
         fun discover(root: File): List<Discovered>
 
+        fun discover(paths: List<String>): List<Discovered>
+
         // One dir per family under subDir, each with one or more `.mzn` plus `.dzn` data in nested dirs.
         // Data-free instances keep the primary model's basename in their key.
         data class MznChallenge(val subDir: String = "") : Layout {
@@ -49,6 +51,9 @@ internal object CorpusSelection {
                 if (!base.isDirectory) return emptyList()
                 return discoverFamilyDirs(root, base)
             }
+
+            override fun discover(paths: List<String>): List<Discovered> =
+                discoverFamilyDirs(paths, subDir)
         }
 
         // Every year directory is a MznChallenge layout. Names and family keys are year-prefixed (`2013/cargo`)
@@ -59,6 +64,19 @@ internal object CorpusSelection {
                     ?.sortedBy { it.name } ?: return emptyList()
                 return interleave(
                     years.map { discoverFamilyDirs(root, it, prefix = it.name, legacyExclusions = legacyExclusions) },
+                )
+            }
+
+            override fun discover(paths: List<String>): List<Discovered> {
+                val years = paths.asSequence()
+                    .filter { '/' in it }
+                    .map { it.substringBefore('/') }
+                    .filter { it.toIntOrNull() != null }
+                    .distinct()
+                    .sorted()
+                    .toList()
+                return interleave(
+                    years.map { discoverFamilyDirs(paths, it, prefix = it, legacyExclusions = legacyExclusions) },
                 )
             }
         }
@@ -82,6 +100,25 @@ internal object CorpusSelection {
                     }
                     .toList()
             }
+
+            override fun discover(paths: List<String>): List<Discovered> {
+                val prefix = if (subDir.isEmpty()) "" else "$subDir/"
+                val pathSet = paths.toHashSet()
+                return paths.asSequence()
+                    .filter { it.startsWith(prefix) && hasExtension(it, "mzn") }
+                    .map { it to it.removePrefix(prefix) }
+                    .filterNot { (_, rel) -> rel.startsWith("lib/") }
+                    .sortedBy { (_, rel) -> rel }
+                    .map { (full, rel) ->
+                        val data = "${full.removeSuffix(".mzn")}.dzn"
+                        Discovered(
+                            rel.removeSuffix(".mzn"),
+                            full,
+                            if (data in pathSet) data else null,
+                        )
+                    }
+                    .toList()
+            }
         }
 
         // Single-file instances without data pairing. A corpus whose family lives in the filename passes familyOf
@@ -92,7 +129,7 @@ internal object CorpusSelection {
             val ext: String,
             val familyOf: (String) -> String = { it.substringBefore('/') },
         ) : Layout {
-            fun discover(paths: List<String>): List<Discovered> {
+            override fun discover(paths: List<String>): List<Discovered> {
                 val prefix = if (subDir.isEmpty()) "" else "$subDir/"
                 return paths.filter { it.startsWith(prefix) && CorpusFiles.plainPath(it).endsWith(".$ext") }
                     .sortedWith(CorpusFiles.storedFirst)
@@ -152,27 +189,38 @@ internal object CorpusSelection {
         selection: Selection,
         category: Category,
         format: Format = Format.MINIZINC,
-        // Reading content needs the collection's bytes; without it discovery may run on the index listing alone.
+        // Best-effort expectation parser for materialized sources; offline indexed discovery leaves it Unknown.
         expected: ((File) -> Expected)? = null,
     ): List<ProblemRef> {
-        val paths = if (expected == null && layout is Layout.Flat) {
-            CorpusFetcher.declaredPaths(collection) ?: CorpusFetcher.selectivePaths(collection)
+        val paths = CorpusFetcher.declaredPaths(collection) ?: if (expected == null && layout is Layout.Flat) {
+            CorpusFetcher.selectivePaths(collection)
         } else {
             null
         }
-        val root = if (paths == null) {
-            if (expected == null) CorpusFetcher.listing(collection) else CorpusFetcher.ensure(collection)
-        } else {
-            File(CorpusFetcher.cacheRoot, collection.id)
+        val indexed = if (paths == null) CorpusFetcher.indexed(collection) else null
+        val root = when {
+            paths != null -> File(CorpusFetcher.cacheRoot, collection.id)
+            indexed != null -> indexed.root
+            else -> CorpusFetcher.ensure(collection)
         }
-        val discovered = if (paths == null) layout.discover(root) else (layout as Layout.Flat).discover(paths)
+        val discovered = if (paths == null) layout.discover(root) else layout.discover(paths)
         // Reject empty discovery so a mismatched archive layout cannot look like a completed measurement.
         require(discovered.isNotEmpty()) {
             "corpus '${collection.id}' yielded no instances under '$layout' in $root: " +
                 "the layout prefix does not match the fetched tree"
         }
         val chosen = applySelection(discovered, selection)
-        return references(collection, root, chosen, category, format, expected)
+        val resolvedExpected = if (paths != null || indexed != null) {
+            expected?.let { parse ->
+                { file: File ->
+                    val rel = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/')
+                    CorpusFetcher.materialized(collection, rel)?.let(parse) ?: Expected.Unknown
+                }
+            }
+        } else {
+            expected
+        }
+        return references(collection, root, chosen, category, format, resolvedExpected)
     }
 
     // Missing members stay absent so the caller's missing-set-member check reports them.
@@ -315,6 +363,66 @@ internal object CorpusSelection {
         }
         return out
     }
+
+    private fun discoverFamilyDirs(
+        paths: List<String>,
+        baseSubDir: String = "",
+        prefix: String? = null,
+        legacyExclusions: Boolean = true,
+    ): List<Discovered> {
+        val basePrefix = if (baseSubDir.isEmpty()) "" else "$baseSubDir/"
+        val byFamily = linkedMapOf<String, MutableList<Pair<String, String>>>()
+        for (path in paths) {
+            if (!path.startsWith(basePrefix)) continue
+            val rest = path.removePrefix(basePrefix)
+            val slash = rest.indexOf('/')
+            if (slash <= 0) continue
+            val familyDir = rest.substring(0, slash)
+            if (familyDir.startsWith(".")) continue
+            val relToPd = rest.substring(slash + 1)
+            byFamily.getOrPut(familyDir) { mutableListOf() }.add(path to relToPd)
+        }
+        val out = ArrayList<Discovered>()
+        for (familyDir in byFamily.keys.sorted()) {
+            val pdRel = "$basePrefix$familyDir"
+            if (legacyExclusions && pdRel == "2010/depot_placement") continue
+            val entries = byFamily.getValue(familyDir)
+            val shallow = entries.filter { (_, rel) -> rel.count { it == '/' } <= 2 }
+            val candidates = shallow.filter { (full, rel) -> '/' !in rel && hasExtension(full, "mzn") }
+                .takeIf { it.isNotEmpty() }
+                ?: shallow.filter { (full, _) -> hasExtension(full, "mzn") }
+            if (candidates.isEmpty()) continue
+            val primary = pickPrimaryMznPath(familyDir, candidates.map { it.first })
+            val primaryRelToPd = primary.removePrefix("$pdRel/")
+            val familyName = if (prefix != null) "$prefix/$familyDir" else familyDir
+            val dzns = shallow.filter { (full, _) -> extensionOf(full) in DATA_EXTENSIONS }.sortedBy { it.second }
+            if (dzns.isEmpty() && primary.startsWith("2026/")) continue
+            if (dzns.isEmpty()) {
+                val modelName = primaryRelToPd.removeSuffix(".mzn")
+                out += Discovered("$familyName/$modelName", primary, familyKey = familyName)
+            } else {
+                dzns.mapTo(out) { (dznFull, dznRelToPd) ->
+                    Discovered(
+                        "$familyName/${dznRelToPd.substringBeforeLast('.')}",
+                        primary,
+                        dznFull,
+                        familyKey = familyName,
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    private fun extensionOf(path: String): String {
+        val name = path.substringAfterLast('/')
+        return name.substringAfterLast('.', "")
+    }
+
+    private fun hasExtension(path: String, ext: String): Boolean = extensionOf(path) == ext
+
+    private fun pickPrimaryMznPath(familyName: String, candidates: List<String>): String =
+        pickPrimaryMzn(familyName, candidates.map(::File)).path.replace(File.separatorChar, '/')
 
     private val DATA_EXTENSIONS = setOf("dzn", "json")
 

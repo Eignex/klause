@@ -17,12 +17,15 @@ import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.bench.target.BenchCli
 import com.eignex.klause.bench.withSystemProperties
+import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
+import com.eignex.lab.bench.BenchInputTrees
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
@@ -503,6 +506,210 @@ class IndexedPlanningTest {
                     "klause.bench.declaredInputs" to declared,
                 ) { CorpusFetcher.indexed(collection) },
             )
+        }
+
+    @Test
+    fun `offline MiniZinc planning declares model data dependencies and include trees without corpus bytes`() =
+        withCache { cache ->
+            val mznCollection = ExternalCollection(
+                "hakank",
+                "unused",
+                "test",
+                "MiniZinc indexed planning fixture",
+                FetchMethod.GitClone(),
+                includeDirs = listOf("minizinc/lib"),
+            )
+            val materialized = File(cache, "materialized")
+            val tree = File(materialized, mznCollection.id)
+            File(tree, "minizinc/fam/model.mzn").apply { parentFile.mkdirs() }.writeText(
+                """
+                include "globals.mzn";
+                include "helper.mzn";
+                include "shared.mzn";
+                solve satisfy;
+                """.trimIndent(),
+            )
+            File(tree, "minizinc/fam/model.dzn").writeText("n = 3;\n")
+            File(tree, "minizinc/fam/helper.mzn").writeText("int: h = 1;\n")
+            File(tree, "minizinc/fam/unrelated.mzn").writeText("solve satisfy;\n")
+            File(tree, "minizinc/lib/shared.mzn").apply { parentFile.mkdirs() }.writeText("int: s = 2;\n")
+            File(tree, "minizinc/lib/unused.mzn").writeText("int: u = 3;\n")
+            val workspace = File(cache, "workspace")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(mznCollection.id, tree), workspace)
+
+            val withIncludes = ProblemRef(
+                "fam/model",
+                Format.MINIZINC,
+                ProblemSource.External(mznCollection, "minizinc/fam/model.mzn"),
+                Category.CSP,
+                Expected.Unknown,
+                data = ProblemSource.External(mznCollection, "minizinc/fam/model.dzn"),
+            )
+            val standalone = ProblemRef(
+                "fam/unrelated",
+                Format.MINIZINC,
+                ProblemSource.External(mznCollection, "minizinc/fam/unrelated.mzn"),
+                Category.CSP,
+                Expected.Unknown,
+            )
+            val fresh = File(cache, "fresh")
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to fresh.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.declaredTrees" to "true",
+            ) {
+                val inputs = LabInputs.resolve(withIncludes, inputOnly = true)
+                val pathsByRole = inputs.groupBy({ it.role }, { it.path })
+                assertEquals(listOf("hakank/minizinc/fam/model.mzn"), pathsByRole["model"])
+                assertEquals(listOf("hakank/minizinc/fam/model.dzn"), pathsByRole["data"])
+                assertEquals(
+                    listOf("hakank/minizinc/fam/helper.mzn", "hakank/minizinc/lib/shared.mzn"),
+                    pathsByRole["dependency"],
+                )
+                assertEquals(
+                    listOf("hakank/minizinc/fam", "hakank/minizinc/lib"),
+                    pathsByRole["include"],
+                )
+                assertTrue(inputs.all { it.root == BenchInputRoot.CORPUS && it.sha256 != null })
+                val trees = LabInputs.declaredTrees(BenchCase("fixture", inputs = inputs))
+                assertEquals(setOf("hakank/minizinc/fam", "hakank/minizinc/lib"), trees.keys.map { it.path }.toSet())
+                assertEquals(
+                    setOf("model.mzn", "model.dzn", "helper.mzn"),
+                    trees.entries.single { it.key.path == "hakank/minizinc/fam" }.value.keys,
+                )
+                assertEquals(
+                    setOf("shared.mzn"),
+                    trees.entries.single { it.key.path == "hakank/minizinc/lib" }.value.keys,
+                )
+
+                val standaloneInputs = LabInputs.resolve(standalone, inputOnly = true)
+                assertEquals(
+                    listOf("hakank/minizinc/fam"),
+                    standaloneInputs.filter { it.role == "include" }.map { it.path },
+                )
+                assertTrue(standaloneInputs.none { it.role == "dependency" })
+                assertFalse(File(fresh, mznCollection.id).exists())
+            }
+
+            // Without declaredTrees on a locally materialized collection, planning keeps undeclared include dirs.
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to materialized.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "false",
+                "klause.bench.declaredTrees" to "false",
+            ) {
+                val inputs = LabInputs.resolve(withIncludes, inputOnly = true)
+                assertTrue(inputs.filter { it.role == "include" }.all { it.sha256 == null })
+            }
+
+            // An index without the includes column must not silently drop MiniZinc dependencies.
+            val legacyWorkspace = File(cache, "legacy-workspace")
+            CommittedCorpusIndexes.write(CorpusIndex.of(mznCollection.id, tree), legacyWorkspace)
+            withSystemProperties(
+                "klause.workspace.root" to legacyWorkspace.path,
+                "klause.bench.corpusCache" to fresh.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.declaredTrees" to "true",
+            ) {
+                assertEquals(null, LabInputs.indexed(withIncludes, inputOnly = true))
+            }
+        }
+
+    @ParameterizedTest
+    @CsvSource(
+        "mzn-bench,mzn-challenge,2010/bacp/bacp-1,mzn-challenge/2010/bacp/curriculum.mzn.model",
+        "hakank,hakank,crossword3/crossword3_0," +
+            "hakank/minizinc/lib/crossword3.mzn|hakank/minizinc/lib/crossword3_words_all.dzn",
+        "libminizinc-tests,libminizinc-tests,regression/test_bug218," +
+            "libminizinc-tests/tests/spec/unit/regression/test_bug218_inc.mzn",
+    )
+    fun `committed MiniZinc suites plan offline through the reference adapter without network access`(
+        suite: String,
+        collectionId: String,
+        name: String,
+        expectedDepsSpec: String,
+    ) = withCache { cache ->
+        val expectedDeps = expectedDepsSpec.split('|')
+        withSystemProperties(
+            "klause.bench.corpusCache" to cache.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to "true",
+            "klause.bench.declaredTrees" to "true",
+            "http.proxyHost" to "127.0.0.1",
+            "http.proxyPort" to "1",
+            "https.proxyHost" to "127.0.0.1",
+            "https.proxyPort" to "1",
+        ) {
+            val case = ReferenceLabSuite.plan(
+                BenchRequest(parameters = mapOf("suite" to suite, "name" to name)),
+            ).single()
+            assertEquals("MINIZINC", case.attributes["format"], case.id)
+            assertEquals(expectedDeps, case.inputs.filter { it.role == "dependency" }.map { it.path }, case.id)
+            assertTrue(case.inputs.none { it.role == "compiler" }, case.id)
+            assertTrue(case.inputs.all { it.root == BenchInputRoot.CORPUS && it.sha256 != null }, case.id)
+            val trees = LabInputs.declaredTrees(case)
+            assertTrue(trees.isNotEmpty(), case.id)
+            assertEquals(case.inputs.filter { it.role == "include" }.toSet(), trees.keys, case.id)
+            assertFalse(
+                File(cache, collectionId).exists(),
+                "offline MiniZinc planning must not materialize '$collectionId'",
+            )
+        }
+    }
+
+    @Test
+    fun `offline MiniZinc CLI planning includes the local compiler runtime alongside declared corpus trees`() =
+        withCache { cache ->
+            val mznCollection = ExternalCollection(
+                "mzn-cli-fixture",
+                "unused",
+                "test",
+                "MiniZinc CLI fixture",
+                FetchMethod.GitClone(),
+            )
+            val materialized = File(cache, "materialized")
+            val tree = File(materialized, mznCollection.id)
+            File(tree, "fam/model.mzn").apply { parentFile.mkdirs() }.writeText("solve satisfy;\n")
+            val workspace = File(cache, "workspace")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(mznCollection.id, tree), workspace)
+            val runtimeBin = File(workspace, "${LabInputs.RUNTIME}/bin/minizinc").apply {
+                parentFile.mkdirs()
+                writeText("#!/bin/sh\n")
+                setExecutable(true)
+            }
+            val ref = ProblemRef(
+                "fam/model",
+                Format.MINIZINC,
+                ProblemSource.External(mznCollection, "fam/model.mzn"),
+                Category.CSP,
+                Expected.Unknown,
+            )
+            val fresh = File(cache, "fresh")
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to fresh.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.declaredTrees" to "true",
+            ) {
+                val inputs = LabInputs.resolve(ref, inputOnly = false)
+                val compiler = inputs.single { it.role == "compiler" }
+                assertEquals(BenchInputRoot.SOURCE, compiler.root)
+                assertEquals(LabInputs.RUNTIME, compiler.path)
+                assertEquals(null, compiler.sha256)
+                assertTrue(runtimeBin.canExecute())
+                val include = inputs.single { it.role == "include" }
+                assertEquals(BenchInputRoot.CORPUS, include.root)
+                assertEquals(
+                    BenchInputTrees.sha256(mapOf("model.mzn" to sha256("solve satisfy;\n"))),
+                    include.sha256,
+                )
+                assertFalse(File(fresh, mznCollection.id).exists())
+            }
         }
 
     private fun opb(path: String) = ProblemRef(

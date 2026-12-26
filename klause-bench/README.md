@@ -55,9 +55,12 @@ and records original-source identity, bounded default/protected preparation, and
 generators that move objective columns. It does not solve or establish performance.
 
 Corpus input indexes are committed under `klause-bench/corpus-index/<collection>.tsv.gz`
-(`path<TAB>sha256<TAB>bytes`, plus `<TAB>kind` where the source text declares the objective), so
-indexed inputs with decoded entries can be planned offline without source files. `kind=cop` and
-`kind=csp` read that column. A source the index does not classify is read only if it is already on
+(`path<TAB>sha256<TAB>bytes`, plus optional `<TAB>kind` where the source text declares the objective and
+`<TAB>includes` with `|`-separated transitive local MiniZinc include paths), so
+indexed inputs with decoded entries can be planned offline without source files. MiniZinc plans declare
+each required include directory as a `BenchInputTrees` tree over its selected model, data and dependency
+files so reference and CLI jobs plan without cloning the collection. `kind=cop` and
+`kind=csp` read the `kind` column. A source the index does not classify is read only if it is already on
 disk, and otherwise fails the plan. Regenerate them from complete collection trees with
 `CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]` on the bench classpath.
 The generator records decoded bytes under plain names for compressed members. Plans use those

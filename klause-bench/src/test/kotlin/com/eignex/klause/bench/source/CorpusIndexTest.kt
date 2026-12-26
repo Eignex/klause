@@ -209,4 +209,63 @@ class CorpusIndexTest {
         assertFailsWith<FileSystemException> { CorpusIndexes(root).view(index) }
         assertEquals("occupied", view.root.readText())
     }
+
+    @Test
+    fun `committed indexes record transitive local MiniZinc includes and survive round trip`(@TempDir root: File) {
+        val tree = File(root, "fixture").apply { mkdirs() }
+        val workspace = File(root, "workspace")
+        File(tree, "dir/model.mzn").apply { parentFile.mkdirs() }.writeText(
+            """
+            include "globals.mzn";
+            include "helper.mzn";
+            include "../lib/shared.dzn";
+            solve satisfy;
+            """.trimIndent(),
+        )
+        File(tree, "dir/helper.mzn").writeText(
+            """
+            include "nested.dzn";
+            include "model.mzn";
+            """.trimIndent(),
+        )
+        File(tree, "dir/nested.dzn").writeText("int: a = 1;\n")
+        File(tree, "dir/plain.mzn").writeText(
+            """
+            include "globals.mzn";
+            solve satisfy;
+            """.trimIndent(),
+        )
+        File(tree, "lib/shared.dzn").apply { parentFile.mkdirs() }.writeText("int: b = 2;\n")
+
+        val generated = CommittedCorpusIndexes.fromSources("fixture", tree)
+        CommittedCorpusIndexes.write(generated, workspace)
+        val loaded = requireNotNull(CommittedCorpusIndexes.load("fixture", workspace))
+
+        assertEquals(generated.files.sortedBy { it.path }, loaded.files)
+        assertEquals(
+            listOf("dir/helper.mzn", "dir/nested.dzn", "lib/shared.dzn"),
+            loaded.entry("dir/model.mzn")?.includes,
+        )
+        assertEquals(emptyList(), loaded.entry("dir/plain.mzn")?.includes)
+        assertEquals(null, loaded.entry("lib/shared.dzn")?.includes)
+        assertEquals(loaded, CorpusIndex.decode(CorpusIndex.encode(loaded)))
+    }
+
+    @Test
+    fun `corpus index rejects missing duplicate or self MiniZinc include dependencies`() {
+        val sha = "a".repeat(64)
+        val helper = CorpusIndex.Entry("helper.mzn", sha, 1, includes = emptyList())
+        assertFailsWith<IllegalArgumentException> {
+            CorpusIndex("fixture", listOf(CorpusIndex.Entry("a.mzn", sha, 1, includes = listOf("missing.mzn"))))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CorpusIndex("fixture", listOf(CorpusIndex.Entry("a.mzn", sha, 1, includes = listOf("a.mzn"))))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CorpusIndex(
+                "fixture",
+                listOf(helper, CorpusIndex.Entry("a.mzn", sha, 1, includes = listOf("helper.mzn", "helper.mzn"))),
+            )
+        }
+    }
 }

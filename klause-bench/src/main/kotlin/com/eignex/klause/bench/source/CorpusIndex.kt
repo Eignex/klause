@@ -28,6 +28,9 @@ internal data class CorpusIndex(val collection: String, val files: List<Entry>, 
         val bytes: Long,
         // Null when the format alone decides the kind, for a file that is not a model, and in mirror indexes.
         val kind: ProblemKind? = null,
+        // Transitive local include paths relative to the collection root for MiniZinc models; empty when a scanned
+        // model has no local includes, null when includes were not recorded.
+        val includes: List<String>? = null,
     ) {
         fun sameContent(other: Entry): Boolean = sha256 == other.sha256 && bytes == other.bytes
     }
@@ -41,12 +44,29 @@ internal data class CorpusIndex(val collection: String, val files: List<Entry>, 
         require(byPath.size == files.size) { "corpus index lists a path twice" }
         for (entry in files) {
             require(entry.sha256.matches(SHA256) && entry.bytes >= 0) { "invalid corpus index entry ${entry.path}" }
-            require(
-                entry.path.isNotEmpty() && !entry.path.startsWith("/") &&
-                    entry.path.split('/').none { it.isEmpty() || it == "." || it == ".." } &&
-                    entry.path.none { it == '\\' || it.isISOControl() },
-            ) { "corpus index path escapes its collection: ${entry.path}" }
+            validatePath(entry.path)
+            entry.includes?.let { deps ->
+                require(deps.distinct().size == deps.size) {
+                    "corpus index lists a dependency twice for ${entry.path}"
+                }
+                for (dep in deps) {
+                    validatePath(dep)
+                    require('|' !in dep) { "corpus index dependency contains separator: $dep" }
+                    require(dep != entry.path) { "corpus index lists self-dependency for ${entry.path}" }
+                    require(dep in byPath) {
+                        "corpus index dependency '$dep' of '${entry.path}' is absent from index"
+                    }
+                }
+            }
         }
+    }
+
+    private fun validatePath(path: String) {
+        require(
+            path.isNotEmpty() && !path.startsWith("/") &&
+                path.split('/').none { it.isEmpty() || it == "." || it == ".." } &&
+                path.none { it == '\\' || it.isISOControl() },
+        ) { "corpus index path escapes its collection: $path" }
     }
 
     fun entry(path: String): Entry? = byPath[path]
@@ -80,16 +100,17 @@ internal class IndexedCollection(val index: CorpusIndex, val root: File) {
         index.entry(root.toPath().relativize(file.toPath().normalize()).toString().replace('\\', '/'))
 }
 
-// `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input, with a fourth `kind`
-// column (`cop`, `csp` or blank) in collections whose sources declare their objective. fromSources hashes
-// original bytes, not their compressed encoding, so recompression preserves identity. Planning reads these, so it needs
-// no network; a stale entry cannot admit wrong bytes because the lab verifies every case input by hash.
-// Explicit tab escapes make the TSV field boundaries visible.
+// `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input, with optional
+// `kind` (`cop`, `csp` or blank) and `includes` (`|`-separated transitive local MiniZinc include paths) columns.
+// fromSources hashes original bytes, not their compressed encoding, so recompression preserves identity. Planning reads
+// these, so it needs no network; a stale entry cannot admit wrong bytes because the lab verifies every case input by
+// hash. Explicit tab escapes make the TSV field boundaries visible.
 @Suppress("StringShouldBeRawString")
 internal object CommittedCorpusIndexes {
     const val DIRECTORY = "klause-bench/corpus-index"
     private const val HEADER = "path\tsha256\tbytes"
     private const val KIND_HEADER = "$HEADER\tkind"
+    private const val INCLUDES_HEADER = "$KIND_HEADER\tincludes"
 
     private data class CacheKey(val path: String, val modified: Long, val bytes: Long)
 
@@ -106,9 +127,18 @@ internal object CommittedCorpusIndexes {
             .map { file ->
                 require(!Files.isSymbolicLink(file.toPath())) { "corpus collection '$id' holds a link: $file" }
                 val digest = CorpusFiles.open(file).use { it.sha256Digest() }
+                val plainPath = CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath)
+                val includes = if (CorpusFiles.formatExtension(file).equals("mzn", ignoreCase = true)) {
+                    MiniZincIncludes.resolveLocal(collection, file, includeDirs)
+                } else {
+                    null
+                }
                 CorpusIndex.Entry(
-                    CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath),
-                    digest.hex, digest.bytes, ProblemKind.ofFile(file, includeDirs),
+                    plainPath,
+                    digest.hex,
+                    digest.bytes,
+                    ProblemKind.ofFile(file, includeDirs),
+                    includes,
                 )
             }.toList()
         return CorpusIndex(id, files)
@@ -122,6 +152,7 @@ internal object CommittedCorpusIndexes {
             val columns = when (lines.firstOrNull()) {
                 HEADER -> 3
                 KIND_HEADER -> 4
+                INCLUDES_HEADER -> 5
                 else -> error("committed corpus index '$id' has no header")
             }
             CorpusIndex(
@@ -129,8 +160,19 @@ internal object CommittedCorpusIndexes {
                 lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
                     val fields = line.split('\t')
                     require(fields.size == columns) { "committed corpus index '$id' has a malformed line" }
+                    val path = fields[0]
                     val kind = fields.getOrNull(3)?.takeIf { it.isNotEmpty() }?.let(ProblemKind::ofLabel)
-                    CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong(), kind)
+                    val includes = if (columns == 5) {
+                        val raw = fields[4]
+                        when {
+                            raw.isNotEmpty() -> raw.split('|')
+                            !path.endsWith(CorpusFiles.SUFFIX) && path.lowercase().endsWith(".mzn") -> emptyList()
+                            else -> null
+                        }
+                    } else {
+                        null
+                    }
+                    CorpusIndex.Entry(path, fields[1], fields[2].toLong(), kind, includes)
                 },
             )
         }
@@ -138,14 +180,21 @@ internal object CommittedCorpusIndexes {
 
     fun write(index: CorpusIndex, workspace: File) {
         val target = file(workspace, index.collection)
-        val kinds = index.files.any { it.kind != null }
+        val hasIncludes = index.files.any { it.includes != null }
+        val hasKinds = hasIncludes || index.files.any { it.kind != null }
         CorpusFiles.replace(target, ".${index.collection}.") { pending ->
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
-                out.write(if (kinds) KIND_HEADER else HEADER)
+                val header = when {
+                    hasIncludes -> INCLUDES_HEADER
+                    hasKinds -> KIND_HEADER
+                    else -> HEADER
+                }
+                out.write(header)
                 out.write("\n")
                 for (entry in index.files.sortedBy { it.path }) {
-                    val kind = if (kinds) "\t${entry.kind?.label.orEmpty()}" else ""
-                    out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind\n")
+                    val kind = if (hasKinds) "\t${entry.kind?.label.orEmpty()}" else ""
+                    val includes = if (hasIncludes) "\t${entry.includes.orEmpty().joinToString("|")}" else ""
+                    out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind$includes\n")
                 }
             }
         }

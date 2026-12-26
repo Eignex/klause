@@ -1,13 +1,20 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.catalog.Category
+import com.eignex.klause.bench.catalog.Expected
+import com.eignex.klause.bench.catalog.ExternalCollection
+import com.eignex.klause.bench.catalog.FetchMethod
+import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.source.CorpusSelection.Discovered
 import com.eignex.klause.bench.source.CorpusSelection.Layout
 import com.eignex.klause.bench.source.CorpusSelection.Selection
+import com.eignex.klause.bench.withSystemProperties
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CorpusSelectionTest {
@@ -311,5 +318,82 @@ class CorpusSelectionTest {
         val found = Layout.FlatMzn("unit").discover(root).sortedBy { it.name }
         assertEquals(listOf("globals/alldiff", "int/lin"), found.map { it.name })
         assertEquals("globals", found[0].family)
+    }
+
+    @Test
+    fun `indexed selection with an expected parser stays offline and leaves unmaterialized expectations Unknown`(
+        @TempDir root: File,
+    ) {
+        val collection = ExternalCollection("expected-fixture", "unused", "test", "fixture", FetchMethod.GitClone())
+        val materialized = File(root, "materialized")
+        val tree = File(materialized, collection.id)
+        File(tree, "unit/fam/sample.mzn").apply { parentFile.mkdirs() }.writeText("% expected: SATISFIABLE\n")
+        val workspace = File(root, "workspace")
+        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
+
+        val fresh = File(root, "fresh")
+        val offline = withSystemProperties(
+            "klause.workspace.root" to workspace.path,
+            "klause.bench.corpusCache" to fresh.path,
+            "klause.bench.corpus.shared" to "false",
+        ) {
+            CorpusSelection.select(
+                collection,
+                Layout.FlatMzn("unit"),
+                Selection(),
+                Category.CSP,
+                Format.MINIZINC,
+                expected = { LibminizincExpected.parse(it) },
+            )
+        }
+        assertEquals(listOf("fam/sample"), offline.map { it.name })
+        assertEquals(Expected.Unknown, offline.single().expected)
+        assertFalse(File(fresh, collection.id).exists())
+
+        val local = withSystemProperties(
+            "klause.workspace.root" to workspace.path,
+            "klause.bench.corpusCache" to materialized.path,
+            "klause.bench.corpus.shared" to "false",
+        ) {
+            CorpusSelection.select(
+                collection,
+                Layout.FlatMzn("unit"),
+                Selection(),
+                Category.CSP,
+                Format.MINIZINC,
+                expected = { LibminizincExpected.parse(it) },
+            )
+        }
+        assertEquals(Expected.Sat, local.single().expected)
+    }
+
+    @Test
+    fun `MiniZinc path discovery matches filesystem discovery across layouts`(@TempDir root: File) {
+        val paths = listOf(
+            "2010/depot_placement/depot_placement.mzn",
+            "2010/depot_placement/st70_5.dzn",
+            "2010/bacp/bacp-1.mzn",
+            "2010/bacp/curriculum.mzn.model",
+            "2021/accap/models/accap.mzn",
+            "2021/accap/a4.json",
+            "2021/accap/a5.dzn",
+            "2026/atp-stage2/model.mzn",
+            "unit/lib/shared.mzn",
+            "unit/globals/alldiff.mzn",
+            "unit/globals/alldiff.dzn",
+            "unit/int/lin.mzn",
+        )
+        placeFixtures(root, paths)
+
+        val layouts = listOf(
+            Layout.MznChallenge("2010"),
+            Layout.MznChallenge("2021"),
+            Layout.MznChallengeAllYears(),
+            Layout.MznChallengeAllYears(legacyExclusions = false),
+            Layout.FlatMzn("unit"),
+        )
+        for (layout in layouts) {
+            assertEquals(layout.discover(root), layout.discover(paths), layout.toString())
+        }
     }
 }

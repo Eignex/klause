@@ -98,6 +98,7 @@ internal fun configureLabPaths() {
     }
     System.getenv("LAB_CORPUS")?.let { System.setProperty("klause.bench.corpusCache", it) }
     System.getenv("LAB_DECLARED_INPUTS")?.let { System.setProperty("klause.bench.declaredInputs", it) }
+    System.getenv(BenchInputTrees.ENVIRONMENT)?.let { System.setProperty("klause.bench.declaredTrees", it) }
     System.setProperty("klause.bench.cache", "false")
 }
 

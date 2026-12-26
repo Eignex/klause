@@ -13,6 +13,7 @@ import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
+import com.eignex.lab.bench.BenchInputTrees
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
@@ -317,6 +318,37 @@ class LabInputsTest {
                 KlauseLabSuite.plan(request)
             }
             assertFalse(idle.parentFile.parentFile.exists())
+        }
+    }
+
+    @Test
+    fun `verify accepts a declared MiniZinc include tree and rejects mismatched tree or member bytes`(
+        @TempDir corpus: Path,
+    ) {
+        val dir = Files.createDirectories(corpus.resolve("col/problem"))
+        val modelBytes = """
+            include "helper.mzn";
+            solve satisfy;
+        """.trimIndent().encodeToByteArray()
+        val helperBytes = "var 1..2: x;\n".encodeToByteArray()
+        Files.write(dir.resolve("model.mzn"), modelBytes)
+        Files.write(dir.resolve("helper.mzn"), helperBytes)
+        Files.writeString(dir.resolve("unrelated.mzn"), "solve satisfy;\n")
+        fun sha(bytes: ByteArray) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        val model = BenchInput("col/problem/model.mzn", BenchInputRoot.CORPUS, "model", sha(modelBytes))
+        val helper = BenchInput("col/problem/helper.mzn", BenchInputRoot.CORPUS, "dependency", sha(helperBytes))
+        val tree = BenchInputTrees.declare("col/problem", listOf(model, helper), BenchInputRoot.CORPUS, "include")
+        val context = BenchContext(corpus, corpusDirectory = corpus)
+
+        LabInputs.verify(BenchCase("valid", inputs = listOf(model, tree, helper)), context, cacheDirectory = null)
+
+        val wrongTree = tree.copy(sha256 = "0".repeat(64))
+        assertFailsWith<IllegalArgumentException> {
+            LabInputs.verify(BenchCase("wrong-tree", inputs = listOf(model, wrongTree, helper)), context, null)
+        }
+        Files.writeString(dir.resolve("helper.mzn"), "var 1..3: x;\n")
+        assertFailsWith<IllegalArgumentException> {
+            LabInputs.verify(BenchCase("changed-dep", inputs = listOf(model, tree, helper)), context, null)
         }
     }
 }

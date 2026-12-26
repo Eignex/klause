@@ -7,11 +7,13 @@ import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusIndex
+import com.eignex.klause.bench.source.MiniZincIncludes
 import com.eignex.klause.bench.source.sha256Digest
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
+import com.eignex.lab.bench.BenchInputTrees
 import com.eignex.lab.bench.WorkspaceChecksums
 import java.io.File
 import java.nio.file.Files
@@ -29,19 +31,80 @@ internal object LabInputs {
         ref: ProblemRef,
         inputOnly: Boolean = false,
         accounting: CorpusCache.Batch? = null,
-    ): List<BenchInput> = indexed(ref) ?: materialized(ref, inputOnly, accounting)
+    ): List<BenchInput> = indexed(ref, inputOnly, accounting) ?: materialized(ref, inputOnly, accounting)
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
-    // MiniZinc models stay materialized: their include directories and dependency scan need real trees and content.
-    // When declared inputs are off, locally present sources still materialize so unpacking and staging run locally,
-    // while absent indexed sources stay declared instead of fetching the collection.
-    internal fun indexed(ref: ProblemRef): List<BenchInput>? {
-        if (ref.format == Format.MINIZINC) return null
+    // MiniZinc models declare their include directories as BenchInputTrees from indexed transitive include paths.
+    // When declared inputs/trees are off, locally present sources still materialize so unpacking and staging run
+    // locally, while absent indexed sources stay declared instead of fetching the collection.
+    internal fun indexed(
+        ref: ProblemRef,
+        inputOnly: Boolean = false,
+        accounting: CorpusCache.Batch? = null,
+    ): List<BenchInput>? {
+        if (ref.format == Format.MINIZINC) return indexedMiniZinc(ref, inputOnly, accounting)
         val sources = listOf(ref.source to "model") + listOfNotNull(ref.data?.let { it to "data" })
         if (!CorpusFetcher.declaredInputs && sources.all { (source, _) -> isMaterialized(source) }) return null
         return sources.map { (source, role) ->
             declared(source, role) ?: return null
         }.distinct()
+    }
+
+    private fun indexedMiniZinc(
+        ref: ProblemRef,
+        inputOnly: Boolean,
+        accounting: CorpusCache.Batch?,
+    ): List<BenchInput>? {
+        val modelSource = ref.source as? ProblemSource.External ?: return null
+        val dataSource = ref.data?.let { it as? ProblemSource.External ?: return null }
+        val collection = modelSource.collection
+        if (dataSource != null && dataSource.collection != collection) return null
+        val index = CorpusFetcher.knownIndex(collection) ?: CorpusFetcher.indexed(collection)?.index ?: return null
+        val modelEntry = index.entry(CorpusFiles.plainPath(modelSource.relPath)) ?: return null
+        val includes = modelEntry.includes ?: return null
+        val dataEntry = dataSource?.let { index.entry(CorpusFiles.plainPath(it.relPath)) ?: return null }
+        val depEntries = includes.map { depPath -> index.entry(depPath) ?: return null }
+        val allMaterialized = isMaterialized(modelSource) &&
+            (dataSource == null || isMaterialized(dataSource)) &&
+            depEntries.all { CorpusFetcher.materialized(collection, it.path) != null }
+        if (!CorpusFetcher.declaredTrees && allMaterialized) return null
+
+        fun corpusFile(entry: CorpusIndex.Entry, role: String): BenchInput? {
+            val path = "${collection.id}/${entry.path}"
+            if (!portable(path)) return null
+            return BenchInput(path, BenchInputRoot.CORPUS, role, entry.sha256)
+        }
+
+        val modelInput = corpusFile(modelEntry, "model") ?: return null
+        val dataInput = dataEntry?.let { corpusFile(it, "data") ?: return null }
+        val primaryPaths = setOfNotNull(modelInput.path, dataInput?.path)
+        val depInputs = buildList {
+            for (entry in depEntries) {
+                val dep = corpusFile(entry, "dependency") ?: return null
+                if (dep.path !in primaryPaths) add(dep)
+            }
+        }
+        val fileInputs = listOfNotNull(modelInput, dataInput) + depInputs
+        val modelParent = modelInput.path.substringBeforeLast('/')
+        val includeDirs = (listOf(modelParent) + collection.includeDirs.map { "${collection.id}/${it.trimEnd('/')}" })
+            .distinct()
+        val includeInputs = buildList {
+            for (dir in includeDirs) {
+                if (!portable(dir)) return null
+                val members = fileInputs.filter { it.path.startsWith("$dir/") }
+                if (members.isNotEmpty()) {
+                    add(BenchInputTrees.declare(dir, members, BenchInputRoot.CORPUS, "include"))
+                }
+            }
+        }
+        val compilerInputs = if (!inputOnly) listOf(compilerInput(accounting)) else emptyList()
+        return (listOfNotNull(modelInput, dataInput) + includeInputs + depInputs + compilerInputs).distinct()
+    }
+
+    private fun compilerInput(accounting: CorpusCache.Batch?): BenchInput {
+        val runtime = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME)
+        require(Files.isExecutable(runtime.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
+        return input(runtime, "compiler", accounting = accounting)
     }
 
     private fun isMaterialized(source: ProblemSource): Boolean = when (source) {
@@ -101,11 +164,7 @@ internal object LabInputs {
                 }
             }
             dependencies(model)
-            if (!inputOnly) {
-                val runtime = CorpusFetcher.workspaceRoot().toPath().resolve(RUNTIME)
-                require(Files.isExecutable(runtime.resolve("bin/minizinc"))) { "Run :klause-bench:prepareLabRuntime" }
-                add(input(runtime, "compiler", accounting = accounting))
-            }
+            if (!inputOnly) add(compilerInput(accounting))
         }
     }.distinct()
 
@@ -116,43 +175,7 @@ internal object LabInputs {
         return index.entry(CorpusFiles.plainPath(relative))
     }
 
-    internal fun includeNames(source: String): List<String> = buildList {
-        var index = 0
-        var include = false
-        while (index < source.length) {
-            when {
-                source[index].isWhitespace() -> index++
-
-                source[index] == '%' -> index = source.indexOf('\n', index).takeIf { it >= 0 } ?: source.length
-
-                source.startsWith("/*", index) ->
-                    index = source.indexOf("*/", index + 2).takeIf { it >= 0 }?.plus(2) ?: source.length
-
-                source[index] == '"' -> {
-                    index++
-                    val value = StringBuilder()
-                    while (index < source.length && source[index] != '"') {
-                        if (source[index] == '\\' && index + 1 < source.length) index++
-                        value.append(source[index++])
-                    }
-                    if (index < source.length && include) add(value.toString())
-                    if (index < source.length) index++
-                    include = false
-                }
-
-                source[index].isLetter() || source[index] == '_' -> {
-                    val start = index++
-                    while (index < source.length && (source[index].isLetterOrDigit() || source[index] == '_')) index++
-                    include = source.substring(start, index) == "include"
-                }
-
-                else -> {
-                    include = false
-                    index++
-                }
-            }
-        }
-    }
+    internal fun includeNames(source: String): List<String> = MiniZincIncludes.includeNames(source)
 
     private fun portable(path: String): Boolean = path.none { it == ':' || it == '\\' || it.isISOControl() }
 
@@ -309,15 +332,40 @@ internal object LabInputs {
         return root.resolve(input.path).toRealPath().also { require(it.startsWith(root)) { "Input escapes its root" } }
     }
 
+    internal fun declaredTrees(case: BenchCase): Map<BenchInput, Map<String, String>> {
+        val declared = case.inputs.filter { it.sha256 != null }
+        fun below(input: BenchInput, directory: BenchInput) =
+            input.root == directory.root && input.path.startsWith("${directory.path}/")
+        val trees = declared.filter { directory -> declared.any { below(it, directory) } }.distinct()
+        if (trees.isEmpty()) return emptyMap()
+        return trees.associateWith { tree ->
+            val files = declared.filter { below(it, tree) && it !in trees }
+                .groupBy({ it.path.removePrefix("${tree.path}/") }, { requireNotNull(it.sha256) })
+            for ((path, hashes) in files) {
+                require(hashes.distinct().size == 1) { "Declared input checksums differ: ${tree.path}/$path" }
+            }
+            files.mapValues { it.value.first() }.also { members ->
+                require(BenchInputTrees.sha256(members) == tree.sha256) {
+                    "Declared input tree checksum mismatch: ${tree.path}"
+                }
+            }
+        }
+    }
+
     fun verify(case: BenchCase, context: BenchContext, cacheDirectory: Path? = WorkspaceChecksums.directory()) {
         val root = context.worktree ?: context.corpusDirectory ?: context.outputDirectory
+        val declaredTrees = declaredTrees(case)
         WorkspaceChecksums(root, cacheDirectory).use { checksums ->
             case.inputs.forEachIndexed { index, input ->
                 val file = path(input, context)
-                input.sha256?.let {
-                    require(
-                        Files.isRegularFile(file) && checksums.canonicalChecksum(file) == it,
-                    ) { "Input checksum mismatch: ${input.path}" }
+                if (input in declaredTrees) {
+                    require(Files.isDirectory(file)) { "Declared input tree is not a directory: ${input.path}" }
+                } else {
+                    input.sha256?.let {
+                        require(
+                            Files.isRegularFile(file) && checksums.canonicalChecksum(file) == it,
+                        ) { "Input checksum mismatch: ${input.path}" }
+                    }
                 }
                 case.attributes["inputTree.$index"]?.let { expected ->
                     val cache = System.getenv("LAB_WORKSPACE_CACHE")?.let { storage ->
