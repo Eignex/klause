@@ -46,7 +46,7 @@ class CliModeSmtTest {
             (check-sat)
             (exit)
             """.trimIndent(),
-            "-e", "cp", "-s",
+            "-e", "cp", "-s", "--presolve", "default",
         )
 
         assertEquals("unsat", output.lineSequence().first())
@@ -288,7 +288,7 @@ class CliModeSmtTest {
     fun `SMT-LIB statistics should include exact theory counters`() {
         val smt = sourceFile(".smt2", "(set-logic QF_LRA)\n(declare-const x Real)\n(assert (<= x 1))\n(check-sat)\n")
 
-        val output = captureStdout { runCli(arrayOf("-s", smt.absolutePath)) }
+        val output = captureStdout { runCli(arrayOf("-s", "--presolve", "default", smt.absolutePath)) }
 
         assertMentions(output, "; smtTheoryChecks=", "; smtWitnessCandidates=1")
         assertEquals("sat", output.lineSequence().first())
@@ -298,6 +298,27 @@ class CliModeSmtTest {
         )
         assertFalse("; nativeCpRootPropagationMs=" in output, output)
         assertFalse("optimizationStatus=" in output, output)
+    }
+
+    @Test
+    fun `SMT-LIB default statistics run should solve QF_UFLIA and print model`() {
+        val output = solveSource(
+            ".smt2",
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFLIA)
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (assert (= x 4))
+            (assert (= (f x) 9))
+            (check-sat)
+            (get-value (x (f 4)))
+            """.trimIndent(),
+            "-s",
+        )
+
+        assertEquals("sat", output.lineSequence().first(), output)
+        assertTrue("((x 4) ((f 4) 9))" in output.lines(), output)
     }
 
     @Test

@@ -6,6 +6,8 @@ import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.EmaSearchRestart
+import com.eignex.klause.solver.search.HeuristicBooleanBranching
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
@@ -16,6 +18,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
+import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
@@ -85,6 +88,8 @@ class SmtTermSession(
     private lateinit var arrays: ArrayTheoryComponent
     private lateinit var datatypes: DatatypeTheoryComponent
     private lateinit var boolDomain: BoolDomainComponent
+    private lateinit var atoms: SearchAtomRegistry
+    private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
     private var ccTrue = -1
@@ -133,6 +138,15 @@ class SmtTermSession(
     /** Number of learned clauses currently retained in the underlying [SearchSession]. */
     val learnedClauseCount: Int get() = search.learnedClauseCount
 
+    internal var lastCheckDecisions: Long = 0L
+        private set
+    internal var lastCheckConflicts: Long = 0L
+        private set
+    internal var lastCheckRestarts: Long = 0L
+        private set
+    internal var lastCheckLearned: Long = 0L
+        private set
+
     init {
         initEngine()
     }
@@ -167,10 +181,12 @@ class SmtTermSession(
             isFiniteNonDatatypeSort = ::isFiniteSortId,
         )
 
+        atoms = SearchAtomRegistry(0)
+        branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchSession(
             components = listOf(cc, lira, sharer, arrays, datatypes, boolDomain),
             cancellation = combinedControl,
-            atoms = SearchAtomRegistry(0),
+            atoms = atoms,
         )
         check(search.initialize() is ComponentResult.Consistent) { "failed to initialize SMT search session" }
 
@@ -178,6 +194,10 @@ class SmtTermSession(
         pendingBoolCcNodes.clear()
         pendingPermanentClauses.clear()
         rootUnsat = false
+        lastCheckDecisions = 0L
+        lastCheckConflicts = 0L
+        lastCheckRestarts = 0L
+        lastCheckLearned = 0L
         trueLit = allocateBoolLit()
         addPermanentClause(intArrayOf(trueLit))
 
@@ -736,6 +756,10 @@ class SmtTermSession(
         for (assumption in assumptions) {
             require(assumption.sort == SmtTermSort.Bool) { "assumption expects Bool, got ${assumption.sort}" }
         }
+        lastCheckDecisions = 0L
+        lastCheckConflicts = 0L
+        lastCheckRestarts = 0L
+        lastCheckLearned = 0L
         if (rootUnsat) {
             return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
         }
@@ -772,6 +796,25 @@ class SmtTermSession(
 
             var capturedModel: SmtTermModel? = null
             val observer = object : SearchRunObserver {
+                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                    lastCheckDecisions++
+                }
+
+                override fun onConflict(decision: SearchDecision?) {
+                    lastCheckConflicts++
+                    branching.onConflict(decision)
+                }
+
+                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                    lastCheckLearned++
+                    branching.onLearnedConflict(conflict)
+                }
+
+                override fun onRestart(decisions: Long) {
+                    lastCheckRestarts++
+                    branching.onRestart(decisions)
+                }
+
                 override fun onModel(model: AssembledSearchModel) {
                     capturedModel = captureModelSnapshot()
                 }
@@ -789,7 +832,8 @@ class SmtTermSession(
             val result = search.solveWithAssumptions(
                 assumptions = activeLits.toIntArray(),
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = effectiveMaxDecisions),
+                params = SearchSolveParams(maxDecisions = effectiveMaxDecisions, restart = EmaSearchRestart()),
+                booleanBranching = branching,
                 observer = observer,
                 decisionBudget = decisionBudget,
             )
@@ -919,7 +963,9 @@ class SmtTermSession(
             val verdict = search.solveWithAssumptions(
                 assumptions = probe,
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions),
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                booleanBranching = branching,
+                observer = branching,
                 decisionBudget = decisionBudget,
             )
             if (verdict is AssumptionSearchResult.Unsatisfiable) {

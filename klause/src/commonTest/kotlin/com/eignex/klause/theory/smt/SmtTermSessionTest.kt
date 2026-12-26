@@ -468,4 +468,38 @@ class SmtTermSessionTest {
             assertFalse(sat.model.boolValue(p))
         }
     }
+
+    @Test
+    fun `heuristic branching and restarts should decide combinatorial EUF coloring across push and pop`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("Color")
+            val colors = List(3) { i -> smt.declareConst("c$i", u) }
+            smt.assertFormula(smt.distinct(colors))
+
+            val vertices = List(4) { i -> smt.declareConst("v$i", u) }
+            for (v in vertices) {
+                smt.assertFormula(smt.or(colors.map { c -> smt.eq(v, c) }))
+            }
+            val edges = listOf(0 to 1, 1 to 2, 2 to 0, 0 to 3, 1 to 3)
+            for ((a, b) in edges) {
+                smt.assertFormula(smt.not(smt.eq(vertices[a], vertices[b])))
+            }
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((a, b) in edges) {
+                assertFalse(sat.model.representative(vertices[a]) == sat.model.representative(vertices[b]))
+            }
+
+            // Adding the last edge of K4 makes 3-coloring unsatisfiable.
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(vertices[2], vertices[3])))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val satAgain = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((a, b) in edges) {
+                assertFalse(satAgain.model.representative(vertices[a]) == satAgain.model.representative(vertices[b]))
+            }
+        }
+    }
 }

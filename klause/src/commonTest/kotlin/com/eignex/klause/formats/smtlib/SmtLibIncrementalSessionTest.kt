@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -288,6 +291,88 @@ class SmtLibIncrementalSessionTest {
 
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should lower deep let chains iteratively without fallback`() {
+        val depth = 2500
+        val body = buildString {
+            repeat(depth) { i ->
+                val prev = if (i == 0) "x" else "v${i - 1}"
+                append("(let ((v$i (+ $prev 1))) ")
+            }
+            append("(= v${depth - 1} ${depth + 5})")
+            repeat(depth) { append(')') }
+        }
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (assert $body)
+            (check-sat)
+            (get-value (x))
+        """.trimIndent()
+
+        val replies = nativeReplies(script)
+
+        assertEquals(listOf("sat", "((x 5))"), replies)
+    }
+
+    @Test
+    fun `incremental session should memoize diamond nullary define-fun chains`() {
+        val depth = 40
+        val defs = buildString {
+            appendLine("(define-fun d0 () Int (+ x 1))")
+            for (i in 1..depth) {
+                appendLine("(define-fun d$i () Int (ite (= d${i - 1} 0) d${i - 1} d${i - 1}))")
+            }
+        }
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            $defs
+            (assert (= d$depth 7))
+            (check-sat)
+            (get-value (x))
+        """.trimIndent()
+
+        val replies = nativeReplies(script)
+
+        assertEquals(listOf("sat", "((x 6))"), replies)
+    }
+
+    @Test
+    fun `incremental session should interrupt during lowering instead of falling back`() {
+        val chain = buildString {
+            repeat(200) { i ->
+                val prev = if (i == 0) "x" else "v${i - 1}"
+                append("(let ((v$i (+ $prev 1))) ")
+            }
+            append("(= v199 200)")
+            repeat(200) { append(')') }
+        }
+        val script = "(set-logic QF_LIA) (declare-const x Int) (assert $chain) (check-sat)"
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls > 30 })
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        var interrupted = false
+        try {
+            SmtLibSession.forIncremental(
+                fallbackSolve = {
+                    fallbackCalls++
+                    SmtSessionResult("sat")
+                },
+                respond = replies::add,
+                cancellation = stop,
+            ).use { it.execute(SExprReader(script)) }
+        } catch (_: CancellationException) {
+            interrupted = true
+        }
+
+        assertEquals(0, fallbackCalls)
+        assertTrue(interrupted || replies.firstOrNull() == "unknown")
     }
 
     private fun nativeReplies(script: String): List<String> {

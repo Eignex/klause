@@ -36,23 +36,25 @@ class SmtLibModeRoutingTest {
         assertTrue(shouldPrescanForParallelPortfolio("query.smt2", portfolioParallel))
         assertTrue(shouldPrescanForParallelPortfolio("query.smt2", backtrackParallel))
         assertTrue(shouldPrescanForParallelPortfolio("query.smt2", nodeLimitParallel))
+        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", statsParallel))
 
         assertFalse(shouldPrescanForParallelPortfolio("-", defaultParallel))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", singleCore))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", defaultCores))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", statsParallel))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", presolveParallel))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", fixedParallel))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", reproducibleParallel))
         assertFalse(shouldPrescanForParallelPortfolio("query.smt2", otherParamParallel))
 
         assertTrue(canUseIncrementalSession(defaultParallel))
+        assertTrue(canUseIncrementalSession(statsParallel))
+        assertTrue(canUseIncrementalSession(RunContext(CliOptions(statistics = true))))
         assertFalse(canUseIncrementalSession(fixedParallel))
         assertFalse(canUseIncrementalSession(reproducibleParallel))
     }
 
     @Test
-    fun `single-query scripts route to snapshot portfolio across ground logics and exit`() {
+    fun `single-query linear and bitvector scripts route to snapshot portfolio under parallel prescan`() {
         val scripts = listOf(
             """
             (set-logic QF_LIA)
@@ -63,12 +65,11 @@ class SmtLibModeRoutingTest {
             (exit)
             """,
             """
-            (set-logic QF_UFLIA)
-            (declare-fun f (Int) Int)
-            (declare-const a Int)
-            (assert (= (f a) 3))
-            (check-sat-assuming ((> a 0)))
-            (get-value (a (f a)))
+            (set-logic QF_UFBV)
+            (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+            (declare-const a (_ BitVec 8))
+            (assert (= (f a) #x03))
+            (check-sat)
             """,
             """
             (set-option :produce-unsat-cores true)
@@ -94,6 +95,44 @@ class SmtLibModeRoutingTest {
 
             assertEquals(SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT, prescan.kind, script)
             assertTrue(prescan.reachedEnd, script)
+            assertFalse(prescan.parseError, script)
+        }
+    }
+
+    @Test
+    fun `single-query UF array and datatype scripts stay on incremental session under parallel prescan`() {
+        val scripts = listOf(
+            """
+            (set-logic QF_UFLIA)
+            (declare-fun f (Int) Int)
+            (declare-const a Int)
+            (assert (= (f a) 3))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_AX)
+            (declare-const a (Array Int Int))
+            (assert (= (select a 0) 1))
+            (check-sat)
+            """,
+            """
+            (declare-datatype Option ((none) (some (val Int))))
+            (declare-const o Option)
+            (assert ((_ is some) o))
+            (check-sat)
+            """,
+            """
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (assert (= (f x) 5))
+            (check-sat)
+            """,
+        )
+
+        for (script in scripts) {
+            val prescan = prescanForParallelSession(SExprReader(script.trimIndent()))
+
+            assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
             assertFalse(prescan.parseError, script)
         }
     }

@@ -1,5 +1,6 @@
 package com.eignex.klause.cli.mode
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
@@ -13,9 +14,11 @@ import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.cli.stats.nodeBudgetStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SExpr
 import com.eignex.klause.formats.smtlib.SExprReader
+import com.eignex.klause.formats.smtlib.SmtCheckObserver
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.SmtLibSession
@@ -151,6 +154,37 @@ internal object SmtLibMode : CliMode {
                 solveSnapshot(path, context, sessionRef(), snapshot)
             }
             return if (useIncremental) {
+                var lastWasIncremental = false
+                var lastIncrementalBudget: NodeBudget? = null
+                val incrementalChecks = object : SmtCheckObserver {
+                    override fun started() {
+                        lastWasIncremental = false
+                        lastIncrementalBudget = null
+                        checks.started()
+                    }
+
+                    override fun answered(result: SmtSessionResult): SmtSessionResult {
+                        val decorated = if (lastWasIncremental) {
+                            lastWasIncremental = false
+                            val budgetPairs = nodeBudgetStatPairs(lastIncrementalBudget)
+                            val allStats = result.statistics + budgetPairs
+                            val observations = if (context.statistics) {
+                                buildList {
+                                    addAll(result.observations)
+                                    if (result.status == "unknown") result.reasonUnknown?.let(::add)
+                                    for ((key, value) in allStats) add("$key=$value")
+                                }
+                            } else {
+                                result.observations
+                            }
+                            result.copy(statistics = allStats, observations = observations)
+                        } else {
+                            result
+                        }
+                        lastIncrementalBudget = null
+                        return checks.answered(decorated)
+                    }
+                }
                 SmtLibSession.forIncremental(
                     fallbackSolve = snapshotSolver,
                     respond = ::respondLine,
@@ -158,11 +192,12 @@ internal object SmtLibMode : CliMode {
                     diagnostic = context.diagnostic,
                     openAppend = ::openSmtSessionAppend,
                     version = BuildInfo.VERSION,
-                    checks = checks,
+                    checks = incrementalChecks,
                     queryControls = {
                         checks.lowered()
                         val current = sessionRef()
                         val queryContext = sessionQueryContext(context, current)
+                        lastIncrementalBudget = queryContext.nodeBudget
                         SmtIncrementalQueryControls(
                             cancellation = queryContext.invocationStop.withBoundedPolling(),
                             nodeBudget = queryContext.nodeBudget,
@@ -170,6 +205,7 @@ internal object SmtLibMode : CliMode {
                         )
                     },
                     onIncrementalResult = { incrementalResult ->
+                        lastWasIncremental = true
                         val current = sessionRef()
                         val verbose = current.verbosity?.let { it > 0L } ?: context.options.verbose
                         cliLogger(verbose, current::diagnose, context.commentPrefix).v {
@@ -334,7 +370,6 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val parallel = (opts.parallel ?: 1) > 1
     val disallowed = opts.presolve != null ||
         opts.allSolutions ||
-        context.statistics ||
         opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))
     return !disallowed && opts.engineParams.all { entry ->
@@ -395,6 +430,7 @@ private class SmtPrescanState {
     private var produceUnsatCores = false
     private var produceUnsatAssumptions = false
     private var reproducibleResourceLimit = 0L
+    private var declaredLogic: String? = null
 
     fun observe(expr: SExpr): SmtScriptSessionKind? {
         val command = expr as? SExpr.SList ?: return null
@@ -403,10 +439,20 @@ private class SmtPrescanState {
             head in INCREMENTAL_COMMANDS -> SmtScriptSessionKind.INCREMENTAL
             head == "check-sat" || head == "check-sat-assuming" -> observeCheck()
             head == "set-option" -> observeSetOption(command)
-            head in START_MODE_ENDING_COMMANDS -> observeStartCommand()
+            head == "set-logic" -> observeSetLogic(command)
+            head in START_MODE_ENDING_COMMANDS -> observeStartCommand(head, command)
             head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT
             else -> null
         }
+    }
+
+    private fun observeSetLogic(command: SExpr.SList): SmtScriptSessionKind? {
+        started = true
+        if (produceUnsatCores || produceUnsatAssumptions) return SmtScriptSessionKind.INCREMENTAL
+        val raw = (command.items.getOrNull(1) as? SExpr.Atom)?.text ?: return null
+        val logic = if (raw.startsWith('|') && raw.endsWith('|')) raw.drop(1).dropLast(1) else raw
+        declaredLogic = logic
+        return if (logic in LAZY_THEORY_LOGICS) SmtScriptSessionKind.INCREMENTAL else null
     }
 
     private fun observeCheck(): SmtScriptSessionKind? {
@@ -419,9 +465,37 @@ private class SmtPrescanState {
         return if (stayIncremental) SmtScriptSessionKind.INCREMENTAL else null
     }
 
-    private fun observeStartCommand(): SmtScriptSessionKind? {
+    private fun observeStartCommand(head: String, command: SExpr.SList): SmtScriptSessionKind? {
         started = true
-        return if (produceUnsatCores || produceUnsatAssumptions) SmtScriptSessionKind.INCREMENTAL else null
+        if (produceUnsatCores || produceUnsatAssumptions) return SmtScriptSessionKind.INCREMENTAL
+        if (declaredLogic == null || declaredLogic in INCREMENTAL_SUPPORTED_LOGICS) {
+            if (needsLazyTheory(head, command)) return SmtScriptSessionKind.INCREMENTAL
+        }
+        return null
+    }
+
+    private fun needsLazyTheory(head: String, command: SExpr.SList): Boolean = when (head) {
+        "declare-sort", "declare-datatype", "declare-datatypes" -> true
+        "define-sort" -> mentionsArraySort(command.items.getOrNull(3))
+        "declare-fun" -> {
+            val params = (command.items.getOrNull(2) as? SExpr.SList)?.items
+            (params != null && params.isNotEmpty()) || mentionsArraySort(command.items.getOrNull(3))
+        }
+        "declare-const" -> mentionsArraySort(command.items.getOrNull(2))
+        else -> false
+    }
+
+    private fun mentionsArraySort(sort: SExpr?): Boolean {
+        if (sort == null) return false
+        val stack = ArrayDeque<SExpr>()
+        stack.addLast(sort)
+        while (stack.isNotEmpty()) {
+            val cur = stack.removeLast() as? SExpr.SList ?: continue
+            val first = (cur.items.firstOrNull() as? SExpr.Atom)?.text
+            if (first == "Array") return true
+            for (item in cur.items) stack.addLast(item)
+        }
+        return false
     }
 
     private fun observeSetOption(command: SExpr.SList): SmtScriptSessionKind? {
@@ -454,6 +528,15 @@ private class SmtPrescanState {
 
     private companion object {
         private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
+        private val PURE_LINEAR_LOGICS = setOf("ALL", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL")
+        private val LAZY_THEORY_LOGICS = setOf(
+            "QF_UF", "QF_DT", "QF_UFDT", "QF_DTLIA", "QF_DTLRA", "QF_DTLIRA", "QF_DTIDL", "QF_DTRDL",
+            "QF_UFDTLIA", "QF_UFDTLRA", "QF_UFDTLIRA", "QF_UFDTIDL", "QF_UFDTRDL",
+            "QF_AX", "QF_ADT", "QF_AUFDT", "QF_ALIA", "QF_ALRA", "QF_ALIRA",
+            "QF_AUFLIA", "QF_AUFLRA", "QF_AUFLIRA", "QF_AUFDTLIA", "QF_AUFDTLRA", "QF_AUFDTLIRA",
+            "QF_UFLIA", "QF_UFLRA", "QF_UFLIRA", "QF_UFIDL", "QF_UFRDL",
+        )
+        private val INCREMENTAL_SUPPORTED_LOGICS = PURE_LINEAR_LOGICS + LAZY_THEORY_LOGICS
         private val START_MODE_ENDING_COMMANDS = setOf(
             "set-logic", "declare-sort", "declare-sort-parameter", "define-sort",
             "declare-const", "define-const", "declare-fun", "define-fun",
