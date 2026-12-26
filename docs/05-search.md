@@ -229,14 +229,23 @@ On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the
 LP gives 23 with every choice whole. One split settles the problem.
 
-A restart here returns the current subtree to the pool of open nodes, so the global bound
-is never lost. The price of the design is memory for the open nodes and no learning from
-conflicts. The engine serves optimization models made of linear constraints, continuous
-variables included. A conditional row joins the LP once its Boolean is fixed, and an integer
-disequality is split into its two sides. Variants of the engine handle open integers and
-numerical [nonlinear problems](11-nonlinear-arithmetic.md).
-A model with scheduling or other combinatorial constraints stays with the conflict-driven
-search, which can still use LP bounds at its nodes.
+An in-root restart returns the active plunge to the pool of open nodes without losing the
+global bound, then returns to the root to re-run level-0 propagation, bounded probing, and
+additional cut rounds using clauses and bounds discovered during early search. Any open node
+contradicted by the tightened root bounds is pruned and the remaining frontier lifts its
+dual bound. LP infeasibility and propagation conflicts learn clauses at root level and
+exchange them with the portfolio, while keeping cutoff-relative deductions isolated.
+
+When multiple cores run compatible LP workers, they share one open-node frontier instead of
+duplicating the top of the tree: each worker plunges locally for warm-started simplex solves
+while idle workers steal unexplored best-bound nodes and share pseudocosts, incumbents,
+bounds, and global cuts. The engine serves both optimization and feasibility-only models
+made of linear constraints, continuous variables included. A conditional row joins the LP
+once its Boolean is fixed, and an integer disequality is split into its two sides. Variants
+of the engine handle open integers and numerical [nonlinear
+problems](11-nonlinear-arithmetic.md). A model with scheduling or other combinatorial
+constraints stays with the conflict-driven search, which can still use LP bounds at its
+nodes.
 
 ## What exhaustion proves
 

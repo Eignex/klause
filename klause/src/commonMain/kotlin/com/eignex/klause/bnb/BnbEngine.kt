@@ -217,7 +217,8 @@ internal class BnbEngine(
                     // Yield briefly while a sibling expands the root or current frontier node,
                     // returning to the caller if no stealable work arrives within a few yields.
                     var yielded = 0
-                    while (yielded < WAIT_YIELD_ATTEMPTS && !stop() && shared.terminal == null &&
+                    val maxYields = config.tuning.parallelWaitYieldAttempts
+                    while (yielded < maxYields && !stop() && shared.terminal == null &&
                         !shared.hasStealableWork() && !shared.isExhaustedIdle()
                     ) {
                         if (sliceDeadline != null && sliceDeadline.hasPassedNow()) return pauseSlice()
@@ -310,6 +311,7 @@ internal class BnbEngine(
         // 1. Synchronize domain propagator + LP state and run pluggable propagation.
         when (val prop = adapter.syncToNode(node, sliceStop)) {
             is BnbPropagationOutcome.Infeasible -> {
+                noteCutoffDependency()
                 stats.prunedByPropagation++
                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = prop.evidence)
                 return NodeOutcome.Continue
@@ -355,6 +357,7 @@ internal class BnbEngine(
 
         when (lpResult) {
             is BnbNodeLpResult.Infeasible -> {
+                noteCutoffDependency()
                 stats.prunedByInfeasibility++
                 // Observe large gain for pseudocost update when a branch makes the child infeasible.
                 if (node.branchColumn >= 0 && node.parentLpObjective.isFinite()) {
@@ -478,6 +481,7 @@ internal class BnbEngine(
                         stats.totalLpIterations += separated.iterations
                         when (separated) {
                             is BnbNodeLpResult.Infeasible -> {
+                                noteCutoffDependency()
                                 stats.prunedByInfeasibility++
                                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = separated.evidence)
                                 return NodeOutcome.Continue
@@ -572,6 +576,7 @@ internal class BnbEngine(
                     is BnbIncumbentCheck.Feasible -> Unit
 
                     BnbIncumbentCheck.Infeasible -> {
+                        noteCutoffDependency()
                         stats.prunedByInfeasibility++
                         adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
                         return NodeOutcome.Continue
@@ -701,6 +706,7 @@ internal class BnbEngine(
 
         is BranchSelection.DomainTightening -> {
             if (selection.nodeInfeasible) {
+                noteCutoffDependency()
                 stats.prunedByInfeasibility++
                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
                 NodeOutcome.Continue
@@ -845,6 +851,12 @@ internal class BnbEngine(
         return NodeOutcome.Continue
     }
 
+    private fun noteCutoffDependency() {
+        if (adapter.mayDependOnExternalCutoff()) {
+            shared.recordExternalPrune(shared.effectiveCutoffInfo(adapter))
+        }
+    }
+
     private fun refreshDualBound() = shared.refreshDualBound(adapter)
 
     private fun checkGapClosed(): BnbTerminal? = shared.checkGapClosed(adapter)
@@ -862,8 +874,6 @@ internal class BnbEngine(
     }
 
     companion object {
-        private const val WAIT_YIELD_ATTEMPTS = 16
-
         // Run work-stealing parallel branch-and-bound over one shared open-node tree, pseudocost store,
         // global dual bound, incumbent, and global root bounds/cuts across `workers` threads.
         @OptIn(ExperimentalAtomicApi::class)

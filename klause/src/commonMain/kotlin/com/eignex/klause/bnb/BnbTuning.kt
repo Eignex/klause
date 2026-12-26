@@ -37,6 +37,10 @@ internal data class BnbTuning(
     val inRootProbeLpIterations: Int = 50,
     val inRootCutRoundsPerRestart: Int = 2,
     val inRootMaxCutRounds: Int = 6,
+    // Parallel work-stealing wait budget: while a sibling worker expands the root or current frontier node,
+    // an idle worker yields up to parallelWaitYieldAttempts times before pausing its slice and returning
+    // control to the caller or portfolio scheduler.
+    val parallelWaitYieldAttempts: Int = 16,
     // Rounding dives on fractional LP points: run at every node up to roundingHeuristicFullDepth, and below that
     // only every roundingHeuristicCadence-th fractional point; skipped nodes proceed directly to branching.
     val roundingHeuristicFullDepth: Int = 4,
@@ -108,6 +112,7 @@ internal data class BnbTuning(
         require(inRootProbeLpIterations >= 0) { "inRootProbeLpIterations must be >= 0" }
         require(inRootCutRoundsPerRestart >= 0) { "inRootCutRoundsPerRestart must be >= 0" }
         require(inRootMaxCutRounds >= 0) { "inRootMaxCutRounds must be >= 0" }
+        require(parallelWaitYieldAttempts >= 0) { "parallelWaitYieldAttempts must be >= 0" }
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }

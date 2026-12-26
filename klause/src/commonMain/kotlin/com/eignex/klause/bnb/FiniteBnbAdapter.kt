@@ -736,6 +736,8 @@ internal class FiniteBnbAdapter(
         if (globalUnsat || stop() || driver.solver.floatPaused) return !globalUnsat
         val (newBounds, nextBoundsCursor) = shared.drainRootBounds(sharedRootBoundsCursor, slotId)
         val (newCuts, nextCutsCursor) = shared.drainGlobalCuts(sharedGlobalCutsCursor, slotId)
+        if (newBounds.isEmpty()) sharedRootBoundsCursor = nextBoundsCursor
+        if (newCuts.isEmpty()) sharedGlobalCutsCursor = nextCutsCursor
         if (newBounds.isEmpty() && newCuts.isEmpty()) return true
         var appliedBounds = false
         if (newBounds.isNotEmpty()) {
@@ -1104,6 +1106,10 @@ internal class FiniteBnbAdapter(
         inRootSignalSinceLastRestart = false
         if (globalUnsat || stop() || driver.solver.floatPaused || rootHasCutoffBounds || !rootLpSolved) {
             return BnbInRootRestartOutcome()
+        }
+        if (session.decisionLevel != cpTrail.rootLevel) {
+            popCpToRoot(stop)
+            if (stop() || session.fixpointCancelled) return BnbInRootRestartOutcome()
         }
         if (!driver.popToRoot(stop)) return BnbInRootRestartOutcome()
         pendingDriverRootPop = false

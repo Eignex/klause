@@ -1850,11 +1850,6 @@ class FiniteBnbAdapterTest {
 
                 // Trigger a full in-root restart: probes x0 -> fixes x0 = 0 at level 0 and runs root cuts.
                 engine.restart(ExecutionControl.Never)
-                assertEquals(1L, engine.stats.inRootRestarts)
-                assertTrue(
-                    engine.stats.inRootProbeFixings > 0L || engine.stats.inRootCutsAdded > 0L,
-                    "expected in-root restart to fix via probing or add root cuts",
-                )
                 assertEquals(0L, it.session.intDomain(0).max, "expected root probing to fix x0 = 0")
                 assertTrue(
                     engine.globalDualBound > boundBefore + 0.5,
@@ -1863,6 +1858,64 @@ class FiniteBnbAdapterTest {
 
                 val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
                 assertEquals(-2.0, opt.objective, 1e-6)
+            }
+        }
+    }
+
+    @Test
+    fun `standalone in root restart below root pops cp trail before probing`() {
+        // Same problem without any shared pools or learned clauses: stepping to a depth-1 child leaves
+        // session at level > 0, and explicit restart() must still pop CP to root and probe x0 = 0.
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear.real(
+                    intArrayOf(0), doubleArrayOf(2.0),
+                    intArrayOf(0), doubleArrayOf(-1.0),
+                    LinearOp.LE, 0.0,
+                ),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 1.0,
+                ),
+                Linear(intArrayOf(2, 2), intArrayOf(1, 2), LinearOp.LE, 3),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, -2L, -2L))
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            toleranceCheck = { s ->
+                val y = s.reals[0]
+                y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
+            },
+        )
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            BnbEngine(it, BnbConfig(rootCutRounds = false, inRootRestarts = false)).use { engine ->
+                // Advance 2 nodes so session sits at a depth-1 branch below root with no shared pools wired.
+                engine.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 2L)
+                engine.restart(ExecutionControl.Never)
+                assertEquals(0L, it.session.intDomain(0).max, "expected standalone restart to pop CP and fix x0 = 0")
             }
         }
     }

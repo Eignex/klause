@@ -72,6 +72,7 @@ internal class FiniteBnbSearch(
     private var cachedRootCutRounds: Long = 0L
     private var cachedRootCutsAdded: Long = 0L
     private var retainedNodes: Long = 0L
+    private var retainedBnbStats: BnbStats? = null
     private var retainedLpWork: Long = 0L
     private var retainedPropagationWork: Long = 0L
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
@@ -455,11 +456,10 @@ internal class FiniteBnbSearch(
     }
 
     private fun buildStats(): SolveStats {
-        val eng = engine
+        val s = engine?.stats ?: retainedBnbStats
         val ad = adapter
         val base = sink.snapshot()
-        if (eng == null) return base
-        val s = eng.stats
+        if (s == null) return base
         if (ad != null) {
             cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
@@ -488,6 +488,7 @@ internal class FiniteBnbSearch(
         fallbackSolve = null
         engine?.let {
             retainedNodes = it.stats.nodesProcessed
+            retainedBnbStats = it.stats
             it.close()
         }
         engine = null
