@@ -139,8 +139,16 @@ class AlnsWorkerConfigTest {
         // b0 = true conflicts and learns a fragment-local clause excluding b0 = true.
         val clauses = listOf(
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(3, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(4, false), Lit.make(5, true))),
+            Clause(
+                intArrayOf(
+                    Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(3, false), Lit.make(4, true),
+                ),
+            ),
+            Clause(
+                intArrayOf(
+                    Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(4, false), Lit.make(5, true),
+                ),
+            ),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(0, false), Lit.make(5, false))),
         )
         val problem = Problem(
@@ -181,13 +189,13 @@ class AlnsWorkerConfigTest {
             } finally {
                 handle.close()
             }
+            assertTrue(pool.drainSince(0).clauses.isEmpty())
             // Verify every clause in the shared pool keeps the true global optimum (x0 = 0) feasible.
             val checkSolver = BacktrackSolver(problem)
             val optimal = assertIs<MinimizeResult.Optimal>(
                 checkSolver.minimize(objective, BacktrackParams(clauseExchange = PoolClauseExchange(pool, origin = 9))),
             )
             assertEquals(0.0, optimal.objective)
-            assertTrue(pool.drainSince(0).clauses.isEmpty())
         } finally {
             worker.close()
         }
