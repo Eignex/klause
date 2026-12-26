@@ -31,6 +31,7 @@ import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.Cancellation
@@ -496,8 +497,8 @@ class QfLiraSolverTest {
 
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-        assertIs<SearchResult.Exhausted>(
-            session.solve(3, SearchSolveParams(maxDecisions = 0)),
+        assertIs<SearchRunEvent.Exhausted>(
+            session.openConditionedRun(3, SearchSolveParams(maxDecisions = 0)).next(),
         )
     }
 
