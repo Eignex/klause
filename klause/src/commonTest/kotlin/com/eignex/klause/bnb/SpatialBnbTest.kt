@@ -833,52 +833,6 @@ class SpatialBnbTest {
         }
     }
 
-    private fun singularRestartEngineFactory(): LpEngineFactory {
-        return object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): PersistentLpSolver = RevisedSimplex(
-                model = model,
-                cancellation = cancellation,
-                refactorUpdateLimit = refactorUpdateLimit,
-                iterationLimit = iterationLimit,
-                workLimit = workLimit,
-                trackDegeneracy = trackDegeneracy,
-                pricing = pricing,
-                feasibilityTolerance = feasibilityTolerance,
-                basisSolverFactory = { matrix ->
-                    val delegate = KotlinBasisSolver(matrix)
-                    object : BasisSolver by delegate {
-                        override fun update(
-                            pivotRow: Int,
-                            entering: Int,
-                            spike: IndexedVector,
-                            pivotEta: IndexedVector?,
-                        ): BasisUpdate = BasisUpdate.SINGULAR
-
-                        override fun refactorize(basicIndex: IntArray): Boolean =
-                            if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
-
-                        override fun refactorizeRepairing(
-                            basicIndex: IntArray,
-                            control: BasisRepairControl,
-                        ): BasisRepair? =
-                            if (basicIndex.any { it < model.n }) null else {
-                                delegate.refactorizeRepairing(basicIndex, control)
-                            }
-                    }
-                },
-            )
-        }
-    }
-
     @Test
     fun `numerical spatial node lp should yield on per-query restart allowance instead of spinning`() {
         val graph = SpatialExpressionGraph(
@@ -902,7 +856,7 @@ class SpatialBnbTest {
             true,
             simplexToleranceFor(config.feasibilityTolerance),
             tuning = config.lpEngineTuning,
-        ).copy(engineFactory = singularRestartEngineFactory())
+        ).copy(engineFactory = SingularRestartEngineFactory())
         var polls = 0
         val stop = ExecutionControl { ++polls > 1_000 }
         val root = rootNode(id = 0L)
@@ -958,6 +912,7 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
+            absoluteGap = 1e-4,
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpPivotFactor = 0,
                 spatialNodeLpPivotBase = 1,
@@ -1000,6 +955,7 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
+            absoluteGap = 1e-4,
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpPivotFactor = 0,
                 spatialNodeLpPivotBase = 1,
@@ -1021,4 +977,48 @@ class SpatialBnbTest {
             assertEquals(rayConfirmed, unbounded.witness)
         }
     }
+}
+
+private class SingularRestartEngineFactory : LpEngineFactory by ProductionLpEngineFactory {
+    override fun newPersistentSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        refactorUpdateLimit: Int,
+        iterationLimit: Int,
+        workLimit: Long,
+        trackDegeneracy: Boolean,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): PersistentLpSolver = RevisedSimplex(
+        model = model,
+        cancellation = cancellation,
+        refactorUpdateLimit = refactorUpdateLimit,
+        iterationLimit = iterationLimit,
+        workLimit = workLimit,
+        trackDegeneracy = trackDegeneracy,
+        pricing = pricing,
+        feasibilityTolerance = feasibilityTolerance,
+        basisSolverFactory = { matrix ->
+            val delegate = KotlinBasisSolver(matrix)
+            object : BasisSolver by delegate {
+                override fun update(
+                    pivotRow: Int,
+                    entering: Int,
+                    spike: IndexedVector,
+                    pivotEta: IndexedVector?,
+                ): BasisUpdate = BasisUpdate.SINGULAR
+
+                override fun refactorize(basicIndex: IntArray): Boolean =
+                    if (basicIndex.any { it < model.n }) false else delegate.refactorize(basicIndex)
+
+                override fun refactorizeRepairing(
+                    basicIndex: IntArray,
+                    control: BasisRepairControl,
+                ): BasisRepair? =
+                    if (basicIndex.any { it < model.n }) null else {
+                        delegate.refactorizeRepairing(basicIndex, control)
+                    }
+            }
+        },
+    )
 }

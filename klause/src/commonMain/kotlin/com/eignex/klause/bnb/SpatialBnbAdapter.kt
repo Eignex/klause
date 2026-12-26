@@ -1144,7 +1144,13 @@ internal class SpatialBnbAdapter(
     private data class DiscreteFractionalInfo(val allIntegral: Boolean, val maxFractionality: Double)
 
     private fun inspectDiscreteFractionality(primal: DoubleArray): DiscreteFractionalInfo {
-        if (primal.size < graph.numColumns) return DiscreteFractionalInfo(false, 0.5)
+        if (primal.size < graph.numColumns) {
+            val hasUnfixedDiscrete = (0 until graph.numColumns).any { c ->
+                graph.columns[c].kind != BnbColumnKind.REAL &&
+                    (!nodeBoxes[c].isBounded || nodeBoxes[c].upper - nodeBoxes[c].lower > config.integralityTolerance)
+            }
+            return DiscreteFractionalInfo(!hasUnfixedDiscrete, if (hasUnfixedDiscrete) 0.5 else 0.0)
+        }
         var maxFrac = 0.0
         for (c in 0 until graph.numColumns) {
             if (graph.columns[c].kind == BnbColumnKind.REAL) continue
