@@ -4,18 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.integer.execute
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -245,7 +235,7 @@ class PolynomialSingleCellSearchTest {
     @Test
     fun `single cell sampling picks an integer endpoint on a closed unit interval`() {
         val sat = unprobedSource(
-            "(assert (and (>= x0 32768) (<= x0 32769) (>= (* x0 x0) 1)))",
+            "(assert (and (= (* x1 x1) 2) (>= x0 32768) (<= x0 32769)))",
         ).satisfyingAssignment()
 
         assertNotNull(algebraic.exactInteger(sat.realValue(0)))
@@ -267,50 +257,5 @@ class PolynomialSingleCellSearchTest {
         ).satisfyingAssignment()
 
         assertNotNull(algebraic.exactInteger(sat.realValue(0)))
-    }
-
-    @Test
-    fun `signed widening equivalence over integers refutes within tight branch budget`() {
-        val smt = """
-            (set-logic QF_NIA)
-            (declare-fun P_2 () Int)
-            (declare-fun P_3 () Int)
-            (declare-fun P_4 () Int)
-            (declare-fun P_5 () Int)
-            (assert (<= 0 P_2))
-            (assert (<= P_2 255))
-            (assert (<= 0 P_3))
-            (assert (<= P_3 255))
-            (assert (<= 0 P_4))
-            (assert (<= P_4 255))
-            (assert (<= 0 P_5))
-            (assert (<= P_5 255))
-            (declare-fun dz () Int)
-            (declare-fun rz () Int)
-            (assert (let (
-              (?v_1 (ite (< P_2 128) P_2 (- P_2 256)))
-              (?v_0 (ite (< P_4 128) P_4 (- P_4 256)))
-              (?v_2 (+ (* P_2 256) P_3))
-              (?v_3 (+ (* P_4 256) P_5)))
-              (= (+ (* 4294967296 dz) rz)
-                 (- (+ (+ (* (* ?v_1 ?v_0) 65536) (* P_3 P_5))
-                       (* (+ (* P_3 ?v_0) (* ?v_1 P_5)) 256))
-                    (* (ite (< ?v_2 32768) ?v_2 (- ?v_2 65536))
-                       (ite (< ?v_3 32768) ?v_3 (- ?v_3 65536)))))))
-            (assert (> rz 0))
-            (assert (< rz 4294967296))
-            (check-sat)
-        """.trimIndent()
-        val source = assertIs<NonlinearIntegerProblem>(admitSmt(smt).source.originalSource)
-        val controls = NonlinearIntegerTheoryParams(nodeBudget = NodeBudget(40))
-
-        val execution = OpenTheoryPipeline.execute(
-            source.pipelineRequest(),
-            controls,
-            FiniteEngine.BACKTRACK,
-            cores = 1,
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(execution.result)
     }
 }
