@@ -372,4 +372,43 @@ class AffineEliminationTest {
         assertTrue(res.passesFired.isNotEmpty())
         assertTrue(res.problem.factors.none { it is Linear && it.op == LinearOp.EQ })
     }
+
+    @Test
+    fun `a holed pivot should intersect partner holes with post-fold tightened bounds`() {
+        val even = IntDomain(0, 10).excludeValues(longArrayOf(1, 3, 5, 7, 9))!!
+        val problem = intProblem(
+            arrayOf(even, IntDomain(0, 10)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+        )
+
+        checkFeasibleSetPreserved("holed pivot post-fold bounds", problem)
+    }
+
+    @Test
+    fun `a holed pivot whose post-fold bounds exclude every partner value should refute`() {
+        val even = IntDomain(0, 10).excludeValues(longArrayOf(1, 3, 5, 7, 9))!!
+        val problem = intProblem(
+            arrayOf(even, IntDomain(0, 10)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+        )
+
+        val res = Presolver.run(problem.bake(), affineOnce)
+
+        assertTrue(res.infeasible)
+    }
+
+    @Test
+    fun `a holed pivot should preserve interior holes carved during folding`() {
+        val even = IntDomain(0, 10).excludeValues(longArrayOf(1, 3, 5, 7, 9))!!
+        val problem = intProblem(
+            arrayOf(even, IntDomain(0, 10)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, -2),
+        )
+
+        checkFeasibleSetPreserved("holed pivot post-fold hole", problem)
+    }
 }

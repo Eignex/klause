@@ -213,6 +213,46 @@ class MatrixRowTest {
     }
 
     @Test
+    fun `numerical single integer folding should retain wide bounds tighter than column bounds`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val wide = 100_000_000_000_000_000L
+        val bounds = IntBounds.fromModelBounds(longArrayOf(-wide, 0L), longArrayOf(wide, 100L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+
+        val upperWide = MatrixRow.ofDouble(
+            intArrayOf(Term.ofIntVar(0)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, 5e15,
+        )
+        assertIs<RowFoldResult.Retain>(upperWide.foldUnconditional(cols))
+        assertEquals(wide, cols.intUpper(0))
+
+        val lowerWide = MatrixRow.ofDouble(
+            intArrayOf(Term.ofIntVar(0)), doubleArrayOf(1.0), -5e15, Double.POSITIVE_INFINITY,
+        )
+        assertIs<RowFoldResult.Retain>(lowerWide.foldUnconditional(cols))
+        assertEquals(-wide, cols.intLower(0))
+
+        val redundantWide = MatrixRow.ofDouble(
+            intArrayOf(Term.ofIntVar(1)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, 5e15,
+        )
+        assertIs<RowFoldResult.Tombstone>(redundantWide.foldUnconditional(cols))
+        assertEquals(100L, cols.intUpper(1))
+    }
+
+    @Test
+    fun `numerical single integer folding should retain rows whose rounded endpoint violates tolerance`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val limit = 1_000_000_000_000_000L
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(limit + 10L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+
+        val row = MatrixRow.ofDouble(
+            intArrayOf(Term.ofIntVar(0)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, limit.toDouble() - 0.125,
+        )
+        assertIs<RowFoldResult.Retain>(row.foldUnconditional(cols))
+        assertEquals(limit, cols.intUpper(0))
+    }
+
+    @Test
     fun `fixed column substitution cascades through activator and multi row chains into bound folds`() {
         val problem = Problem.of(
             numBoolVars = 1,

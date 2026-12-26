@@ -1606,29 +1606,59 @@ private fun foldSingleIntFloatNumerical(
     var changed = false
     var allFolded = true
 
-    // Bounds `v` by `side / a`, rounded so that no admitted value is lost.
-    fun foldSide(side: Double, a: Double, below: Boolean) {
-        val raw = side / a
-        val exact = isExactDoubleDivision(side, a, raw)
+    // Bounds `v` by `widened / a`, rounded so that no admitted value is lost.
+    // Tombstones only when every integer within the resulting column bound satisfies the original side.
+    fun foldSide(origSide: Double, widened: Double, a: Double, below: Boolean) {
+        val raw = widened / a
+        val exact = isExactDoubleDivision(widened, a, raw)
+        val unwidened = origSide / a
         if (below) {
             val cand = if (exact) raw else raw.nextDown()
             if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                if (columns.tightenIntLower(v, ceil(cand).toLong(), journal)) changed = true
-            } else if (!(cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v))) {
-                allFolded = false
+                val bound = ceil(cand).toLong()
+                if (columns.tightenIntLower(v, bound, journal)) changed = true
+                if (!columns.infeasible &&
+                    !endpointSatisfiesRowSide(row, bound, origSide, a, below = true, columns)
+                ) {
+                    allFolded = false
+                }
+            } else {
+                val redundant = cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v) && (
+                    unwidened == Double.NEGATIVE_INFINITY || (
+                        unwidened.isFinite() &&
+                            columns.intLower(v).toDouble().nextDown() >=
+                            unwidened + 4.0 * HIGHAM_U * abs(unwidened)
+                        )
+                    )
+                if (!redundant) allFolded = false
             }
         } else {
             val cand = if (exact) raw else raw.nextUp()
             if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                if (columns.tightenIntUpper(v, floor(cand).toLong(), journal)) changed = true
-            } else if (!(cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v))) {
-                allFolded = false
+                val bound = floor(cand).toLong()
+                if (columns.tightenIntUpper(v, bound, journal)) changed = true
+                if (!columns.infeasible &&
+                    !endpointSatisfiesRowSide(row, bound, origSide, a, below = false, columns)
+                ) {
+                    allFolded = false
+                }
+            } else {
+                val redundant = cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v) && (
+                    unwidened == Double.POSITIVE_INFINITY || (
+                        unwidened.isFinite() &&
+                            columns.intUpper(v).toDouble().nextUp() <=
+                            unwidened - 4.0 * HIGHAM_U * abs(unwidened)
+                        )
+                    )
+                if (!redundant) allFolded = false
             }
         }
     }
-    if (lower.isFinite()) foldSide(-widenUpperBoundFloat(-lower, aLower, columns), aLower, below = aLower > 0.0)
+    if (lower.isFinite()) {
+        foldSide(lower, -widenUpperBoundFloat(-lower, aLower, columns), aLower, below = aLower > 0.0)
+    }
     if (!columns.infeasible && upper.isFinite()) {
-        foldSide(widenUpperBoundFloat(upper, aUpper, columns), aUpper, below = aUpper < 0.0)
+        foldSide(upper, widenUpperBoundFloat(upper, aUpper, columns), aUpper, below = aUpper < 0.0)
     }
     val ch = if (changed) v else -1
     return if (allFolded || columns.infeasible) {
@@ -1636,6 +1666,28 @@ private fun foldSingleIntFloatNumerical(
     } else {
         RowFoldResult.Retain(row, changedInt = ch)
     }
+}
+
+private fun endpointSatisfiesRowSide(
+    row: MatrixRow,
+    bound: Long,
+    origSide: Double,
+    a: Double,
+    below: Boolean,
+    columns: MatrixColumns,
+): Boolean {
+    val x = bound.toDouble()
+    val prod = a * x
+    if (!prod.isFinite()) return false
+    val isUpperOnRow = below == (a < 0.0)
+    val violation = if (isUpperOnRow) prod - origSide else origSide - prod
+    if (row is MatrixRow.DoubleRow && violation <= 0.0 && (x == 0.0 || isExactDoubleDivision(prod, a, x))) {
+        return true
+    }
+    val slack = maxOf(columns.absTolerance * maxOf(1.0, 2.0 * abs(a)), columns.rowSlack(origSide, abs(prod)))
+    val errOps = if (row is MatrixRow.DoubleRow) 2.0 else 4.0
+    val err = errOps * HIGHAM_U * maxOf(abs(prod), abs(origSide))
+    return violation + err <= slack
 }
 
 private fun widenUpperBoundFloat(upper: Double, coeff: Double, columns: MatrixColumns): Double {

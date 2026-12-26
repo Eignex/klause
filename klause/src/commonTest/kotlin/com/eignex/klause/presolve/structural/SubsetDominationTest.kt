@@ -4,8 +4,10 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.tolerantSemantics
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -304,5 +306,75 @@ class SubsetDominationTest {
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
         assertTrue(call.input.factors - call.output.factors in 1 until count)
         assertEquals(sweeps.budget.spent(), call.work)
+    }
+
+    @Test
+    fun `equilibrated large-coefficient rows should not dominate tighter scaled rows under numerical tolerance`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 1_000_000L)
+        val scale = 100_000_000_000_000L
+        val small = Linear(longArrayOf(scale, 1L), intArrayOf(0, 1), LinearOp.LE, 0L)
+        val large = Linear(longArrayOf(3L * scale, 3L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 0L)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(-10, 10), IntDomain(-10, 10), IntDomain(-1, 0)),
+            factors = listOf(small, large),
+            semantics = mps,
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val dropped = SubsetDomination().removeDominatedOnMatrix(
+            matrix, matrix.newCursor(), ExecutionControl.Never,
+        )
+
+        assertFalse(dropped)
+        assertEquals(2, matrix.liveSlotCount)
+    }
+
+    @Test
+    fun `positive relative tolerance should prevent subset domination`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, relative = 1_000_000L)
+        val small = Linear(longArrayOf(1L), intArrayOf(0), LinearOp.LE, -1_000_000_000L)
+        val large = Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 0L)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(-2_000_000_000L, 0L), IntDomain(0L, 1_000_000_000L)),
+            factors = listOf(small, large),
+            semantics = mps,
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val dropped = SubsetDomination().removeDominatedOnMatrix(
+            matrix, matrix.newCursor(), ExecutionControl.Never,
+        )
+
+        assertFalse(dropped)
+        assertEquals(2, matrix.liveSlotCount)
+    }
+
+    @Test
+    fun `small-coefficient exact-tolerance rows should still dominate wider rows under numerical tolerance`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val scale = 100_000_000_000_000L
+        val small = Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 0L)
+        val large = Linear(longArrayOf(3L * scale, 3L * scale, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 0L)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(-10, 10), IntDomain(-10, 10), IntDomain(-1, 0)),
+            factors = listOf(small, large),
+            semantics = mps,
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val dropped = SubsetDomination().removeDominatedOnMatrix(
+            matrix, matrix.newCursor(), ExecutionControl.Never,
+        )
+
+        assertTrue(dropped)
+        assertEquals(1, matrix.liveSlotCount)
+        assertTrue(matrix.isLive(0))
+        assertFalse(matrix.isLive(1))
     }
 }

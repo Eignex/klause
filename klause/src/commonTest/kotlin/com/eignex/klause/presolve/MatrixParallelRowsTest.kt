@@ -20,7 +20,11 @@ import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -268,5 +272,180 @@ class MatrixParallelRowsTest {
         assertTrue(second.changed)
         assertFalse(second.infeasible)
         assertEquals(1, matrix.liveRowCount)
+    }
+
+    @Test
+    fun `integral parallel reconciliation should promote extreme Long disequality tightening to wide row`() {
+        val openBounds = IntBounds.fromModelBounds(
+            longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE),
+            longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE),
+            null,
+            null,
+        )
+        val upperMatrix = PresolveMatrix(
+            Problem.of(0, openBounds, emptyArray()),
+            MatrixColumns.fromProblem(Problem.of(0, openBounds, emptyArray())),
+        )
+        val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
+        upperMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(1L, 1L), hasLower = true, lower = Long.MAX_VALUE, hasUpper = false, upper = 0L,
+            ),
+            foldSingleVar = false,
+        )
+        upperMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(1L, 1L), hasLower = false, lower = Long.MAX_VALUE,
+                hasUpper = false, upper = 0L, excluded = true,
+            ),
+            foldSingleVar = false,
+        )
+
+        val upperRes = MatrixParallelRows().reconcile(upperMatrix)
+
+        assertTrue(upperRes.changed)
+        assertFalse(upperRes.infeasible)
+        assertEquals(1, upperMatrix.liveRowCount)
+        val upperSurviving = assertIs<MatrixRow.WideRow>(upperMatrix.rowOrNull(0))
+        assertEquals(bigIntOf(Long.MAX_VALUE) + BIG_ONE, upperSurviving.lower)
+
+        val lowerMatrix = PresolveMatrix(
+            Problem.of(0, openBounds, emptyArray()),
+            MatrixColumns.fromProblem(Problem.of(0, openBounds, emptyArray())),
+        )
+        lowerMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(1L, 1L), hasLower = false, lower = 0L, hasUpper = true, upper = Long.MIN_VALUE,
+            ),
+            foldSingleVar = false,
+        )
+        lowerMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(1L, 1L), hasLower = false, lower = Long.MIN_VALUE,
+                hasUpper = false, upper = 0L, excluded = true,
+            ),
+            foldSingleVar = false,
+        )
+
+        val lowerRes = MatrixParallelRows().reconcile(lowerMatrix)
+
+        assertTrue(lowerRes.changed)
+        assertFalse(lowerRes.infeasible)
+        assertEquals(1, lowerMatrix.liveRowCount)
+        val lowerSurviving = assertIs<MatrixRow.WideRow>(lowerMatrix.rowOrNull(0))
+        assertEquals(bigIntOf(Long.MIN_VALUE) - BIG_ONE, lowerSurviving.upper)
+    }
+
+    @Test
+    fun `numerical same-scale fusion should not overflow when negating Long min value coefficients`() {
+        val semantics = mpsSemantics.resolve()
+        val bounds = IntBounds.fromModelBounds(longArrayOf(-10L, -10L), longArrayOf(10L, 10L), null, null)
+        val problem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+        val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
+        matrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(Long.MIN_VALUE, 2L), hasLower = false, lower = 0L, hasUpper = true, upper = 4L,
+            ),
+            foldSingleVar = false,
+        )
+        matrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(Long.MIN_VALUE, 2L), hasLower = true, lower = 0L, hasUpper = false, upper = 0L,
+            ),
+            foldSingleVar = false,
+        )
+
+        val result = MatrixParallelRows().reconcile(matrix)
+
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
+        assertEquals(1, matrix.liveRowCount)
+        val fused = assertIs<MatrixRow.DoubleRow>(matrix.rowOrNull(0))
+        assertEquals(-Long.MIN_VALUE.toDouble(), fused.coeffs[0])
+        assertEquals(-2.0, fused.coeffs[1])
+        assertEquals(-4.0, fused.lower)
+        assertEquals(0.0, fused.upper)
+    }
+
+    @Test
+    fun `numerical same-scale dominance should preserve tighter divisor slack over looser divisor slack`() {
+        val semantics = mpsSemantics.resolve()
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null)
+        val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
+
+        val upperProblem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
+        val upperMatrix = PresolveMatrix(upperProblem, MatrixColumns.fromProblem(upperProblem))
+        upperMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(2L, 4L), hasLower = false, lower = 0L, hasUpper = true, upper = 6L,
+                upperDivisor = bigIntOf(10L),
+            ),
+            foldSingleVar = false,
+        )
+        upperMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(2L, 4L), hasLower = false, lower = 0L, hasUpper = true, upper = 6L,
+                upperDivisor = BIG_ONE,
+            ),
+            foldSingleVar = false,
+        )
+
+        val upperRes = MatrixParallelRows().reconcile(upperMatrix)
+
+        assertTrue(upperRes.changed)
+        assertFalse(upperRes.infeasible)
+        assertEquals(1, upperMatrix.liveRowCount)
+        assertFalse(upperMatrix.isLive(0))
+        assertTrue(upperMatrix.isLive(1))
+        assertEquals(BIG_ONE, assertIs<MatrixRow.LongRow>(upperMatrix.rowOrNull(1)).upperDivisor)
+
+        val lowerProblem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
+        val lowerMatrix = PresolveMatrix(lowerProblem, MatrixColumns.fromProblem(lowerProblem))
+        lowerMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(2L, 4L), hasLower = true, lower = 6L, hasUpper = false, upper = 0L,
+                lowerDivisor = bigIntOf(10L),
+            ),
+            foldSingleVar = false,
+        )
+        lowerMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(2L, 4L), hasLower = true, lower = 6L, hasUpper = false, upper = 0L,
+                lowerDivisor = BIG_ONE,
+            ),
+            foldSingleVar = false,
+        )
+
+        val lowerRes = MatrixParallelRows().reconcile(lowerMatrix)
+
+        assertTrue(lowerRes.changed)
+        assertFalse(lowerRes.infeasible)
+        assertEquals(1, lowerMatrix.liveRowCount)
+        assertFalse(lowerMatrix.isLive(0))
+        assertTrue(lowerMatrix.isLive(1))
+        assertEquals(BIG_ONE, assertIs<MatrixRow.LongRow>(lowerMatrix.rowOrNull(1)).lowerDivisor)
+
+        val crossProblem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
+        val crossMatrix = PresolveMatrix(crossProblem, MatrixColumns.fromProblem(crossProblem))
+        crossMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(20_000_000L, 40_000_000L), hasLower = false, lower = 0L,
+                hasUpper = true, upper = 59_999_995L, upperDivisor = bigIntOf(100_000_000L),
+            ),
+            foldSingleVar = false,
+        )
+        crossMatrix.addRow(
+            MatrixRow.ofLong(
+                refs, longArrayOf(20_000_000L, 40_000_000L), hasLower = false, lower = 0L,
+                hasUpper = true, upper = 60_000_000L, upperDivisor = BIG_ONE,
+            ),
+            foldSingleVar = false,
+        )
+
+        val crossRes = MatrixParallelRows().reconcile(crossMatrix)
+
+        assertFalse(crossRes.infeasible)
+        assertEquals(2, crossMatrix.liveRowCount)
     }
 }
