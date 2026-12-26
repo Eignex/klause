@@ -61,6 +61,9 @@ internal enum class ProblemKind(val label: String) {
             // The transformation removes every free row, the objective included.
             is ProblemSource.MpsFeasibility -> CSP
 
+            // Relaxing integrality preserves the objective row.
+            is ProblemSource.MpsRelaxation -> of(source.source, format)
+
             is ProblemSource.External -> external(source.collection, source.relPath, format)
 
             is ProblemSource.InCode -> error("$format source has no indexed kind")

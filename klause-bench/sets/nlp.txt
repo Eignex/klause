@@ -1,0 +1,21 @@
+# nlp: curated compact continuous NLP cohort (20 instances from MINLPLib)
+minlplib/ex4_1_1
+minlplib/ex4_1_4
+minlplib/ex4_1_5
+minlplib/ex4_1_6
+minlplib/ex4_1_7
+minlplib/ex4_1_8
+minlplib/ex8_1_1
+minlplib/ex8_1_4
+minlplib/mathopt5_1
+minlplib/mathopt5_2
+minlplib/mathopt5_3
+minlplib/mathopt5_4
+minlplib/mathopt5_6
+minlplib/mathopt5_8
+minlplib/rbrock
+minlplib/st_e01
+minlplib/st_e09
+minlplib/st_e23
+minlplib/st_qpc-m0
+minlplib/trig

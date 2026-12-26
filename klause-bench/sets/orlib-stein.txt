@@ -1,0 +1,19 @@
+# OR-Library graph Steiner tree (set B) MIP set (18 instances)
+orlib-stein/steinb1
+orlib-stein/steinb10
+orlib-stein/steinb11
+orlib-stein/steinb12
+orlib-stein/steinb13
+orlib-stein/steinb14
+orlib-stein/steinb15
+orlib-stein/steinb16
+orlib-stein/steinb17
+orlib-stein/steinb18
+orlib-stein/steinb2
+orlib-stein/steinb3
+orlib-stein/steinb4
+orlib-stein/steinb5
+orlib-stein/steinb6
+orlib-stein/steinb7
+orlib-stein/steinb8
+orlib-stein/steinb9

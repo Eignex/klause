@@ -149,6 +149,9 @@ internal sealed interface ProblemSource {
     // The source MPS with free rows removed, retaining its feasible set.
     data class MpsFeasibility(val source: ProblemSource) : ProblemSource
 
+    // The source MPS with integrality relaxed to continuous bounds, retaining its objective and linear rows.
+    data class MpsRelaxation(val source: ProblemSource) : ProblemSource
+
     data class InCode(val build: () -> Problem) : ProblemSource
 
     // `relPath` is relative to the collection root; the collection is fetched into a cache on first use.

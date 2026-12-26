@@ -1,0 +1,33 @@
+# qp: curated compact continuous QP cohort (30 instances across Maros-Meszaros and QPLIB)
+# maros-meszaros (15)
+maros-meszaros/CVXQP1_S
+maros-meszaros/CVXQP2_S
+maros-meszaros/CVXQP3_S
+maros-meszaros/GENHS28
+maros-meszaros/HS118
+maros-meszaros/HS21
+maros-meszaros/HS35
+maros-meszaros/HS51
+maros-meszaros/HS52
+maros-meszaros/HS53
+maros-meszaros/HS76
+maros-meszaros/LOTSCHD
+maros-meszaros/QADLITTL
+maros-meszaros/QAFIRO
+maros-meszaros/TAME
+# qplib (15)
+qplib/QPLIB_2430
+qplib/QPLIB_2445
+qplib/QPLIB_2658
+qplib/QPLIB_2698
+qplib/QPLIB_2738
+qplib/QPLIB_2834
+qplib/QPLIB_2967
+qplib/QPLIB_2987
+qplib/QPLIB_3083
+qplib/QPLIB_3089
+qplib/QPLIB_3225
+qplib/QPLIB_3337
+qplib/QPLIB_3358
+qplib/QPLIB_3385
+qplib/QPLIB_3387

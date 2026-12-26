@@ -17,6 +17,7 @@ import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.bench.target.BenchCli
 import com.eignex.klause.bench.withSystemProperties
+import com.eignex.klause.formats.mps.Mps
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -348,19 +349,29 @@ class IndexedPlanningTest {
     }
 
     @Test
-    fun `external LP AMPL NL and Mittelmann MPS selections plan offline with features`() = withCache { cache ->
+    fun `external LP AMPL NL and pure LP MPS selections plan offline with features`() = withCache { cache ->
         withProperties(cache, declared = true) {
             val requests = listOf(
-                mapOf("set" to "mittelmann-qubo", "max" to "2") to "LP",
-                mapOf("set" to "mittelmann-minlp", "max" to "2") to "AMPL_NL",
-                mapOf("set" to "mittelmann-qpbench", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-lpopt", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-network-lp", "max" to "2") to "MPS",
-                mapOf("set" to "mittelmann-milp-path", "max" to "2") to "MPS",
+                mapOf("suite" to "qplib", "max" to "2") to "LP",
+                mapOf("set" to "minlplib-nlp", "max" to "2") to "AMPL_NL",
+                mapOf("suite" to "maros-meszaros", "max" to "2") to "MPS",
+                mapOf("set" to "netlib-lp", "max" to "2") to "MPS",
+                mapOf("set" to "netlib-infeas", "max" to "2") to "MPS",
+                mapOf("set" to "kennington-lp", "max" to "2") to "MPS",
+                mapOf("set" to "meszaros-problematic", "max" to "2") to "MPS",
+                mapOf("suite" to "meszaros-misc", "max" to "2") to "MPS",
+                mapOf("suite" to "meszaros-stochlp", "max" to "2") to "MPS",
+                mapOf("set" to "lp", "max" to "6") to "MPS",
+                mapOf("set" to "mp-mip", "max" to "4") to "MPS",
+                mapOf("set" to "orlib-bqp", "max" to "2") to "LP",
+                mapOf("set" to "orlib-pmedcap", "max" to "2") to "MPS",
+                mapOf("set" to "orlib-stein", "max" to "2") to "MPS",
+                mapOf("set" to "minlp", "max" to "2") to "AMPL_NL",
+                mapOf("set" to "nlp", "max" to "2") to "AMPL_NL",
                 mapOf("suite" to "miplib2017", "name" to "square47") to "MPS",
-                mapOf("set" to "sweep-v4", "suite" to "qplib") to "LP",
-                mapOf("set" to "sweep-v4", "suite" to "minlplib") to "AMPL_NL",
-                mapOf("set" to "sweep-v4", "suite" to "mittelmann-lp") to "MPS",
+                mapOf("set" to "sweep-v8", "suite" to "qplib") to "LP",
+                mapOf("set" to "sweep-v8", "suite" to "minlplib") to "AMPL_NL",
+                mapOf("set" to "sweep-v8", "suite" to "netlib-lp") to "MPS",
             )
             for ((params, expectedFormat) in requests) {
                 val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
@@ -374,10 +385,76 @@ class IndexedPlanningTest {
                     assertNotNull(case.attributes["themes"], "missing committed themes for ${case.id}")
                 }
             }
-            for (id in listOf("qplib", "minlplib", "maros-meszaros", "mittelmann-lp", "mittelmann-network-lp")) {
+            val expectedOffline = listOf(
+                "qplib", "minlplib", "maros-meszaros", "netlib-lp", "netlib-infeas",
+                "kennington-lp", "meszaros-problematic", "meszaros-misc", "meszaros-stochlp",
+                "orlib-bqp", "orlib-pmedcap", "orlib-stein",
+            )
+            for (id in expectedOffline) {
                 assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
             }
         }
+    }
+
+    @Test
+    fun `miplib2017-lp plans offline with declared inputs and defers relaxation to execution`() = withCache { cache ->
+        withSystemProperties(
+            "klause.bench.corpusCache" to cache.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to null,
+            "http.proxyHost" to "127.0.0.1",
+            "http.proxyPort" to "1",
+            "https.proxyHost" to "127.0.0.1",
+            "https.proxyPort" to "1",
+        ) {
+            val request = BenchRequest(parameters = mapOf("suite" to "miplib2017-lp", "name" to "square47"))
+            val case = KlauseLabSuite.plan(request).single()
+            val model = case.inputs.single()
+
+            assertEquals(BenchInputRoot.CORPUS, model.root)
+            assertNotNull(model.sha256)
+            assertEquals("relaxation", case.attributes["mpsTransform"])
+            assertEquals("arithmetic", case.attributes["structure"])
+            assertEquals("LP", case.attributes["logic"])
+            assertEquals("mp-lp", case.attributes["themes"])
+            assertFalse(File(cache, "miplib2017").exists(), "offline planning must not materialize miplib2017")
+            assertFailsWith<IllegalArgumentException> { ReferenceLabSuite.plan(request) }
+            assertFailsWith<IllegalArgumentException> { NativeLpSuite.plan(request) }
+        }
+
+        val corpus = Files.createDirectories(cache.toPath().resolve("exec-corpus"))
+        val mps = corpus.resolve("miplib2017/sample.mps").apply {
+            Files.createDirectories(parent)
+            Files.writeString(
+                this,
+                """
+                    ROWS
+                     N obj
+                     L row
+                    COLUMNS
+                     M0 'MARKER' 'INTORG'
+                     x obj 1 row 1
+                     M1 'MARKER' 'INTEND'
+                    RHS
+                     rhs row 1
+                    ENDATA
+                """.trimIndent() + "\n",
+            )
+        }
+        val transformedDir = Files.createDirectories(cache.toPath().resolve("transformed"))
+        val execCase = BenchCase(
+            "miplib2017-lp/sample",
+            inputs = listOf(BenchInput("miplib2017/sample.mps", BenchInputRoot.CORPUS, "model")),
+            attributes = mapOf("mpsTransform" to "relaxation"),
+        )
+        val context = BenchContext(cache.toPath(), corpusDirectory = corpus)
+        val resolved = KlauseLabSuite.resolveModelSource(execCase, context, emptyList()) { transformedDir.toFile() }
+
+        val parsed = Mps.parse(resolved.file.readText())
+        assertFalse(parsed.variables.single().integer)
+        assertEquals(0.0, parsed.variables.single().lower)
+        assertEquals(1.0, parsed.variables.single().upper)
+        assertTrue(Mps.parse(Files.readString(mps)).variables.single().integer)
     }
 
     @Test

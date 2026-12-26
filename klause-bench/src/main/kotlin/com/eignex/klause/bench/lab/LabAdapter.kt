@@ -21,6 +21,7 @@ import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.MpsRelaxation
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.bench.target.SelectedProblem
 import com.eignex.klause.bench.target.collectionOf
@@ -227,6 +228,7 @@ internal object KlauseLabSuite : BenchSuite {
                 put("recordSchema", "solver-v1")
                 put("repeat", expansion.repeatText)
                 put("validationPolicy", "reported-result-v1")
+                if (ref.source is ProblemSource.MpsRelaxation) put("mpsTransform", "relaxation")
             }
             cases.add(
                 BenchCase(
@@ -269,8 +271,11 @@ internal object KlauseLabSuite : BenchSuite {
 
     // Classifies local repo fixtures and already-materialized inputs without touching the network.
     private fun classifyLocal(ref: ProblemRef, inputs: List<BenchInput>): InstanceFeatures? {
-        fun unwrap(source: ProblemSource): ProblemSource =
-            if (source is ProblemSource.MpsFeasibility) unwrap(source.source) else source
+        fun unwrap(source: ProblemSource): ProblemSource = when (source) {
+            is ProblemSource.MpsFeasibility -> unwrap(source.source)
+            is ProblemSource.MpsRelaxation -> unwrap(source.source)
+            else -> source
+        }
         return runCatching {
             when (val source = unwrap(ref.source)) {
                 is ProblemSource.Prepared ->
@@ -313,10 +318,14 @@ internal object KlauseLabSuite : BenchSuite {
         val inputStarted = timings.start()
         fun source(input: BenchInput) = ProblemSource.Prepared(LabInputs.path(input, context).toFile())
         val includes = case.inputs.filter { it.role == "include" }.map { source(it).file }
+        var tempTransformDir: Path? = null
+        val modelSource = resolveModelSource(case, context, includes) {
+            Files.createTempDirectory("klause-mps-relaxation").also { tempTransformDir = it }.toFile()
+        }
         val ref = ProblemRef(
             case.attributes.getValue("problem"),
             Format.valueOf(case.attributes.getValue("format")),
-            source(case.inputs.single { it.role == "model" }).copy(includes = includes),
+            modelSource,
             Category.valueOf(case.attributes.getValue("category")),
             Expected.Unknown,
             data = case.inputs.singleOrNull { it.role == "data" }?.let(::source),
@@ -326,22 +335,26 @@ internal object KlauseLabSuite : BenchSuite {
         val settings = case.cliSettings(context, observeSourceHarness = p.getValue("debug").toBooleanStrict())
         val budget = Budget(p.getValue("timeout-ms").toLong())
         timings.finish("harnessInputSetupMs", inputStarted)
-        val record = if (ref.format == Format.JSON_SCHEMA) {
-            val reason = "JSON schema is an in-process catalog format; the installed CLI has no schema frontend"
-            SolveMetric.loadFailureRecord(
-                ref,
-                settings,
-                budget,
-                Instant.now().toString(),
-                Reports.readGitSha(),
-                IllegalArgumentException(reason),
-            ).copy(
-                command = "UNSUPPORTED",
-                stats = mapOf("unsupported" to reason),
-                buildProvenance = InstalledBuild.current,
-            )
-        } else {
-            SolveMetric.solveOne(ref, budget, settings, context.outputDirectory.resolve("report").toFile(), timings)
+        val record = try {
+            if (ref.format == Format.JSON_SCHEMA) {
+                val reason = "JSON schema is an in-process catalog format; the installed CLI has no schema frontend"
+                SolveMetric.loadFailureRecord(
+                    ref,
+                    settings,
+                    budget,
+                    Instant.now().toString(),
+                    Reports.readGitSha(),
+                    IllegalArgumentException(reason),
+                ).copy(
+                    command = "UNSUPPORTED",
+                    stats = mapOf("unsupported" to reason),
+                    buildProvenance = InstalledBuild.current,
+                )
+            } else {
+                SolveMetric.solveOne(ref, budget, settings, context.outputDirectory.resolve("report").toFile(), timings)
+            }
+        } finally {
+            tempTransformDir?.toFile()?.deleteRecursively()
         }
         val provenanceStarted = timings.start()
         val provenance = record.buildProvenance?.let { build ->
@@ -395,7 +408,28 @@ internal object KlauseLabSuite : BenchSuite {
         put("harnessJfr", p["harness-jfr"] ?: "false")
         put("verbose", p["verbose"] ?: "auto")
         p["jvm-tier"]?.let { put("jvm-tier", it) }
+        case.attributes["mpsTransform"]?.let { put("mpsTransform", it) }
         case.attributes["labInputDigest"]?.let { put("inputDigest", it) }
+    }
+
+    internal fun resolveModelSource(
+        case: BenchCase,
+        context: BenchContext,
+        includes: List<File>,
+        transformDirectory: () -> File,
+    ): ProblemSource.Prepared {
+        val model = ProblemSource.Prepared(
+            LabInputs.path(case.inputs.single { it.role == "model" }, context).toFile(),
+            includes = includes,
+        )
+        return when (val transform = case.attributes["mpsTransform"]) {
+            null -> model
+            "relaxation" -> ProblemSource.Prepared(
+                MpsRelaxation.resolve(model.file, transformDirectory()),
+                includes = includes,
+            )
+            else -> error("Unsupported MPS transform: $transform")
+        }
     }
 
     internal fun failure(record: SolveRecord): String? = record.stats["loadError"] ?: record.stats["errorMessage"]

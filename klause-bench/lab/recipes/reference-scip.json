@@ -15,7 +15,7 @@
     "sourceValidation": false,
     "request": {
       "parameters": {
-        "selections": "[{\"suite\":\"miplib2017\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2010\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2003\",\"per-family\":\"1000000\"},{\"suite\":\"miplib3\",\"per-family\":\"1000000\"},{\"suite\":\"orlib\",\"per-family\":\"1000000\"}]",
+        "selections": "[{\"suite\":\"miplib2017\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2010\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2003\",\"per-family\":\"1000000\"},{\"suite\":\"miplib3\",\"per-family\":\"1000000\"},{\"suite\":\"orlib\",\"per-family\":\"1000000\"},{\"suite\":\"orlib-pmedcap\",\"per-family\":\"1000000\"},{\"suite\":\"orlib-stein\",\"per-family\":\"1000000\"},{\"suite\":\"netlib-lp\",\"per-family\":\"1000000\"},{\"suite\":\"netlib-infeas\",\"per-family\":\"1000000\"},{\"suite\":\"kennington-lp\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-problematic\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-misc\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-stochlp\",\"per-family\":\"1000000\"},{\"suite\":\"maros-meszaros\",\"per-family\":\"1000000\"}]",
         "timeout-ms": "60000"
       }
     },
@@ -24,7 +24,16 @@
       "miplib2010": "missing",
       "miplib2003": "missing",
       "miplib3": "missing",
-      "orlib": "missing"
+      "orlib": "missing",
+      "orlib-pmedcap": "missing",
+      "orlib-stein": "missing",
+      "netlib-lp": "missing",
+      "netlib-infeas": "missing",
+      "kennington-lp": "missing",
+      "meszaros-problematic": "missing",
+      "meszaros-misc": "missing",
+      "meszaros-stochlp": "missing",
+      "maros-meszaros": "missing"
     }
   }
 }

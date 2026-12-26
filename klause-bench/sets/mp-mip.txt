@@ -1,0 +1,41 @@
+# mp-mip: curated compact MIP cohort (36 instances across MIPLIB 2017 and OR-Library MIP classes)
+# miplib2017 (16)
+miplib2017/22433
+miplib2017/23588
+miplib2017/aflow30a
+miplib2017/assign1-5-8
+miplib2017/b-ball
+miplib2017/beavma
+miplib2017/bienst1
+miplib2017/blend2
+miplib2017/danoint
+miplib2017/dcmulti
+miplib2017/enlight4
+miplib2017/enlight8
+miplib2017/f2gap40400
+miplib2017/fhnw-binpack4-4
+miplib2017/gen
+miplib2017/gen-ip002
+# orlib (8)
+orlib/airland8
+orlib/cap91
+orlib/gap5-3
+orlib/mknapcb1-2
+orlib/scpa5
+orlib/scpb4
+orlib/sppnw18
+orlib/sppnw33
+# orlib-pmedcap (6)
+orlib-pmedcap/pmedcap1-1
+orlib-pmedcap/pmedcap1-2
+orlib-pmedcap/pmedcap1-3
+orlib-pmedcap/pmedcap1-4
+orlib-pmedcap/pmedcap1-5
+orlib-pmedcap/pmedcap1-6
+# orlib-stein (6)
+orlib-stein/steinb1
+orlib-stein/steinb2
+orlib-stein/steinb3
+orlib-stein/steinb4
+orlib-stein/steinb5
+orlib-stein/steinb6

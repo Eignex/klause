@@ -167,6 +167,8 @@ internal object CorpusFetcher {
 
         is ProblemSource.MpsFeasibility -> MpsFeasibility.resolve(resolve(source.source))
 
+        is ProblemSource.MpsRelaxation -> MpsRelaxation.resolve(resolve(source.source))
+
         is ProblemSource.InCode -> error("InCode sources have no file")
     }
 

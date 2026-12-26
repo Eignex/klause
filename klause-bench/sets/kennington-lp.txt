@@ -1,0 +1,17 @@
+# Netlib Kennington network-dominated LP benchmark set (16 instances)
+kennington-lp/cre-a
+kennington-lp/cre-b
+kennington-lp/cre-c
+kennington-lp/cre-d
+kennington-lp/ken-07
+kennington-lp/ken-11
+kennington-lp/ken-13
+kennington-lp/ken-18
+kennington-lp/osa-07
+kennington-lp/osa-14
+kennington-lp/osa-30
+kennington-lp/osa-60
+kennington-lp/pds-02
+kennington-lp/pds-06
+kennington-lp/pds-10
+kennington-lp/pds-20

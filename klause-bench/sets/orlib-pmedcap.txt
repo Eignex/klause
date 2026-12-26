@@ -1,0 +1,21 @@
+# OR-Library capacitated p-median facility-location MIP set (20 instances)
+orlib-pmedcap/pmedcap1-1
+orlib-pmedcap/pmedcap1-10
+orlib-pmedcap/pmedcap1-11
+orlib-pmedcap/pmedcap1-12
+orlib-pmedcap/pmedcap1-13
+orlib-pmedcap/pmedcap1-14
+orlib-pmedcap/pmedcap1-15
+orlib-pmedcap/pmedcap1-16
+orlib-pmedcap/pmedcap1-17
+orlib-pmedcap/pmedcap1-18
+orlib-pmedcap/pmedcap1-19
+orlib-pmedcap/pmedcap1-2
+orlib-pmedcap/pmedcap1-20
+orlib-pmedcap/pmedcap1-3
+orlib-pmedcap/pmedcap1-4
+orlib-pmedcap/pmedcap1-5
+orlib-pmedcap/pmedcap1-6
+orlib-pmedcap/pmedcap1-7
+orlib-pmedcap/pmedcap1-8
+orlib-pmedcap/pmedcap1-9

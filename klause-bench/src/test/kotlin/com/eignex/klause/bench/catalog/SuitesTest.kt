@@ -38,6 +38,8 @@ class SuitesTest {
         "maxsat-unweighted",
         "maxsat-weighted",
         "minlplib",
+        "meszaros-misc",
+        "meszaros-stochlp",
     )
 
     private fun assertIndexed(entries: List<SetEntry>, set: String) {
@@ -85,7 +87,9 @@ class SuitesTest {
 
     @ParameterizedTest
     @ValueSource(strings = [
-        "pb-comp", "pb-comp-wbo", "pb07-opb", "xcsp3-csp", "miplib2017", "mittelmann-lp", "smtlib-qfrdl",
+        "pb-comp", "pb-comp-wbo", "pb07-opb", "xcsp3-csp", "miplib2017",
+        "netlib-lp", "netlib-infeas", "kennington-lp", "meszaros-problematic",
+        "meszaros-misc", "meszaros-stochlp", "orlib-pmedcap", "orlib-stein", "smtlib-qfrdl",
     ])
     fun `a committed index classifies every source of a suite`(id: String) {
         val layout = assertNotNull(byId.getValue(id).sourceLayout)
@@ -98,25 +102,21 @@ class SuitesTest {
     }
 
     @Test
-    fun `every committed Mittelmann set resolves offline against committed corpus indexes`() {
+    fun `every committed LP and nonlinear set resolves offline against committed corpus indexes`() {
         val sets = listOf(
-            "mittelmann-lpopt",
-            "mittelmann-lpfeas",
-            "mittelmann-network-lp",
-            "mittelmann-milp",
-            "mittelmann-mipfeas",
-            "mittelmann-milp-infeas",
-            "mittelmann-milp-path",
-            "mittelmann-qpbench",
-            "mittelmann-qubo",
-            "mittelmann-qplib-binary",
-            "mittelmann-qplib-nonbinary",
-            "mittelmann-qplib-cnconv",
-            "mittelmann-qplib-cconvex",
-            "mittelmann-qplib-convex",
-            "mittelmann-minlp",
-            "mittelmann-minlp-convex",
-            "mittelmann-minlp-nonconvex",
+            "netlib-lp",
+            "netlib-infeas",
+            "kennington-lp",
+            "meszaros-problematic",
+            "lp",
+            "orlib-bqp",
+            "orlib-pmedcap",
+            "orlib-stein",
+            "qp",
+            "miqp",
+            "minlp",
+            "nlp",
+            "mp-nonlinear",
             "minlplib-nlp",
         )
         for (setName in sets) {

@@ -111,6 +111,11 @@ internal object CommittedCorpusFeatures {
         inputs: List<BenchInput>,
         workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
     ): CorpusFeatureEntry? {
+        if (ref.source is ProblemSource.MpsRelaxation) {
+            val unwrapped = unwrapSource(ref.source)
+            val relPath = (unwrapped as? ProblemSource.External)?.relPath?.let(CorpusFiles::plainPath).orEmpty()
+            return CorpusFeatureEntry(relPath, "arithmetic", "LP", setOf("mp-lp"))
+        }
         val unwrapped = unwrapSource(ref.source)
         val (collectionId, relPath) = when (unwrapped) {
             is ProblemSource.External -> unwrapped.collection.id to CorpusFiles.plainPath(unwrapped.relPath)
@@ -146,8 +151,11 @@ internal object CommittedCorpusFeatures {
         return CorpusFeatureTable(id, entries)
     }
 
-    private fun unwrapSource(source: ProblemSource): ProblemSource =
-        if (source is ProblemSource.MpsFeasibility) unwrapSource(source.source) else source
+    private fun unwrapSource(source: ProblemSource): ProblemSource = when (source) {
+        is ProblemSource.MpsFeasibility -> unwrapSource(source.source)
+        is ProblemSource.MpsRelaxation -> unwrapSource(source.source)
+        else -> source
+    }
 
     private fun capture(cache: File, workspace: File, selection: File) {
         val rows = selection.readLines().filter { it.startsWith("{") }.map { Json.parseToJsonElement(it).jsonObject }

@@ -1,0 +1,43 @@
+# lp: curated pure LP cohort (36 instances spanning feasible, infeasible, network, stochastic, and ill-conditioned LPs)
+# netlib-lp (12)
+netlib-lp/25fv47
+netlib-lp/adlittle
+netlib-lp/afiro
+netlib-lp/cycle
+netlib-lp/degen2
+netlib-lp/degen3
+netlib-lp/greenbea
+netlib-lp/maros-r7
+netlib-lp/pilot.ja
+netlib-lp/scfxm1
+netlib-lp/shell
+netlib-lp/woodw
+# netlib-infeas (6)
+netlib-infeas/bgdbg1
+netlib-infeas/box1
+netlib-infeas/cplex1
+netlib-infeas/greenbei
+netlib-infeas/klein2
+netlib-infeas/pilot4i
+# kennington-lp (6)
+kennington-lp/cre-a
+kennington-lp/cre-c
+kennington-lp/ken-07
+kennington-lp/ken-11
+kennington-lp/osa-07
+kennington-lp/pds-02
+# meszaros-problematic (4)
+meszaros-problematic/de063155
+meszaros-problematic/gen1
+meszaros-problematic/iprob
+meszaros-problematic/l30
+# meszaros-misc (4)
+meszaros-misc/air04
+meszaros-misc/delf000
+meszaros-misc/nug08
+meszaros-misc/small000
+# meszaros-stochlp (4)
+meszaros-stochlp/deter1
+meszaros-stochlp/fxm2-6
+meszaros-stochlp/scrs8-2r-64
+meszaros-stochlp/stormg2-27
