@@ -26,7 +26,6 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
-import com.eignex.klause.lp.primal.pinIntTowardLp as sharedPinIntTowardLp
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.lp.primal.pumpColTarget
@@ -45,6 +44,7 @@ import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import com.eignex.klause.lp.primal.pinIntTowardLp as sharedPinIntTowardLp
 
 internal fun LpEngine.lpRoundingProbe(
     objective: LinearObjective,
@@ -407,31 +407,35 @@ private fun LpEngine.feasibilityPump(
             var acceptedSample: Sample? = null
             var cancelled = false
             try {
-                if (!session.isUnsatAtRoot) {
-                    val sample = pinToward(session, relaxation) { col ->
-                        pumpColTarget(relaxation, intTarget, boolTarget, col)
-                    }
-                    if (session.probeCancelled) {
-                        cancelled = true
-                    } else {
-                        if (sample != null && !session.fixpointCancelled && !stop()) {
-                            outcome = "PROPOSED"
-                            acceptedSample = accept(sample)
+                try {
+                    if (!session.isUnsatAtRoot) {
+                        val sample = pinToward(session, relaxation) { col ->
+                            pumpColTarget(relaxation, intTarget, boolTarget, col)
                         }
-                        failedPinning = sample == null && !session.fixpointCancelled
+                        if (session.probeCancelled) {
+                            cancelled = true
+                        } else {
+                            if (sample != null && !session.fixpointCancelled && !stop()) {
+                                outcome = "PROPOSED"
+                                acceptedSample = accept(sample)
+                            }
+                            failedPinning = sample == null && !session.fixpointCancelled
+                        }
                     }
+                } finally {
+                    primalPropagationWork += session.work
+                    if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
+                    sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
+                }
+                when {
+                    cancelled -> PumpPinOutcome.Stop
+                    acceptedSample != null -> PumpPinOutcome.Accepted(acceptedSample)
+                    failedPinning && components?.continueAfterFailedPinning(session, stop) == false ->
+                        PumpPinOutcome.Stop
+                    else -> PumpPinOutcome.Continue
                 }
             } finally {
-                primalPropagationWork += session.work
-                if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
-                sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
                 session.releaseRetainedState()
-            }
-            when {
-                cancelled -> PumpPinOutcome.Stop
-                acceptedSample != null -> PumpPinOutcome.Accepted(acceptedSample)
-                failedPinning && components?.continueAfterFailedPinning(session, stop) == false -> PumpPinOutcome.Stop
-                else -> PumpPinOutcome.Continue
             }
         },
     )

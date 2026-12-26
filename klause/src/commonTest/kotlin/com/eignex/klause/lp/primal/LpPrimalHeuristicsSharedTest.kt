@@ -21,10 +21,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpPrimalHeuristicsSharedTest {
-    private val emptyBasis = Basis(IntArray(0), emptyArray())
-
     @Test
-    fun `pinTowardLp respects rounding modes and breaks half ties toward guide`() {
+    fun `pinTowardLp rounds discrete coordinates according to rounding mode`() {
         val problem = Problem.of(
             numBoolVars = 1,
             numIntVars = 1,
@@ -32,43 +30,60 @@ class LpPrimalHeuristicsSharedTest {
             factors = emptyList(),
         ).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(1L), intCoefficients = longArrayOf(1L))
+        val cases = listOf(
+            Triple(LpRoundingMode.UP, true, 2L),
+            Triple(LpRoundingMode.DOWN, false, 1L),
+        )
         val session = PropagationSession(problem)
         try {
             val relaxation = CpToLpRelaxation(problem, objective).build(session)
             val primal = DoubleArray(relaxation.model.n)
             primal[relaxation.boolColOf[0]] = 0.5
             primal[relaxation.intColOf[0]] = 1.5
+            for ((mode, expectedBool, expectedInt) in cases) {
+                val sample = session.withProbeInvocation(ExecutionControl.Never) {
+                    pinTowardLp(problem, session, relaxation, mode) { col -> primal.getOrNull(col) }
+                }
+                session.popToLevel(0)
+                val leaf = assertNotNull(sample)
+                assertEquals(expectedBool, leaf.bools[0])
+                assertEquals(expectedInt, leaf.ints[0])
+            }
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
 
-            val up = session.withProbeInvocation(ExecutionControl.Never) {
-                pinTowardLp(problem, session, relaxation, LpRoundingMode.UP) { col -> primal.getOrNull(col) }
+    @Test
+    fun `pinTowardLp breaks half ties toward guide assignment`() {
+        val problem = Problem.of(
+            numBoolVars = 1,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 3)),
+            factors = emptyList(),
+        ).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L), intCoefficients = longArrayOf(1L))
+        val guides = listOf(
+            Sample(booleanArrayOf(false), longArrayOf(1L)),
+            Sample(booleanArrayOf(true), longArrayOf(2L)),
+        )
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val primal = DoubleArray(relaxation.model.n)
+            primal[relaxation.boolColOf[0]] = 0.5
+            primal[relaxation.intColOf[0]] = 1.5
+            for (guide in guides) {
+                val sample = session.withProbeInvocation(ExecutionControl.Never) {
+                    pinTowardLp(
+                        problem, session, relaxation, LpRoundingMode.NEAREST, guide = guide,
+                    ) { col -> primal.getOrNull(col) }
+                }
+                session.popToLevel(0)
+                val leaf = assertNotNull(sample)
+                assertEquals(guide.bools[0], leaf.bools[0])
+                assertEquals(guide.ints[0], leaf.ints[0])
             }
-            session.popToLevel(0)
-            val down = session.withProbeInvocation(ExecutionControl.Never) {
-                pinTowardLp(problem, session, relaxation, LpRoundingMode.DOWN) { col -> primal.getOrNull(col) }
-            }
-            session.popToLevel(0)
-            val guidedLow = session.withProbeInvocation(ExecutionControl.Never) {
-                pinTowardLp(
-                    problem, session, relaxation, LpRoundingMode.NEAREST,
-                    guide = Sample(booleanArrayOf(false), longArrayOf(1L)),
-                ) { col -> primal.getOrNull(col) }
-            }
-            session.popToLevel(0)
-            val guidedHigh = session.withProbeInvocation(ExecutionControl.Never) {
-                pinTowardLp(
-                    problem, session, relaxation, LpRoundingMode.NEAREST,
-                    guide = Sample(booleanArrayOf(true), longArrayOf(2L)),
-                ) { col -> primal.getOrNull(col) }
-            }
-
-            assertEquals(true, assertNotNull(up).bools[0])
-            assertEquals(2L, up.ints[0])
-            assertEquals(false, assertNotNull(down).bools[0])
-            assertEquals(1L, down.ints[0])
-            assertEquals(false, assertNotNull(guidedLow).bools[0])
-            assertEquals(1L, guidedLow.ints[0])
-            assertEquals(true, assertNotNull(guidedHigh).bools[0])
-            assertEquals(2L, guidedHigh.ints[0])
         } finally {
             session.releaseRetainedState()
         }
@@ -119,7 +134,7 @@ class LpPrimalHeuristicsSharedTest {
     }
 
     @Test
-    fun `runLpDiving re solves after fixing and stops immediately on LP infeasibility`() {
+    fun `runLpDiving updates primal guidance across steps to find a feasible leaf`() {
         val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
             Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 2),
@@ -139,6 +154,7 @@ class LpPrimalHeuristicsSharedTest {
             steppedPrimal[relaxation.intColOf[1]] = 1.0
             steppedPrimal[relaxation.intColOf[2]] = 1.0
             steppedPrimal[relaxation.intColOf[3]] = 0.0
+            val basis = Basis(IntArray(0), emptyArray())
 
             val saved = session.decisionLevel
             val found = session.withProbeInvocation(ExecutionControl.Never) {
@@ -153,9 +169,7 @@ class LpPrimalHeuristicsSharedTest {
                     stepIterations = 20,
                     stop = ExecutionControl.Never,
                     resolveLp = { _, _ ->
-                        LpDiveStep.Optimal(
-                            FloatLpResult(emptyBasis, 2.0, DoubleArray(0), steppedPrimal, optimal = true),
-                        )
+                        LpDiveStep.Optimal(FloatLpResult(basis, 2.0, DoubleArray(0), steppedPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
                 )
@@ -163,8 +177,29 @@ class LpPrimalHeuristicsSharedTest {
             session.popToLevel(saved)
 
             assertEquals(listOf(0L, 1L, 1L, 0L), assertNotNull(found).ints.toList())
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
+
+    @Test
+    fun `runLpDiving aborts before leaf completion when scoped LP is infeasible`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 2),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L, 1L))
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val initialPrimal = DoubleArray(relaxation.model.n)
+            initialPrimal[relaxation.intColOf[0]] = 0.2
+            initialPrimal[relaxation.intColOf[1]] = 0.4
+            initialPrimal[relaxation.intColOf[2]] = 0.4
+            initialPrimal[relaxation.intColOf[3]] = 0.4
 
             var completedAfterInfeasible = false
+            val saved = session.decisionLevel
             val aborted = session.withProbeInvocation(ExecutionControl.Never) {
                 runLpDiving(
                     problem = problem,
@@ -193,7 +228,7 @@ class LpPrimalHeuristicsSharedTest {
     }
 
     @Test
-    fun `runLpRins fixes agreeing columns and prunes when restricted sub LP cannot beat cutoff`() {
+    fun `runLpRins fixes agreeing columns and improves incumbent on disagreeing neighborhood`() {
         val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
             Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 2),
@@ -214,6 +249,7 @@ class LpPrimalHeuristicsSharedTest {
             improvedPrimal[relaxation.intColOf[1]] = 0.0
             improvedPrimal[relaxation.intColOf[2]] = 1.0
             improvedPrimal[relaxation.intColOf[3]] = 0.0
+            val basis = Basis(IntArray(0), emptyArray())
 
             val saved = session.decisionLevel
             val improved = session.withProbeInvocation(ExecutionControl.Never) {
@@ -235,9 +271,7 @@ class LpPrimalHeuristicsSharedTest {
                         assertEquals(1L, session.intDomain(0).max)
                         assertEquals(0L, session.intDomain(1).min)
                         assertEquals(0L, session.intDomain(1).max)
-                        LpDiveStep.Optimal(
-                            FloatLpResult(emptyBasis, 3.0, DoubleArray(0), improvedPrimal, optimal = true),
-                        )
+                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improvedPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
                 )
@@ -245,8 +279,37 @@ class LpPrimalHeuristicsSharedTest {
             session.popToLevel(saved)
 
             assertEquals(listOf(1L, 0L, 1L, 0L), assertNotNull(improved).ints.toList())
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
 
-            val prunedByCutoff = session.withProbeInvocation(ExecutionControl.Never) {
+    @Test
+    fun `runLpRins returns null when restricted sub LP bound cannot beat cutoff`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 2),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 5L, 2L, 4L))
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val primal = DoubleArray(relaxation.model.n)
+            primal[relaxation.intColOf[0]] = 1.0
+            primal[relaxation.intColOf[1]] = 0.0
+            primal[relaxation.intColOf[2]] = 0.5
+            primal[relaxation.intColOf[3]] = 0.5
+            val guide = Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L))
+
+            val subPrimal = DoubleArray(relaxation.model.n)
+            subPrimal[relaxation.intColOf[0]] = 1.0
+            subPrimal[relaxation.intColOf[1]] = 0.0
+            subPrimal[relaxation.intColOf[2]] = 1.0
+            subPrimal[relaxation.intColOf[3]] = 0.0
+            val basis = Basis(IntArray(0), emptyArray())
+
+            val saved = session.decisionLevel
+            val pruned = session.withProbeInvocation(ExecutionControl.Never) {
                 runLpRins(
                     problem = problem,
                     session = session,
@@ -261,16 +324,14 @@ class LpPrimalHeuristicsSharedTest {
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
                     resolveLp = { _, _ ->
-                        LpDiveStep.Optimal(
-                            FloatLpResult(emptyBasis, 3.0, DoubleArray(0), improvedPrimal, optimal = true),
-                        )
+                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), subPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
                 )
             }
             session.popToLevel(saved)
 
-            assertNull(prunedByCutoff)
+            assertNull(pruned)
         } finally {
             session.releaseRetainedState()
         }
