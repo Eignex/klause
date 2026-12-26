@@ -140,7 +140,10 @@ interface ClauseExchange {
      */
     fun onSearchEnd(session: PropagationSession) {}
 
-    /** Observe retained state at a cooperative pause without exchanging clauses or draining use credit. */
+    /**
+     * Exchange at a cooperative slice pause without retiring worker state: drains peer use credit and exports glue
+     * clauses at any decision level, and imports only when the trail is at root.
+     */
     fun onSearchPause(session: PropagationSession) {}
 
     /** Release worker-private exchange state when the owning search is retired, after its final use drain.

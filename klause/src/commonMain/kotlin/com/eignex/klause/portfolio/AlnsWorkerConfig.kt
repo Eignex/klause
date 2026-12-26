@@ -114,7 +114,14 @@ internal data class AlnsWorkerConfig(
             ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
-            backtrackParams = repairParams(seed, meter, toleranceCheck),
+            backtrackParams = repairParams(
+                seed,
+                meter,
+                toleranceCheck,
+                clauses = matchedPools?.clauses,
+                origin = site.index,
+                tally = matchedPools?.contributions,
+            ),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = matchedPools?.solutions,
@@ -240,14 +247,22 @@ internal data class AlnsWorkerConfig(
         nodeBudget = nodeBudget,
     )
 
-    private fun repairParams(seed: Long, meter: SharingMeter, tolerance: ((Sample) -> Boolean)?): BacktrackParams {
-        // Fragment pins and incumbent bounds stay local to each repair.
-        val clauses = SharedClausePool()
+    private fun repairParams(
+        seed: Long,
+        meter: SharingMeter,
+        tolerance: ((Sample) -> Boolean)?,
+        clauses: SharedClausePool? = null,
+        origin: Int = SharedClausePool.NO_ORIGIN,
+        tally: ContributionTally? = null,
+    ): BacktrackParams {
+        // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies
+        // inbound peer clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
+        val exchange = PoolClauseExchange(
+            clauses ?: SharedClausePool(), origin = origin, tally = tally, meter = meter,
+        ).conditioned()
         return BacktrackParams(
             randomSeed = seed,
-            clauseExchange = PoolClauseExchange(
-                clauses, skipPermanent = true, shareGlobalNogoods = false, meter = meter,
-            ),
+            clauseExchange = exchange,
             nodeBudget = nodeBudget,
             toleranceCheck = tolerance,
         )

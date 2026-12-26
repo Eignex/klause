@@ -296,6 +296,13 @@ internal class PoolClauseExchange(
 
     override fun onRestart(session: PropagationSession) = metered {
         retainSession(session)
+        if (importFromPool(session)) {
+            countUses(session)
+            export(session, retiring = false)
+        }
+    }
+
+    private fun importFromPool(session: PropagationSession): Boolean {
         val drained = pool.drainSince(cursor)
         var imported = 0
         var duplicates = 0
@@ -328,10 +335,7 @@ internal class PoolClauseExchange(
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
         meter?.imported(SharingChannel.Clauses, imported, cursor)
         meter?.duplicates(SharingChannel.Clauses, duplicates)
-        if (!interrupted) {
-            countUses(session)
-            export(session, retiring = false)
-        }
+        return !interrupted
     }
 
     override fun onSearchStart(session: PropagationSession) {
@@ -346,7 +350,19 @@ internal class PoolClauseExchange(
         onRestart(session)
     }
 
-    override fun onSearchPause(session: PropagationSession) = metered { retainSession(session) }
+    override fun onSearchPause(session: PropagationSession) = metered {
+        retainSession(session)
+        if (!session.cancelRequested) {
+            // Imports are sound only on a clean root trail; use draining and glue export are trail-read-only.
+            if (session.decisionLevel == 0 && !session.fixpointCancelled && !session.isUnsatAtRoot &&
+                !importFromPool(session)
+            ) {
+                return@metered
+            }
+            countUses(session)
+            export(session, retiring = false)
+        }
+    }
 
     override fun onSearchEnd(session: PropagationSession) = metered {
         retainSession(session)

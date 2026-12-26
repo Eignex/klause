@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -7,6 +9,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
@@ -192,23 +195,28 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `a cooperative pause should withhold learned clause publication`() {
+    fun `a cooperative pause should publish learned glue clauses without importing off root`() {
         for (native in listOf(false, true)) {
-            val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool()
-            val exchange = PoolClauseExchange(pool)
+            val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native)
             exchange.onSearchStart(session)
+            assertIs<PropagationResult.Implied>(session.pinBool(2, true))
+            val peer = sharedPoolTestClause(4, 1)
+            pool.publish(listOf(peer), origin = 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
 
             exchange.onSearchPause(session)
 
-            assertTrue(pool.drainSince(0).clauses.isEmpty())
+            val drained = pool.drainSince(0).clauses.map { it.boolLits.toList() }
+            assertEquals(listOf(peer.boolLits.toList(), listOf(0, 2)), drained)
+            assertEquals(1, session.learnedClauseCount)
         }
     }
 
     @Test
-    fun `a cooperative pause should retain peer use credit until search end`() {
+    fun `a cooperative pause should drain peer use credit without double counting at search end`() {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool(booleanOnly = true)
@@ -222,11 +230,122 @@ class SharedClausePoolTest {
 
             exchange.onSearchPause(session)
             tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
-            assertTrue(credited.isEmpty())
+            assertEquals(mapOf((Contribution.Clause to 2) to 1.0), credited)
+
+            credited.clear()
             exchange.onSearchEnd(session)
             tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
+            assertTrue(credited.isEmpty())
+        }
+    }
 
-            assertEquals(mapOf((Contribution.Clause to 2) to 1.0), credited)
+    @Test
+    fun `a cooperative pause at root should import peer clauses as well as export`() {
+        for (native in listOf(false, true)) {
+            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val pool = SharedClausePool()
+            val exchange = PoolClauseExchange(pool, origin = 1)
+            val session = PropagationSession(problem, nativeSat = native)
+            exchange.onSearchStart(session)
+            val peer = SharedClause(intArrayOf(Lit.make(2, true), Lit.make(3, true)), LongArray(0), lbd = 1)
+            pool.publish(listOf(peer), origin = 2)
+            session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
+
+            exchange.onSearchPause(session)
+
+            assertEquals(2, session.learnedClauseCount)
+            assertEquals(
+                listOf(peer.boolLits.toList(), listOf(0, 2)),
+                pool.drainSince(0).clauses.map { it.boolLits.toList() },
+            )
+            assertIs<PropagationResult.Implied>(session.pinBool(2, false))
+            assertEquals(true, session.boolValue(3))
+        }
+    }
+
+    @Test
+    fun `a cancelled cooperative pause should withhold exchange and peer use credit`() {
+        for (native in listOf(false, true)) {
+            var cancelled = false
+            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val pool = SharedClausePool(booleanOnly = true)
+            val tally = ContributionTally()
+            val exchange = PoolClauseExchange(pool, origin = 1, tally = tally)
+            val session = PropagationSession(problem, nativeSat = native, cancellation = ExecutionControl { cancelled })
+            pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
+            exchange.onSearchStart(session)
+            session.pinBool(0, false)
+            session.addLearnedClause(Clause(intArrayOf(4, 6)), 1)
+            pool.publish(listOf(sharedPoolTestClause(4, 1)), origin = 2)
+            val before = pool.drainSince(0).clauses.size
+            cancelled = true
+
+            exchange.onSearchPause(session)
+
+            assertEquals(before, pool.drainSince(0).clauses.size)
+            val credited = HashMap<Pair<Contribution, Int>, Double>()
+            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
+            assertTrue(credited.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a resumable slice pause without restart should export glue clauses and credit peer uses`() {
+        val pigeons = 5
+        val holes = 4
+        val baseVars = pigeons * holes
+        val clauses = ArrayList<Clause>()
+        for (i in 0 until pigeons) {
+            clauses += Clause(IntArray(holes) { h -> Lit.make(i * holes + h, true) })
+        }
+        var nextVar = baseVars
+        val impliedPairs = ArrayList<SharedClause>()
+        for (h in 0 until holes) {
+            for (i in 0 until pigeons) {
+                for (k in i + 1 until pigeons) {
+                    val litI = Lit.make(i * holes + h, false)
+                    val litK = Lit.make(k * holes + h, false)
+                    if (i == 0 && k == 1) {
+                        val bridge = nextVar++
+                        clauses += Clause(intArrayOf(litI, Lit.make(bridge, true)))
+                        clauses += Clause(intArrayOf(Lit.make(bridge, false), litK))
+                        impliedPairs += SharedClause(intArrayOf(litI, litK), LongArray(0), lbd = 1)
+                    } else {
+                        clauses += Clause(intArrayOf(litI, litK))
+                    }
+                }
+            }
+        }
+        val problem = Problem(nextVar, 0, emptyArray(), clauses).bake()
+        val pool = SharedClausePool(booleanOnly = true)
+        pool.publish(impliedPairs, origin = 2)
+        val initialCursor = pool.drainSince(0).cursor
+        val tally = ContributionTally()
+        val solver = BacktrackSolver(problem)
+        val params = BacktrackParams(
+            randomSeed = 1L,
+            lubyRestartBase = null,
+            adaptiveRestart = false,
+            clauseExchange = PoolClauseExchange(pool, origin = 1, tally = tally),
+        )
+        val search = solver.resumableSolve(params)
+        var exportedOnPause = false
+        var creditedOnPause = false
+        try {
+            repeat(32) {
+                val verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 4L)
+                if (verdict != null) return@repeat
+                if (pool.drainSince(initialCursor).clauses.isNotEmpty()) exportedOnPause = true
+                tally.drain { kind, origin, amount ->
+                    if (kind == Contribution.Clause && origin == 2 && amount > 0.0) creditedOnPause = true
+                }
+                if (exportedOnPause && creditedOnPause) return@repeat
+            }
+            assertEquals(0.0, search.stats.search.restarts.sum)
+            assertTrue(exportedOnPause, "expected slice pause to export learned glue clauses without restarting")
+            assertTrue(creditedOnPause, "expected slice pause to drain peer clause use credit without restarting")
+        } finally {
+            search.close()
         }
     }
 
