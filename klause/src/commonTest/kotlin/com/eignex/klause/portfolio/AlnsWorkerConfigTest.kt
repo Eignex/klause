@@ -101,13 +101,19 @@ class AlnsWorkerConfigTest {
             contributions = tally,
             identity = identity,
         )
-        val worker = AlnsWorkerConfig(AlnsProfile.Deep).materialize(
+        val worker = AlnsWorkerConfig(AlnsProfile.Default).materialize(
             WorkerSite(problem, index = 1, armId = 1, seed = 3L, lsLambda = 1.0, pools = pools),
             objective,
             lsObjective = null,
         )
         try {
-            val handle = assertNotNull(worker.resumable({ Double.POSITIVE_INFINITY }, solutions, ExecutionControl.Never))
+            val handle = assertNotNull(
+                worker.newResumableSearch(
+                    { Double.POSITIVE_INFINITY },
+                    ExecutionControl.Never,
+                    sharedIncumbents = solutions,
+                ),
+            )
             try {
                 handle.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 400L) {}
             } finally {
@@ -157,13 +163,19 @@ class AlnsWorkerConfigTest {
         val suboptimal = Sample(booleanArrayOf(false, true, true, false, false, false), longArrayOf(2L))
         solutions.offer(suboptimal, 2.0)
         val pools = SharedPools(clauses = pool, cuts = null, solutions = solutions, identity = identity)
-        val worker = AlnsWorkerConfig(AlnsProfile.Deep).materialize(
+        val worker = AlnsWorkerConfig(AlnsProfile.Default).materialize(
             WorkerSite(problem, index = 1, armId = 1, seed = 7L, lsLambda = 1.0, pools = pools),
             objective,
             lsObjective = null,
         )
         try {
-            val handle = assertNotNull(worker.resumable({ Double.POSITIVE_INFINITY }, solutions, ExecutionControl.Never))
+            val handle = assertNotNull(
+                worker.newResumableSearch(
+                    { Double.POSITIVE_INFINITY },
+                    ExecutionControl.Never,
+                    sharedIncumbents = solutions,
+                ),
+            )
             try {
                 handle.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 400L) {}
             } finally {
