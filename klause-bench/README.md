@@ -419,17 +419,17 @@ Lab parameters use `timeout-ms`; direct `solve-one` uses `timeout`.
 `engines`, `solver-seeds` and `repeats` expand cases. Use `param.NAME` for CLI
 parameters, `bench.sourceValidation` for independent source checks and
 `bench.runTimeoutSec` for the whole job's active-time limit.
-Use `param.root-simplification=true`, `param.root-simplify-batch=N`,
-`param.root-probe-batch=N` and `param.root-probe-work=N` with the existing
-`param.inprocessing-cadence=N` for opt-in stable-ID root controls. Zero probe
+Use `param.root-simplification=true` with `tune.backtrack.root-simplify-batch=N`,
+`tune.backtrack.root-probe-batch=N`, `tune.backtrack.root-probe-work=N` and
+`tune.backtrack.inprocessing-cadence=N` for opt-in stable-ID root controls. Zero probe
 batch disables probing. Keep the unchanged SAT preset and general backtrack controls
 in comparisons.
 
-`param.inprocessing-work=N` contains each scheduled slice; the `inprocessing-root-work`,
+`tune.backtrack.inprocessing-work=N` contains each scheduled slice; the `inprocessing-root-work`,
 `inprocessing-probe-work`, `inprocessing-subsume-work` and `inprocessing-vivify-work`
-parameters separately cap its classes in propagation-work units. Zero withholds work.
-`param.inprocessing-interval=N` and `param.inprocessing-growth=N` request work at
-natural roots; `param.inprocessing-cooldown=N` requires non-inprocessing work after
+keys under `tune.backtrack.*` separately cap its classes in propagation-work units. Zero withholds work.
+`tune.backtrack.inprocessing-interval=N` and `tune.backtrack.inprocessing-growth=N` request work at
+natural roots; `tune.backtrack.inprocessing-cooldown=N` requires non-inprocessing work after
 an attempt, including restart requests. These triggers default to zero/off and
 the additional ceilings default to unlimited. Record class diagnostics alongside
 the containing propagation work and learned lifecycle; their work subsets and S4
@@ -475,8 +475,8 @@ Profile reflection reads the session's nullable retained propagation owner throu
 and lifetime totals without retaining the propagation owner after retirement.
 
 For repeatable finite portfolio diagnostics, use one processor, a fixed solver seed,
-`param.portfolio-work=N` and explicit `param.slice-work`, `param.slice-max-work` and
-`param.slice-growth` settings. The containing timeout is an emergency stop. Keep it
+`param.portfolio-work=N` and explicit `tune.portfolio.slice-work`, `tune.portfolio.slice-max-work` and
+`tune.portfolio.slice-growth` settings. The containing timeout is an emergency stop. Keep it
 large enough for the work limit to finish, then compare the `portfolio ` event lines
 in retained CLI stderr across repeats. The bench enables verbose output for this
 option. Use `presolve=off` or freeze prepared inputs separately: this scheduler
@@ -929,7 +929,7 @@ creation/query/retirement, incumbent availability/read/import/consumption and se
 phase/cost events in CLI stderr. `armPhase.*`, `armLifecycle.*` and
 `portfolioInvocationNs` statistics retain bounded summaries even without streaming.
 Compare a separately varied
-`param.companion-active-ms=N` with the same admission, rewards, coverage, source,
+`tune.portfolio.companion-active-ms=N` with the same admission, rewards, coverage, source,
 seed, preparation and containing core-time allowance. The default lifetime is
 4,000 ms; changing it does not extend the outer deadline or LP allocation/work limits.
 Keep reward, coverage and admission experiments separate. A private incumbent read

@@ -14,17 +14,16 @@ class SourcePresolveOptionsTest {
 
     @Test
     fun `effort overrides should stay local to the request`() {
-        val params = listOf("presolve-abort-fraction=0.01", "presolve-max-rounds=3", "seed=7")
+        val tuning = listOf("presolve.abort-fraction=0.01", "presolve.max-presolve-rounds=3")
 
         val edited = SourceExecutionRequest(
             prepareSource(source, engine = FiniteEngine.BACKTRACK),
-            ExecutionOptions.parse(params),
+            ExecutionOptions.parse(listOf("seed=7")).withTuning(tuning),
         ).finite().presolveConfig
         val next = PresolveConfig.DEFAULT
 
         assertEquals(0.01, edited.abortFraction)
         assertEquals(3, edited.maxRounds)
-        assertEquals(listOf("presolve-abort-fraction=0.01", "presolve-max-rounds=3", "seed=7"), params)
         assertEquals(0.001, next.abortFraction)
         assertEquals(16, next.maxRounds)
     }
@@ -32,11 +31,15 @@ class SourcePresolveOptionsTest {
     @Test
     fun `plan adaptations should retain experiment effort`() {
         val base = PresolveConfig(PresolveEmphasis.AGGRESSIVE)
-        val params = listOf("presolve-probe-per-var=9", "presolve-probe-total=40", "presolve-max-rounds=2")
+        val tuning = listOf(
+            "presolve.probe-per-var=9",
+            "presolve.probe-total=40",
+            "presolve.max-presolve-rounds=2",
+        )
 
         val adapted = SourceExecutionRequest(
             prepareSource(source, engine = FiniteEngine.LOCAL_SEARCH),
-            ExecutionOptions.parse(params), presolveConfig = base,
+            ExecutionOptions().withTuning(tuning), presolveConfig = base,
         ).finite().presolveConfig.forLocalSearch()
 
         assertEquals(9, adapted.probeBudgetPerVar())

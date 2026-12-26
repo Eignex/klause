@@ -48,6 +48,9 @@ internal data class LpTuning(
     // Source LP funding. Exceeding a quantum pauses the slice and resumes on the next quantum.
     val sourceLpWorkQuantum: Long = 20_000_000L,
 
+    // Controlled-comparison cap on source LP operations per solve; Int.MAX_VALUE leaves operations unlimited.
+    val sourceLpMaxOperations: Int = Int.MAX_VALUE,
+
     val engine: LpEngineTuning = LpEngineTuning.DEFAULT,
     val bounding: LpBoundingTuning = LpBoundingTuning.DEFAULT,
     val cut: CutTuning = CutTuning.DEFAULT,
@@ -66,6 +69,7 @@ internal data class LpTuning(
         require(maxRefutationEliminations >= 0) { "maxRefutationEliminations must be >= 0" }
         require(maxRefutationRowTerms >= 1) { "maxRefutationRowTerms must be >= 1" }
         require(sourceLpWorkQuantum >= 1L) { "sourceLpWorkQuantum must be >= 1" }
+        require(sourceLpMaxOperations >= 0) { "sourceLpMaxOperations must be >= 0" }
     }
 
     companion object {

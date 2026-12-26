@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveTuning
@@ -24,7 +25,6 @@ import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
-import com.eignex.klause.solver.source.presolve
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.util.ExecutionControl
@@ -68,10 +68,10 @@ internal fun bindSourceExecutionControls(
     val seed = reader[ExecutionOption.seed] ?: randomSeed ?: 0L
     val kind = invocation.executionKind
     val presolveTuning = options.tuning.presolve
+    val presolveTuned = presolveTuning != PresolveTuning.DEFAULT
     val basePresolve = (presolveConfig ?: PresolveConfig.DEFAULT).let { cfg ->
-        if (presolveTuning != PresolveTuning.DEFAULT) cfg.withTuning(presolveTuning) else cfg
+        if (presolveTuned) cfg.withTuning(presolveTuning) else cfg
     }
-    val preparation = reader.presolve(basePresolve)
     val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
     // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
     if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
@@ -79,12 +79,10 @@ internal fun bindSourceExecutionControls(
     ) {
         pipelineConfigError("dry-run-presolve requires finite execution of a linear source")
     }
-    policy.validate(kind, invocation.request.engine, preparation.requested, prepareOnly, preparation.config,
+    policy.validate(kind, invocation.request.engine, presolveTuned, prepareOnly, basePresolve,
         invocation.canonicalPolynomial)
-    val explicitPresolve = preparation.config.takeIf { presolveConfig != null || preparation.requested }
-    val resolvedPresolve = preparation.config.takeIf {
-        presolveConfig != null || preparation.requested || presolveTuning != PresolveTuning.DEFAULT
-    }
+    val explicitPresolve = basePresolve.takeIf { presolveConfig != null || presolveTuned }
+    val resolvedPresolve = explicitPresolve
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
@@ -123,7 +121,7 @@ internal fun bindSourceExecutionControls(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
-        ).withSourceLpLimits(reader) else defaults
+        ).withSourceLpLimits(reader, options.tuning.lp) else defaults
         return SourceExecutionControls(
             theory,
             PolynomialTheoryParams(),
@@ -171,7 +169,7 @@ internal fun bindSourceExecutionControls(
             openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
-        ).withSourceLpLimits(reader)
+        ).withSourceLpLimits(reader, options.tuning.lp)
     } else {
         TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
     }
@@ -238,19 +236,22 @@ internal fun bindSourceExecutionControls(
     )
 }
 
-private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader): TheoryParams = copy(
+private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader, lpTuning: LpTuning): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
         sourceLpWorkLimit) ?: Long.MAX_VALUE,
     sourceLpAllocationLimit = reader.defaulted(ExecutionOption.sourceLpAllocationLimit,
         sourceLpAllocationLimit) ?: Long.MAX_VALUE,
-    sourceLpOperations = reader[ExecutionOption.sourceLpOperations] ?: sourceLpOperations,
+    sourceLpOperations = if (lpTuning.sourceLpMaxOperations != Int.MAX_VALUE) {
+        lpTuning.sourceLpMaxOperations
+    } else {
+        sourceLpOperations
+    },
 )
 
 private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
     val hasCompanionLimits = invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair
 
     private val consumed = buildSet {
-        add(ExecutionOptionScope.PRESOLVE)
         add(ExecutionOptionScope.SOURCE_BOUNDARY)
         if (hasCompanionLimits) {
             add(ExecutionOptionScope.SOURCE_LP)

@@ -78,8 +78,8 @@ class SourceExecutionControlsTest {
             assertEquals(numerical, invocation.requestsNumericalJointRepair)
             assertEquals(!numerical, invocation.requestsFiniteNumericalCompanions)
             val options = ExecutionOptions.parse(listOf(
-                "max-flips=11", "max-instructions=17", "source-lp-operations=4", "seed=7",
-            ))
+                "max-flips=11", "max-instructions=17", "seed=7",
+            )).withTuning(listOf("lp.source-lp-operations=4"))
             val request = SourceExecutionRequest(invocation, options)
 
             val scenario = request.finite().scenario(Kind.COP)
@@ -95,7 +95,7 @@ class SourceExecutionControlsTest {
     fun `finite execution should reject limits without an applicable companion`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
         val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
-        for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4")) {
+        for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1")) {
             val options = ExecutionOptions.parse(listOf(pair))
             val finite = SourceExecutionRequest(invocation, options).finite()
 

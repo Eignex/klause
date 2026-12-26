@@ -35,8 +35,18 @@ class PortfolioPlanTest {
     private val lpIdentities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
     private val continuousObjective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
-    private fun mixedOptimization(params: List<String>, seed: Long = 1L, cores: Int = 1) =
-        buildPortfolioScenario(ExecutionOptions.parse(params).reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6)
+    private fun mixedOptimization(
+        params: List<String>,
+        seed: Long = 1L,
+        cores: Int = 1,
+        tuning: List<String> = emptyList(),
+    ): PortfolioScenario {
+        val options = ExecutionOptions.parse(params).withTuning(tuning)
+        return buildPortfolioScenario(
+            options.reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6,
+            portfolioTuning = options.tuning.portfolio,
+        )
+    }
 
     // Scenarios that the automatic policy of a clausal satisfaction leaves alone.
     private fun requestedScenarios() = listOf(
@@ -107,11 +117,19 @@ class PortfolioPlanTest {
     fun `portfolio should resolve distinct slice schedules`() {
         val controls = listOf(
             emptyList<String>() to Triple(5_000L, 150_000L, 1.5),
-            listOf("slice-work=1000", "slice-max-work=1000", "slice-growth=1") to Triple(1_000L, 1_000L, 1.0),
-            listOf("slice-work=20000", "slice-max-work=60000", "slice-growth=2") to Triple(20_000L, 60_000L, 2.0),
+            listOf(
+                "portfolio.slice-work=1000",
+                "portfolio.slice-max-work=1000",
+                "portfolio.slice-growth=1",
+            ) to Triple(1_000L, 1_000L, 1.0),
+            listOf(
+                "portfolio.slice-work=20000",
+                "portfolio.slice-max-work=60000",
+                "portfolio.slice-growth=2",
+            ) to Triple(20_000L, 60_000L, 2.0),
         )
-        for ((params, expected) in controls) {
-            val scenario = mixedOptimization(params)
+        for ((tuning, expected) in controls) {
+            val scenario = mixedOptimization(emptyList(), tuning = tuning)
 
             assertEquals(expected, Triple(scenario.sliceWork, scenario.maxSliceWork, scenario.sliceGrowth))
             val copied = scenario.copy(seed = 7L)
@@ -121,13 +139,19 @@ class PortfolioPlanTest {
 
     @Test
     fun `portfolio should reject invalid slice schedules`() {
+        for (tuning in listOf(
+            listOf("portfolio.slice-work=0"),
+            listOf("portfolio.slice-work=-1"),
+            listOf("portfolio.slice-max-work=4999"),
+            listOf("portfolio.slice-growth=0.5"),
+            listOf("portfolio.slice-growth=NaN"),
+            listOf("portfolio.slice-growth=Infinity"),
+        )) {
+            assertFailsWith<PipelineConfigException> {
+                mixedOptimization(emptyList(), tuning = tuning)
+            }
+        }
         for (params in listOf(
-            listOf("slice-work=0"),
-            listOf("slice-work=-1"),
-            listOf("slice-max-work=4999"),
-            listOf("slice-growth=0.5"),
-            listOf("slice-growth=NaN"),
-            listOf("slice-growth=Infinity"),
             listOf("portfolio-work=0"),
             listOf("portfolio-work=-1"),
         )) {
@@ -221,13 +245,13 @@ class PortfolioPlanTest {
 
     @Test
     fun `portfolio reseeding should accept an off control and nonnegative thresholds`() {
-        for ((params, expected) in listOf(
+        for ((tuning, expected) in listOf(
             emptyList<String>() to 3,
-            listOf("reseed-stale-threshold=0") to 0,
-            listOf("reseed-stale-threshold=2") to 2,
-            listOf("reseed-stale-threshold=4") to 4,
+            listOf("portfolio.reseed-stale-threshold=0") to 0,
+            listOf("portfolio.reseed-stale-threshold=2") to 2,
+            listOf("portfolio.reseed-stale-threshold=4") to 4,
         )) {
-            val scenario = mixedOptimization(params)
+            val scenario = mixedOptimization(emptyList(), tuning = tuning)
 
             assertEquals(expected, scenario.reseedStaleThreshold)
         }

@@ -43,8 +43,9 @@ internal const val COMPACT_EXPANSION_WORK_WEIGHT: Long = 4L
 @Suppress("LongParameterList")
 internal data class PresolveTuning(
     // Round schedule. The fixpoint is almost always reached well before; reaching this cap exits the round loop and
-    // hands the partially reduced model to search.
+    // hands the partially reduced model to search. abortFraction stops rounds once relative reduction drops below it.
     val maxPresolveRounds: Int = 16,
+    val abortFraction: Double = 0.001,
     // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again,
     // in addition to its observed cost/yield threshold.
     val rerunChangeFraction: Double = 0.01,
@@ -70,6 +71,9 @@ internal data class PresolveTuning(
     // Maximum integer domain span over which Diophantine reduction carves interior holes (wider domains still
     // tighten endpoints); affine residue carving derives a 1/4 share ([residueDomainSpanCap]).
     val domainCarveSpanCap: Long = 4096L,
+    // Optional overrides on bake-time SAC `propagate` call caps; null follows the selected `PresolveEmphasis`.
+    val probeBudgetPerVar: Int? = null,
+    val probeTotalBudget: Int? = null,
     // Bounded integer probing and bake-time SAC: depleting credit without refutations or exhausting a 1/N
     // slice of remaining presolve budget stops probing and keeps partial deductions; each refuted value
     // restores integerProbeCreditPerRefutation credits.
@@ -100,6 +104,7 @@ internal data class PresolveTuning(
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
+        require(abortFraction.isFinite() && abortFraction in 0.0..1.0) { "abortFraction must be in [0, 1]" }
         require(rerunChangeFraction.isFinite() && rerunChangeFraction in 0.0..1.0) {
             "rerunChangeFraction must be in [0, 1]"
         }
@@ -115,6 +120,8 @@ internal data class PresolveTuning(
     }
 
     private fun validateProbingAndLinear() {
+        require(probeBudgetPerVar == null || probeBudgetPerVar >= 0) { "probeBudgetPerVar must be non-negative" }
+        require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
         require(integerProbeInitialCredit >= 0) { "integerProbeInitialCredit must be non-negative" }
         require(integerProbeCreditPerRefutation >= 0) { "integerProbeCreditPerRefutation must be non-negative" }
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }

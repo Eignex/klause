@@ -180,7 +180,7 @@ class SourceStrategyTest {
     fun `every finite operation should report an exhausted node budget`() {
         val source = Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
         // Without its reductions, presolve leaves the clause to a decision the budget does not allow.
-        val options = ExecutionOptions.parse(listOf("presolve-max-rounds=0"))
+        val options = ExecutionOptions().withTuning(listOf("presolve.max-presolve-rounds=0"))
         val reasons = LinkedHashMap<String, TerminationReason>()
 
         for (engine in listOf(

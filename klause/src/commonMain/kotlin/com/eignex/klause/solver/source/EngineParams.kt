@@ -9,6 +9,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.Chb
 import com.eignex.klause.backtrack.selector.DomainMaxRegret
@@ -53,12 +54,11 @@ import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.BacktrackCatalog
-import com.eignex.klause.portfolio.DEFAULT_COMPANION_ACTIVE_MILLIS
-import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.portfolio.edited
 
 // Decodes the text of one `--param key=value`. Malformed text is a usage error, so typos never fall back to defaults.
@@ -105,8 +105,9 @@ internal fun applyFixedBacktrackParams(
     base: BacktrackParams,
     p: ExecutionOptionReader,
     allowSelectors: Boolean,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): BacktrackParams {
-    var out = base
+    var out = tuning.applyParamOverrides(base)
     p[ExecutionOption.seed]?.let { out = out.copy(randomSeed = it) }
     backtrackOverride(p, allowSelectors)?.let { out = it(out) }
     val accepted = if (allowSelectors) BACKTRACK_OVERRIDE_KEYS else BACKTRACK_OVERRIDE_KEYS - BACKTRACK_SELECTOR_KEYS
@@ -388,6 +389,7 @@ internal fun buildPortfolioScenario(
     annotationArm: BacktrackParams? = null,
     nodeBudget: NodeBudget? = null,
     btEdit: ((BacktrackParams) -> BacktrackParams)? = null,
+    portfolioTuning: PortfolioTuning = PortfolioTuning.DEFAULT,
 ): PortfolioScenario {
     val seed = p[ExecutionOption.seed] ?: fallbackSeed ?: 1L
     val lambda = p[ExecutionOption.lambda] ?: 1.0
@@ -396,15 +398,10 @@ internal fun buildPortfolioScenario(
     val bt = p[ExecutionOption.backtrackArms]
     val clauseShareLbd = p[ExecutionOption.clauseShareLbd]
     val clauseShareLen = p[ExecutionOption.clauseShareLen]
-    val sliceWork = p[ExecutionOption.sliceWork]
-    val maxSliceWork = p[ExecutionOption.sliceMaxWork]
-    val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val reproducible = p[ExecutionOption.reproducible] ?: false
     val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
-    val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: DEFAULT_COMPANION_ACTIVE_MILLIS
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
-    if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
     val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
         pipelineConfigError("portfolio-work requires one core and a positive work limit")
@@ -412,20 +409,8 @@ internal fun buildPortfolioScenario(
     if (reproducible && cores != 1) {
         pipelineConfigError("reproducible mode requires one core")
     }
-    val phaseRetention = p[ExecutionOption.phaseRetention]
-    val reseedStaleThreshold = p[ExecutionOption.reseedStaleThreshold]
     val reportLsResiduals = p[ExecutionOption.lsResiduals] ?: false
     val reportLsPhaseTimes = p[ExecutionOption.lsPhaseTimes] ?: false
-    if (reseedStaleThreshold != null && reseedStaleThreshold < 0) {
-        pipelineConfigError("reseed-stale-threshold must be >= 0")
-    }
-    if (sliceWork != null && sliceWork <= 0L) pipelineConfigError("slice-work must be > 0")
-    val effectiveSliceWork = sliceWork ?: PortfolioScenario.DEFAULT_SLICE_WORK
-    val effectiveMaxSliceWork = maxSliceWork ?: DEFAULT_MAX_SLICE_WORK
-    if (effectiveMaxSliceWork < effectiveSliceWork) pipelineConfigError("slice-max-work must be >= slice-work")
-    if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
-        pipelineConfigError("slice-growth must be finite and >= 1")
-    }
     p.finish("portfolio", ExecutionOptionScope.PORTFOLIO.keys.joinToString())
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
@@ -462,21 +447,21 @@ internal fun buildPortfolioScenario(
         nodeBudget = nodeBudget,
         reportLsResiduals = reportLsResiduals,
         reportLsPhaseTimes = reportLsPhaseTimes,
-        sliceWork = effectiveSliceWork,
-        maxSliceWork = effectiveMaxSliceWork,
-        sliceGrowth = sliceGrowth ?: 1.5,
+        sliceWork = portfolioTuning.sliceWork,
+        maxSliceWork = portfolioTuning.maxSliceWork,
+        sliceGrowth = portfolioTuning.sliceGrowth,
+        phaseRetention = portfolioTuning.phaseRetention,
+        reseedStaleThreshold = portfolioTuning.reseedStaleThreshold,
         diagnosticWorkLimit = diagnosticWorkLimit,
         earlyCoreAdmission = earlyCoreAdmission,
         coreRefinement = coreRefinement,
-        companionActiveMillis = companionActiveMillis,
+        companionActiveMillis = portfolioTuning.companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
         explicitArms = armsParam != null || ls != null || bt != null,
         reproducible = reproducible,
     )
     clauseShareLbd?.let { scenario = scenario.copy(clauseShareMaxLbd = it) }
     clauseShareLen?.let { scenario = scenario.copy(clauseShareMaxLen = it) }
-    phaseRetention?.let { scenario = scenario.copy(phaseRetention = it) }
-    reseedStaleThreshold?.let { scenario = scenario.copy(reseedStaleThreshold = it) }
     return scenario
 }
 
@@ -490,9 +475,18 @@ internal class BtResolution(
 // Resolves the `cp`/`mixed` engine's backtrack arms from `--param`. `bt-arm=label,label` pins named catalog arms,
 // each validated for `kind`; the backtrack override keys edit every arm. A pinned pool is the set of arms; the
 // worker count still comes from `arms=`/`bt=` or the default.
-internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolution {
+internal fun resolveBtRecipes(
+    p: ExecutionOptionReader,
+    kind: Kind,
+    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+): BtResolution {
     val btArm = p[ExecutionOption.backtrackArmsByLabel]
-    val edit = backtrackOverride(p, allowSelectors = true)
+    val paramEdit = backtrackOverride(p, allowSelectors = true)
+    val edit: ((BacktrackParams) -> BacktrackParams)? = when {
+        tuning.paramOverrides.isEmpty -> paramEdit
+        paramEdit == null -> tuning::applyParamOverrides
+        else -> { params -> paramEdit(tuning.applyParamOverrides(params)) }
+    }
     if (btArm == null) return BtResolution(null, edit)
     val labels = btArm
     if (labels.isEmpty()) pipelineConfigError("bt-arm: expected a comma-separated list of backtrack arm labels")

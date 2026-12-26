@@ -19,7 +19,6 @@ import com.eignex.klause.solver.source.ExecutionOptionScope.OPEN_STRATEGY
 import com.eignex.klause.solver.source.ExecutionOptionScope.POLYNOMIAL
 import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO
 import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO_PROOF
-import com.eignex.klause.solver.source.ExecutionOptionScope.PRESOLVE
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_BOUNDARY
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_LP
 
@@ -210,32 +209,6 @@ class ExecutionOption<T> private constructor(
             SOURCE_BOUNDARY,
         )
 
-        /** Minimum relative gain that keeps a presolve round active. */
-        val presolveAbortFraction: ExecutionOption<Double> = double(
-            "presolve-abort-fraction", CAT_PRESOLVE,
-            "Minimum relative reduction required to continue another presolve round.", "0.001",
-            PRESOLVE,
-        )
-
-        /** Maximum presolve rounds. */
-        val presolveMaxRounds: ExecutionOption<Int> = int(
-            "presolve-max-rounds", CAT_PRESOLVE, "Maximum number of presolve rounds.", "16 (by --presolve)",
-            PRESOLVE,
-        )
-
-        /** Per-variable presolve probe allowance. */
-        val presolveProbePerVar: ExecutionOption<Int> = int(
-            "presolve-probe-per-var", CAT_PRESOLVE, "Maximum presolve probes per variable.", "256 (by --presolve)",
-            PRESOLVE,
-        )
-
-        /** Total presolve probe allowance. */
-        val presolveProbeTotal: ExecutionOption<Int> = int(
-            "presolve-probe-total", CAT_PRESOLVE,
-            "Total presolve probe budget across all variables.", "20000 (by --presolve)",
-            PRESOLVE,
-        )
-
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
         val nodeLimit: ExecutionOption<Long?> = allowance(
             "node-limit", CAT_GENERAL, "Shared decision and heuristic instruction allowance.", "unlimited",
@@ -260,12 +233,6 @@ class ExecutionOption<T> private constructor(
         val sourceLpAllocationLimit: ExecutionOption<Long?> = allowance(
             "source-lp-allocation-limit", CAT_LP,
             "Cumulative modeled byte limit for source LP preparation and replay.", "unlimited",
-            SOURCE_LP,
-        )
-
-        /** Source LP operation ceiling for controlled comparisons. */
-        val sourceLpOperations: ExecutionOption<Int> = int(
-            "source-lp-operations", CAT_LP, "Maximum source LP operations per solve.", "unlimited",
             SOURCE_LP,
         )
 
@@ -390,20 +357,6 @@ class ExecutionOption<T> private constructor(
             OPEN_LINEAR, BACKTRACK,
         )
 
-        /** The `learned-memory-work` execution setting. */
-        val learnedMemoryWork: ExecutionOption<Long> = long(
-            "learned-memory-work", CAT_BACKTRACK,
-            "Visit allowance per learned-store cleanup attempt.", "65536",
-            BACKTRACK,
-        )
-
-        /** The `learned-memory-scratch-bytes` execution setting. */
-        val learnedMemoryScratchBytes: ExecutionOption<Long> = long(
-            "learned-memory-scratch-bytes", CAT_BACKTRACK,
-            "Scratch byte budget per learned-store cleanup attempt.", "1048576",
-            BACKTRACK,
-        )
-
         /** The `lbd-glue` execution setting. */
         val lbdGlue: ExecutionOption<Int> = int(
             "lbd-glue", CAT_BACKTRACK, "Maximum LBD for learned clauses protected permanently as glue.", "2",
@@ -428,138 +381,15 @@ class ExecutionOption<T> private constructor(
             BACKTRACK,
         )
 
-        /** The `vivify-batch` execution setting. */
-        val vivifyBatch: ExecutionOption<Int> = int(
-            "vivify-batch", CAT_BACKTRACK, "Maximum clauses checked per vivification slice.", "256",
-            BACKTRACK,
-        )
-
         /** The `subsumption` execution setting. */
         val subsumption: ExecutionOption<Boolean> = bool(
             "subsumption", CAT_BACKTRACK, "Enable learned-clause subsumption and self-subsuming resolution.", "per-arm",
             BACKTRACK,
         )
 
-        /** The `subsume-batch` execution setting. */
-        val subsumeBatch: ExecutionOption<Int> = int(
-            "subsume-batch", CAT_BACKTRACK, "Maximum clauses checked per subsumption slice.", "1024",
-            BACKTRACK,
-        )
-
-        /** The `inprocessing-cadence` execution setting. */
-        val inprocessingCadence: ExecutionOption<Int> = int(
-            "inprocessing-cadence", CAT_BACKTRACK, "Restart cadence between inprocessing simplification slices.", "1",
-            BACKTRACK,
-        )
-
         /** Enable stable-ID permanent-root clause simplification. */
         val rootSimplification: ExecutionOption<Boolean> = bool(
             "root-simplification", CAT_BACKTRACK, "Enable permanent-root clause simplification at level 0.", "per-arm",
-            BACKTRACK,
-        )
-
-        /** Maximum clauses examined per root simplification slice. */
-        val rootSimplifyBatch: ExecutionOption<Int> = int(
-            "root-simplify-batch", CAT_BACKTRACK, "Maximum clauses examined per root simplification slice.", "256",
-            BACKTRACK,
-        )
-
-        /** Failed-literal probes per scheduled restart; zero disables probing. */
-        val rootProbeBatch: ExecutionOption<Int> = int(
-            "root-probe-batch", CAT_BACKTRACK, "Failed-literal probes per scheduled restart; 0 disables probing.", "0",
-            BACKTRACK,
-        )
-
-        /** Capture conditional binaries from consistent probes without changing failed-literal probing. */
-        val rootProbeImplications: ExecutionOption<Boolean> = bool(
-            "root-probe-implications", CAT_BACKTRACK,
-            "Record conditional binary implications from consistent root probes.", "true",
-            BACKTRACK,
-        )
-
-        /** Skip global Native probes without a root fact or known binary propagation opportunity. */
-        val rootProbeBinaryGate: ExecutionOption<Boolean> = bool(
-            "root-probe-binary-gate", CAT_BACKTRACK,
-            "Skip native root probes without known binary propagation opportunities.", "false",
-            BACKTRACK,
-        )
-
-        /** Prefer learned Boolean General neighborhoods without root facts or known binaries. */
-        val rootProbeGeneralGate: ExecutionOption<Boolean> = bool(
-            "root-probe-general-gate", CAT_BACKTRACK,
-            "Prefer learned Boolean neighborhoods during root probing.", "false",
-            BACKTRACK,
-        )
-
-        /** Maximum propagation work per root probe. */
-        val rootProbeWork: ExecutionOption<Long> = positive(
-            "root-probe-work", CAT_BACKTRACK, "Maximum propagation work charged to a single root probe.", "8192",
-            BACKTRACK,
-        )
-
-        /** Containing work ceiling for one scheduled simplification slice. */
-        val inprocessingWork: ExecutionOption<Long> = long(
-            "inprocessing-work", CAT_BACKTRACK, "Total work cap for one scheduled inprocessing slice.", "unlimited",
-            BACKTRACK,
-        )
-
-        /** Cheap root scan work ceiling. */
-        val inprocessingRootWork: ExecutionOption<Long> = long(
-            "inprocessing-root-work", CAT_BACKTRACK, "Work cap for root-level scan during inprocessing.", "unlimited",
-            BACKTRACK,
-        )
-
-        /** Failed-literal probe work ceiling. */
-        val inprocessingProbeWork: ExecutionOption<Long> = long(
-            "inprocessing-probe-work", CAT_BACKTRACK,
-            "Work cap for failed-literal probing inside inprocessing.", "unlimited",
-            BACKTRACK,
-        )
-
-        /** Non-inprocessing work between optional probing slices; zero follows the shared root trigger. */
-        val inprocessingProbeInterval: ExecutionOption<Long> = long(
-            "inprocessing-probe-interval", CAT_BACKTRACK,
-            "Non-inprocessing work between probing slices (0 follows shared root trigger).", "0",
-            BACKTRACK,
-        )
-
-        /** Subsumption preparation and matching work ceiling. */
-        val inprocessingSubsumeWork: ExecutionOption<Long> = long(
-            "inprocessing-subsume-work", CAT_BACKTRACK, "Work cap for subsumption inside inprocessing.", "unlimited",
-            BACKTRACK,
-        )
-
-        /** Vivification work ceiling. */
-        val inprocessingVivifyWork: ExecutionOption<Long> = long(
-            "inprocessing-vivify-work", CAT_BACKTRACK, "Work cap for vivification inside inprocessing.", "unlimited",
-            BACKTRACK,
-        )
-
-        /** Non-inprocessing work between safe-root opportunities; zero disables the trigger. */
-        val inprocessingInterval: ExecutionOption<Long> = long(
-            "inprocessing-interval", CAT_BACKTRACK,
-            "Non-inprocessing work between safe-root opportunities (0 disables).", "0",
-            BACKTRACK,
-        )
-
-        /** Learned-clause growth between safe-root opportunities; zero disables the trigger. */
-        val inprocessingGrowth: ExecutionOption<Int> = int(
-            "inprocessing-growth", CAT_BACKTRACK,
-            "Learned-clause count growth triggering inprocessing (0 disables).", "0",
-            BACKTRACK,
-        )
-
-        /** Non-inprocessing work required after a simplification attempt. */
-        val inprocessingCooldown: ExecutionOption<Long> = long(
-            "inprocessing-cooldown", CAT_BACKTRACK,
-            "Minimum non-inprocessing work required after an inprocessing attempt.", "0",
-            BACKTRACK,
-        )
-
-        /** Non-inprocessing work after the first complete root before optional slices. */
-        val inprocessingWarmupWork: ExecutionOption<Long> = long(
-            "inprocessing-warmup-work", CAT_BACKTRACK,
-            "Non-inprocessing warmup work before optional inprocessing runs (0 disables).", "0",
             BACKTRACK,
         )
 
@@ -584,20 +414,6 @@ class ExecutionOption<T> private constructor(
         /** The `integer-row-learning` execution setting. */
         val integerRowLearning: ExecutionOption<Boolean> = bool(
             "integer-row-learning", CAT_BACKTRACK, "Enable integer linear-row conflict learning.", "auto",
-            BACKTRACK,
-        )
-
-        /** Per-conflict work allowance for integer row learning. */
-        val arithmeticLearningWork: ExecutionOption<Long> = long(
-            "arithmetic-learning-work", CAT_BACKTRACK,
-            "Per-conflict word-priced work cap for cutting-planes conflict analysis.", "262144",
-            BACKTRACK,
-        )
-
-        /** Per-conflict cumulative modeled allocation allowance for integer row learning. */
-        val arithmeticLearningAllocationBytes: ExecutionOption<Long> = long(
-            "arithmetic-learning-allocation-bytes", CAT_BACKTRACK,
-            "Per-conflict modeled allocation byte cap for cutting-planes learning.", "8388608",
             BACKTRACK,
         )
 
@@ -768,24 +584,6 @@ class ExecutionOption<T> private constructor(
             PORTFOLIO,
         )
 
-        /** The `slice-work` execution setting. */
-        val sliceWork: ExecutionOption<Long> = long(
-            "slice-work", CAT_PORTFOLIO, "Initial single-core portfolio slice work budget.", "5000",
-            PORTFOLIO,
-        )
-
-        /** The `slice-max-work` execution setting. */
-        val sliceMaxWork: ExecutionOption<Long> = long(
-            "slice-max-work", CAT_PORTFOLIO, "Maximum single-core portfolio slice work budget.", "150000",
-            PORTFOLIO,
-        )
-
-        /** The `slice-growth` execution setting. */
-        val sliceGrowth: ExecutionOption<Double> = double(
-            "slice-growth", CAT_PORTFOLIO, "Geometric growth multiplier applied to portfolio slice work.", "1.5",
-            PORTFOLIO,
-        )
-
         /** Opt-in single-lane portfolio diagnostic work allowance. */
         val portfolioWork: ExecutionOption<Long> = long(
             "portfolio-work", CAT_PORTFOLIO, "Single-lane portfolio diagnostic work allowance.", "none",
@@ -813,12 +611,6 @@ class ExecutionOption<T> private constructor(
             PORTFOLIO,
         )
 
-        /** Active companion lifetime in milliseconds, contained by the ordinary solve deadline. */
-        val companionActiveMillis: ExecutionOption<Long> = long(
-            "companion-active-ms", CAT_PORTFOLIO, "Active lifetime in ms for portfolio companion workers.", "4000",
-            PORTFOLIO,
-        )
-
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = bool(
             "portfolio-progress", CAT_PORTFOLIO,
@@ -826,24 +618,11 @@ class ExecutionOption<T> private constructor(
             OPEN_STRATEGY, PORTFOLIO,
         )
 
-        /** The `phase-retention` execution setting. */
-        val phaseRetention: ExecutionOption<Double> = double(
-            "phase-retention", CAT_PORTFOLIO,
-            "Fraction of saved phases retained when reseeding portfolio workers.", "0.25",
-            PORTFOLIO,
-        )
-
         /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
         val booleanProofTasks: ExecutionOption<Boolean> = bool(
             "boolean-proof-tasks", CAT_PORTFOLIO,
             "Enable or disable disjoint Boolean proof tasks in single-core portfolios.", "auto",
             PORTFOLIO_PROOF,
-        )
-
-        /** The `reseed-stale-threshold` execution setting. */
-        val reseedStaleThreshold: ExecutionOption<Int> = int(
-            "reseed-stale-threshold", CAT_PORTFOLIO, "Stale slices before reseeding a portfolio worker.", "3",
-            PORTFOLIO,
         )
 
         /** The `ls-residuals` execution setting. */
