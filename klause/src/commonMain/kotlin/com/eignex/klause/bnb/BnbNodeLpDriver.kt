@@ -14,6 +14,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -28,6 +29,15 @@ internal data class NodeLpSolveOutcome(
     val pivots: Int,
     val paused: Boolean = false,
 )
+
+internal interface BnbPrimalLpScope {
+    fun assertBoundsAndSolve(
+        bounds: List<BnbBoundChange>,
+        workLimit: Long,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
+}
 
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
 // and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
@@ -120,26 +130,7 @@ internal class BnbNodeLpDriver(
     ): Boolean? {
         if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) pendingFloatNode = null
         if (boundChanges.isNotEmpty()) {
-            val model = solver.state.model
-            val assertions = ArrayList<LpBoundAssertion>(boundChanges.size)
-            for (change in boundChanges) {
-                val origin = model.column(change.column).origin.value
-                val shiftedBound = if (origin.isZero) {
-                    change.bound
-                } else {
-                    ExactLpNumber.of(change.bound.value - origin)
-                }
-                assertions.add(
-                    LpBoundAssertion(
-                        column = change.column,
-                        upper = change.upper,
-                        side = ExactLpSide(shiftedBound, change.strict),
-                        witness = witnessSeq++,
-                        depth = solver.state.depth,
-                    ),
-                )
-            }
-            when (solver.assertBounds(assertions, stop)) {
+            when (solver.assertBounds(buildBoundAssertions(boundChanges), stop)) {
                 is LpBoundBatchResult.Declined -> return null
                 is LpBoundBatchResult.Conflict -> return false
                 is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return false
@@ -310,6 +301,77 @@ internal class BnbNodeLpDriver(
         } finally {
             // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
             // candidate or child plunge avoids a redundant refactorization.
+            if (!liveFactors) lastSolvedNode = null
+        }
+    }
+
+    private fun buildBoundAssertions(bounds: List<BnbBoundChange>): List<LpBoundAssertion> {
+        val model = solver.state.model
+        val depth = solver.state.depth
+        val assertions = ArrayList<LpBoundAssertion>(bounds.size)
+        for (change in bounds) {
+            val origin = model.column(change.column).origin.value
+            val shifted = if (origin.isZero) change.bound else ExactLpNumber.of(change.bound.value - origin)
+            assertions.add(
+                LpBoundAssertion(
+                    column = change.column,
+                    upper = change.upper,
+                    side = ExactLpSide(shifted, change.strict),
+                    witness = witnessSeq++,
+                    depth = depth,
+                ),
+            )
+        }
+        return assertions
+    }
+
+    // Run a scoped primal heuristic (LP diving or RINS) in a pushed scope of `solver`, reusing live LU
+    // factors whenever they survive and restoring `solver` to its prior depth in `finally`.
+    fun <T> withPrimalScope(
+        parentBasis: Basis?,
+        stop: ExecutionControl,
+        block: (BnbPrimalLpScope) -> T?,
+    ): T? {
+        if (solver.floatPaused || stop()) return null
+        val savedDepth = solver.state.depth
+        if (!solver.push(stop)) return null
+        pendingFloatNode = null
+        var liveFactors = lastSolvedNode != null
+        val scope = object : BnbPrimalLpScope {
+            override fun assertBoundsAndSolve(
+                bounds: List<BnbBoundChange>,
+                workLimit: Long,
+                iterationLimit: Int,
+                stepStop: ExecutionControl,
+            ): LpDiveStep {
+                if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
+                if (bounds.isNotEmpty()) {
+                    when (solver.assertBounds(buildBoundAssertions(bounds), stepStop)) {
+                        is LpBoundBatchResult.Declined -> return LpDiveStep.Stopped
+                        is LpBoundBatchResult.Conflict -> return LpDiveStep.Infeasible
+                        is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return LpDiveStep.Infeasible
+                    }
+                }
+                val warm = if (liveFactors) null else parentBasis?.adaptedTo(solver.state.model)
+                liveFactors = false
+                val attempt = solver.solveRefinementFloat(warm, stepStop, LpFloatAllowance(workLimit, iterationLimit))
+                val metrics = solver.lastMetrics
+                probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+                val term = solver.lastFloatTermination
+                liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+                    term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                return when (term) {
+                    LpFloatTermination.OPTIMAL_CANDIDATE -> attempt?.second?.let(LpDiveStep::Optimal)
+                        ?: LpDiveStep.Stopped
+                    LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
+                    else -> LpDiveStep.Stopped
+                }
+            }
+        }
+        return try {
+            block(scope)
+        } finally {
+            solver.pop(savedDepth, ExecutionControl.Never)
             if (!liveFactors) lastSolvedNode = null
         }
     }
