@@ -20,6 +20,17 @@ internal fun packed(kind: Int, a: Int, b: Int, value: Long): IntArray =
 internal fun packed(kind: Int, a: Int, b: Int, x: Long, y: Long): IntArray =
     intArrayOf(kind, a, b, (x ushr 32).toInt(), x.toInt(), (y ushr 32).toInt(), y.toInt())
 
+internal fun packed(kind: Int, a: Int, x: Long, y: Long, z: Long): IntArray = intArrayOf(
+    kind,
+    a,
+    (x ushr 32).toInt(),
+    x.toInt(),
+    (y ushr 32).toInt(),
+    y.toInt(),
+    (z ushr 32).toInt(),
+    z.toInt(),
+)
+
 internal fun unpack(payload: IntArray, at: Int): Long =
     (payload[at].toLong() shl 32) or (payload[at + 1].toLong() and 0xFFFFFFFFL)
 

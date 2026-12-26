@@ -22,6 +22,10 @@ internal class EdgeFindingOmegas(
     private val energy = scratch.energy
     private val lct = scratch.lct
     private var thetaSize = 0
+    var windowStart: Long = 0L
+        private set
+    var windowEnd: Long = 0L
+        private set
 
     // Filtering the stable order of completion ranks keeps equal starts in completion
     // order, exactly as sorting the first k ranks would.
@@ -43,16 +47,25 @@ internal class EdgeFindingOmegas(
         thetaSize = k
     }
 
-    // Null when no Ω has positive rest.
+    // Null when no Ω has positive rest; otherwise records that winning Ω's window bounds.
     fun earliestStartAfter(k: Int, c: Long, cap: Long): Long? {
         if (thetaSize != k) build(k)
         var best = Long.MIN_VALUE
+        var bestStart = 0L
+        var bestEnd = 0L
         for (p in 0 until k) {
             val rest = energy[p] - (cap - c) * (lct[p] - est[p])
             if (rest <= 0L) continue
             val bound = est[p] + (rest + c - 1L) / c
-            if (bound > best) best = bound
+            if (bound > best) {
+                best = bound
+                bestStart = est[p]
+                bestEnd = lct[p]
+            }
         }
-        return if (best == Long.MIN_VALUE) null else best
+        if (best == Long.MIN_VALUE) return null
+        windowStart = bestStart
+        windowEnd = bestEnd
+        return best
     }
 }

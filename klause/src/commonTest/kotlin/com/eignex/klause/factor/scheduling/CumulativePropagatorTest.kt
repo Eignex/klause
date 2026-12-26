@@ -665,4 +665,63 @@ class CumulativePropagatorTest {
 
         assertIs<PropagationResult.Implied>(problem.propagate())
     }
+
+    @Test
+    fun `edge finding reasons should cite omega windows on tied earliest starts`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3, 4),
+            durations = longArrayOf(2, 2, 2, 10, 9),
+            resources = longArrayOf(2, 3, 3, 2, 3),
+            capacity = 5,
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(4, 10),
+            IntDomain(0, 9),
+            IntDomain(0, 9),
+            IntDomain(0, 2),
+            IntDomain(0, 6),
+        )
+
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-tied-est-edge") { state ->
+                state.tightenIntMin(1, 4) && state.tightenIntMax(1, 6) &&
+                    state.tightenIntMin(2, 4) && state.tightenIntMax(2, 6)
+            },
+        )
+    }
+
+    @Test
+    fun `edge finding reasons should stay sound after earlier tasks tighten in the same pass`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+            durations = longArrayOf(3, 10, 5, 5, 5, 5, 2, 2, 1, 12),
+            resources = longArrayOf(6, 3, 1, 1, 1, 1, 3, 2, 1, 1),
+            capacity = 6,
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(0, 12),
+            IntDomain(0, 5),
+            IntDomain(0, 10),
+            IntDomain(0, 10),
+            IntDomain(0, 10),
+            IntDomain(0, 10),
+            IntDomain(0, 13),
+            IntDomain(0, 13),
+            IntDomain(0, 14),
+            IntDomain(0, 30),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.setInt(0, 2))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(5L, state.intDomains[9].min)
+        val reason = assertNotNull(state.reasonOf(state.intMinAntecedents[9]))
+        val solution = Sample(BooleanArray(0), longArrayOf(0, 5, 5, 5, 10, 10, 3, 3, 3, 4))
+        assertTrue(reason.any { ConflictReasonOracle.litTrueUnder(problem, state, it, solution) })
+    }
 }
