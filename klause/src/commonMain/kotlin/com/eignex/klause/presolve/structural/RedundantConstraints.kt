@@ -16,9 +16,11 @@ import com.eignex.klause.presolve.AMO_MATCH_WORK_WEIGHT
 import com.eignex.klause.presolve.AmoCliqueMerge.amoWorkFunding
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.presolveBudget
+import com.eignex.klause.presolve.presolveStopped
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -40,12 +42,19 @@ internal object RedundantConstraints {
         cliqueCursor: MatrixChangeCursor,
         globalCursor: MatrixChangeCursor,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): Boolean {
-        var changed = false
-        if (subsets.removeDominatedOnMatrix(matrix, subsetCursor, cancellation)) changed = true
-        if (!cancellation() && dropCliqueImpliedKnapsacksOnMatrix(matrix, cliqueCursor, cancellation)) changed = true
-        if (!cancellation() && dropVacuousGlobalsOnMatrix(matrix, globalCursor, cancellation)) changed = true
-        return changed
+    ): MatrixPassResult {
+        var changed = subsets.removeDominatedOnMatrix(matrix, subsetCursor, cancellation)
+        var interrupted = cancellation.presolveStopped()
+        if (!interrupted) {
+            val clique = dropCliqueImpliedKnapsacksOnMatrix(matrix, cliqueCursor, cancellation)
+            if (clique.changed) changed = true
+            if (clique.interrupted) interrupted = true
+        }
+        if (!interrupted && dropVacuousGlobalsOnMatrix(matrix, globalCursor, cancellation)) {
+            changed = true
+        }
+        if (cancellation.presolveStopped()) interrupted = true
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     internal fun applyPhases3To5OnMatrix(
@@ -54,7 +63,7 @@ internal object RedundantConstraints {
         subsetCursor: MatrixChangeCursor,
         globalCursor: MatrixChangeCursor,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): Boolean = applyPhases3To5OnMatrix(
+    ): MatrixPassResult = applyPhases3To5OnMatrix(
         matrix, subsets, subsetCursor, matrix.newCursor(), globalCursor, cancellation,
     )
 
@@ -109,25 +118,28 @@ internal object RedundantConstraints {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         cancellation: ExecutionControl,
-    ): Boolean {
+    ): MatrixPassResult {
         if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0 || matrix.liveRowCount == 0, bools = true)) {
-            return false
+            return MatrixPassResult.UNCHANGED
         }
-        if (!hasRelevantCliqueChange(matrix, cursor, cancellation)) return false
-        if (cancellation()) return false
+        val relevance = hasRelevantCliqueChange(matrix, cursor, cancellation)
+        if (relevance == null) return MatrixPassResult.INTERRUPTED
+        if (!relevance) return MatrixPassResult.UNCHANGED
+        if (cancellation()) return MatrixPassResult.INTERRUPTED
 
-        val candidates = collectKnapsackCandidates(matrix, cancellation) ?: return false
+        val candidates = collectKnapsackCandidates(matrix, cancellation) ?: return MatrixPassResult.INTERRUPTED
         if (candidates.isEmpty()) {
             matrix.syncCursor(cursor)
-            return false
+            return MatrixPassResult.UNCHANGED
         }
 
         val fundWork = cancellation.amoWorkFunding()
         val fundOrTrue: (Long) -> Boolean = fundWork ?: { true }
-        val baseCliques = collectPersistentBaseCliques(matrix, cancellation, fundOrTrue) ?: return false
+        val baseCliques = collectPersistentBaseCliques(matrix, cancellation, fundOrTrue)
+            ?: return MatrixPassResult.INTERRUPTED
         if (baseCliques.isEmpty()) {
             matrix.syncCursor(cursor)
-            return false
+            return MatrixPassResult.UNCHANGED
         }
 
         var mergeStopped = false
@@ -144,29 +156,31 @@ internal object RedundantConstraints {
             fundWork = trackedFund,
             slotCountForCharge = matrix.liveSlotCount,
         )
-        if (mergeStopped || cancellation()) return false
+        if (mergeStopped || cancellation()) return MatrixPassResult.INTERRUPTED
         if (cliques.isEmpty()) {
             matrix.syncCursor(cursor)
-            return false
+            return MatrixPassResult.UNCHANGED
         }
 
-        val litToCliques = indexCliquesByLiteral(cliques, cancellation, fundOrTrue) ?: return false
+        val litToCliques = indexCliquesByLiteral(cliques, cancellation, fundOrTrue)
+            ?: return MatrixPassResult.INTERRUPTED
         val (changed, completed) = tombstoneCliqueImplied(matrix, candidates, cliques, litToCliques, cancellation)
-        if (completed && !cancellation()) matrix.syncCursor(cursor)
-        return changed
+        val interrupted = !completed || cancellation()
+        if (!interrupted) matrix.syncCursor(cursor)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     private fun hasRelevantCliqueChange(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         cancellation: ExecutionControl,
-    ): Boolean {
+    ): Boolean? {
         if (!cursor.hasVisitedSlots || matrix.changeLog.hasPendingBoolCols(cursor)) return true
         val saved = cursor.copy()
         val touched = matrix.drainChangedSlots(cursor, cancellation)
         if (cancellation()) {
             cursor.restoreFrom(saved)
-            return false
+            return null
         }
         val relevant = touched.any { slot -> isCliqueRelevantSlot(matrix, slot) }
         if (!relevant) {
