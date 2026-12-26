@@ -68,10 +68,24 @@ internal class BnbTreeLayoutKey(
 }
 
 // Per-portfolio registry mapping compatible LP column layouts to a single work-stealing `BnbSharedTree`.
+// Trees are scoped to one portfolio invocation via `beginInvocation`/`endInvocation` so a cancelled run's
+// terminal state never leaks into a subsequent invocation of the same portfolio.
 internal class SharedBnbTrees(private val lock: Mutex = Mutex(true)) {
     private class Entry(val key: BnbTreeLayoutKey, val tree: BnbSharedTree)
 
+    private var generation: Long = 0L
     private val entries = ArrayList<Entry>()
+
+    fun beginInvocation(): Long = lock.guarded {
+        entries.clear()
+        ++generation
+    }
+
+    fun endInvocation(token: Long) = lock.guarded {
+        if (generation == token) {
+            entries.clear()
+        }
+    }
 
     fun getOrCreate(key: BnbTreeLayoutKey, config: BnbConfig): BnbSharedTree = lock.guarded {
         for (entry in entries) {

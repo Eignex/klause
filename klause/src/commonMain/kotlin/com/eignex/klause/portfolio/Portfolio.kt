@@ -200,6 +200,14 @@ class Portfolio(
 
     // The pool every arm shares, when it shares one; the same object reached through any worker.
     private val contributions = workers.firstNotNullOfOrNull { it.sharedPools?.contributions }
+    private val sharedBnbTrees = workers.mapNotNull { it.sharedPools?.bnbTrees }.distinct()
+
+    private fun beginSharedBnbInvocation(): LongArray =
+        LongArray(sharedBnbTrees.size) { sharedBnbTrees[it].beginInvocation() }
+
+    private fun endSharedBnbInvocation(tokens: LongArray) {
+        for (i in sharedBnbTrees.indices) sharedBnbTrees[i].endInvocation(tokens[i])
+    }
 
     /**
      * Satisfaction: run arms in scheduled segments until one returns a definitive Sat/Unsat, which ends the run.
@@ -212,6 +220,7 @@ class Portfolio(
         }
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
+        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
         lastBooleanProof =
             proofStats(null, decline = if (disjointBooleanProof) "unsupported-schedule" else "disabled")
@@ -362,6 +371,7 @@ class Portfolio(
                 } catch (caught: Throwable) {
                     if (failure == null) failure = caught else failure.suppressSafely(caught)
                 }
+                endSharedBnbInvocation(bnbTokens)
                 lastBooleanProof = proofStats(proofTasks, lastBooleanProof.decline)
                 finalStats = foldSolveStats(run, proofTasks)
                 if (primaryFailure == null && failure != null) throw failure
@@ -475,6 +485,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
+        val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         scorer?.takeFailure() // one an earlier run already threw
         val incumbent = incumbents.exchange
@@ -857,6 +868,7 @@ class Portfolio(
                 }
                 if (failure != null) {
                     closed = true
+                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                     throw failure
                 }
@@ -895,6 +907,7 @@ class Portfolio(
                 try {
                     run.close()
                 } finally {
+                    endSharedBnbInvocation(bnbTokens)
                     finalStats = run.folded()
                 }
             }
