@@ -75,8 +75,6 @@ class RevisedSimplexScalingTest {
             integerFarkasRay(
                 model,
                 assertNotNull(solver.infeasibleRay),
-                basis = solver.infeasibleBasis,
-                basisRow = solver.infeasibleRow,
             ),
         )
     }

@@ -14,8 +14,6 @@ sealed interface RouteWork {
         val resource: PolynomialTheoryResource?,
         /** Native owner when the exact source's arithmetic work extends beyond polynomial steps. */
         val nativeWorkScope: String?,
-        /** Required representation decline reported by that native owner, otherwise null. */
-        val nativeResource: String?,
     ) : RouteWork
 
     /** Counters of a run over real function constraints. */
@@ -28,4 +26,4 @@ sealed interface RouteWork {
 }
 
 internal val PolynomialTheoryExecution.routeWork: RouteWork
-    get() = RouteWork.Polynomial(stats, resource, nativeWorkScope, nativeResource)
+    get() = RouteWork.Polynomial(stats, resource, nativeWorkScope)
