@@ -42,11 +42,10 @@ internal object AmoCliqueMerge {
             true
         }
 
-        val tuning = matrix.tuning
-        val amoMatchWeight = tuning.amoMatchWorkWeight
-        val amoIndexPerLit = tuning.amoIndexWorkPerLiteral
-        val amoFootprintPerLit = tuning.amoFootprintWorkPerLiteral
-        val amoCollectPerSlot = tuning.amoCollectWorkPerSlot
+        val amoMatchWeight = AMO_MATCH_WORK_WEIGHT
+        val amoIndexPerLit = AMO_INDEX_WORK_PER_LITERAL
+        val amoFootprintPerLit = AMO_FOOTPRINT_WORK_PER_LITERAL
+        val amoCollectPerSlot = AMO_COLLECT_WORK_PER_SLOT
 
         val baseCliques = ArrayList<Set<Int>>()
         val amoSlots = IntArrayList()

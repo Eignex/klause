@@ -7,13 +7,13 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveInvocation
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveShared
-import com.eignex.klause.presolve.PresolveTuning
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.stats.PresolveInvocationOutcome
@@ -33,9 +33,7 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import kotlin.math.abs
 
-internal class SubsetDomination(
-    private val tuning: PresolveTuning = PresolveTuning.DEFAULT,
-) {
+internal class SubsetDomination {
     private class Normal(val signature: SparseLongRow, val droppable: Boolean)
     private class Row(val factor: Int, val normal: Normal) {
         val signature get() = normal.signature
@@ -75,13 +73,12 @@ internal class SubsetDomination(
         val budget = cancellation.presolveBudget()
         val lane = budget?.activeInvocation?.lane ?: PresolveLane.SOURCE
         var droppedAny = false
-        val activeTuning = if (tuning != PresolveTuning.DEFAULT) tuning else matrix.tuning
         return budget.observe("subsume-subset", lane, {
             PresolveSizeStats(
                 matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars, reals = matrix.numRealVars,
             )
         }, null) { invocation ->
-            val scan = Scan(cancellation, activeTuning.subsetWorkWeight)
+            val scan = Scan(cancellation, DEFAULT_PASS_WORK_WEIGHT)
             invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
             if (matrix.numIntVars == 0 || matrix.infeasible) {
                 matrix.syncCursor(cursor)

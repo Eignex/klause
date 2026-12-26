@@ -36,11 +36,9 @@ enum class PresolveTiming {
 
 // Per entry unit, relative to one simplex operation, for non-matrix external transforms.
 // Matrix-native passes charge operations directly and use unit weight.
-internal fun PresolvePass.baseWorkWeight(
-    defaultPassBaseWorkWeight: Long = PresolveTuning.DEFAULT.defaultPassBaseWorkWeight,
-): Long = when {
+internal fun PresolvePass.baseWorkWeight(): Long = when {
     stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
-    else -> defaultPassBaseWorkWeight
+    else -> DEFAULT_PASS_WORK_WEIGHT
 }
 
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
@@ -107,7 +105,7 @@ private class MatrixRoundHost(
     var ctx: PresolveContext = initialCtx
     var matrix: PresolveMatrix? = null
         private set
-    val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase, tuning = tuning)
+    val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase)
     private val lane = if (isFinite) PresolveLane.FINITE else PresolveLane.SOURCE
 
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.

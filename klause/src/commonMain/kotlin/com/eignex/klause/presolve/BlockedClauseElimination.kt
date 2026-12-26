@@ -64,9 +64,8 @@ internal object BlockedClauseElimination {
         }
         if (control()) return MatrixPassResult.INTERRUPTED
 
-        val tuning = matrix.tuning
         val savedCursor = cursor.copy()
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, tuning.bceWorkWeight, control)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
         var changed = scope.changed
         if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
@@ -87,7 +86,7 @@ internal object BlockedClauseElimination {
             wrap = false
         }
         val removed = ArrayList<Blocked>()
-        val work = AttemptWork(control, tuning.bceWorkWeight)
+        val work = AttemptWork(control, DEFAULT_PASS_WORK_WEIGHT)
         var stoppedIdx = -1
 
         fun scanRange(from: Int, to: Int): Boolean {

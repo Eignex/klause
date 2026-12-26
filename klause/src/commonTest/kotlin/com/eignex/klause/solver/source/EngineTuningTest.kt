@@ -102,7 +102,6 @@ class EngineTuningTest {
             listOf(
                 "presolve.max-presolve-rounds=12",
                 "presolve.rerun-change-fraction=0.05",
-                "presolve.probe-real-min-abs=1e-4",
                 "presolve.diophantine-domain-span-cap=32",
                 "presolve.pre-probing-lp-budget-divisor=8",
                 "presolve.integer-probe-budget-divisor=4",
@@ -112,7 +111,6 @@ class EngineTuningTest {
         val expected = PresolveTuning.DEFAULT.copy(
             maxPresolveRounds = 12,
             rerunChangeFraction = 0.05,
-            probeRealMinAbs = 1e-4,
             diophantineDomainSpanCap = 32L,
             preProbingLpBudgetDivisor = 8L,
             integerProbeBudgetDivisor = 4L,
@@ -423,8 +421,6 @@ class EngineTuningTest {
             "presolve.max-presolve-rounds=-1",
             "presolve.rerun-change-fraction=-0.01",
             "presolve.rerun-change-fraction=1.5",
-            "presolve.probe-real-min-abs=-1e-9",
-            "presolve.probe-real-min-rel=NaN",
             "presolve.diophantine-domain-span-cap=-1",
             "presolve.pre-probing-lp-budget-divisor=0",
             "presolve.integer-probe-budget-divisor=0",

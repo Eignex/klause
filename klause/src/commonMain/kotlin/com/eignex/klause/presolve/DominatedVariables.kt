@@ -86,7 +86,7 @@ internal object DominatedVariables {
     )
 
     private fun scanSafetyOnMatrix(matrix: PresolveMatrix, scan: ScanMeter, control: ExecutionControl): Safety? {
-        val visitWork = matrix.tuning.dominanceSafetyVisitWork
+        val visitWork = DOMINANCE_SAFETY_VISIT_WORK
         val safety = Safety(
             downSafe = BooleanArray(matrix.numIntVars) { true },
             upSafe = BooleanArray(matrix.numIntVars) { true },

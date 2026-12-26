@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
@@ -55,7 +56,7 @@ internal object DuplicateColumns {
         if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)
 
         val scan = ScanMeter(control)
-        val workWeight = matrix.tuning.duplicateColumnsWorkWeight
+        val workWeight = DEFAULT_PASS_WORK_WEIGHT
         return try {
             val res = if (isFinite) {
                 mergeFiniteOnMatrix(matrix, objectiveIntVars, scan, workWeight, control)

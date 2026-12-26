@@ -135,7 +135,7 @@ class PresolveBudget(
 
     internal fun recordConstruction(entries: Long) {
         rootConstructionEntries = saturatedSum(rootConstructionEntries, entries)
-        val units = saturatedMul(entries, tuning.rootConstructionWeight)
+        val units = saturatedMul(entries, ROOT_CONSTRUCTION_WEIGHT)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(units, Long.MAX_VALUE - spent)) }
         charge(units)
     }
@@ -145,13 +145,11 @@ class PresolveBudget(
         token: ExecutionControl,
         nativeWatches: Boolean = false,
     ): Boolean {
-        val constructionWeight = tuning.rootConstructionWeight
-        val propagationWeight = tuning.rootPropagationWeight
         val quota = token.admission?.takeIf { it.quotaOwner === this }
         fun available(): Long = quota?.quotaAvailable ?: remaining()
 
         val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
-        if (minimumEntries > available() / constructionWeight) return false
+        if (minimumEntries > available() / ROOT_CONSTRUCTION_WEIGHT) return false
         val mayUseNative = nativeWatches && problem.numBoolVars > 0 && problem.numIntVars == 0 &&
             problem.numRealVars == 0
         val factors = when {
@@ -173,14 +171,14 @@ class PresolveBudget(
         }
         val entries = problem.rootConstructionEntries(factors.units)
         val credit = available()
-        if (entries > credit / constructionWeight) return false
-        val propagationCredit = credit - entries * constructionWeight
-        return !mayUseNative || factors.nativeWatches <= propagationCredit / propagationWeight
+        if (entries > credit / ROOT_CONSTRUCTION_WEIGHT) return false
+        val propagationCredit = credit - entries * ROOT_CONSTRUCTION_WEIGHT
+        return !mayUseNative || factors.nativeWatches <= propagationCredit / ROOT_PROPAGATION_WEIGHT
     }
 
     internal fun recordPropagation(units: Long) {
         rootPropagationWork = saturatedSum(rootPropagationWork, units)
-        val work = saturatedMul(units, tuning.rootPropagationWeight)
+        val work = saturatedMul(units, ROOT_PROPAGATION_WEIGHT)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(work, Long.MAX_VALUE - spent)) }
         charge(work)
     }

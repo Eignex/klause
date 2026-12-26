@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
+import com.eignex.klause.presolve.EQUALITY_ROW_READ_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
@@ -86,7 +87,7 @@ internal object DependentEqualities {
         cursor: MatrixChangeCursor,
         scan: PresolveScan,
     ): MatrixPassResult {
-        val rowReadWork = matrix.tuning.equalityRowReadWorkWeight
+        val rowReadWork = EQUALITY_ROW_READ_WORK_WEIGHT
         val columns = MutableIntIntMap()
         val references = IntArrayList()
         val droppableSlotOf = IntArrayList()

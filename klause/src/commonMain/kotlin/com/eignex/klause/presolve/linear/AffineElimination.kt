@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
@@ -119,7 +120,7 @@ internal object AffineSingletons {
                     continue
                 }
                 val foldCost = state.degreeOf(cand.x).toLong() * cand.termVars.size
-                scan.charge(tuning.affineWorkWeight * (1L + foldCost))
+                scan.charge(DEFAULT_PASS_WORK_WEIGHT * (1L + foldCost))
                 if (cand.isAlias) state.alias(cand, scan) else state.fold(cand, scan)
                 replacement?.invoke()
                 if (partnerDomain != null && !matrix.infeasible) {
@@ -184,11 +185,10 @@ internal object AffineSingletons {
     )
 
     private fun PivotScan.findResidueCandidate(): ResidueCandidate? {
-        val workWeight = state.matrix.tuning.affineWorkWeight
         var di = state.nextEqId(0)
         while (di < state.size) {
             if (scan.poll()) return null
-            scan.charge(workWeight)
+            scan.charge(DEFAULT_PASS_WORK_WEIGHT)
             residueCandidateInSlot(di)?.let { return it }
             if (scan.stopped) return null
             di = state.nextEqId(di + 1)
@@ -291,7 +291,7 @@ internal object AffineSingletons {
     internal fun PivotScan.candidateInSlot(di: Int): AffineCandidate? {
         val tuning = state.matrix.tuning
         val row = state.readDefinition(di, scan) ?: return null
-        scan.charge(tuning.affineWorkWeight * row.size)
+        scan.charge(DEFAULT_PASS_WORK_WEIGHT * row.size)
         for (xi in 0 until row.size) {
             if (scan.poll()) return null
             val x = Term.intVar(row.refs[xi])

@@ -485,7 +485,7 @@ class PresolvePipelineTest {
             Linear(intArrayOf(1, 1), intArrayOf(i % n, (i + 1) % n), LinearOp.LE, 10)
         }
         val problem = Problem(0, n, Array(n) { IntDomain(0, 10) }, factors)
-        val minBakeWork = (n.toLong() + factors.size.toLong()) * PresolveTuning.DEFAULT.rootConstructionWeight
+        val minBakeWork = (n.toLong() + factors.size.toLong()) * ROOT_CONSTRUCTION_WEIGHT
         // Allowance > 2 * minBakeWork, large enough for SOURCE to spend heavily yet small enough
         // that uncapped SOURCE (finiteLane = false) drains below minBakeWork.
         val allowance = minBakeWork * 2 + 1_500L

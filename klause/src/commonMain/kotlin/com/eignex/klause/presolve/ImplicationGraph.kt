@@ -70,7 +70,7 @@ internal object ImplicationGraph {
         ) {
             return MatrixPassResult.UNCHANGED
         }
-        val work = GraphWork(control, matrix.tuning.implicationGraphWorkWeight)
+        val work = GraphWork(control, DEFAULT_PASS_WORK_WEIGHT)
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
         val implications = if (isFinite && finiteProblem != null && hasLiveUnfixedBool(matrix) &&

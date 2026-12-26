@@ -36,7 +36,6 @@ internal class MatrixPassState(
     val isFinite: Boolean,
     passes: List<PresolvePass>,
     val finiteBase: BakedProblem? = null,
-    tuning: PresolveTuning = PresolveTuning.DEFAULT,
 ) {
     val hasStrengthen = PresolvePass.STRENGTHEN_COEFFICIENTS in passes
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
@@ -44,7 +43,7 @@ internal class MatrixPassState(
     var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
     val parallelRows = MatrixParallelRows()
-    val subsets = SubsetDomination(tuning = tuning)
+    val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
     val globalCursor = MatrixChangeCursor()
     val affineCursor = MatrixChangeCursor()
