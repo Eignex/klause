@@ -100,8 +100,8 @@ class EngineTuningTest {
                 "presolve.rerun-change-fraction=0.05",
                 "presolve.probe-real-min-abs=1e-4",
                 "presolve.diophantine-domain-span-cap=32",
-                "presolve.dependent-equalities-max-row-entries=128",
-                "presolve.subset-width-cap=16",
+                "presolve.pre-probing-lp-budget-divisor=8",
+                "presolve.integer-probe-budget-divisor=4",
             ),
         )
 
@@ -110,8 +110,8 @@ class EngineTuningTest {
             rerunChangeFraction = 0.05,
             probeRealMinAbs = 1e-4,
             diophantineDomainSpanCap = 32L,
-            dependentEqualitiesMaxRowEntries = 128,
-            subsetWidthCap = 16,
+            preProbingLpBudgetDivisor = 8L,
+            integerProbeBudgetDivisor = 4L,
         )
         assertEquals(expected, parsed.presolve)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -325,8 +325,8 @@ class EngineTuningTest {
             "presolve.probe-real-min-abs=-1e-9",
             "presolve.probe-real-min-rel=NaN",
             "presolve.diophantine-domain-span-cap=-1",
-            "presolve.dependent-equalities-max-row-entries=0",
-            "presolve.subset-visit-cap=0",
+            "presolve.pre-probing-lp-budget-divisor=0",
+            "presolve.integer-probe-budget-divisor=0",
             "presolve.sub-sum-max-scale=0",
             "localsearch.implied-factor-initial-weight=0.0",
             "localsearch.schedule-window=0",

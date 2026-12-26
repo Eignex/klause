@@ -26,7 +26,10 @@ class SubsetDominationTest {
         private val cursor = matrix.newCursor()
         private val token = budget.orSpent(ExecutionControl.Never)
 
-        fun removeDominated(): Boolean = state.removeDominatedOnMatrix(matrix, cursor, token)
+        fun removeDominated(slice: Long = Long.MAX_VALUE): Boolean {
+            val control = if (slice == Long.MAX_VALUE) token else budget.slice(slice)
+            return state.removeDominatedOnMatrix(matrix, cursor, control)
+        }
     }
 
     @Test
@@ -180,6 +183,18 @@ class SubsetDominationTest {
     }
 
     @Test
+    fun `rows wider than 128 terms should be dropped when funded`() {
+        val width = 135
+        val small = Linear(IntArray(width - 1) { 1 }, IntArray(width - 1) { it }, LinearOp.LE, 10)
+        val large = Linear(IntArray(width) { 1 }, IntArray(width) { it }, LinearOp.LE, 11)
+        val problem = Problem(0, width, Array(width) { IntDomain(0, 1) }, listOf(small, large))
+        val sweeps = Sweeps(problem)
+
+        assertTrue(sweeps.removeDominated())
+        assertFalse(sweeps.matrix.isLive(1))
+    }
+
+    @Test
     fun `bounded scans should resume untested pairs and skip after completion`() {
         val count = 128
         val problem = Problem(0, count * 3 + 4, Array(count * 3 + 4) { IntDomain(0, 1) },
@@ -192,14 +207,13 @@ class SubsetDominationTest {
                     LinearOp.LE, 0))
         val sweeps = Sweeps(problem)
 
-        repeat(3) {
-            assertFalse(sweeps.removeDominated())
-        }
+        assertFalse(sweeps.removeDominated(slice = 600_000L))
+        assertFalse(sweeps.removeDominated(slice = Long.MAX_VALUE))
+        assertFalse(sweeps.removeDominated(slice = Long.MAX_VALUE))
 
         val calls = sweeps.budget.invocations
         assertEquals(listOf(PresolveInvocationOutcome.INTERRUPTED, PresolveInvocationOutcome.COMPLETE_MISS,
             PresolveInvocationOutcome.ELIGIBILITY_SKIP), calls.map { it.outcome })
-        assertTrue(calls.all { it.work <= 700_000L })
         assertTrue(calls[1].work < calls[0].work)
         assertTrue(calls[2].work < calls[1].work)
         assertEquals(sweeps.budget.spent(), calls.sumOf { it.work })
@@ -236,10 +250,10 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, count + 2, Array(count + 2) { IntDomain(0, 1) },
             listOf(small, large) + List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) })
-        val sweeps = Sweeps(problem, SubsetDomination(visitCap = 80))
+        val sweeps = Sweeps(problem)
 
-        val first = sweeps.removeDominated()
-        val second = sweeps.removeDominated()
+        val first = sweeps.removeDominated(slice = 900L)
+        val second = sweeps.removeDominated(slice = Long.MAX_VALUE)
 
         val calls = sweeps.budget.invocations
         assertFalse(first)
@@ -262,11 +276,11 @@ class SubsetDominationTest {
         val unary = List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) }
         val domains = Array(count + 2) { IntDomain(0, 1) }
         val source = Problem(0, count + 2, domains, listOf(small, large) + unary)
-        val sweeps = Sweeps(source, SubsetDomination(visitCap = 80))
-        assertFalse(sweeps.removeDominated())
+        val sweeps = Sweeps(source)
+        assertFalse(sweeps.removeDominated(slice = 900L))
 
         sweeps.matrix.replaceRow(0, PresolveMatrixCodec.rowFromLinear(loose), origin = loose, foldSingleVar = false)
-        val dropped = sweeps.removeDominated()
+        val dropped = sweeps.removeDominated(slice = Long.MAX_VALUE)
 
         assertFalse(dropped)
         assertEquals(count + 2, sweeps.matrix.liveSlotCount)

@@ -173,7 +173,7 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         },
         intTuningField("max-pass-slice-divisor", min = 1) { t, v -> t.copy(maxPassSliceDivisor = v) },
         intTuningField("max-presolve-harvest-rounds", min = 0) { t, v -> t.copy(maxPresolveHarvestRounds = v) },
-        longTuningField("max-pre-probing-lp-work", min = 0L) { t, v -> t.copy(maxPreProbingLpWork = v) },
+        longTuningField("pre-probing-lp-budget-divisor", min = 1L) { t, v -> t.copy(preProbingLpBudgetDivisor = v) },
         intTuningField("max-fruitless-pre-bake-columns", min = 1) { t, v -> t.copy(maxFruitlessPreBakeColumns = v) },
         longTuningField("default-pass-base-work-weight", min = 1L) { t, v -> t.copy(defaultPassBaseWorkWeight = v) },
         longTuningField("root-construction-weight", min = 1L) { t, v -> t.copy(rootConstructionWeight = v) },
@@ -190,32 +190,14 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         intTuningField("integer-probe-credit-per-refutation", min = 0) { t, v ->
             t.copy(integerProbeCreditPerRefutation = v)
         },
-        longTuningField("integer-probe-max-work", min = 0L) { t, v -> t.copy(integerProbeMaxWork = v) },
-        intTuningField("probe-pass-max-candidates", min = 0) { t, v -> t.copy(probePassMaxCandidates = v) },
-        intTuningField("implication-graph-max-candidates", min = 0) { t, v ->
-            t.copy(implicationGraphMaxCandidates = v)
-        },
+        longTuningField("integer-probe-budget-divisor", min = 1L) { t, v -> t.copy(integerProbeBudgetDivisor = v) },
         longTuningField("probe-source-work-weight", min = 1L) { t, v -> t.copy(probeSourceWorkWeight = v) },
         longTuningField("probe-source-visits-per-row", min = 1L) { t, v -> t.copy(probeSourceVisitsPerRow = v) },
         doubleTuningField("probe-real-min-abs", min = 0.0) { t, v -> t.copy(probeRealMinAbs = v) },
         doubleTuningField("probe-real-min-rel", min = 0.0) { t, v -> t.copy(probeRealMinRel = v) },
         longTuningField("implication-graph-work-weight", min = 1L) { t, v -> t.copy(implicationGraphWorkWeight = v) },
-        intTuningField("bce-attempt-visit-cap", min = 1) { t, v -> t.copy(bceAttemptVisitCap = v) },
-        intTuningField("bce-occurrence-cap", min = 0) { t, v -> t.copy(bceOccurrenceCap = v) },
         longTuningField("bce-work-weight", min = 1L) { t, v -> t.copy(bceWorkWeight = v) },
-        intTuningField("bve-resolvent-product-cap", min = 0) { t, v -> t.copy(bveResolventProductCap = v) },
-        intTuningField("bve-resolvent-width-cap", min = 0) { t, v -> t.copy(bveResolventWidthCap = v) },
-        intTuningField("bve-pivot-work-cap", min = 1) { t, v -> t.copy(bvePivotWorkCap = v) },
         longTuningField("bve-work-weight", min = 1L) { t, v -> t.copy(bveWorkWeight = v) },
-        intTuningField("clause-subsumption-max-width", min = 0) { t, v -> t.copy(clauseSubsumptionMaxWidth = v) },
-        longTuningField("clause-subsumption-max-work", min = 0L) { t, v -> t.copy(clauseSubsumptionMaxWork = v) },
-        longTuningField("clause-subsumption-default-candidates", min = 0L) { t, v ->
-            t.copy(clauseSubsumptionDefaultCandidates = v)
-        },
-        longTuningField("clause-subsumption-default-literals", min = 0L) { t, v ->
-            t.copy(clauseSubsumptionDefaultLiterals = v)
-        },
-        longTuningField("xor-elimination-work-cap", min = 0L) { t, v -> t.copy(xorEliminationWorkCap = v) },
         longTuningField("amo-match-work-weight", min = 1L) { t, v -> t.copy(amoMatchWorkWeight = v) },
         longTuningField("amo-index-work-per-literal", min = 1L) { t, v -> t.copy(amoIndexWorkPerLiteral = v) },
         longTuningField("amo-footprint-work-per-literal", min = 1L) { t, v ->
@@ -223,47 +205,13 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         },
         longTuningField("amo-collect-work-per-slot", min = 1L) { t, v -> t.copy(amoCollectWorkPerSlot = v) },
         longTuningField("dominance-safety-visit-work", min = 1L) { t, v -> t.copy(dominanceSafetyVisitWork = v) },
-        longTuningField("cover-dominance-max-index-work", min = 0L) { t, v ->
-            t.copy(coverDominanceMaxIndexWork = v)
-        },
-        longTuningField("cover-dominance-max-compare-work", min = 0L) { t, v ->
-            t.copy(coverDominanceMaxCompareWork = v)
-        },
-        longTuningField("cover-dominance-compare-work-per-entry", min = 1L) { t, v ->
-            t.copy(coverDominanceCompareWorkPerEntry = v)
-        },
         longTuningField("symmetry-key-work-weight", min = 1L) { t, v -> t.copy(symmetryKeyWorkWeight = v) },
-        intTuningField("symmetry-max-verified-group", min = 0) { t, v -> t.copy(symmetryMaxVerifiedGroup = v) },
-        longTuningField("symmetry-generator-round-cost-budget", min = 0L) { t, v ->
-            t.copy(symmetryGeneratorRoundCostBudget = v)
-        },
-        intTuningField("symmetry-generator-work-budget", min = 0) { t, v ->
-            t.copy(symmetryGeneratorWorkBudget = v)
-        },
-        longTuningField("value-orbit-scan-budget", min = 0L) { t, v -> t.copy(valueOrbitScanBudget = v) },
-        longTuningField("value-segment-boundary-cap", min = 0L) { t, v -> t.copy(valueSegmentBoundaryCap = v) },
-        longTuningField("value-orbit-key-budget", min = 0L) { t, v -> t.copy(valueOrbitKeyBudget = v) },
         intTuningField("residue-domain-span-cap", min = 0) { t, v -> t.copy(residueDomainSpanCap = v) },
         intTuningField("affine-wide-fill-in", min = 0) { t, v -> t.copy(affineWideFillIn = v) },
         intTuningField("fold-absorb-cap", min = 0) { t, v -> t.copy(foldAbsorbCap = v) },
-        longTuningField("affine-fill-in-budget", min = 0L) { t, v -> t.copy(affineFillInBudget = v) },
-        intTuningField("affine-scan-abort", min = 0) { t, v -> t.copy(affineScanAbort = v) },
-        intTuningField("affine-default-max-factors", min = 0) { t, v -> t.copy(affineDefaultMaxFactors = v) },
         longTuningField("affine-work-weight", min = 1L) { t, v -> t.copy(affineWorkWeight = v) },
-        intTuningField("dependent-equalities-max-row-entries", min = 1) { t, v ->
-            t.copy(dependentEqualitiesMaxRowEntries = v)
-        },
-        intTuningField("dependent-equalities-max-total-entries", min = 1) { t, v ->
-            t.copy(dependentEqualitiesMaxTotalEntries = v)
-        },
-        intTuningField("dependent-equalities-max-bits", min = 1) { t, v -> t.copy(dependentEqualitiesMaxBits = v) },
         longTuningField("equality-row-read-work-weight", min = 1L) { t, v -> t.copy(equalityRowReadWorkWeight = v) },
-        longTuningField("sub-sum-max-scan-work", min = 0L) { t, v -> t.copy(subSumMaxScanWork = v) },
-        longTuningField("sub-sum-scan-work-per-term", min = 1L) { t, v -> t.copy(subSumScanWorkPerTerm = v) },
-        intTuningField("sub-sum-max-sparse-width", min = 0) { t, v -> t.copy(subSumMaxSparseWidth = v) },
-        intTuningField("sub-sum-max-ratios", min = 1) { t, v -> t.copy(subSumMaxRatios = v) },
         longTuningField("sub-sum-max-scale", min = 1L) { t, v -> t.copy(subSumMaxScale = v) },
-        longTuningField("sub-sum-sparse-work-per-term", min = 1L) { t, v -> t.copy(subSumSparseWorkPerTerm = v) },
         longTuningField("projection-work-weight", min = 1L) { t, v -> t.copy(projectionWorkWeight = v) },
         longTuningField("structural-work-weight", min = 1L) { t, v -> t.copy(structuralWorkWeight = v) },
         longTuningField("comparison-fold-work-weight", min = 1L) { t, v -> t.copy(comparisonFoldWorkWeight = v) },
@@ -273,9 +221,6 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         longTuningField("complement-expand-cap", min = 0L) { t, v -> t.copy(complementExpandCap = v) },
         longTuningField("dense-regular-cap", min = 0L) { t, v -> t.copy(denseRegularCap = v) },
         longTuningField("reified-expansion-work-weight", min = 1L) { t, v -> t.copy(reifiedExpansionWorkWeight = v) },
-        intTuningField("subset-width-cap", min = 0) { t, v -> t.copy(subsetWidthCap = v) },
-        intTuningField("subset-visit-cap", min = 1) { t, v -> t.copy(subsetVisitCap = v) },
-        intTuningField("subset-pair-cap", min = 0) { t, v -> t.copy(subsetPairCap = v) },
         longTuningField("subset-work-weight", min = 1L) { t, v -> t.copy(subsetWorkWeight = v) },
     ),
 )

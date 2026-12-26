@@ -7,6 +7,36 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
+// Resumable candidate sequence retained across interrupted BVE rounds on one PresolveMatrix.
+internal class BveResumeState {
+    var pendingOrder: IntArray? = null
+    var nextCandidateIndex: Int = 0
+    var wrapAfter: Boolean = false
+    var slotLogAtStop: Int = -1
+    var boolLogAtStop: Int = -1
+
+    val hasPending: Boolean get() = pendingOrder != null
+
+    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
+        slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
+
+    fun recordStop(matrix: PresolveMatrix, order: IntArray, index: Int, wrap: Boolean) {
+        pendingOrder = order
+        nextCandidateIndex = index
+        wrapAfter = wrap
+        slotLogAtStop = matrix.changeLog.slotLogSize
+        boolLogAtStop = matrix.changeLog.boolColLogSize
+    }
+
+    fun clear() {
+        pendingOrder = null
+        nextCandidateIndex = 0
+        wrapAfter = false
+        slotLogAtStop = -1
+        boolLogAtStop = -1
+    }
+}
+
 // Bounded variable elimination over the pure-SAT part of the model. A Boolean `v` is eliminated by
 // replacing every clause on `v` with the non-tautological resolvents of its two polarities, only when
 // neither the clause count nor the literal volume grows; a monotone `v`'s clauses simply drop. Only
@@ -26,9 +56,14 @@ internal object BoundedVariableElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
+        resume: BveResumeState = BveResumeState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
+        if (!resume.hasPending &&
+            matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)
+        ) {
+            return MatrixPassResult.UNCHANGED
+        }
         if (control()) return MatrixPassResult.INTERRUPTED
 
         val tuning = matrix.tuning
@@ -40,35 +75,76 @@ internal object BoundedVariableElimination {
             return MatrixPassResult(changed = changed, interrupted = true)
         }
 
-        val order = candidateOrderOnMatrix(matrix, scope.eligible, control)
-        if (order == null) {
-            cursor.restoreFrom(savedCursor)
-            return MatrixPassResult(changed = changed, interrupted = true)
+        val resumingSameSequence = resume.pendingOrder != null && !changed && resume.unchangedSinceStop(matrix)
+        val order: IntArray
+        val startIdx: Int
+        var wrap: Boolean
+        if (resumingSameSequence) {
+            order = resume.pendingOrder!!
+            startIdx = resume.nextCandidateIndex.coerceIn(0, order.size)
+            wrap = resume.wrapAfter
+        } else {
+            val built = candidateOrderOnMatrix(matrix, scope.eligible, control)
+            if (built == null) {
+                cursor.restoreFrom(savedCursor)
+                return MatrixPassResult(changed = changed, interrupted = true)
+            }
+            order = built
+            startIdx = 0
+            wrap = false
         }
 
         val eliminations = ArrayList<VarElim>()
-        var interrupted = false
-        for (v in order) {
-            if (control()) {
-                interrupted = true
-                break
+        var stoppedIdx = -1
+
+        fun scanRange(from: Int, to: Int): Int {
+            for (i in from until to) {
+                if (control()) {
+                    stoppedIdx = i
+                    return 0
+                }
+                val v = order[i]
+                if (v >= scope.eligible.size || !scope.eligible[v]) continue
+                val outcome = eliminateVarOnMatrix(v, matrix, eliminations, control)
+                if (outcome == -1) return -1
+                if (outcome == 1) {
+                    changed = true
+                    if (startIdx > 0) wrap = true
+                }
+                if (outcome == -2) {
+                    stoppedIdx = i
+                    return 0
+                }
             }
-            val outcome = eliminateVarOnMatrix(v, matrix, eliminations, control)
-            if (outcome == -1) {
-                matrix.markInfeasible()
-                if (eliminations.isNotEmpty()) matrix.pushRebuild(eliminations.asRebuilds())
-                matrix.syncCursor(cursor)
-                return MatrixPassResult.REFUTED
+            return 1
+        }
+
+        val firstStatus = scanRange(startIdx, order.size)
+        val status = when {
+            firstStatus != 1 -> firstStatus
+            wrap -> {
+                wrap = false
+                scanRange(0, startIdx)
             }
-            if (outcome == 1) changed = true
+            else -> 1
+        }
+        if (status == -1) {
+            matrix.markInfeasible()
+            if (eliminations.isNotEmpty()) matrix.pushRebuild(eliminations.asRebuilds())
+            resume.clear()
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.REFUTED
         }
         if (eliminations.isNotEmpty()) {
             matrix.pushRebuild(eliminations.asRebuilds())
         }
-        if (interrupted || control()) {
+        if (status == 0 || control()) {
             cursor.restoreFrom(savedCursor)
+            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
+            resume.recordStop(matrix, order, resumeAt, wrap = wrap || changed)
             return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = true)
         }
+        resume.clear()
         matrix.syncCursor(cursor)
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible)
     }
@@ -121,16 +197,16 @@ internal object BoundedVariableElimination {
         return if (control()) null else order
     }
 
-    // Returns -1 if an empty resolvent proved infeasibility, 1 if v was eliminated, 0 otherwise.
+    // Returns -1 if an empty resolvent proved infeasibility, -2 if interrupted by cancellation,
+    // 1 if v was eliminated, 0 otherwise.
     private fun eliminateVarOnMatrix(
         v: Int,
         matrix: PresolveMatrix,
         eliminations: ArrayList<VarElim>,
         control: ExecutionControl,
     ): Int {
-        val tuning = matrix.tuning
-        val work = PivotWork(control, tuning.bvePivotWorkCap, tuning.bveWorkWeight)
-        if (!work.visit()) return 0
+        val work = PivotWork(control, matrix.tuning.bveWorkWeight)
+        if (!work.visit()) return -2
         val posLit = Lit.make(v, true)
         val negLit = Lit.make(v, false)
         val posSlots = IntArrayList()
@@ -139,7 +215,7 @@ internal object BoundedVariableElimination {
         val negLits = ArrayList<IntArray>()
         val slots = matrix.liveBoolSlots(v, control)
         for (slot in slots) {
-            if (!work.visit()) return 0
+            if (!work.visit()) return -2
             val clause = matrix.factorOrNull(slot) as? Clause ?: return 0
             val lits = clause.literals
             var hasPos = false
@@ -166,19 +242,17 @@ internal object BoundedVariableElimination {
         if (posLits.isEmpty() || negLits.isEmpty()) {
             resolvents = emptyList()
         } else {
-            if (posLits.size.toLong() * negLits.size > tuning.bveResolventProductCap) return 0
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
             val seen = HashSet<List<Int>>()
             for (a in posLits.indices) {
                 for (b in negLits.indices) {
-                    if (!work.visit()) return 0
+                    if (!work.visit()) return -2
                     val r = resolve(posLits[a], negLits[b], v, work)
-                    if (work.stopped) return 0
+                    if (work.stopped) return -2
                     if (r == null) continue
                     if (r.isEmpty()) return -1
-                    if (r.size > tuning.bveResolventWidthCap) return 0
                     if (seen.add(r.sorted())) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
@@ -190,7 +264,7 @@ internal object BoundedVariableElimination {
             resolvents = out
         }
 
-        if (control()) return 0
+        if (control()) return -2
         for (k in 0 until posSlots.size) matrix.tombstone(posSlots[k], control)
         for (k in 0 until negSlots.size) matrix.tombstone(negSlots[k], control)
         for (r in resolvents) {
@@ -224,7 +298,6 @@ internal object BoundedVariableElimination {
 
     private class PivotWork(
         private val cancellation: ExecutionControl,
-        private val pivotWorkCap: Int,
         private val workWeight: Long,
     ) {
         private var visits = 0
@@ -232,10 +305,7 @@ internal object BoundedVariableElimination {
             private set
 
         fun visit(): Boolean {
-            if (visits >= pivotWorkCap) {
-                stopped = true
-                return false
-            }
+            if (stopped) return false
             visits++
             cancellation.charge(workWeight)
             if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && cancellation()) stopped = true

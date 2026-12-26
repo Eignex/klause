@@ -570,4 +570,31 @@ class SymmetryBreakingTest {
 
         checkSound("mixed bool-int rows", problem, expectReduced = true)
     }
+
+    @Test
+    fun `symmetry breaking should handle verified groups beyond forty members when funded`() {
+        val n = 45
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0L, n.toLong()) },
+            factors = listOf(AllDifferent(IntArray(n) { it })),
+            openIntHi = BooleanArray(n) { true },
+        )
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val res = SymmetryBreaking.breakOnMatrix(matrix, matrix.newCursor(), isFinite = false)
+
+        assertTrue(res.changed)
+        assertFalse(res.interrupted)
+        val reduced = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(n - 1, reduced.factors.filterIsInstance<Linear>().size)
+
+        val tightMatrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tight = PresolveBudget(50L)
+        val stopped = SymmetryBreaking.breakOnMatrix(
+            tightMatrix, tightMatrix.newCursor(), isFinite = false, control = tight.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(stopped.changed)
+        assertTrue(stopped.interrupted)
+    }
 }

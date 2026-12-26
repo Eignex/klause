@@ -16,7 +16,6 @@ internal class AffinePivotQueue(private val pivots: PivotScan) {
     private val state = pivots.state
     private val scan = pivots.scan
     private val workWeight = state.matrix.tuning.affineWorkWeight
-    private val scanAbort = state.matrix.tuning.affineScanAbort
     private val heap = PivotHeap()
     private var seeded = false
     private var promotionsQueued = 0
@@ -27,25 +26,19 @@ internal class AffinePivotQueue(private val pivots: PivotScan) {
             seeded = true
         }
         if (!queuePromotions()) return null
-        var rejected = 0
         while (!heap.isEmpty()) {
             if (scan.poll()) return null
             scan.charge(workWeight)
-            if (rejected >= scanAbort) return null
             val key = heap.peekCost()
             val id = heap.popId()
             val cand = pivots.candidateInSlot(id)
             if (scan.stopped) return null
-            if (cand == null) {
-                rejected++
-                continue
-            }
+            if (cand == null) continue
             val cost = markowitzCost(state, cand)
             if (cost > key) {
                 heap.push(cost, id)
                 continue
             }
-            rejected = 0
             return cand
         }
         return null

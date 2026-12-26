@@ -10,6 +10,7 @@ import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
@@ -80,8 +81,10 @@ internal fun bareissEchelon(
         for (q in bucket) {
             if (q == p) continue
             if (cancellation()) return BareissEchelon(emptyList(), IntArray(0))
-            cancellation.charge(LATTICE_WORK_WEIGHT)
             val factor = w[q][c]
+            val gcdWords = saturatedMul(bigWords(pivotValue), bigWords(factor))
+            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, gcdWords))
+            if (gcdWords > 1L && cancellation()) return BareissEchelon(emptyList(), IntArray(0))
             val g = pivotValue.gcd(factor)
             val scaleQ = pivotValue / g
             val scaleP = factor / g
@@ -96,8 +99,10 @@ internal fun bareissEchelon(
                 return BareissEchelon(emptyList(), IntArray(0))
             }
             var combinedRhs = if (rhs == null) BIG_ZERO else scaleQ * rhs[q] - scaleP * rhs[p]
-            val content = content(combined, if (rhs == null) null else combinedRhs)
-            val reduced = if (content == BIG_ONE) combined else divide(combined, content)
+            val content = content(combined, if (rhs == null) null else combinedRhs, cancellation)
+                ?: return BareissEchelon(emptyList(), IntArray(0))
+            val reduced = if (content == BIG_ONE) combined else divide(combined, content, cancellation)
+                ?: return BareissEchelon(emptyList(), IntArray(0))
             if (rhs != null) {
                 if (content != BIG_ONE) combinedRhs /= content
                 rhs[q] = combinedRhs
@@ -143,13 +148,15 @@ private fun combine(
     val si = source.index
     val index = IntArray(ti.size + si.size)
     val value = arrayOfNulls<BigInt>(ti.size + si.size)
+    val scaleTargetWords = bigWords(scaleTarget)
+    val scaleSourceWords = bigWords(scaleSource)
     var t = 0
     var s = 0
     var n = 0
     var pending = 0L
     while (t < ti.size || s < si.size) {
         if (pending >= SUPPORT_WORK_CHUNK) {
-            cancellation.charge(LATTICE_WORK_WEIGHT * pending)
+            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, pending))
             pending = 0L
             if (cancellation()) return null
         }
@@ -160,24 +167,29 @@ private fun combine(
         when {
             tc < sc -> {
                 col = tc
-                v = scaleTarget * target.value[t]
+                val tv = target.value[t]
+                v = scaleTarget * tv
                 t++
-                pending++
+                pending += saturatedMul(scaleTargetWords, bigWords(tv))
             }
 
             sc < tc -> {
                 col = sc
-                v = -(scaleSource * source.value[s])
+                val sv = source.value[s]
+                v = -(scaleSource * sv)
                 s++
-                pending++
+                pending += saturatedMul(scaleSourceWords, bigWords(sv))
             }
 
             else -> {
                 col = tc
-                v = scaleTarget * target.value[t] - scaleSource * source.value[s]
+                val tv = target.value[t]
+                val sv = source.value[s]
+                v = scaleTarget * tv - scaleSource * sv
                 t++
                 s++
-                pending += 2
+                pending += saturatedMul(scaleTargetWords, bigWords(tv)) +
+                    saturatedMul(scaleSourceWords, bigWords(sv))
             }
         }
         if (!v.isZero()) {
@@ -186,20 +198,41 @@ private fun combine(
             n++
         }
     }
-    cancellation.charge(LATTICE_WORK_WEIGHT * pending)
+    cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, pending))
     if (cancellation()) return null
     if (n == 0) return SparseIntRow.Zero
     return SparseIntRow(index.copyOf(n), Array(n) { value[it]!! })
 }
 
-private fun content(row: SparseIntRow, extra: BigInt?): BigInt {
+private fun bigWords(value: BigInt): Long {
+    val bits = value.magnitudeBitLength()
+    return if (bits <= Long.SIZE_BITS) 1L else ((bits - 1) / Long.SIZE_BITS + 1).toLong()
+}
+
+private fun content(row: SparseIntRow, extra: BigInt?, cancellation: ExecutionControl): BigInt? {
     var g = extra?.abs() ?: BIG_ZERO
     for (v in row.value) {
+        val w = bigWords(v)
+        if (w > 1L) {
+            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, bigWords(g))))
+            if (cancellation()) return null
+        }
         g = g.gcd(v)
         if (g == BIG_ONE) return BIG_ONE
     }
     return if (g.isZero()) BIG_ONE else g
 }
 
-private fun divide(row: SparseIntRow, by: BigInt): SparseIntRow =
-    SparseIntRow(row.index, Array(row.index.size) { row.value[it] / by })
+private fun divide(row: SparseIntRow, by: BigInt, cancellation: ExecutionControl): SparseIntRow? {
+    val byWords = bigWords(by)
+    val values = Array(row.index.size) { i ->
+        val v = row.value[i]
+        val w = bigWords(v)
+        if (w > 1L || byWords > 1L) {
+            cancellation.charge(saturatedMul(LATTICE_WORK_WEIGHT, saturatedMul(w, byWords)))
+            if (cancellation()) return null
+        }
+        v / by
+    }
+    return SparseIntRow(row.index, values)
+}

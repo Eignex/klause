@@ -37,6 +37,8 @@ open class ExecutionControl(
     /** Observe the live stop predicate. */
     open fun isCancelled(): Boolean = accountingOwner?.invoke() ?: initialPredicate?.isCancelled() ?: false
 
+    internal open fun nonQuotaCancelled(): Boolean = isCancelled()
+
     /** Observe the live stop predicate. */
     @Suppress("NOTHING_TO_INLINE") // Keep callable forwarding out of bounded C1 inlining depth.
     inline operator fun invoke(): Boolean = this !== Never && isCancelled()
@@ -65,6 +67,7 @@ open class ExecutionControl(
             override val admission get() = admissionFrom(owner)
             override val workScheduled get() = owner.workScheduled || other.workScheduled
             override fun isCancelled(): Boolean = owner() && other()
+            override fun nonQuotaCancelled(): Boolean = owner.nonQuotaCancelled() && other.nonQuotaCancelled()
         }
     }
 
@@ -106,6 +109,7 @@ private class AccountingExecutionControl(val stop: ExecutionControl, owner: Exec
         owner,
     ) {
     override fun isCancelled(): Boolean = stop()
+    override fun nonQuotaCancelled(): Boolean = stop.nonQuotaCancelled()
     override val stopPolling get() = stop.stopPolling
     override val admission: ArithmeticWorkSource? get() {
         val selected = super.admission ?: return null
@@ -152,6 +156,10 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
     override val stopPolling get() = super.stopPolling ?: other.stopPolling
     override fun isCancelled(): Boolean {
         for (predicate in predicates) if (predicate()) return true
+        return false
+    }
+    override fun nonQuotaCancelled(): Boolean {
+        for (predicate in predicates) if (predicate.nonQuotaCancelled()) return true
         return false
     }
 }

@@ -5,6 +5,7 @@ import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
+import com.eignex.klause.presolve.linear.LinearSubSumResumeState
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
@@ -48,21 +49,31 @@ internal class MatrixPassState(
     val globalCursor = MatrixChangeCursor()
     val affineCursor = MatrixChangeCursor()
     val aggregateCursor = MatrixChangeCursor()
+    val aggregateResume = LinearSubSumResumeState()
     val sparsifyCursor = MatrixChangeCursor()
+    val sparsifyResume = LinearSubSumResumeState()
     val dependentCursor = MatrixChangeCursor()
     val singletonCursor = MatrixChangeCursor()
     val dupColumnsCursor = MatrixChangeCursor()
     val dualFixCursor = MatrixChangeCursor()
+    val coverResume = CoverDominanceResumeState()
     val structuralCursor = MatrixChangeCursor()
     val comparisonCursor = MatrixChangeCursor()
     val xorCursor = MatrixChangeCursor()
     val clauseSubsumeCursor = MatrixChangeCursor()
+    val clauseSubsumeState = ClauseSubsumptionState()
     val amoCursor = MatrixChangeCursor()
     val implicationCursor = MatrixChangeCursor()
+    val implicationResume = ImplicationResumeState()
     val bveCursor = MatrixChangeCursor()
+    val bveResume = BveResumeState()
     val bceCursor = MatrixChangeCursor()
+    val bceResume = BceResumeState()
     val probeOpenCursor = MatrixChangeCursor()
+    val probeOpenResume = ProbeResumeState()
     val probeCursor = MatrixChangeCursor()
+    val probeResume = ProbeResumeState()
+    val probeRealResume = ProbeResumeState()
     val symmetryCursor = MatrixChangeCursor()
     val objSymmetryCursor = MatrixChangeCursor()
 
@@ -388,9 +399,13 @@ enum class PresolvePass(
             control,
         )
 
-        AGGREGATE_SUB_SUMS -> LinearSubSumAggregation.aggregateOnMatrix(matrix, state.aggregateCursor, control)
+        AGGREGATE_SUB_SUMS -> LinearSubSumAggregation.aggregateOnMatrix(
+            matrix, state.aggregateCursor, control, state.aggregateResume,
+        )
 
-        SPARSIFY_LINEAR_ROWS -> LinearSubSumAggregation.sparsifyOnMatrix(matrix, state.sparsifyCursor, control)
+        SPARSIFY_LINEAR_ROWS -> LinearSubSumAggregation.sparsifyOnMatrix(
+            matrix, state.sparsifyCursor, control, state.sparsifyResume,
+        )
 
         DROP_DEPENDENT_EQUALITIES -> DependentEqualities.dropImpliedOnMatrix(matrix, state.dependentCursor, control)
 
@@ -469,23 +484,23 @@ enum class PresolvePass(
         }
 
         DUAL_FIX -> DominatedVariables.fixOnMatrix(
-            matrix, state.dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control,
+            matrix, state.dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control, state.coverResume,
         )
 
         PROBE_OPEN_RANGES ->
             Probing.probeIntervalOnMatrix(
-                matrix, state.probeOpenCursor, matrix.tuning.probePassMaxCandidates, control,
+                matrix, state.probeOpenCursor, control, state.probeOpenResume,
             )
 
         PROBE -> {
             val base = state.finiteBase
             if (state.isFinite && base != null) {
                 Probing.probeFiniteOnMatrix(
-                    matrix, state.probeCursor, base, matrix.tuning.probePassMaxCandidates, control,
+                    matrix, state.probeCursor, base, control, state.probeResume, state.probeRealResume,
                 )
             } else {
                 Probing.probeIntervalOnMatrix(
-                    matrix, state.probeCursor, matrix.tuning.probePassMaxCandidates, control,
+                    matrix, state.probeCursor, control, state.probeResume,
                 )
             }
         }
@@ -494,20 +509,22 @@ enum class PresolvePass(
             matrix,
             state.implicationCursor,
             isFinite = state.isFinite,
-            maxCandidates = matrix.tuning.implicationGraphMaxCandidates,
             objectiveBoolVars = ctx.objectiveBoolVars,
             finiteProblem = state.finiteBase,
             control = control,
+            resume = state.implicationResume,
         )
 
         ELIMINATE_BOOL_VARS -> BoundedVariableElimination.eliminateOnMatrix(
-            matrix, state.bveCursor, ctx.objectiveBoolVars, control,
+            matrix, state.bveCursor, ctx.objectiveBoolVars, control, state.bveResume,
         )
 
-        SUBSUME_CLAUSES -> OriginalClauseSubsumption.simplifyOnMatrix(matrix, state.clauseSubsumeCursor, control)
+        SUBSUME_CLAUSES -> OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix, state.clauseSubsumeCursor, control, state.clauseSubsumeState,
+        )
 
         ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control,
+            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume,
         )
 
         MERGE_AMO_CLIQUES ->

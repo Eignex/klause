@@ -3,40 +3,84 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+
+// Resumable queue and scan cursor retained across interrupted clause-subsumption rounds on one PresolveMatrix.
+internal class ClauseSubsumptionState {
+    var initialScanNextSlot: Int = 0
+    var initialScanDone: Boolean = false
+    val queue = IntArrayList()
+    val inQueue = DynamicBits()
+    var nextQueueIdx: Int = 0
+    var activeSlot: Int = -1
+    var activeClauseRef: Clause? = null
+    var activeLitIdx: Int = 0
+    var activePeerIdx: Int = 0
+    var pendingTouched: IntArray? = null
+    var pendingTouchedIdx: Int = 0
+    var interrupted: Boolean = false
+
+    val hasPending: Boolean
+        get() = !initialScanDone ||
+            (pendingTouched != null && pendingTouchedIdx < pendingTouched!!.size) ||
+            nextQueueIdx < queue.size
+
+    fun enqueue(slot: Int) {
+        while (inQueue.size <= slot) inQueue.add(false)
+        if (inQueue[slot]) return
+        inQueue.set(slot, true)
+        queue.add(slot)
+    }
+
+    fun clearActive() {
+        activeSlot = -1
+        activeClauseRef = null
+        activeLitIdx = 0
+        activePeerIdx = 0
+    }
+
+    fun compactQueue() {
+        if (nextQueueIdx <= 0) return
+        val remaining = queue.size - nextQueueIdx
+        for (i in 0 until remaining) {
+            queue[i] = queue[i + nextQueueIdx]
+        }
+        queue.truncateTo(remaining)
+        nextQueueIdx = 0
+    }
+}
 
 internal object OriginalClauseSubsumption {
     private const val NO_FLIP = -1
 
-    internal class Limits(
-        val candidates: Long = PresolveTuning.DEFAULT.clauseSubsumptionDefaultCandidates,
-        val literals: Long = PresolveTuning.DEFAULT.clauseSubsumptionDefaultLiterals,
-    )
-
     // Subsumption and self-subsuming resolution directly over PresolveMatrix's Clause slots and
     // shared MatrixOccurrenceIndex, tombstoning subsumed clauses and shortening self-subsumed clauses
     // in place (folding 1-lit clauses via matrix.pinBool and empty clauses via matrix.markInfeasible).
+    // Funded purely from PresolveBudget via `control`; interrupted calls keep their resumable queue so
+    // subsequent rounds continue past already-visited clauses instead of restarting from index 0.
     fun simplifyOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        limits: Limits = Limits(
-            candidates = matrix.tuning.clauseSubsumptionDefaultCandidates,
-            literals = matrix.tuning.clauseSubsumptionDefaultLiterals,
-        ),
+        state: ClauseSubsumptionState = ClauseSubsumptionState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) return MatrixPassResult.UNCHANGED
-        if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) return MatrixPassResult.INTERRUPTED
+        if (matrix.numBoolVars == 0) {
+            state.initialScanDone = true
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.UNCHANGED
+        }
+        if (!state.interrupted && matrix.idleSince(cursor, empty = false, bools = true)) {
+            return MatrixPassResult.UNCHANGED
+        }
+        if (control()) return MatrixPassResult.INTERRUPTED
 
-        val tuning = matrix.tuning
-        val maxWidth = tuning.clauseSubsumptionMaxWidth
-        val savedCursor = cursor.copy()
-        val work = Work(control, limits, tuning.clauseSubsumptionMaxWork)
+        val work = Work(control)
         val nb = matrix.numBoolVars
         val slotCap = maxOf(16, matrix.slotCount)
-        var sigs = LongArray(slotCap) // 64-bit Bloom signature for eligible short clauses
+        var sigs = LongArray(slotCap) // 64-bit Bloom signature for eligible pure-Boolean clauses
         var checked = ByteArray(slotCap) // 0 = unchecked, 1 = eligible, 2 = ineligible
 
         fun ensureSlotCapacity(slot: Int) {
@@ -47,97 +91,193 @@ internal object OriginalClauseSubsumption {
             }
         }
 
-        fun shortClauseOrNull(slot: Int): IntArray? {
+        fun eligibleClauseOrNull(slot: Int): Clause? {
             if (!matrix.isLive(slot)) return null
             val clause = matrix.factorOrNull(slot) as? Clause ?: return null
             val lits = clause.literals
-            if (lits.isEmpty() || lits.size > maxWidth || clause.tautological) return null
+            if (lits.isEmpty() || clause.tautological) return null
             for (lit in lits) {
                 if (Lit.variable(lit) >= nb) return null
             }
-            return lits
+            return clause
         }
 
         fun ensureSignature(slot: Int): Long {
             ensureSlotCapacity(slot)
-            val state = checked[slot]
-            if (state == 1.toByte()) return sigs[slot]
-            if (state == 2.toByte()) return 0L
-            val lits = shortClauseOrNull(slot)
-            if (lits == null) {
+            val s = checked[slot]
+            if (s == 1.toByte()) return sigs[slot]
+            if (s == 2.toByte()) return 0L
+            val clause = eligibleClauseOrNull(slot)
+            if (clause == null) {
                 checked[slot] = 2
                 return 0L
             }
-            val s = signature(lits)
-            sigs[slot] = s
+            val sig = signature(clause.literals)
+            sigs[slot] = sig
             checked[slot] = 1
-            return s
+            return sig
         }
 
-        val queue = IntArrayList()
-        val slots = if (cursor.hasVisitedSlots) {
-            matrix.drainChangedSlots(cursor, control)
-        } else {
-            IntArray(matrix.slotCount) { it }
-        }
-        for (slot in slots) {
-            if (!work.visit()) {
-                cursor.restoreFrom(savedCursor)
+        if (!state.initialScanDone && (!cursor.hasVisitedSlots || state.interrupted)) {
+            if (state.initialScanNextSlot == 0 && !control.fitsPresolveEntry(1L)) {
+                state.interrupted = true
                 return MatrixPassResult.INTERRUPTED
             }
-            if (ensureSignature(slot) != 0L) queue.add(slot)
+            val totalSlots = matrix.slotCount
+            while (state.initialScanNextSlot < totalSlots) {
+                if (!work.visit()) {
+                    state.interrupted = true
+                    return MatrixPassResult.INTERRUPTED
+                }
+                val slot = state.initialScanNextSlot++
+                if (ensureSignature(slot) != 0L) state.enqueue(slot)
+            }
+            state.initialScanDone = true
+            matrix.syncCursor(cursor)
+        } else {
+            state.initialScanDone = true
+            val existingTouched = state.pendingTouched
+            if (existingTouched != null) {
+                while (state.pendingTouchedIdx < existingTouched.size) {
+                    if (!work.visit()) {
+                        state.interrupted = true
+                        return MatrixPassResult.INTERRUPTED
+                    }
+                    val slot = existingTouched[state.pendingTouchedIdx++]
+                    if (ensureSignature(slot) != 0L) state.enqueue(slot)
+                }
+                state.pendingTouched = null
+                state.pendingTouchedIdx = 0
+            }
+            if (matrix.changeLog.hasPendingSlots(cursor) || matrix.changeLog.hasPendingBoolCols(cursor)) {
+                val savedCursor = cursor.copy()
+                val touched = matrix.drainChangedSlots(cursor, control)
+                if (control()) {
+                    cursor.restoreFrom(savedCursor)
+                    state.interrupted = true
+                    return MatrixPassResult.INTERRUPTED
+                }
+                state.pendingTouched = touched
+                state.pendingTouchedIdx = 0
+                while (state.pendingTouchedIdx < touched.size) {
+                    if (!work.visit()) {
+                        state.interrupted = true
+                        return MatrixPassResult.INTERRUPTED
+                    }
+                    val slot = touched[state.pendingTouchedIdx++]
+                    if (ensureSignature(slot) != 0L) state.enqueue(slot)
+                }
+                state.pendingTouched = null
+                state.pendingTouchedIdx = 0
+                matrix.syncCursor(cursor)
+            }
         }
 
         var changed = false
-        var qIdx = 0
-        while (qIdx < queue.size && work.active()) {
+        val clauseSet = IntHashSet()
+        val matchOutcome = MatchOutcome()
+        while (state.nextQueueIdx < state.queue.size && work.active()) {
             if (!work.visit()) break
-            val slot = queue[qIdx++]
-            val clause = shortClauseOrNull(slot) ?: continue
+            val slot = state.queue[state.nextQueueIdx]
+            val clauseObj = eligibleClauseOrNull(slot)
+            if (clauseObj == null) {
+                if (slot < state.inQueue.size) state.inQueue.set(slot, false)
+                state.clearActive()
+                state.nextQueueIdx++
+                continue
+            }
+            val clause = clauseObj.literals
             val slotSig = ensureSignature(slot)
-            if (slotSig == 0L) continue
+            if (slotSig == 0L) {
+                if (slot < state.inQueue.size) state.inQueue.set(slot, false)
+                state.clearActive()
+                state.nextQueueIdx++
+                continue
+            }
+            val resumingThisSlot = state.activeSlot == slot && state.activeClauseRef === clauseObj
+            val startLitIdx = if (resumingThisSlot) state.activeLitIdx else 0
+            val startPeerIdx = if (resumingThisSlot) state.activePeerIdx else 0
+
+            clauseSet.clear()
+            for (lit in clause) clauseSet.add(lit)
+
             val seen = IntHashSet()
-            scan@ for (literal in clause) {
+            var slotShortenedOrDropped = false
+            var pausedMidSlot = false
+            scan@ for (li in startLitIdx until clause.size) {
+                val literal = clause[li]
                 val v = Lit.variable(literal)
                 val peers = matrix.liveBoolSlots(v, ExecutionControl.Never)
-                for (i in peers.indices) {
-                    if (!work.candidate()) {
-                        cursor.restoreFrom(savedCursor)
-                        return MatrixPassResult(changed = changed, interrupted = true)
+                val peerStart = if (li == startLitIdx) startPeerIdx else 0
+                for (pi in peerStart until peers.size) {
+                    if (!work.visit()) {
+                        state.activeSlot = slot
+                        state.activeClauseRef = clauseObj
+                        state.activeLitIdx = li
+                        state.activePeerIdx = pi
+                        pausedMidSlot = true
+                        break@scan
                     }
-                    val other = peers[i]
+                    val other = peers[pi]
                     if (other == slot || !seen.add(other)) continue
                     val peerSig = ensureSignature(other)
                     if (peerSig == 0L) continue
-                    val peer = shortClauseOrNull(other) ?: continue
+                    val peerObj = eligibleClauseOrNull(other) ?: continue
+                    val peer = peerObj.literals
 
-                    val forward = match(clause, peer, slotSig, peerSig, work)
-                    if (forward != null && work.active()) {
-                        if (!applyMatrixReplacement(matrix, other, peer, forward, queue, sigs, checked)) {
-                            matrix.syncCursor(cursor)
-                            return MatrixPassResult.REFUTED
-                        }
-                        changed = true
-                        continue
-                    }
+                    val mayForward = clause.size <= peer.size && (slotSig and peerSig.inv()) == 0L
+                    val mayReverse = peer.size <= clause.size && (peerSig and slotSig.inv()) == 0L
+                    if (!mayForward && !mayReverse) continue
 
-                    val reverse = match(peer, clause, peerSig, slotSig, work)
-                    if (reverse != null && work.active()) {
-                        if (!applyMatrixReplacement(matrix, slot, clause, reverse, queue, sigs, checked)) {
-                            matrix.syncCursor(cursor)
-                            return MatrixPassResult.REFUTED
-                        }
-                        changed = true
+                    val outcome = matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
+                    if (!work.active()) {
+                        state.activeSlot = slot
+                        state.activeClauseRef = clauseObj
+                        state.activeLitIdx = li
+                        state.activePeerIdx = pi
+                        pausedMidSlot = true
                         break@scan
+                    }
+                    when (outcome.kind) {
+                        MATCH_FORWARD -> {
+                            val ok = applyMatrixReplacement(
+                                matrix, other, peer, outcome.flippedLit, state, sigs, checked,
+                            )
+                            if (!ok) {
+                                state.clearActive()
+                                matrix.syncCursor(cursor)
+                                return MatrixPassResult.REFUTED
+                            }
+                            changed = true
+                        }
+                        MATCH_REVERSE -> {
+                            val ok = applyMatrixReplacement(
+                                matrix, slot, clause, outcome.flippedLit, state, sigs, checked,
+                            )
+                            if (!ok) {
+                                state.clearActive()
+                                matrix.syncCursor(cursor)
+                                return MatrixPassResult.REFUTED
+                            }
+                            changed = true
+                            slotShortenedOrDropped = true
+                            break@scan
+                        }
                     }
                 }
             }
+            if (pausedMidSlot) break
+            if (!slotShortenedOrDropped && slot < state.inQueue.size) {
+                state.inQueue.set(slot, false)
+            }
+            state.clearActive()
+            state.nextQueueIdx++
         }
 
-        val interrupted = !work.active()
-        if (interrupted) {
-            cursor.restoreFrom(savedCursor)
-        } else {
+        state.compactQueue()
+        val interrupted = !work.active() || state.hasPending
+        state.interrupted = interrupted
+        if (!interrupted) {
             matrix.syncCursor(cursor)
         }
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
@@ -148,7 +288,7 @@ internal object OriginalClauseSubsumption {
         slot: Int,
         target: IntArray,
         flipped: Int,
-        queue: IntArrayList,
+        state: ClauseSubsumptionState,
         sigs: LongArray,
         checked: ByteArray,
     ): Boolean {
@@ -175,49 +315,106 @@ internal object OriginalClauseSubsumption {
             sigs[slot] = signature(shortened)
             checked[slot] = 1
         }
-        queue.add(slot)
+        if (slot < state.inQueue.size) state.inQueue.set(slot, false)
+        state.enqueue(slot)
         return true
     }
 
-    private class Work(
-        private val cancellation: ExecutionControl,
-        private val limits: Limits,
-        private val maxWork: Long,
-    ) {
+    private const val MATCH_NONE = 0
+    private const val MATCH_FORWARD = 1
+    private const val MATCH_REVERSE = 2
+
+    private class MatchOutcome(var kind: Int = MATCH_NONE, var flippedLit: Int = NO_FLIP)
+
+    // Tests both forward (clause -> peer) and reverse (peer -> clause) subsumption / self-subsuming
+    // resolution in one O(|peer|) pass using `clauseSet`. Relies on both clauses having distinct
+    // non-complementary literals (guaranteed by `Clause` for non-tautological clauses).
+    private fun matchBoth(
+        clauseSize: Int,
+        clauseSet: IntHashSet,
+        peer: IntArray,
+        mayForward: Boolean,
+        mayReverse: Boolean,
+        work: Work,
+        out: MatchOutcome,
+    ): MatchOutcome {
+        var exact = 0
+        var flipped = 0
+        var flippedInPeer = NO_FLIP
+        var flippedInClause = NO_FLIP
+        var missed = 0
+        val peerSize = peer.size
+        for (i in 0 until peerSize) {
+            if (!work.visit()) {
+                out.kind = MATCH_NONE
+                return out
+            }
+            val lit = peer[i]
+            if (lit in clauseSet) {
+                exact++
+            } else {
+                val neg = Lit.negate(lit)
+                if (neg in clauseSet) {
+                    flipped++
+                    if (flipped > 1) {
+                        out.kind = MATCH_NONE
+                        return out
+                    }
+                    flippedInPeer = lit
+                    flippedInClause = neg
+                } else {
+                    missed++
+                }
+            }
+            val rem = peerSize - i - 1
+            val forwardAlive = mayForward && exact + flipped + rem >= clauseSize
+            val reverseAlive = mayReverse && missed == 0
+            if (!forwardAlive && !reverseAlive) {
+                out.kind = MATCH_NONE
+                return out
+            }
+        }
+        if (mayForward) {
+            if (exact == clauseSize) {
+                out.kind = MATCH_FORWARD
+                out.flippedLit = NO_FLIP
+                return out
+            }
+            if (exact == clauseSize - 1 && flipped == 1) {
+                out.kind = MATCH_FORWARD
+                out.flippedLit = flippedInPeer
+                return out
+            }
+        }
+        if (mayReverse && missed == 0) {
+            if (exact == peerSize) {
+                out.kind = MATCH_REVERSE
+                out.flippedLit = NO_FLIP
+                return out
+            }
+            if (exact == peerSize - 1 && flipped == 1) {
+                out.kind = MATCH_REVERSE
+                out.flippedLit = flippedInClause
+                return out
+            }
+        }
+        out.kind = MATCH_NONE
+        return out
+    }
+
+    private class Work(private val cancellation: ExecutionControl) {
         private val meter = cancellation.accounting
         private var visits = 0L
-        private var candidates = 0L
-        private var literals = 0L
         private var stopped = false
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= maxWork || ((meter != null || visits and 63L == 0L) && cancellation())) {
+            if ((meter != null || visits and 63L == 0L) && cancellation()) {
                 stop()
                 return false
             }
             visits++
             meter?.charge(1L)
-            return true
-        }
-
-        fun candidate(): Boolean {
-            if (candidates >= limits.candidates) {
-                stop()
-                return false
-            }
-            if (!visit()) return false
-            candidates++
-            return true
-        }
-
-        fun literal(): Boolean {
-            if (literals >= limits.literals) {
-                stop()
-                return false
-            }
-            if (!visit()) return false
-            literals++
             return true
         }
 
@@ -227,28 +424,6 @@ internal object OriginalClauseSubsumption {
             stopped = true
             cancellation.presolveBudget()?.activeInvocation?.interrupted = true
         }
-    }
-
-    private fun match(premise: IntArray, target: IntArray, premiseSig: Long, targetSig: Long, work: Work): Int? {
-        if (premise.size > target.size || premiseSig and targetSig.inv() != 0L) return null
-        var flipped = NO_FLIP
-        for (literal in premise) {
-            var found = false
-            for (candidate in target) {
-                if (!work.literal()) return null
-                if (candidate == literal) {
-                    found = true
-                    break
-                }
-                if (candidate == Lit.negate(literal) && flipped == NO_FLIP) {
-                    found = true
-                    flipped = candidate
-                    break
-                }
-            }
-            if (!found) return null
-        }
-        return flipped
     }
 
     private fun signature(literals: IntArray): Long {

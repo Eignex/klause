@@ -8,22 +8,23 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+
+// Maximum Boolean input width whose `1 shl inputs.size` truth table fits in a signed 32-bit array index.
+private const val MAX_INDEXABLE_TABLE_INPUTS = 29
 
 internal fun Problem.withAffineRealLinks(control: ExecutionControl): Problem? {
     if (numBoolVars < 2 || numRealVars < 3 || semantics.relaxesFeasibility || control()) return null
@@ -41,24 +42,19 @@ internal fun Problem.withAffineRealLinks(control: ExecutionControl): Problem? {
 
 internal class AffineRealTables(
     cancellation: ExecutionControl,
-    entryLimit: Int = REAL_TABLE_DEFAULT_ENTRY_LIMIT,
 ) {
-    private class Scalar(val variable: Int, val value: Long)
-    private class Case(val cube: List<Int>, val value: Long)
-    private class Table(val variable: Int, val inputs: IntArray, val values: LongArray)
-    private class Channel(val variable: Int, val negative: Long, val positive: Long)
+    private class Scalar(val variable: Int, val value: BigInt)
+    private class Case(val cube: List<Int>, val value: BigInt)
+    private class Table(val variable: Int, val inputs: IntArray, val values: Array<BigInt>)
+    private class Channel(val variable: Int, val negative: BigInt, val positive: BigInt)
     private class Limit : RuntimeException()
 
-    private val work = Work(cancellation, entryLimit.toLong())
+    private val work = Work(cancellation)
     private var enabled = true
     private val declared = HashSet<Int>()
     private val conjunctions = HashMap<Int, List<Int>>()
     private val scalars = HashMap<Int, MutableList<Scalar>>()
     private val cases = LinkedHashMap<Int, MutableList<Case>>()
-
-    init {
-        require(entryLimit >= 0)
-    }
 
     fun fromFactors(factors: Array<Factor>): List<Factor> {
         val predicates = HashMap<Int, Linear>()
@@ -133,9 +129,7 @@ internal class AffineRealTables(
         val right = second.integralConstants ?: return
         val coefficient = left.exactCoeff(0)
         val bound = left.exactBound
-        if (coefficient.magnitudeBitLength() > Long.SIZE_BITS || bound.magnitudeBitLength() > Long.SIZE_BITS ||
-            right.exactCoeff(0) != -coefficient || right.exactBound != -bound
-        ) return
+        if (right.exactCoeff(0) != -coefficient || right.exactBound != -bound) return
         equality(result, first.realVars[0], coefficient, bound)
     }
 
@@ -157,20 +151,17 @@ internal class AffineRealTables(
 
     fun equality(literal: Int, variable: Int, coefficient: BigInt, bound: BigInt) = capture {
         work.spend()
-        if (coefficient == BIG_ZERO || coefficient.magnitudeBitLength() > Long.SIZE_BITS ||
-            bound.magnitudeBitLength() > Long.SIZE_BITS
-        ) return@capture
+        if (coefficient == BIG_ZERO) return@capture
         val value = if (coefficient == BIG_ONE || coefficient == -BIG_ONE) {
-            work.spend(2)
+            work.spend(work.words(bound) + 1L)
             if (coefficient == BIG_ONE) bound else -bound
         } else {
-            work.spend(64)
+            work.spend(maxOf(64L, saturatedMul(work.words(bound), work.words(coefficient))))
             if (bound.remainderOf(coefficient) != BIG_ZERO) return@capture
             bound / coefficient
         }
-        if (!value.fitsLong()) return@capture
-        work.spend(2)
-        scalars.getOrPut(literal) { ArrayList() }.add(Scalar(variable, value.toLongExact()))
+        work.spend(work.words(value) + 1L)
+        scalars.getOrPut(literal) { ArrayList() }.add(Scalar(variable, value))
     }
 
     fun implication(literals: IntArray, trueLiteral: Int) = capture {
@@ -249,7 +240,7 @@ internal class AffineRealTables(
                 work.spend()
                 if (Lit.negate(part) in kept) return null
                 kept.add(part)
-                if (kept.size > REAL_TABLE_MAX_INPUTS) return null
+                if (kept.size > MAX_INDEXABLE_TABLE_INPUTS) return null
             }
         }
         work.spend(kept.size.toLong() + 1L)
@@ -275,7 +266,7 @@ internal class AffineRealTables(
             for (literal in entry.cube) {
                 work.spend()
                 support.add(Lit.variable(literal))
-                if (support.size > REAL_TABLE_MAX_INPUTS) return null
+                if (support.size > MAX_INDEXABLE_TABLE_INPUTS) return null
             }
         }
         if (channels != null)
@@ -283,13 +274,15 @@ internal class AffineRealTables(
                 work.spend()
                 if (input !in channels) return null
             }
-        work.spend(support.size.toLong() * (REAL_TABLE_MAX_INPUTS + 2L) + 1L)
+        val size = 1 shl support.size
+        val tableCost = 3L * size + support.size.toLong() * (support.size.toLong() + 2L) + 1L
+        if (!work.fits(tableCost)) throw Limit()
+        work.spend(support.size.toLong() * (support.size.toLong() + 2L) + 1L)
         val inputs = support.sorted().toIntArray()
         val bitOfInput = HashMap<Int, Int>()
         for (index in inputs.indices) bitOfInput[inputs[index]] = 1 shl index
-        val size = 1 shl inputs.size
         work.spend(2L * size)
-        val values = LongArray(size)
+        val values = Array(size) { BIG_ZERO }
         val seen = BooleanArray(size)
         for (entry in entries) {
             var mask = 0
@@ -318,8 +311,8 @@ internal class AffineRealTables(
 
     private fun affineWeights(table: Table): List<BigInt>? {
         work.spend(table.inputs.size.toLong() + 1L)
-        val base = bigIntOf(table.values[0])
-        val weights = table.inputs.indices.map { work.subtract(bigIntOf(table.values[1 shl it]), base) }
+        val base = table.values[0]
+        val weights = table.inputs.indices.map { work.subtract(table.values[1 shl it], base) }
         for (assignment in table.values.indices) {
             work.spend()
             var expected = base
@@ -327,24 +320,24 @@ internal class AffineRealTables(
                 work.spend()
                 if ((assignment and (1 shl index)) != 0) expected = work.add(expected, weights[index])
             }
-            if (expected != bigIntOf(table.values[assignment])) return null
+            if (expected != table.values[assignment]) return null
         }
         return weights
     }
 
     private fun link(table: Table, weights: List<BigInt>, channels: List<Channel>): Linear {
         work.spend(channels.size.toLong() + 1L)
-        val deltas = channels.map { work.subtract(bigIntOf(it.positive), bigIntOf(it.negative)) }
+        val deltas = channels.map { work.subtract(it.positive, it.negative) }
         var scale = BIG_ONE
         for (delta in deltas) scale = work.multiply(scale, delta)
         val coefficients = ArrayList<BigInt>(channels.size + 1)
         coefficients.add(scale)
-        var rhs = work.multiply(scale, bigIntOf(table.values[0]))
+        var rhs = work.multiply(scale, table.values[0])
         for (index in channels.indices) {
             var multiplier = weights[index]
             for (other in deltas.indices) if (other != index) multiplier = work.multiply(multiplier, deltas[other])
             coefficients.add(work.negate(multiplier))
-            rhs = work.subtract(rhs, work.multiply(multiplier, bigIntOf(channels[index].negative)))
+            rhs = work.subtract(rhs, work.multiply(multiplier, channels[index].negative))
         }
         work.spend(8L * coefficients.size + 1L)
         return Linear.exact(
@@ -353,22 +346,21 @@ internal class AffineRealTables(
         )
     }
 
-    private class Work(val cancellation: ExecutionControl, private var remaining: Long) {
+    private class Work(val cancellation: ExecutionControl) {
         fun poll() {
-            if (cancellation()) throw PolynomialSourceInterrupted()
+            if (cancellation.nonQuotaCancelled()) throw PolynomialSourceInterrupted()
         }
 
+        fun fits(units: Long): Boolean = cancellation.fitsPresolveWork(units)
+
         fun spend(units: Long = 1) {
-            if (units > remaining) {
-                poll()
-                throw Limit()
-            }
-            remaining -= units
-            cancellation.polynomialSourceCheckpoint(units)
+            poll()
+            if (!cancellation.fitsPresolveWork(units)) throw Limit()
+            cancellation.charge(units)
+            poll()
         }
 
         fun add(first: BigInt, second: BigInt): BigInt {
-            admit(first.magnitudeBitLength().coerceAtLeast(second.magnitudeBitLength()) + 1)
             spend(words(first) + words(second))
             return first + second
         }
@@ -381,15 +373,10 @@ internal class AffineRealTables(
         fun subtract(first: BigInt, second: BigInt): BigInt = add(first, negate(second))
 
         fun multiply(first: BigInt, second: BigInt): BigInt {
-            admit(first.magnitudeBitLength() + second.magnitudeBitLength())
-            spend(words(first) * words(second))
+            spend(saturatedMul(words(first), words(second)))
             return first * second
         }
 
-        private fun admit(bits: Int) {
-            if (bits > REAL_TABLE_MAX_BITS) throw Limit()
-        }
-
-        private fun words(value: BigInt): Long = (value.magnitudeBitLength().toLong() / Long.SIZE_BITS + 1L)
+        fun words(value: BigInt): Long = (value.magnitudeBitLength().toLong() / Long.SIZE_BITS + 1L)
     }
 }

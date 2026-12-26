@@ -34,7 +34,6 @@ import com.eignex.util.numbers.mulExact
 import kotlin.math.abs
 
 internal class SubsetDomination(
-    private val visitCap: Int? = null,
     private val tuning: PresolveTuning = PresolveTuning.DEFAULT,
 ) {
     private class Normal(val signature: SparseLongRow, val droppable: Boolean)
@@ -60,7 +59,6 @@ internal class SubsetDomination(
     private val anchorVersions = HashMap<Int, MutableMap<Int, Long>>()
     private var version = 0L
     private val progress = HashMap<Activity, Progress>()
-    private var rememberedPairs = 0
 
     // Incremental per-slot normalization cache for PresolveMatrix sessions.
     private val slotNormals = MutableIntObjectMap<List<Normal>>()
@@ -78,13 +76,12 @@ internal class SubsetDomination(
         val lane = budget?.activeInvocation?.lane ?: PresolveLane.SOURCE
         var droppedAny = false
         val activeTuning = if (tuning != PresolveTuning.DEFAULT) tuning else matrix.tuning
-        val effectiveVisitCap = visitCap ?: activeTuning.subsetVisitCap
         return budget.observe("subsume-subset", lane, {
             PresolveSizeStats(
                 matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars, reals = matrix.numRealVars,
             )
         }, null) { invocation ->
-            val scan = Scan(cancellation, effectiveVisitCap, activeTuning.subsetWorkWeight)
+            val scan = Scan(cancellation, activeTuning.subsetWorkWeight)
             invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
             if (matrix.numIntVars == 0 || matrix.infeasible) {
                 matrix.syncCursor(cursor)
@@ -96,7 +93,7 @@ internal class SubsetDomination(
             }
             try {
                 if (scan.check()) {
-                    droppedAny = analyzeOnMatrix(matrix, cursor, activeTuning, scan, invocation, cancellation)
+                    droppedAny = analyzeOnMatrix(matrix, cursor, scan, invocation, cancellation)
                 }
             } finally {
                 scan.flush()
@@ -110,7 +107,6 @@ internal class SubsetDomination(
     private fun analyzeOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
-        activeTuning: PresolveTuning,
         scan: Scan,
         invocation: PresolveInvocation?,
         cancellation: ExecutionControl,
@@ -120,9 +116,7 @@ internal class SubsetDomination(
             val touched = matrix.changeLog.drainSlotIds(cursor, matrix.slotCount) { matrix.isLive(it) }
             for (slot in touched) pendingNormalize.add(slot)
         }
-        // Normalize pending slots incrementally (resuming if capped).
-        val widthCap = activeTuning.subsetWidthCap
-        val pairCap = activeTuning.subsetPairCap
+        // Normalize pending slots incrementally (resuming if interrupted).
         var processed = 0
         while (processed < pendingNormalize.size) {
             if (!scan.track()) {
@@ -132,7 +126,7 @@ internal class SubsetDomination(
             val slot = pendingNormalize[processed]
             slotNormals.remove(slot)
             if (matrix.isLive(slot)) {
-                val norms = normalizeMatrixSlot(matrix, slot, widthCap, scan, cancellation)
+                val norms = normalizeMatrixSlot(matrix, slot, scan, cancellation)
                 if (norms == null) {
                     compactPending(processed)
                     return false
@@ -200,10 +194,7 @@ internal class SubsetDomination(
         while (iterator.hasNext()) {
             if (!scan.track()) return false
             val entry = iterator.next()
-            if (entry.key !in active) {
-                rememberedPairs -= entry.value.tested.size
-                iterator.remove()
-            }
+            if (entry.key !in active) iterator.remove()
         }
 
         val dropped = IntHashSet()
@@ -226,7 +217,7 @@ internal class SubsetDomination(
                 state.complete = false
             }
             if (state.complete) continue
-            compare(candidate, columns, byAnchor, state, dropped, pairCap, scan, invocation)
+            compare(candidate, columns, byAnchor, state, dropped, scan, invocation)
             if (scan.stopped) break
         }
         allMatrixComplete = !scan.stopped
@@ -255,7 +246,6 @@ internal class SubsetDomination(
     private fun normalizeMatrixSlot(
         matrix: PresolveMatrix,
         slot: Int,
-        widthCap: Int,
         scan: Scan,
         cancellation: ExecutionControl,
     ): List<Normal>? {
@@ -265,7 +255,7 @@ internal class SubsetDomination(
             if (mRow !is MatrixRow.LongRow || !mRow.isUnconditional || !mRow.isIntOnly ||
                 mRow.excluded || mRow.lowerStrict || mRow.upperStrict ||
                 mRow.lowerDivisor != BIG_ONE || mRow.upperDivisor != BIG_ONE ||
-                mRow.size == 0 || mRow.size > widthCap
+                mRow.size == 0
             ) {
                 return emptyList()
             }
@@ -286,7 +276,6 @@ internal class SubsetDomination(
         val droppable = factor.linearForm is LinearForm.Conjunction && factor.linearRows.size == 1
         val out = ArrayList<Normal>()
         for (row in factor.impliedLinearRows) {
-            if (row.size > widthCap) continue
             if (!scan.visit(1 + 4 * row.size)) return null
             normalized(row, matrix.columns, droppable)?.let(out::add)
         }
@@ -330,7 +319,6 @@ internal class SubsetDomination(
         byAnchor: Map<Int, List<Row>>,
         state: Progress,
         dropped: IntHashSet,
-        pairCap: Int,
         scan: Scan,
         invocation: PresolveInvocation?,
     ) {
@@ -346,10 +334,6 @@ internal class SubsetDomination(
                     state.row++
                     continue
                 }
-                if (rememberedPairs >= pairCap) {
-                    scan.stop()
-                    return
-                }
                 if (!scan.visit(candidate.width)) return
                 invocation?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
                 if (dominates(columns, dominator, candidate)) {
@@ -358,7 +342,6 @@ internal class SubsetDomination(
                     return
                 }
                 state.tested.add(dominator.signature)
-                rememberedPairs++
                 state.row++
             }
             state.variable++
@@ -435,31 +418,16 @@ internal class SubsetDomination(
 
     private class Scan(
         cancellation: ExecutionControl,
-        private val visitCap: Int,
         private val workWeight: Long,
     ) {
         private val meter = ScanMeter(cancellation)
-        private var visits = 0
-        private var capped = false
-        val stopped get() = capped || meter.stopped
+        val stopped get() = meter.stopped
 
-        fun visit(entries: Int = 1): Boolean {
-            if (stopped) return false
-            if (entries > visitCap - visits) {
-                capped = true
-                return false
-            }
-            visits += entries
-            return meter.visit(workWeight * entries)
-        }
+        fun visit(entries: Int = 1): Boolean = !stopped && meter.visit(workWeight * entries)
 
         fun track(entries: Int = 1): Boolean = !stopped && meter.visit(workWeight * entries)
 
         fun check(): Boolean = !stopped && meter.check()
-
-        fun stop() {
-            capped = true
-        }
 
         fun flush() = meter.flush()
     }

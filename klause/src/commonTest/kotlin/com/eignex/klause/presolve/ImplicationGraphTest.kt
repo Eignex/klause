@@ -20,8 +20,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ImplicationGraphTest {
-    private val cap = 1024
-
     private fun reduced(problem: Problem, objectiveBoolVars: Set<Int> = emptySet()): Problem =
         Presolver.run(
             problem.bake(),
@@ -107,7 +105,7 @@ class ImplicationGraphTest {
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
         val result = ImplicationGraph.reduceOnMatrix(
-            matrix, matrix.newCursor(), isFinite = true, maxCandidates = 2, finiteProblem = problem,
+            matrix, matrix.newCursor(), isFinite = true, finiteProblem = problem,
         )
 
         assertTrue(result.changed)
@@ -122,7 +120,7 @@ class ImplicationGraphTest {
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         val result = ImplicationGraph.reduceOnMatrix(
-            matrix, matrix.newCursor(), isFinite = true, maxCandidates = 4, finiteProblem = problem,
+            matrix, matrix.newCursor(), isFinite = true, finiteProblem = problem,
             control = budget.orSpent(ExecutionControl.Never),
         )
 
@@ -142,7 +140,7 @@ class ImplicationGraphTest {
             val budget = PresolveBudget(allowance)
 
             val result = ImplicationGraph.reduceOnMatrix(
-                matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap,
+                matrix, matrix.newCursor(), isFinite = false,
                 control = budget.orSpent(ExecutionControl.Never),
             )
 
@@ -165,7 +163,7 @@ class ImplicationGraphTest {
             val budget = PresolveBudget(allowance)
 
             val result = ImplicationGraph.reduceOnMatrix(
-                matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap,
+                matrix, matrix.newCursor(), isFinite = false,
                 objectiveBoolVars = (0 until 10).toSet(),
                 control = budget.orSpent(ExecutionControl.Never),
             )
@@ -191,12 +189,61 @@ class ImplicationGraphTest {
         val token = ExecutionControl { ++polls == 5 }
 
         val result = ImplicationGraph.reduceOnMatrix(
-            matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap, control = token,
+            matrix, matrix.newCursor(), isFinite = false, control = token,
         )
 
         assertFalse(result.changed)
         assertTrue(result.interrupted)
         assertTrue(matrix.composedRebuilds().isEmpty)
         assertEquals(5, polls)
+    }
+
+    @Test
+    fun `finite implication graph should merge equivalences beyond 2048 free booleans`() {
+        val target = 2060
+        val clauses = listOf(
+            Clause(IntArray(target) { Lit.make(it, true) }),
+            Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, true))),
+            Clause(intArrayOf(Lit.make(target + 1, false), Lit.make(target, true))),
+        )
+        val baked = Problem(target + 2, 0, emptyArray(), clauses).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+
+        val result = ImplicationGraph.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = true, finiteProblem = baked)
+
+        assertTrue(result.changed)
+        assertFalse(result.interrupted)
+        assertTrue(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.none { (target + 1) in it.boolVars })
+    }
+
+    @Test
+    fun `interrupted finite implication graph should resume across slices to merge trailing equivalence`() {
+        val clauses = (0 until 16 step 2).map { v ->
+            Clause(intArrayOf(Lit.make(v, true), Lit.make(v + 1, true)))
+        } + listOf(
+            Clause(intArrayOf(Lit.make(16, false), Lit.make(17, true))),
+            Clause(intArrayOf(Lit.make(17, false), Lit.make(16, true))),
+        )
+        val baked = Problem(18, 0, emptyArray(), clauses).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val resume = ImplicationResumeState()
+
+        val firstBudget = PresolveBudget(600L)
+        val first = ImplicationGraph.reduceOnMatrix(
+            matrix, cursor, isFinite = true, finiteProblem = baked,
+            control = firstBudget.orSpent(ExecutionControl.Never), resume = resume,
+        )
+        assertTrue(first.interrupted)
+        assertFalse(first.changed)
+
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = ImplicationGraph.reduceOnMatrix(
+            matrix, cursor, isFinite = true, finiteProblem = baked,
+            control = secondBudget.orSpent(ExecutionControl.Never), resume = resume,
+        )
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertTrue(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.none { 17 in it.boolVars })
     }
 }

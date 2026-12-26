@@ -283,7 +283,7 @@ object PresolvePipeline {
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
                 root.admitsPresolveComponentProof(token)
             ) {
-                val grant = minOf(tuning.maxPreProbingLpWork, presolveBudget.remaining() / 16L)
+                val grant = presolveBudget.remaining() / tuning.preProbingLpBudgetDivisor
                 if (grant > 0L) {
                     val stats = LpStatsSink(LpRoute.ROOT)
                     componentProofStats = stats

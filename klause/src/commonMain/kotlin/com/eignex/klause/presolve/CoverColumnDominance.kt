@@ -7,31 +7,38 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 
-internal object CoverColumnDominance {
-    private class Work(
-        private val cancellation: ExecutionControl,
-        tuning: PresolveTuning,
-    ) : AutoCloseable {
-        private val scan = ScanMeter(cancellation)
-        private val maxCompareWork = tuning.coverDominanceMaxCompareWork
-        private val compareWorkPerEntry = tuning.coverDominanceCompareWorkPerEntry
-        private var remaining = tuning.coverDominanceMaxIndexWork
-        private var comparisonCredit = 0L
-        val stopped: Boolean get() = scan.stopped || remaining == 0L
+internal class CoverDominanceResumeState {
+    var nextBoolVar: Int = 0
+    var slotLogAtStop: Int = -1
+    var boolLogAtStop: Int = -1
 
-        fun visit(): Boolean {
-            if (remaining == 0L || !scan.visit(1L)) return false
-            remaining--
-            comparisonCredit++
-            return true
-        }
+    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
+        slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
+
+    fun recordStop(matrix: PresolveMatrix, nextVar: Int) {
+        nextBoolVar = if (matrix.numBoolVars > 0) nextVar.coerceIn(0, matrix.numBoolVars) else 0
+        slotLogAtStop = matrix.changeLog.slotLogSize
+        boolLogAtStop = matrix.changeLog.boolColLogSize
+    }
+
+    fun clear() {
+        nextBoolVar = 0
+        slotLogAtStop = -1
+        boolLogAtStop = -1
+    }
+}
+
+internal object CoverColumnDominance {
+    private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
+        private val scan = ScanMeter(cancellation)
+        val stopped: Boolean get() = scan.stopped
+
+        fun visit(): Boolean = scan.visit(1L)
 
         fun admitCosts(costs: Map<Int, Long>): Boolean {
             val indexedPositive = costs.indexedPositiveBooleanWeight()
             if (indexedPositive != null) {
-                if (!visit() || !indexedPositive) return false
-                comparisonCredit += costs.size - 1L
-                return true
+                return visit() && indexedPositive
             }
             for (cost in costs.values) {
                 if (!visit()) return false
@@ -42,13 +49,7 @@ internal object CoverColumnDominance {
 
         fun flush() = scan.flush()
 
-        fun beginComparisons(): Boolean {
-            remaining = minOf(
-                maxCompareWork,
-                comparisonCredit * compareWorkPerEntry,
-            )
-            return scan.check()
-        }
+        fun check(): Boolean = scan.check()
 
         override fun close() {
             scan.close()
@@ -69,10 +70,14 @@ internal object CoverColumnDominance {
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: CoverDominanceResumeState = CoverDominanceResumeState(),
     ): MatrixPassResult {
-        if (costs.isEmpty() || matrix.numBoolVars == 0) return MatrixPassResult.UNCHANGED
+        if (costs.isEmpty() || matrix.numBoolVars == 0) {
+            resume.clear()
+            return MatrixPassResult.UNCHANGED
+        }
         if (control()) return MatrixPassResult.INTERRUPTED
-        return Work(control, matrix.tuning).use { work -> pinOnMatrixWithin(matrix, costs, work, control) }
+        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work, control, resume) }
     }
 
     private fun pinOnMatrixWithin(
@@ -80,8 +85,12 @@ internal object CoverColumnDominance {
         costs: Map<Int, Long>,
         work: Work,
         control: ExecutionControl,
+        resume: CoverDominanceResumeState,
     ): MatrixPassResult {
-        if (!work.admitCosts(costs)) return MatrixPassResult(changed = false, interrupted = work.stopped)
+        if (!work.admitCosts(costs)) {
+            if (!work.stopped) resume.clear()
+            return MatrixPassResult(changed = false, interrupted = work.stopped)
+        }
         work.flush()
         val numBools = matrix.numBoolVars
         if (!control.fitsPresolveEntry(numBools.toLong() + matrix.slotCount)) return MatrixPassResult.INTERRUPTED
@@ -137,41 +146,61 @@ internal object CoverColumnDominance {
                 }
             }
         }
-        if (!work.beginComparisons()) return MatrixPassResult.INTERRUPTED
+        if (!work.check()) return MatrixPassResult.INTERRUPTED
 
+        val startVar = resume.nextBoolVar.coerceIn(0, numBools)
+        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix)
         val slotMarks = GenerationMarks(matrix.slotCount)
         var changed = false
-        for (x in 0 until numBools) {
-            if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
-            val column = colMeta[x] ?: continue
-            val cost = costs[x] ?: 0L
-            if (!eligible[x] || cost <= 0L) continue
-            val anchor = matrix.factorOrNull(column.anchor) as? Clause ?: continue
-            val xSlots = matrix.liveBoolSlots(x, ExecutionControl.Never)
-            for (lit in anchor.literals) {
-                if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
-                val y = Lit.variable(lit)
-                val otherCost = costs[y] ?: 0L
-                if (!eligible[y] || otherCost < 0L || cost <= otherCost) continue
-                val other = colMeta[y] ?: continue
-                if (column.clauseCount > other.clauseCount ||
-                    (column.signature and other.signature) != column.signature
-                ) {
-                    continue
-                }
-                val ySlots = matrix.liveBoolSlots(y, ExecutionControl.Never)
-                slotMarks.clear()
-                val contained = containsAllSlots(ySlots, xSlots, slotMarks, work)
-                when (contained) {
-                    null -> return MatrixPassResult(changed = changed, interrupted = true)
-                    false -> continue
-                    true -> {
-                        if (matrix.pinBool(x, false, ExecutionControl.Never)) changed = true
-                        break
+
+        fun scanRange(from: Int, to: Int): Int {
+            for (x in from until to) {
+                if (!work.visit()) return x
+                val column = colMeta[x] ?: continue
+                val cost = costs[x] ?: 0L
+                if (!eligible[x] || cost <= 0L) continue
+                val anchor = matrix.factorOrNull(column.anchor) as? Clause ?: continue
+                val xSlots = matrix.liveBoolSlots(x, ExecutionControl.Never)
+                for (lit in anchor.literals) {
+                    if (!work.visit()) return x
+                    val y = Lit.variable(lit)
+                    val otherCost = costs[y] ?: 0L
+                    if (!eligible[y] || otherCost < 0L || cost <= otherCost) continue
+                    val other = colMeta[y] ?: continue
+                    if (column.clauseCount > other.clauseCount ||
+                        (column.signature and other.signature) != column.signature
+                    ) {
+                        continue
+                    }
+                    val ySlots = matrix.liveBoolSlots(y, ExecutionControl.Never)
+                    slotMarks.clear()
+                    val contained = containsAllSlots(ySlots, xSlots, slotMarks, work)
+                    when (contained) {
+                        null -> return x
+                        false -> continue
+                        true -> {
+                            if (matrix.pinBool(x, false, ExecutionControl.Never)) changed = true
+                            break
+                        }
                     }
                 }
             }
+            return to
         }
+
+        val firstStop = scanRange(startVar, numBools)
+        if (firstStop < numBools) {
+            resume.recordStop(matrix, firstStop)
+            return MatrixPassResult(changed = changed, interrupted = true)
+        }
+        if (wrap) {
+            val wrapStop = scanRange(0, startVar)
+            if (wrapStop < startVar) {
+                resume.recordStop(matrix, wrapStop)
+                return MatrixPassResult(changed = changed, interrupted = true)
+            }
+        }
+        resume.clear()
         return MatrixPassResult(changed = changed)
     }
 

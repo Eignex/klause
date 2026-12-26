@@ -59,7 +59,7 @@ class BlockedClauseEliminationTest {
     }
 
     @Test
-    fun `an attempt should stop before a late pure literal when its visit cap is exhausted`() {
+    fun `wide clauses with a late pure literal should be eliminated cheaply via low-degree ordering`() {
         for (width in listOf(16, 257)) {
             val clauses = listOf(Clause((0..width).map(::pos).toIntArray())) +
                 List(width) { clause(neg(it)) }
@@ -71,7 +71,8 @@ class BlockedClauseEliminationTest {
                 matrix, matrix.newCursor(), control = budget.orSpent(ExecutionControl.Never),
             )
 
-            assertEquals(width == 257, !result.changed)
+            assertTrue(result.changed)
+            assertFalse(matrix.isLive(0))
             assertTrue(budget.spent() <= 1_000_000L + width * (width + 5L) * 20L)
             val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
             val solved = BooleanArray(width + 1) { it == width }
@@ -79,6 +80,69 @@ class BlockedClauseEliminationTest {
             matrix.composedRebuilds().rebuildInto(solved)
             assertTrue(clausesHold(problem.factors, solved))
         }
+    }
+
+    @Test
+    fun `interrupted blocked clause elimination should resume across slices to remove trailing blocked clauses`() {
+        val clauses = List(20) { i -> clause(pos(2 * i), pos(2 * i + 1)) } +
+            List(20) { i -> clause(neg(2 * i), neg(2 * i + 1)) } +
+            listOf(clause(pos(40), pos(41)))
+        val protected = (0 until 40).toSet()
+        val problem = Problem(42, 0, emptyArray(), clauses)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val resume = BceResumeState()
+
+        val firstBudget = PresolveBudget(200L)
+        val first = BlockedClauseElimination.eliminateOnMatrix(
+            matrix, cursor, protected, firstBudget.orSpent(ExecutionControl.Never), resume,
+        )
+        assertTrue(first.interrupted)
+        assertTrue(matrix.isLive(clauses.lastIndex))
+
+        val secondBudget = PresolveBudget(Long.MAX_VALUE)
+        val second = BlockedClauseElimination.eliminateOnMatrix(
+            matrix, cursor, protected, secondBudget.orSpent(ExecutionControl.Never), resume,
+        )
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertFalse(matrix.isLive(clauses.lastIndex))
+    }
+
+    @Test
+    fun `interrupted bce after removing an early clause should not skip the next blocked clause`() {
+        val clauses = listOf(
+            clause(pos(0), pos(1)),
+            clause(pos(2), pos(3)),
+            clause(pos(4), pos(5)),
+            clause(pos(6), pos(7)),
+        )
+        val problem = Problem(8, 0, emptyArray(), clauses)
+        val full = PresolveBudget(Long.MAX_VALUE)
+        val probeMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        BlockedClauseElimination.eliminateOnMatrix(
+            probeMatrix, probeMatrix.newCursor(), control = full.orSpent(ExecutionControl.Never),
+        )
+        var sawPartial = false
+        for (step in 1..20) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val cursor = matrix.newCursor()
+            val resume = BceResumeState()
+            val budget = PresolveBudget(full.spent() * step / 21)
+            val first = BlockedClauseElimination.eliminateOnMatrix(
+                matrix, cursor, control = budget.orSpent(ExecutionControl.Never), resume = resume,
+            )
+            if (first.changed && first.interrupted) {
+                sawPartial = true
+                val second = BlockedClauseElimination.eliminateOnMatrix(
+                    matrix, cursor, control = ExecutionControl.Never, resume = resume,
+                )
+                assertFalse(second.interrupted)
+                assertEquals(0, matrix.liveSlotCount)
+                break
+            }
+        }
+        assertTrue(sawPartial)
     }
 
     @Test

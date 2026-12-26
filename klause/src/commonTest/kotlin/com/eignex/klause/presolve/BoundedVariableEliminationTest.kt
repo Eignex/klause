@@ -152,7 +152,7 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `resolvent width should be capped even when literal volume shrinks`() {
+    fun `wide resolvents beyond 64 literals should be eliminated when funded and volume shrinks`() {
         for (width in listOf(64, 65)) {
             val clauses = listOf(
                 Clause(intArrayOf(pos(0)) + (1..32).map(::pos)),
@@ -163,13 +163,11 @@ class BoundedVariableEliminationTest {
 
             val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..width).toSet())
 
-            assertEquals(width > 64, !result.changed)
-            if (width == 64) {
-                assertFalse(matrix.isLive(0))
-                assertFalse(matrix.isLive(1))
-                val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-                assertEquals(64, (reduced.factors.single() as Clause).literals.size)
-            }
+            assertTrue(result.changed)
+            assertFalse(matrix.isLive(0))
+            assertFalse(matrix.isLive(1))
+            val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+            assertEquals(width, (reduced.factors.single() as Clause).literals.size)
         }
     }
 
@@ -202,18 +200,28 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `resolution work should be capped despite duplicate resolvents and a bounded pair count`() {
+    fun `high product pivots should eliminate when funded and stop cleanly under tight budget`() {
         val positive = Clause(intArrayOf(pos(0)) + (1..32).map(::pos))
         val negative = Clause(intArrayOf(neg(0)) + (33..64).map(::pos))
         val problem = Problem(65, 0, emptyArray(), List(32) { positive } + List(32) { negative })
-        val matrix = unseededMatrix(problem)
-        var charged = 0L
-        val meter = ExecutionControl(accounting = WorkMeter { charged += it })
 
-        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..64).toSet(), meter)
+        val tightMatrix = unseededMatrix(problem)
+        val tightBudget = PresolveBudget(5_000L)
+        val stopped = BoundedVariableElimination.eliminateOnMatrix(
+            tightMatrix, tightMatrix.newCursor(), (1..64).toSet(), tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(stopped.changed)
+        assertTrue(stopped.interrupted)
 
-        assertFalse(result.changed)
-        assertTrue(charged >= 655_360L)
+        val fundedMatrix = unseededMatrix(problem)
+        val funded = BoundedVariableElimination.eliminateOnMatrix(
+            fundedMatrix, fundedMatrix.newCursor(), (1..64).toSet(),
+        )
+        assertTrue(funded.changed)
+        assertFalse(funded.interrupted)
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(fundedMatrix))
+        assertEquals(1, reduced.factors.size)
+        assertEquals(64, (reduced.factors.single() as Clause).literals.size)
     }
 
     @Test
@@ -371,5 +379,58 @@ class BoundedVariableEliminationTest {
         val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1)).problem
 
         assertTrue(reduced.factors.any { f -> f.boolVars.any { it == 0 } })
+    }
+
+    @Test
+    fun `interrupted bve after eliminating an early candidate should not skip the next candidate`() {
+        val problem = Problem(
+            6,
+            0,
+            emptyArray(),
+            listOf(
+                clause(pos(0), pos(3)),
+                clause(neg(0), pos(4)),
+                clause(pos(1), pos(4)),
+                clause(neg(1), pos(5)),
+                clause(pos(2), pos(3)),
+                clause(neg(2), pos(5)),
+            ),
+        )
+        val protected = setOf(3, 4, 5)
+        val matrix = unseededMatrix(problem)
+        val cursor = matrix.newCursor()
+        val resume = BveResumeState()
+
+        val full = PresolveBudget(Long.MAX_VALUE)
+        val probeMatrix = unseededMatrix(problem)
+        BoundedVariableElimination.eliminateOnMatrix(
+            probeMatrix, probeMatrix.newCursor(), protected, full.orSpent(ExecutionControl.Never),
+        )
+        // Pick an allowance that eliminates at least one variable and interrupts before finishing the rest.
+        var sawPartial = false
+        for (step in 1..20) {
+            val m = unseededMatrix(problem)
+            val c = m.newCursor()
+            val r = BveResumeState()
+            val b = PresolveBudget(full.spent() * step / 21)
+            val first = BoundedVariableElimination.eliminateOnMatrix(
+                m, c, protected, b.orSpent(ExecutionControl.Never), r,
+            )
+            if (first.changed && first.interrupted) {
+                sawPartial = true
+                val second = BoundedVariableElimination.eliminateOnMatrix(
+                    m, c, protected, ExecutionControl.Never, r,
+                )
+                assertFalse(second.interrupted)
+                val mat = assertNotNull(PresolveMatrixCodec.materialize(m))
+                assertFalse(mentions(mat, 0))
+                assertFalse(mentions(mat, 1))
+                assertFalse(mentions(mat, 2))
+                break
+            }
+        }
+        assertTrue(sawPartial)
+        assertFalse(matrix.infeasible)
+        assertEquals(0, resume.nextCandidateIndex)
     }
 }

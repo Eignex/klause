@@ -17,6 +17,36 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 
+// Resumable Boolean candidate offset and unchanged-matrix implication harvest retained across interrupted rounds.
+internal class ImplicationResumeState {
+    var nextBoolVar: Int = 0
+    var slotLogAtStop: Int = -1
+    var boolLogAtStop: Int = -1
+    var intLogAtStop: Int = -1
+    internal var pendingAdj: ImplicationGraph.Adjacency? = null
+
+    fun unchangedSinceStop(matrix: PresolveMatrix, isFinite: Boolean): Boolean =
+        slotLogAtStop == matrix.changeLog.slotLogSize &&
+            boolLogAtStop == matrix.changeLog.boolColLogSize &&
+            (!isFinite || intLogAtStop == matrix.changeLog.intColLogSize)
+
+    fun recordStop(matrix: PresolveMatrix, nextVar: Int, adj: ImplicationGraph.Adjacency?) {
+        nextBoolVar = if (matrix.numBoolVars > 0) nextVar.coerceIn(0, matrix.numBoolVars) else 0
+        slotLogAtStop = matrix.changeLog.slotLogSize
+        boolLogAtStop = matrix.changeLog.boolColLogSize
+        intLogAtStop = matrix.changeLog.intColLogSize
+        pendingAdj = adj
+    }
+
+    fun clear() {
+        nextBoolVar = 0
+        slotLogAtStop = -1
+        boolLogAtStop = -1
+        intLogAtStop = -1
+        pendingAdj = null
+    }
+}
+
 // Harvests `lit -> lit` implications by pinning free Booleans as `Probing` does, then collapses each
 // mutual-implication cycle to one representative by renaming (rebuilt by `asRebuilds`), and drops each
 // binary clause whose implication is already reachable through other binary clauses.
@@ -29,13 +59,15 @@ internal object ImplicationGraph {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         isFinite: Boolean,
-        maxCandidates: Int,
         objectiveBoolVars: Set<Int> = emptySet(),
         finiteProblem: BakedProblem? = null,
         control: ExecutionControl = ExecutionControl.Never,
+        resume: ImplicationResumeState = ImplicationResumeState(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)) {
+        if (resume.nextBoolVar == 0 && resume.pendingAdj == null &&
+            matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)
+        ) {
             return MatrixPassResult.UNCHANGED
         }
         val work = GraphWork(control, matrix.tuning.implicationGraphWorkWeight)
@@ -47,6 +79,7 @@ internal object ImplicationGraph {
             val probeProblem = when (val view = buildLocalProbeProblem(finiteProblem, matrix, control)) {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> {
+                    resume.clear()
                     matrix.syncCursor(cursor)
                     return MatrixPassResult.REFUTED
                 }
@@ -59,8 +92,26 @@ internal object ImplicationGraph {
                 budget.activeInvocation?.interrupted = true
                 return MatrixPassResult.INTERRUPTED
             }
-            harvestImplications(probeProblem, maxCandidates, control)
+            val reusePending = resume.pendingAdj != null &&
+                resume.pendingAdj!!.nodeCount == 2 * probeProblem.numBoolVars &&
+                resume.unchangedSinceStop(matrix, isFinite)
+            val adj = if (reusePending) checkNotNull(resume.pendingAdj) else Adjacency(2 * probeProblem.numBoolVars)
+            val startVar = resume.nextBoolVar.coerceIn(0, probeProblem.numBoolVars)
+            val wrap = !reusePending && startVar > 0
+            val stoppedVar = probeProblem.forEachPropagatedImplication(
+                cancellation = control,
+                startVar = startVar,
+                wrap = wrap,
+                addEdge = adj::addEdge,
+            )
+            if (stoppedVar >= 0) {
+                resume.recordStop(matrix, if (stoppedVar >= probeProblem.numBoolVars) 0 else stoppedVar, adj)
+                return MatrixPassResult.INTERRUPTED
+            }
+            resume.pendingAdj = null
+            adj
         } else {
+            resume.pendingAdj = null
             binaryMatrixImplications(matrix, work)
                 ?: return MatrixPassResult.INTERRUPTED
         }
@@ -79,6 +130,7 @@ internal object ImplicationGraph {
             }
             changed = applied
             if (matrix.infeasible) {
+                resume.clear()
                 matrix.syncCursor(cursor)
                 return MatrixPassResult.REFUTED
             }
@@ -87,7 +139,10 @@ internal object ImplicationGraph {
         val droppedTransitive = dropTransitivelyRedundantMatrixBinaries(matrix, work, control)
         if (droppedTransitive) changed = true
         val interrupted = !work.check()
-        if (!interrupted) matrix.syncCursor(cursor)
+        if (!interrupted) {
+            resume.clear()
+            matrix.syncCursor(cursor)
+        }
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
@@ -299,14 +354,6 @@ internal object ImplicationGraph {
     private fun isCleanBinary(f: Factor, numBoolVars: Int): Boolean =
         f is Clause && f.literals.size == 2 && f.allLiteralsBool(numBoolVars)
 
-    // Pinning `p` and reading a forced `q` records `p -> q`, sound because propagation is. A failed literal
-    // contributes no edges; it is left to `Probing`. The round engine re-enters past `maxCandidates`.
-    private fun harvestImplications(problem: Problem, maxCandidates: Int, cancellation: ExecutionControl): Adjacency {
-        val adj = Adjacency(2 * problem.numBoolVars)
-        problem.forEachPropagatedImplication(maxCandidates, cancellation, adj::addEdge)
-        return adj
-    }
-
     // Merges `w` into representative `r` (the smallest id in its SCC) when `r+` and `w+` share a
     // component. Only same polarity: `Factor.remap` renames ids and cannot flip polarity, since a
     // reification aux var has no literal. A component holding both polarities of one variable is an
@@ -496,7 +543,7 @@ internal object ImplicationGraph {
         val key: Long get() = (first.toLong() shl Int.SIZE_BITS) or (second.toLong() and 0xFFFF_FFFFL)
     }
 
-    private class Adjacency(val nodeCount: Int) {
+    internal class Adjacency(val nodeCount: Int) {
         private val out = arrayOfNulls<IntArrayList>(nodeCount)
         private val empty = IntArrayList()
 

@@ -14,6 +14,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
+import com.eignex.util.numbers.saturatedMul
 import kotlin.math.abs
 
 internal object XorUnits {
@@ -46,11 +47,7 @@ internal object XorUnits {
             for (i in vars.indices) indexOf.put(vars[i], i)
             val words = (vars.size + 63) ushr 6
             val rowCount = system.rows.size
-            if (rowCount.toLong() * minOf(rowCount, vars.size) > matrix.tuning.xorEliminationWorkCap / words) {
-                matrix.syncCursor(cursor)
-                return@use MatrixPassResult.UNCHANGED
-            }
-            val initWork = rowCount.toLong() * words
+            val initWork = saturatedMul(rowCount.toLong(), words.toLong())
             if (!control.fitsPresolveWork(initWork) || control()) return@use MatrixPassResult.INTERRUPTED
             control.charge(initWork)
             val rows = Array(rowCount) { LongArray(words) }
@@ -73,7 +70,7 @@ internal object XorUnits {
                     }
                 }
                 if (sel < 0) continue
-                val elimWork = rowCount.toLong() * words
+                val elimWork = saturatedMul(rowCount.toLong(), words.toLong())
                 if (!control.fitsPresolveWork(elimWork) || control()) return@use MatrixPassResult.INTERRUPTED
                 control.charge(elimWork)
                 if (sel != pivotRow) {
