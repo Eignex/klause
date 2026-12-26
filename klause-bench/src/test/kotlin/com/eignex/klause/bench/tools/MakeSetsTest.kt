@@ -81,6 +81,9 @@ class MakeSetsTest {
         assertEquals(12, pb.size)
         assertTrue(drawn.intersect(pb.toSet()).isEmpty())
         assertTrue((drawn + pb).none { it.substringAfter("suite/").substringAfter("/p").toInt() >= 35 })
+        // Partial redraw leaves a union alone when any constituent set is absent.
+        assertTrue(Files.notExists(sets.resolve("linear.txt")))
+        MakeSets.draw(features, references, sets, setOf("linear-int", "linear-real"), LocalDate.of(2026, 1, 2))
         val linear = """
             # linear: linear-int, linear-real
             @linear-int

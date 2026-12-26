@@ -125,6 +125,7 @@ internal object MakeSets {
             System.err.println("$name $counts")
         }
         for ((name, parts) in UNIONS) {
+            if (parts.any { Files.notExists(setsDir.resolve("$it.txt")) }) continue
             val content = "# $name: " + parts.joinToString(", ") + "\n" + parts.joinToString("") { "@$it\n" }
             setsDir.resolve("$name.txt").writeText(content)
         }
