@@ -299,7 +299,7 @@ internal class PrimalSimplexPhases(
         val useDevex = m > 1
         val primalWeights = if (useDevex) DoubleArray(numVars) { 1.0 } else null
         val primalRef = if (useDevex) BooleanArray(numVars) { status[it] != VarStatus.BASIC } else null
-        val devexResetCadence = maxOf(250, m)
+        val devexResetCadence = maxOf(tuning.devexPrimalResetMinPivots, m)
         var devexPivots = 0
         fun resetPrimalDevex() {
             val weights = primalWeights ?: return

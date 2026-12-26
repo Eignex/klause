@@ -88,7 +88,7 @@ internal class DualSimplexPhase(
         var valueUpdates = 0
         var valueDrift = 0.0
         var devexPivotsSinceReset = 0
-        val devexResetCadence = maxOf(500, 2 * model.m)
+        val devexResetCadence = maxOf(tuning.devexDualResetMinPivots, 2 * model.m)
         leavingPricing.begin(carryValues = true)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
@@ -281,12 +281,12 @@ internal class DualSimplexPhase(
                 continue
             }
             if (q == null) {
-                // An update chain can turn a tiny violation into a false infeasibility candidate even
-                // though β is recomputed every iteration. Rebuild the factors—not merely the RHS solve—
-                // and retry once per solve. A basis with no folded updates is already fresh.
-                if (!progress.dualNumericalRecoveryTried && worst <= recoveryViolationLimit &&
-                    operations.updateCount > 0
-                ) {
+                // An update chain can produce an inaccurate pivotal row or a tiny violation that turns into a
+                // false infeasibility candidate. Rebuild the factors once per solve when the violation is near
+                // tolerance or the pivotal-row residual fails the refactorization threshold.
+                val needsRecovery = !progress.dualNumericalRecoveryTried && operations.updateCount > 0 &&
+                    (worst <= recoveryViolationLimit || !operations.pivotalRowResidualAcceptable(r))
+                if (needsRecovery) {
                     progress.dualNumericalRecoveryTried = true
                     if (cancellation()) {
                         return stop(

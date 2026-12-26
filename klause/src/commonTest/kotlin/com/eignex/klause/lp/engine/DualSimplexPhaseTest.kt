@@ -511,6 +511,42 @@ class DualSimplexPhaseTest {
         }
     }
 
+    @Test
+    fun `inaccurate pivotal row on updated factors should rebuild before declaring infeasibility`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 10L, cost = 0L)
+        val y = builder.addVar(0L, 10L, cost = 0L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 7L)
+        val model = builder.build(Sense.MINIMIZE)
+        var corrupted = false
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.btran(x, expectedDensity)
+                        if (!corrupted && delegate.updateCount > 0) {
+                            // Zeroing the pivotal row eliminates every entering column despite a large violation.
+                            x.clear()
+                            corrupted = true
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(corrupted)
+            assertTrue(result.optimal)
+            assertTrue(result.primal[x] >= 2.0 - 1e-7)
+            assertTrue(result.primal[x] + result.primal[y] >= 7.0 - 1e-7)
+        }
+    }
+
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)

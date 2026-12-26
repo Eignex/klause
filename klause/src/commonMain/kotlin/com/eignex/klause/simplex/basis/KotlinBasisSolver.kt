@@ -423,10 +423,8 @@ internal class KotlinBasisSolver private constructor(
 
     private class RepairStopped : RuntimeException()
 
-    override fun ftran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = false)
-
-    override fun ftranForUpdate(x: IndexedVector, expectedDensity: Double) =
-        solve(x, expectedDensity, transpose = false, retainIntermediate = true)
+    override fun ftran(x: IndexedVector, expectedDensity: Double) =
+        solve(x, expectedDensity, transpose = false, retainIntermediate = x.retainForUpdate)
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
@@ -690,7 +688,7 @@ internal class KotlinBasisSolver private constructor(
         require(basicIndex.size == n && basicIndex.all { it in 0 until source.cols })
 
     private fun shouldReuseOrder(basicIndex: IntArray): Boolean {
-        if (n < 16 || retainedOrderColumns.size != n) return true
+        if (n < REUSED_ORDER_MIN_BASIS_DIM || retainedOrderColumns.size != n) return true
         // After more than a handful of basis column swaps on a non-tiny basis, replaying the exact prior
         // pivot sequence almost always fails mid-elimination and doubles refactorization cost.
         var changed = 0
@@ -767,5 +765,3 @@ internal class BasisSolveCache(
         reachWorkspace)
     val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
 }
-
-private const val MAX_REUSED_ORDER_COLUMN_CHANGES: Int = 4

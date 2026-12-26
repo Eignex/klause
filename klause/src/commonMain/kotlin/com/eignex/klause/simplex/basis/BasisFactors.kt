@@ -229,11 +229,6 @@ private class LuBuffers(size: Int) {
     }
 }
 
-private const val DENSE_SCHUR_MIN_BASIS_DIM: Int = 32
-private const val DENSE_SCHUR_MIN_REMAINING: Int = 16
-private const val DENSE_SCHUR_MAX_REMAINING: Int = 1024
-private const val DENSE_SCHUR_DENSITY: Double = 0.35
-
 private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 internal fun copyOrderProposal(proposal: SymbolicLu, dimension: Int): SymbolicLu? {

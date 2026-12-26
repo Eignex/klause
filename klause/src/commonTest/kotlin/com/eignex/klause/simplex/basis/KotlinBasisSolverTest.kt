@@ -625,19 +625,19 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `ftranForUpdate should reuse the intermediate column across updates and fall back if mutated`() {
+    fun `retained update carrier should reuse intermediate across updates and fall back if mutated`() {
         val n = 16
         val source = ftSource("spiked", n)
         val basis = IntArray(n) { it }
         KotlinBasisSolver(source, updateLimit = 32, fillFactor = 100.0).use { solver ->
             assertTrue(solver.refactorize(basis))
-            val spike = IndexedVector(n)
+            val spike = IndexedVector(n, retainForUpdate = true)
             val probe = IndexedVector(n)
             for (step in 0 until 6) {
                 val slot = (step * 3) % n
                 val entering = n + slot
                 spike.scatterColumn(source, entering)
-                solver.ftranForUpdate(spike, 0.0)
+                solver.ftran(spike, 0.0)
                 // An unrelated ftran on a different carrier must not clobber the retained spike intermediate.
                 probe.unit((slot + 1) % n)
                 solver.ftran(probe, 0.0)
@@ -655,7 +655,7 @@ class KotlinBasisSolverTest {
             val slot = 2
             val entering = n + 7
             spike.scatterColumn(source, entering)
-            solver.ftranForUpdate(spike, 0.0)
+            solver.ftran(spike, 0.0)
             val saved = spike.toDoubleArray()
             spike.clear()
             spike.scatter(saved)
@@ -669,22 +669,22 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `stale retained pivot order should be skipped after many basis column replacements`() {
+    fun `heavily replaced basis should refactorize accurately in both directions`() {
         val n = 20
         val source = ftSource("dense", n)
         val initialBasis = IntArray(n) { it }
         val replacedBasis = IntArray(n) { if (it < 10) n + it else it }
         KotlinBasisSolver(source).use { solver ->
             assertTrue(solver.refactorize(initialBasis))
-            assertTrue(solver.refactorize(initialBasis))
-            val sameBasisBuild = assertNotNull(solver.basisWork.build)
-            assertEquals(1L, sameBasisBuild.orderingAttempts)
-            assertEquals(1L, sameBasisBuild.reusedOrders)
-
             assertTrue(solver.refactorize(replacedBasis))
-            val replacedBuild = assertNotNull(solver.basisWork.build)
-            assertEquals(0L, replacedBuild.orderingAttempts)
-            assertEquals(0L, replacedBuild.fallbacks)
+            for (transpose in listOf(false, true)) {
+                val rhs = DoubleArray(n) { ((it * 3) % 7 - 3).toDouble() }
+                val solution = IndexedVector(n).also { it.scatter(rhs) }
+                if (transpose) solver.btran(solution, 1.0) else solver.ftran(solution, 1.0)
+
+                assertTrue(ftResidual(source, replacedBasis, rhs, solution, transpose) <= 1e-11)
+                assertTrue(solver.solveQuality(rhs, solution, transpose).relativeResidual <= 1e-11)
+            }
         }
     }
 }

@@ -9,7 +9,9 @@ import com.eignex.util.linalg.SparseMatrix
 private const val DENSE_NORM_DENSITY = 0.25
 
 // Dense values with unique sparse support. Explicit zeros stay stored until clear; arrays never escape.
-internal class IndexedVector(val size: Int) {
+// Setting [retainForUpdate] lets the basis solver cache its pre-U FTRAN intermediate for this carrier so a
+// subsequent `update` receiving the same unmodified carrier avoids re-multiplying `U * spike`.
+internal class IndexedVector(val size: Int, internal val retainForUpdate: Boolean = false) {
     init {
         require(size >= 0)
     }

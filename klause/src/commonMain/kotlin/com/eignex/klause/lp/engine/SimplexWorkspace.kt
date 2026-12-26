@@ -26,7 +26,7 @@ internal class SimplexWorkspace(m: Int, numVars: Int) {
 
     // A backend can reuse the form it produced when the same carrier reaches an update.
     // Separate roles retain that identity instead of overwriting one shared vector.
-    val spikeVec = IndexedVector(m)
+    val spikeVec = IndexedVector(m, retainForUpdate = true)
     val pricingSpikeVec = IndexedVector(m)
     val pivotEtaVec = IndexedVector(m)
     val rhsVec = IndexedVector(m)

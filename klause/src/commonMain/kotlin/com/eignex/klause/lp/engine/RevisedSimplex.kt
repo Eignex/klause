@@ -293,6 +293,8 @@ internal class RevisedSimplex(
         override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
             this@RevisedSimplex.flipDelta(columns, count)
         override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
+        override fun pivotalRowResidualAcceptable(row: Int): Boolean =
+            this@RevisedSimplex.pivotalRowResidualAcceptable(row)
         override fun recoverNumerically(): SimplexBasisRefactor = refactorize(LpRefactorReason.NUMERICAL_RECOVERY)
         override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
             this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = true)
@@ -920,7 +922,7 @@ internal class RevisedSimplex(
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftranForUpdate(spikeVec, ftranDensity) }
+        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality()) {
             qualitySampleDue = false
@@ -1997,6 +1999,23 @@ internal class RevisedSimplex(
         progress.restarts++
         basisLifecycle.kept = true
         return true
+    }
+
+    private fun pivotalRowResidualAcceptable(row: Int): Boolean {
+        val solver = solver()
+        if (solver.updateCount == 0) return true
+        val rhs = qualityRhs.also {
+            it.fill(0.0)
+            it[row] = 1.0
+        }
+        val quality = try {
+            solver.solveQuality(rhs, pivotEtaVec, transpose = true)
+        } catch (_: ArithmeticException) {
+            BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+        }
+        qualitySampleDue = false
+        return quality.relativeResidual.isFinite() &&
+            quality.relativeResidual <= tuning.refactorRelativeResidualTolerance
     }
 
     private fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
