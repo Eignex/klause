@@ -212,34 +212,9 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
         intTuningField("scored-objective-max-batch", min = 1) { t, v -> t.copy(scoredObjectiveMaxBatch = v) },
         intTuningField("repair-max-depth", min = 0) { t, v -> t.copy(repairMaxDepth = v) },
         intTuningField("repair-max-alternatives", min = 1) { t, v -> t.copy(repairMaxAlternatives = v) },
-        longTuningField("repair-max-choice-values", min = 1L) { t, v -> t.copy(repairMaxChoiceValues = v) },
-        intTuningField("power-repair-max-depth", min = 0) { t, v -> t.copy(powerRepairMaxDepth = v) },
-        intTuningField("element-repair-max-positions", min = 0) { t, v -> t.copy(elementRepairMaxPositions = v) },
-        intTuningField("literal-channel-max-visits", min = 0) { t, v -> t.copy(literalChannelMaxVisits = v) },
-        intTuningField("product-repair-max-per-predicate", min = 0) { t, v ->
-            t.copy(productRepairMaxPerPredicate = v)
-        },
-        longTuningField("affine-index-max-coordinate-values", min = 1L) { t, v ->
-            t.copy(affineIndexMaxCoordinateValues = v)
-        },
-        intTuningField("affine-index-max-alias-depth", min = 0) { t, v -> t.copy(affineIndexMaxAliasDepth = v) },
-        intTuningField("boolean-definition-max-fold-parts", min = 0) { t, v ->
-            t.copy(booleanDefinitionMaxFoldParts = v)
-        },
+        intTuningField("repair-small-scan", min = 1) { t, v -> t.copy(repairSmallScan = v) },
+        intTuningField("repair-wide-scan", min = 1) { t, v -> t.copy(repairWideScan = v) },
         intTuningField("boolean-definition-max-visits", min = 0) { t, v -> t.copy(booleanDefinitionMaxVisits = v) },
-        longTuningField("boolean-definition-max-membership-scan", min = 0L) { t, v ->
-            t.copy(booleanDefinitionMaxMembershipScan = v)
-        },
-        intTuningField("boolean-definition-max-implied-scan", min = 0) { t, v ->
-            t.copy(booleanDefinitionMaxImpliedScan = v)
-        },
-        intTuningField("boolean-definition-max-implied-rows", min = 0) { t, v ->
-            t.copy(booleanDefinitionMaxImpliedRows = v)
-        },
-        intTuningField("max-element-preserving-probes", min = 0) { t, v -> t.copy(maxElementPreservingProbes = v) },
-        intTuningField("max-preserved-element-selections", min = 0) { t, v ->
-            t.copy(maxPreservedElementSelections = v)
-        },
         intTuningField("real-refresh-interval", min = 1) { t, v -> t.copy(realRefreshInterval = v) },
         intTuningField("real-equation-newton-rounds", min = 0) { t, v -> t.copy(realEquationNewtonRounds = v) },
         doubleTuningField("real-move-open-reach", min = 0.0, minInclusive = false) { t, v ->
@@ -247,18 +222,6 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
         },
         doubleTuningField("real-move-step-ratio", min = 1.0, minInclusive = false) { t, v ->
             t.copy(realMoveStepRatio = v)
-        },
-        doubleTuningField("real-pivot-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(realPivotWeight = v)
-        },
-        doubleTuningField("real-result-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(realResultWeight = v)
-        },
-        doubleTuningField("real-resolve-weight", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(realResolveWeight = v)
-        },
-        doubleTuningField("real-shortest-step", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(realShortestStep = v)
         },
         intTuningField("default-violated-sample", min = 1) { t, v -> t.copy(defaultViolatedSample = v) },
         intTuningField("default-frontier-cap", min = 1) { t, v -> t.copy(defaultFrontierCap = v) },
@@ -276,9 +239,6 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
         intTuningField("stall-swap-attempts-per-swap", min = 1) { t, v -> t.copy(stallSwapAttemptsPerSwap = v) },
         intTuningField("partition-relocation-proposals", min = 0) { t, v -> t.copy(partitionRelocationProposals = v) },
         intTuningField("partition-relocation-attempts", min = 0) { t, v -> t.copy(partitionRelocationAttempts = v) },
-        doubleTuningField("default-metropolis-temperature", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(defaultMetropolisTemperature = v)
-        },
     ),
 )
 

@@ -128,10 +128,10 @@ class EngineTuningTest {
                 "localsearch.implied-factor-initial-weight=0.25",
                 "localsearch.schedule-window=65536",
                 "localsearch.wide-domain-draws=8",
-                "localsearch.real-pivot-weight=0.05",
+                "localsearch.repair-small-scan=16",
+                "localsearch.repair-wide-scan=32",
                 "localsearch.default-violated-sample=2",
                 "localsearch.objective-seed-max-step=512",
-                "localsearch.default-metropolis-temperature=2.5",
             ),
         )
 
@@ -139,10 +139,10 @@ class EngineTuningTest {
             impliedFactorInitialWeight = 0.25,
             scheduleWindow = 65_536L,
             wideDomainDraws = 8,
-            realPivotWeight = 0.05,
+            repairSmallScan = 16,
+            repairWideScan = 32,
             defaultViolatedSample = 2,
             objectiveSeedMaxStep = 512,
-            defaultMetropolisTemperature = 2.5,
         )
         assertEquals(expected, parsed.localSearch)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -428,11 +428,10 @@ class EngineTuningTest {
             "localsearch.implied-factor-initial-weight=0.0",
             "localsearch.schedule-window=0",
             "localsearch.anchored-draw-bits=62",
+            "localsearch.repair-small-scan=0",
+            "localsearch.repair-wide-scan=0",
             "localsearch.real-move-step-ratio=1.0",
-            "localsearch.real-pivot-weight=0.0",
-            "localsearch.real-pivot-weight=1.5",
             "localsearch.default-violated-sample=0",
-            "localsearch.default-metropolis-temperature=0.0",
             "backtrack.learned-cap-admission-divisor=0",
             "backtrack.learned-idle-retired-per-mille=1001",
             "backtrack.root-literal-limit=0",

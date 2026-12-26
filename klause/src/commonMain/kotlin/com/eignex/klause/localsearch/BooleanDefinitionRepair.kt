@@ -54,7 +54,7 @@ internal class BooleanDefinitionRepair(
             return proposeAnyInput(ins, litTarget = !node.isAnd, depth = depth, remaining = remaining)
         }
         val litTarget = node.isAnd
-        val maxFoldParts = state.tuning.booleanDefinitionMaxFoldParts
+        val maxFoldParts = state.tuning.repairWideScan
         val unsatisfied = collectUnsatisfied(ins, litTarget, maxFoldParts + 1)
         if (unsatisfied.size == 0) return 0
         var added = 0
@@ -167,7 +167,7 @@ internal class BooleanDefinitionRepair(
         if (current == target) return true
         if (sink.allowsBool(v)) {
             if (ctx.boolFlips.add(v)) ctx.parts.add(Move.BoolFlip(v))
-            if (ctx.parts.size > tuning.booleanDefinitionMaxFoldParts) return false
+            if (ctx.parts.size > tuning.repairWideScan) return false
             return satisfyImpliedRows(v, target, branchChoice, depth, ctx)
         }
         if (!sink.allowsDefinedBool(v)) return false
@@ -202,8 +202,8 @@ internal class BooleanDefinitionRepair(
     ): Boolean {
         val tuning = state.tuning
         val occ = state.projection.boolOccurrences[boolVar]
-        val scanCap = minOf(occ.size, tuning.booleanDefinitionMaxImpliedScan)
-        val maxImpliedRows = tuning.booleanDefinitionMaxImpliedRows
+        val scanCap = minOf(occ.size, tuning.repairWideScan)
+        val maxImpliedRows = tuning.repairMaxAlternatives
         var checked = 0
         for (i in 0 until scanCap) {
             val row = state.problem.factors[occ[i]] as? Linear ?: continue
@@ -339,7 +339,7 @@ internal class BooleanDefinitionRepair(
         if (target != state.assignment.intValue(variable)) {
             ctx.parts.add(Move.IntSet(variable, target))
         }
-        return ctx.parts.size <= state.tuning.booleanDefinitionMaxFoldParts
+        return ctx.parts.size <= state.tuning.repairWideScan
     }
 
     private fun currentInt(v: Int, ctx: CompoundContext): Long =
@@ -404,7 +404,7 @@ internal class BooleanDefinitionRepair(
             val lo = domain.lower(cur)
             if (!containsSorted(values, lo)) return lo
         }
-        val span = domain.spanOrNull(state.tuning.booleanDefinitionMaxMembershipScan) ?: return null
+        val span = domain.spanOrNull(state.tuning.repairSmallScan.toLong()) ?: return null
         val offset = state.rng.nextInt(span.size)
         for (i in 0 until span.size) {
             val candidate = span.valueAt((offset + i) % span.size)

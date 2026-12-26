@@ -430,7 +430,7 @@ internal class LocalSearchProbe(
             for (fid in projection.intOccurrences[variable]) {
                 val element = (problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
                 if (!element.arrIsVars || element.idx != variable || !considered.add(fid)) continue
-                if (considered.size > state.tuning.maxPreservedElementSelections) return null
+                if (considered.size > state.tuning.repairSmallScan) return null
                 val previouslyViolated = if (touched[fid]) wasViolated[fid] else factorDegree[fid] > 0
                 if (previouslyViolated) continue
                 if (!preserveElementTarget(element, eligibility, targets)) return null
