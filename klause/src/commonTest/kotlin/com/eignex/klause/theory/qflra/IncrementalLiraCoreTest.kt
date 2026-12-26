@@ -20,7 +20,6 @@ import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchIntValue
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
@@ -56,9 +55,6 @@ class IncrementalLiraCoreTest {
     private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
         SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
 
-    private fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
-
     @Test
     fun `incremental column and row addition should preserve slack rows and exact witness soundness`() {
         newCore().use { core ->
@@ -68,7 +64,6 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(session.initialize())
             assertTrue(core.install())
 
-            // Introduce a multi-column slack row before appending another structural column.
             val sumBound = assertNotNull(
                 core.normalizeRelation(
                     listOf(realTerm(x, 1), realTerm(y, 1)),
@@ -80,7 +75,6 @@ class IncrementalLiraCoreTest {
             core.addUnconditionalRow(sumBound)
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
-            // Append a fresh integer column after slack row creation and couple it to x + y.
             val z = core.addIntVariable(lower = bigIntOf(2), upper = bigIntOf(2))
             val coupled = assertNotNull(
                 core.normalizeRelation(
@@ -106,7 +100,7 @@ class IncrementalLiraCoreTest {
     }
 
     @Test
-    fun `strict and weak bounds should find interior points and explain boundary conflicts`() {
+    fun `strict and weak boundary contradiction should produce minimal Farkas explanation`() {
         newCore().use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
@@ -114,7 +108,6 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(session.initialize())
             assertTrue(core.install())
 
-            // Level 1: b0 asserts x + y <= 1; b1 asserts x + y > 1; b2 is unrelated (y <= 5).
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
             assertTrue(core.atLevel(session.decisionLevel))
             core.enqueueAssertion(
@@ -151,26 +144,36 @@ class IncrementalLiraCoreTest {
                 }
             val explanation = assertNotNull(assertIs<ComponentResult.Conflict>(conflict).explanation)
             assertEquals(setOf(Lit.make(0, false), Lit.make(1, false)), explanation.literals.toSet())
+        }
+    }
 
-            // Retract back to level 1 and assert a strict interior interval 0 < x + y < 1.
-            session.popTo(1)
-            core.retract(1)
+    @Test
+    fun `strict interior bounds should produce a strictly interior rational witness`() {
+        newCore().use { core ->
+            val x = core.addRealVariable(lower = BigFraction.ZERO)
+            val y = core.addRealVariable(lower = BigFraction.ZERO)
+            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertTrue(core.install())
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertTrue(core.atLevel(1))
             core.enqueueAssertion(
                 assertNotNull(
                     core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.GE, BigFraction.ZERO, true),
                 ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(2, true))),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
                 1,
             )
             core.enqueueAssertion(
                 assertNotNull(
                     core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.LE, BigFraction.ONE, true),
                 ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(2, true))),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
                 1,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
                 core.solveRelaxation(session, requirePositiveMargin = true),
             )
@@ -181,7 +184,7 @@ class IncrementalLiraCoreTest {
     }
 
     @Test
-    fun `active disequalities should derive forced sides and split violated ones`() {
+    fun `active disequality should derive a forced side from live LP bounds`() {
         newCore().use { core ->
             val x = core.addRealVariable()
             val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
@@ -196,7 +199,6 @@ class IncrementalLiraCoreTest {
             core.enqueueAssertion(boundRel, SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))), 1)
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
-            // x >= 1 already forces x > 0 for x != 0.
             val derived = assertNotNull(
                 core.disequalitySide(
                     ExactComparison(
@@ -212,8 +214,10 @@ class IncrementalLiraCoreTest {
             val derivedClause = assertNotNull(session.explainAtoms(derived.premise))
             assertEquals(setOf(Lit.make(0, false)), derivedClause.literals.toSet())
         }
+    }
 
-        // Violated disequality splitting through IncrementalLiraComponent on a multi-variable term.
+    @Test
+    fun `violated multi-variable disequality should split and reach an exact witness`() {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
             val y = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
@@ -326,7 +330,7 @@ class IncrementalLiraCoreTest {
     }
 
     @Test
-    fun `lattice reduction should explain unbounded integer parity contradictions in both components`() {
+    fun `incremental core lattice reduction should explain unbounded integer parity contradictions`() {
         newCore().use { core ->
             val x = core.addIntVariable()
             val y = core.addIntVariable()
@@ -370,8 +374,10 @@ class IncrementalLiraCoreTest {
             val explanation = assertNotNull(outcome.explanation)
             assertEquals(setOf(Lit.make(0, false), Lit.make(1, false)), explanation.literals.toSet())
         }
+    }
 
-        // ExactLiraSearchComponent should also produce an explained conflict on lattice reduction infeasibility.
+    @Test
+    fun `exact linear component lattice reduction should explain guarded parity contradictions`() {
         val model = intProblem(
             openBounds(3),
             Linear.reified(Lit.make(0, true), intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 0),
@@ -396,7 +402,7 @@ class IncrementalLiraCoreTest {
     }
 
     @Test
-    fun `pure integer GCD divisibility and strict tightening should refute and witness soundly`() {
+    fun `pure integer GCD divisibility contradiction should explain its guard`() {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable()
             val y = lira.addIntVariable()
@@ -409,33 +415,37 @@ class IncrementalLiraCoreTest {
                     reified = false,
                 ),
             )
+
+            val session = startedSession(1, lira)
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertEquals(setOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toSet())
+        }
+    }
+
+    @Test
+    fun `pure integer strict inequalities should tighten to an exact integral witness`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable()
+            val y = lira.addIntVariable()
             assertTrue(
-                lira.addGuardedRow(
-                    Lit.make(0, false),
+                lira.addRow(
                     listOf(intTerm(x, 1), intTerm(y, 1)),
                     LinearOp.LE,
                     BigFraction.ofLong(2),
                     strict = true,
-                    reified = false,
                 ),
             )
             assertTrue(
-                lira.addGuardedRow(
-                    Lit.make(0, false),
+                lira.addRow(
                     listOf(intTerm(x, 1), intTerm(y, 1)),
                     LinearOp.GE,
                     BigFraction.ZERO,
                     strict = true,
-                    reified = false,
                 ),
             )
-            val session = startedSession(1, lira)
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(setOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toSet())
-            session.popTo(0)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            val solved = assertIs<SearchResult.Satisfied>(session.solve(1))
+            val session = startedSession(0, lira)
+            val solved = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(x))))
             val yv = assertNotNull(solved.model.valueOf(SearchExactIntValue(SourceIntId(y))))
             assertEquals(BIG_ONE, xv + yv)
