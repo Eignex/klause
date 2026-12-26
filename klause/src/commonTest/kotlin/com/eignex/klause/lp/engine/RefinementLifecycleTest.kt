@@ -247,20 +247,19 @@ class RefinementLifecycleTest {
     }
 
     @Test
-    fun `funded refinement should run past six rounds and scale past five hundred twelve bits`() {
+    fun `funded refinement should run past six rounds`() {
         val zero = ExactLpNumber.of(0L)
-        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 600))
+        val target = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 16))
         val state = LpExactState(
             ExactLpModel(
                 listOf(exactEntries(1L)),
-                listOf(tiny),
+                listOf(target),
                 listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
                 listOf(ExactLpRow()),
-                ExactLpObjective(listOf(tiny, zero)),
+                ExactLpObjective(listOf(target, zero)),
             ),
         )
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        var maxExponent = 0
         var calls = 0
         val factory = persistentDecorator { delegate, model ->
             object : PersistentLpSolver by delegate {
@@ -273,11 +272,7 @@ class RefinementLifecycleTest {
                 }
                 override fun solve(warm: Basis?): FloatLpResult {
                     calls++
-                    val rhs = current.model.rhs(0).value
-                    val exponent = 600 - (rhs.denominatorBitLength() - rhs.numeratorBitLength())
-                    maxExponent = maxOf(maxExponent, exponent)
-                    // Return exact primal step once scaled past 512 bits (round 8).
-                    val primal = if (calls >= 8) rhs.toDouble() else 0.0
+                    val primal = if (calls >= 8) current.model.rhs(0).value.toDouble() else 0.0
                     val dual = if (calls >= 8) current.model.objective.cost(0).value.toDouble() else 0.0
                     return FloatLpResult(basis, 0.0, duals = doubleArrayOf(dual), primal = doubleArrayOf(primal))
                 }
@@ -297,8 +292,54 @@ class RefinementLifecycleTest {
                 basis,
             )
 
-            assertTrue(calls >= 8)
-            assertTrue(maxExponent > 512)
+            assertEquals(target.value, assertNotNull(result.witness).primal.single())
+        }
+    }
+
+    @Test
+    fun `funded refinement should scale residual exponents past five hundred twelve bits`() {
+        val zero = ExactLpNumber.of(0L)
+        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 1600))
+        val state = LpExactState(
+            ExactLpModel(
+                listOf(exactEntries(1L)),
+                listOf(tiny),
+                listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
+                listOf(ExactLpRow()),
+                ExactLpObjective(listOf(zero, zero)),
+            ),
+        )
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
+        val factory = persistentDecorator { delegate, model ->
+            object : PersistentLpSolver by delegate {
+                private var current = assertNotNull(model.exactState)
+                override val lastPivots = 1
+                override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+                    current = state
+                    return delegate.adopt(state, token)
+                }
+                override fun solve(warm: Basis?): FloatLpResult {
+                    val primal = current.model.rhs(0).value.toDouble()
+                    val dual = current.model.objective.cost(0).value.toDouble()
+                    return FloatLpResult(basis, 0.0, duals = doubleArrayOf(dual), primal = doubleArrayOf(primal))
+                }
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+            }
+        }
+        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
+            val result = refineLp(
+                assertNotNull(state.toWorkingModel()),
+                LpRefinementRequest(
+                    owner,
+                    owner.refinementCache,
+                    LpRefinementLimits(maxRounds = 10, maxAuxiliaries = 0).fundedFor(),
+                ),
+                doubleArrayOf(0.0),
+                doubleArrayOf(0.0),
+                basis,
+            )
+
             assertEquals(tiny.value, assertNotNull(result.witness).primal.single())
         }
     }

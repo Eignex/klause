@@ -76,7 +76,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         val certified = certifyLpResult(
             model, solver, result, cancellation, observation, context.certificationPolicy,
             counterResults ?: checked, continuationCache = continuation, refinement = refinement,
-            continuationLimits = continuationLimits.fundedFor(certWork),
+            continuationLimits = continuationLimits.fundedFor(certWork, cache = continuation),
             sparsePointRecovery = context.sparsePointRecovery, claim = claim,
             reconstructionLimits = context.reconstructionLimits(model, certWork),
             basisLimits = context.basisLimits.fundedFor(certWork),

@@ -332,13 +332,20 @@ internal fun ExactContinuationLimits.admitsDimensions(model: LpModel): Boolean =
 internal fun ExactContinuationLimits.fundedFor(
     work: Long? = null,
     allocation: Long? = null,
+    cache: LpExactContinuationCache? = null,
 ): ExactContinuationLimits {
     if (work == null && allocation == null) return this
-    val workLimit = work?.coerceAtLeast(0L) ?: maxWork
-    val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+    val workGrant = work?.coerceAtLeast(0L)
+    val allocationGrant = allocation?.coerceAtLeast(0L) ?: workGrant?.let(::fundedAllocation)
+    val workCeiling = workGrant?.let { grant ->
+        if (cache == null) grant else saturatedAdd(cache.usedWork, grant)
+    } ?: maxWork
+    val allocationCeiling = allocationGrant?.let { grant ->
+        if (cache == null) grant else saturatedAdd(cache.usedAllocation, grant)
+    } ?: maxAllocation
     return copy(
-        maxWork = minOf(maxWork, workLimit),
-        maxAllocation = minOf(maxAllocation, allocationLimit),
+        maxWork = minOf(maxWork, workCeiling),
+        maxAllocation = minOf(maxAllocation, allocationCeiling),
     )
 }
 

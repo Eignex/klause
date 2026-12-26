@@ -421,6 +421,23 @@ class LpExactContinuationTest {
     }
 
     @Test
+    fun `funded continuation limits should account for retained cache spend`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 4L, cost = 0L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 2L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+        val cache = LpExactContinuationCache()
+        cache.accountInput(work = 50_000L, allocation = 1_000_000L, timeNs = 0L)
+        val limits = ExactContinuationLimits().fundedFor(work = 10_000L, cache = cache)
+
+        val result = continueExactLp(model, basis, cache = cache, limits = limits)
+
+        assertEquals(BigFraction.ofLong(2L), assertNotNull(result.witness).primal.single())
+        assertNull(result.metrics.decline)
+    }
+
+    @Test
     fun `strict satisfaction continuation should verify an interior source point`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)

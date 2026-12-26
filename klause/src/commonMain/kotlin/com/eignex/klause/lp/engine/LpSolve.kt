@@ -398,8 +398,9 @@ internal fun certifyLpResult(
         )
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
-            continuationLimits.fundedFor(certWork), fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant, boundTarget, tuning,
+            continuationLimits.fundedFor(certWork, cache = continuationCache), fullContinuation, refinement,
+            sparsePointRecovery, claim, pairing, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
+            boundTarget, tuning,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
