@@ -121,8 +121,8 @@ class QfNraReductionTest {
 
         val point = source.satisfyingAssignment(params)
 
-        assertEquals(0, algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.ONE)))
-        assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.ZERO)))
+        assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2), algebraic.rational(BigFraction.ONE)))
+        assertTrue(algebraic.sign(algebraic.add(algebraic.power(point.realValue(1), 2), point.realValue(0))) > 0)
     }
 
     @Test

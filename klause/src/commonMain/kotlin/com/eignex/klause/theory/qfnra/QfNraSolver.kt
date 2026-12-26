@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
@@ -11,7 +10,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.util.AlgebraicReal
@@ -129,7 +127,6 @@ internal class QfNraQuery(
     private val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
         work.execution = it.execution
     }
-    var projectionObserver: ((Int, List<Polynomial>, Polynomial?) -> Unit)? = null
     var reducedRegionObserver: ((List<PolynomialAtom>) -> Unit)? = null
     var partialConflictObserver: ((List<PolynomialAtom>) -> Unit)? = null
     val stats: QfNraStats get() = work.snapshot()
@@ -764,154 +761,35 @@ internal class QfNraQuery(
                 true
             }, region.bools)
         } else region
-        val nonzero = ArrayList<Polynomial>()
-        val nonzeroAtomIds = IntArrayList()
-        val fixedAtomIds = IntArrayList()
-        val polynomials = activeRegion.atoms.map { (index, truth) ->
-            arithmetic.step()
-            val atom = activeFormula.atoms[index]
-            if (atom.holds(0) != truth) {
-                nonzero.add(atom.polynomial)
-                nonzeroAtomIds.add(index)
+        val searchResult = awaitResult(
+            prepareSingleCellCadSearch(
+                formula = activeFormula,
+                region = activeRegion,
+                realCount = realCount,
+                arithmetic = arithmetic,
+                algebraic = algebraic,
+                work = work,
+                fixed = fixed,
+                subresultantCache = subresultantCache,
+            ),
+        )
+        val candidate = searchResult.point
+        if (candidate != null) {
+            val point = if (!reduction.changed) candidate else {
+                val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
+                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
+                awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
             }
-            if (fixed.isNotEmpty() && atom.polynomial.variables.size == 1 &&
-                atom.polynomial.variables[0] in fixed
-            ) {
-                fixedAtomIds.add(index)
-            }
-            atom.polynomial
+            yield(RegionComponentOutcome.Feasible(point))
+            return@sequence
         }
-        val equationAtomIds = IntArrayList()
-        val equations = activeRegion.atoms.mapNotNull { (index, truth) ->
-            arithmetic.step()
-            val atom = activeFormula.atoms[index]
-            if ((atom.relation == PolynomialRelation.EQ && truth) ||
-                (atom.relation == PolynomialRelation.NE && !truth)
-            ) {
-                equationAtomIds.add(index)
-                atom.polynomial
-            } else null
+        val finalCore = if (!reduction.changed && searchResult.conflictCoreAtoms != null &&
+            searchResult.conflictCoreAtoms.isNotEmpty()
+        ) {
+            searchResult.conflictCoreAtoms
+        } else {
+            regionAtomIds
         }
-        val order = polynomialVariableOrder(polynomials, realCount, arithmetic)
-        val ordered = ArrayList<Polynomial>()
-        val distinct = HashSet<Polynomial>()
-        for (polynomial in polynomials) {
-            arithmetic.step()
-            if (distinct.add(polynomial)) ordered.add(polynomial)
-        }
-        val family = LinkedHashSet<Polynomial>()
-        var included = 0
-        var finishProjection = false
-        var complete: Boolean
-        var finalCore = regionAtomIds
-        do {
-            arithmetic.step()
-            if (finishProjection) {
-                while (included < ordered.size) {
-                    arithmetic.step()
-                    family.add(ordered[included++])
-                }
-            } else if (included < ordered.size) {
-                family.add(ordered[included++])
-            }
-            complete = included == ordered.size
-            try {
-                val selected = family.map {
-                    arithmetic.step()
-                    it
-                }
-                val required = equations.filter {
-                    arithmetic.step()
-                    it in family
-                }
-                val exclusions = nonzero.filter {
-                    arithmetic.step()
-                    it in family
-                }
-                val pending = PolynomialProjection.prepare(
-                    selected,
-                    realCount,
-                    arithmetic,
-                    required,
-                    order,
-                    nonzeroPolynomials = exclusions,
-                    onElimination = { variable, operands, root ->
-                        projectionObserver?.let { observer ->
-                            arithmetic.execution.handoff { observer(variable, operands, root) }
-                        }
-                    },
-                    onRootSection = {
-                        val roots = checkNotNull(work.equationalRootLevels)
-                        work.equationalRootLevels = roots + minOf(1L, Long.MAX_VALUE - roots)
-                    },
-                    subresultantCache = subresultantCache,
-                ) {
-                    val sections = checkNotNull(work.equationalSections)
-                    work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
-                }
-                val projection = awaitResult(pending)
-                if (projection.inconsistentEquations) {
-                    if (!reduction.changed) {
-                        val core = IntArrayList()
-                        val seen = BooleanArray(activeFormula.atoms.size)
-                        fun addIfInFamily(id: Int) {
-                            if (!seen[id] && activeFormula.atoms[id].polynomial in family) {
-                                seen[id] = true
-                                core.add(id)
-                            }
-                        }
-                        for (i in 0 until equationAtomIds.size) addIfInFamily(equationAtomIds[i])
-                        for (i in 0 until nonzeroAtomIds.size) addIfInFamily(nonzeroAtomIds[i])
-                        if (core.size > 0) finalCore = core.toIntArray()
-                    }
-                    break
-                }
-                work.projectedPolynomials += minOf(
-                    projection.polynomialCount,
-                    Long.MAX_VALUE - work.projectedPolynomials,
-                )
-                yield(null)
-                val lifting = prepareCellSearch(activeFormula, activeRegion, projection,
-                    arithmetic, algebraic, work, fixed, if (complete) null else family)
-                val searchResult = awaitResult(lifting)
-                val candidate = searchResult.point
-                if (candidate != null) {
-                    val point = if (!reduction.changed) candidate else {
-                        val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
-                            candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
-                        awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
-                    }
-                    yield(RegionComponentOutcome.Feasible(point))
-                    return@sequence
-                }
-                if (complete && !reduction.changed) {
-                    val rejected = searchResult.rejectedAtoms
-                    if (rejected != null) {
-                        val merged = IntArrayList(
-                            rejected.size + equationAtomIds.size + nonzeroAtomIds.size + fixedAtomIds.size,
-                        )
-                        val seen = BooleanArray(activeFormula.atoms.size)
-                        fun addCoreAtom(id: Int) {
-                            if (!seen[id]) {
-                                seen[id] = true
-                                merged.add(id)
-                            }
-                        }
-                        for (i in 0 until equationAtomIds.size) addCoreAtom(equationAtomIds[i])
-                        for (i in 0 until nonzeroAtomIds.size) addCoreAtom(nonzeroAtomIds[i])
-                        for (i in 0 until fixedAtomIds.size) addCoreAtom(fixedAtomIds[i])
-                        for (i in rejected.indices) addCoreAtom(rejected[i])
-                        if (merged.size > 0) finalCore = merged.toIntArray()
-                    }
-                }
-            } catch (stop: PolynomialResourceLimit) {
-                if (complete) throw stop
-                // A larger required family can admit a section that avoids the refused projection.
-                finishProjection = true
-            }
-            // A partial projection's rejected samples do not exhaust the source region.
-            yield(null)
-        } while (!complete)
         yield(RegionComponentOutcome.Refuted(finalCore))
     }.iterator()
 
