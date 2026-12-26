@@ -57,6 +57,9 @@ internal object CorpusFetcher {
     // corpus files are still materialized and verified instead of skipped.
     val declaredInputs: Boolean get() = System.getProperty("klause.bench.declaredInputs") == "true"
 
+    // Set alongside declaredInputs when the lab accepts directory inputs declared by their checksummed files.
+    val declaredTrees: Boolean get() = System.getProperty("klause.bench.declaredTrees") == "true"
+
     private val indexes: CorpusIndexes get() = CorpusIndexes(storageRoot)
 
     fun knownIndex(collection: ExternalCollection): CorpusIndex? =
