@@ -7,13 +7,13 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatFarkasCertificate
+import com.eignex.klause.lp.engine.FloatRayColumnLookup
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
-import com.eignex.klause.lp.engine.floatRayColumnSides
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.propagation.PremiseSink
@@ -285,11 +285,12 @@ internal object LpExplanation {
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
         val dot = Int128()
+        val lookup = if (numericalMode) FloatRayColumnLookup(model, ray) else null
         // A checked component ray has zero combination on every structural column outside its block.
         for (index in 0 until (componentColumns?.size ?: relaxation.colVarId.size)) {
             val col = componentColumns?.get(index) ?: index
-            if (numericalMode) {
-                val mask = model.floatRayColumnSides(ray, col)
+            if (lookup != null) {
+                val mask = lookup.sides(col)
                 if (mask < 0) return null
                 if (mask and 1 != 0) {
                     val premises = boundPremiseLits(relaxation, session, col, lowerSide = true) ?: return null

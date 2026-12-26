@@ -174,6 +174,21 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
         assertNull(out.bounds[1].hi)
     }
 
+    @Test
+    fun `numerical fbbt should preserve relative-activity slack when one column dominates the row sum`() {
+        val half = SourceTolerance(relative = SemanticRational.of(bigIntOf(1L), bigIntOf(2L)))
+        val rows = listOf(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L))
+        val out = tightenOpenIntBounds(
+            arrayOf(OpenIntBounds(0L, 10_000_000_000_000_000L), OpenIntBounds(0L, 1L)),
+            rows,
+            context = LpSolveContext.finite(numerical = true),
+            sourceTolerance = half,
+        )
+
+        assertFalse(out.refuted)
+        assertTrue(out.bounds[0].hi == null || out.bounds[0].hi!! >= 3L)
+    }
+
     private fun realRow(
         intCoeffs: LongArray,
         intVars: IntArray,

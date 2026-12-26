@@ -4,7 +4,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import kotlin.jvm.JvmOverloads
 
-internal data class LpPricingOptions(
+internal data class LpPricingOptions @JvmOverloads constructor(
     val tieSeed: Long = 0L,
     val basisEntryLimit: Long = Long.MAX_VALUE,
     val basisWorkLimit: Long = Long.MAX_VALUE,

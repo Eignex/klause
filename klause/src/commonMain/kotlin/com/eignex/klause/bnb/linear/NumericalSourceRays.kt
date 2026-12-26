@@ -328,18 +328,24 @@ internal class NumericalSourceRays(
                 boundD = c.bound
                 if (!boundD.isFinite()) return null
                 for (k in 0 until size) {
-                    val coeff = c.coefficientsAt(k).at(c.localIndex(k))
-                    if (!coeff.isFinite()) return null
+                    val rc = c.coefficientsAt(k)
+                    val local = c.localIndex(k)
+                    val start = rc.sourceStart(local)
+                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
                     val value = termValue(r)
-                    val prod = coeff * value
-                    if (!prod.isFinite()) return null
-                    activity += prod
-                    magnitude += abs(prod)
-                    maxAbsCoeff = maxOf(maxAbsCoeff, abs(coeff))
-                    if (Term.isReal(r) || Term.isInt(r)) {
-                        val col = column(r)
-                        terms[col] = (terms[col] ?: 0.0) + coeff
+                    for (pos in start until end) {
+                        val coeff = rc.sourceAt(pos)
+                        if (!coeff.isFinite()) return null
+                        val prod = coeff * value
+                        if (!prod.isFinite()) return null
+                        activity += prod
+                        magnitude += abs(prod)
+                        maxAbsCoeff = maxOf(maxAbsCoeff, abs(coeff))
+                        if (Term.isReal(r) || Term.isInt(r)) {
+                            val col = column(r)
+                            terms[col] = (terms[col] ?: 0.0) + coeff
+                        }
                     }
                 }
             }

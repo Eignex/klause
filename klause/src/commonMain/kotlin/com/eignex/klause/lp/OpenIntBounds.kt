@@ -591,6 +591,8 @@ private fun propagateNumericalLinearRow(
     if (!effBound.isFinite()) return false
     if (relTol >= 1.0) return false
     val terms = ints.size + reals.size
+    val intTermMax = if (relTol > 0.0) DoubleArray(ints.size) else emptyDoubleArray()
+    val realTermMax = if (relTol > 0.0) DoubleArray(reals.size) else emptyDoubleArray()
     var act = 0.0
     var mag = 0.0
     var maxAbsCoeff = 0.0
@@ -626,6 +628,7 @@ private fun propagateNumericalLinearRow(
             } else {
                 val termMax = abs(a) * maxOf(abs(b.loVal(v).toDouble()), abs(b.hiVal(v).toDouble()))
                 if (!termMax.isFinite()) return false
+                intTermMax[k] = termMax
                 maxAbsSum += termMax
             }
         }
@@ -654,6 +657,7 @@ private fun propagateNumericalLinearRow(
             } else {
                 val termMax = abs(c) * maxOf(abs(rLo[rv]), abs(rUp[rv]))
                 if (!termMax.isFinite()) return false
+                realTermMax[j] = termMax
                 maxAbsSum += termMax
             }
         }
@@ -662,11 +666,27 @@ private fun propagateNumericalLinearRow(
     val absSlack = absTol * maxOf(1.0, 2.0 * maxAbsCoeff)
     if (!absSlack.isFinite()) return false
 
-    fun widenedRhs(res: Double, otherMaxAbs: Double?): Double {
+    // Outward-rounded sum of remaining terms' max-abs magnitudes. At most one term can exceed half of
+    // `maxAbsSum`, so rescanning directly when it does avoids catastrophic cancellation in O(terms) total.
+    fun otherMaxAbs(skipInt: Int, skipReal: Int, ownMax: Double): Double {
+        val factor = (terms + 4) * UNIT_ROUNDOFF
+        if (numMaxInf > 0) {
+            return maxAbsSum + factor * maxAbsSum + terms * Double.MIN_VALUE
+        }
+        if (ownMax <= 0.5 * maxAbsSum) {
+            return maxOf(0.0, maxAbsSum - ownMax) + factor * maxAbsSum + terms * Double.MIN_VALUE
+        }
+        var sum = 0.0
+        for (i in intTermMax.indices) if (i != skipInt) sum += intTermMax[i]
+        for (i in realTermMax.indices) if (i != skipReal) sum += realTermMax[i]
+        return sum + factor * sum + terms * Double.MIN_VALUE
+    }
+
+    fun widenedRhs(res: Double, otherMax: Double?): Double {
         val roundErr = (terms + 4) * UNIT_ROUNDOFF * (mag + abs(effBound) + abs(res)) + terms * Double.MIN_VALUE
         val u1 = res + absSlack + roundErr
         if (relTol == 0.0) return u1
-        val maxOther = otherMaxAbs ?: return Double.NaN
+        val maxOther = otherMax ?: return Double.NaN
         val u2 = res + relTol * abs(effBound) + roundErr
         val baseU = res + relTol * maxOther + roundErr
         val u3Raw = if (baseU >= 0.0) baseU / (1.0 - relTol) else baseU / (1.0 + relTol)
@@ -687,16 +707,14 @@ private fun propagateNumericalLinearRow(
         } else {
             continue
         }
-        val otherMaxAbs = if (relTol == 0.0) {
+        val otherMax = if (relTol == 0.0) {
             0.0
-        } else if (numMaxInf == 0) {
-            maxAbsSum - abs(a) * maxOf(abs(b.loVal(v).toDouble()), abs(b.hiVal(v).toDouble()))
-        } else if (maxInfInt == k) {
-            maxAbsSum
+        } else if (numMaxInf == 0 || maxInfInt == k) {
+            otherMaxAbs(skipInt = k, skipReal = -1, ownMax = intTermMax[k])
         } else {
             continue
         }
-        val rhs = widenedRhs(effBound - (act - own), otherMaxAbs)
+        val rhs = widenedRhs(effBound - (act - own), otherMax)
         if (!rhs.isFinite()) continue
         val raw = rhs / a
         if (!raw.isFinite()) continue
@@ -731,16 +749,14 @@ private fun propagateNumericalLinearRow(
         } else {
             continue
         }
-        val otherMaxAbs = if (relTol == 0.0) {
+        val otherMax = if (relTol == 0.0) {
             0.0
-        } else if (numMaxInf == 0) {
-            maxAbsSum - abs(c) * maxOf(abs(rLo[rv]), abs(rUp[rv]))
-        } else if (maxInfReal == j) {
-            maxAbsSum
+        } else if (numMaxInf == 0 || maxInfReal == j) {
+            otherMaxAbs(skipInt = -1, skipReal = j, ownMax = realTermMax[j])
         } else {
             continue
         }
-        val rhs = widenedRhs(effBound - (act - own), otherMaxAbs)
+        val rhs = widenedRhs(effBound - (act - own), otherMax)
         if (!rhs.isFinite()) continue
         val raw = rhs / c
         if (!raw.isFinite()) continue

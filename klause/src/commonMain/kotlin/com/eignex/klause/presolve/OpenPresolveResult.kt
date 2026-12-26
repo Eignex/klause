@@ -22,8 +22,12 @@ import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.Bits
+import kotlin.math.abs
+import kotlin.math.floor
 
 /** What the open-model presolve phase concluded. */
 sealed interface OpenPresolveResult {
@@ -175,11 +179,13 @@ private fun Problem.openPresolveRows(
     val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation)
         ?: return OpenPresolveRows(emptyList(), infeasible = false)
     val cols = matrix.columns
-    if (!numericalLp) {
-        for (slot in 0 until matrix.slotCount) {
-            if (cols.infeasible) break
-            val row = matrix.rowOrNull(slot) ?: continue
-            if (row.isUnconditional) continue
+    for (slot in 0 until matrix.slotCount) {
+        if (!numericalLp && cols.infeasible) break
+        val row = matrix.rowOrNull(slot) ?: continue
+        if (row.isUnconditional) continue
+        if (numericalLp) {
+            pinFixedNumericalIndicator(row, cols)
+        } else {
             val reduced = row.substituteFixed(cols)
             if (reduced.size == 0) reduced.foldUnconditional(cols)
         }
@@ -300,6 +306,81 @@ private fun Problem.openPresolveRows(
         if (!numericalLp && cols.infeasible) emptyList() else out,
         infeasible = !numericalLp && cols.infeasible,
     )
+}
+
+// Evaluates a fully-fixed reified indicator row in pure binary64 under source tolerances so fixed MPS
+// indicators pin their activator Boolean without running BigInt substitution or asserting refutation.
+@Suppress("ReturnCount", "CyclomaticComplexMethod")
+private fun pinFixedNumericalIndicator(row: MatrixRow, cols: MatrixColumns) {
+    if (row.isUnconditional || row.excluded || row is MatrixRow.WideRow) return
+    val actVar = row.activator
+    if (cols.boolValueOrNull(actVar) != null) return
+    val n = row.size
+    if (n == 0) return
+    val source = row.inDoubles()
+    val coeffs = source.coeffs
+    var act = 0.0
+    var actMag = 0.0
+    var maxAbs = 0.0
+    var exactInts = row !is MatrixRow.DoubleRow && source.lowerDivisor == 1.0 && source.upperDivisor == 1.0
+    for (k in 0 until n) {
+        val c = coeffs[k]
+        if (!c.isFinite()) return
+        val ac = abs(c)
+        if (ac > maxAbs) maxAbs = ac
+        val ref = row.refs[k]
+        val v = when {
+            Term.isBool(ref) -> {
+                val lit = Term.lit(ref)
+                val b = cols.boolValueOrNull(Lit.variable(lit)) ?: return
+                if (b == Lit.isPositive(lit)) 1.0 else 0.0
+            }
+            Term.isInt(ref) -> {
+                val id = Term.intVar(ref)
+                if (!cols.isIntFixed(id)) return
+                cols.intLower(id).toDouble()
+            }
+            else -> {
+                val id = Term.realVar(ref)
+                if (!cols.isRealFixed(id)) return
+                cols.realLower(id)
+            }
+        }
+        if (!v.isFinite()) return
+        if (exactInts && (ac >= INTEGRAL_DOUBLE_LIMIT || abs(v) >= INTEGRAL_DOUBLE_LIMIT || floor(v) != v)) {
+            exactInts = false
+        }
+        val prod = c * v
+        if (!prod.isFinite()) return
+        act += prod
+        actMag += abs(prod)
+    }
+    if (!act.isFinite() || !actMag.isFinite()) return
+    val err = if (exactInts && actMag < INTEGRAL_DOUBLE_LIMIT) {
+        0.0
+    } else {
+        (n + 4) * UNIT_ROUNDOFF * actMag + n * Double.MIN_VALUE
+    }
+    val equilScale = maxOf(1.0, 2.0 * maxAbs)
+    val lo = source.lower
+    val hi = source.upper
+    val lowerSlack = if (!row.hasLower || row.lowerStrict) 0.0 else {
+        maxOf(cols.absTolerance * maxOf(source.lowerDivisor, equilScale), cols.relTolerance * maxOf(abs(lo), actMag))
+    }
+    val upperSlack = if (!row.hasUpper || row.upperStrict) 0.0 else {
+        maxOf(cols.absTolerance * maxOf(source.upperDivisor, equilScale), cols.relTolerance * maxOf(abs(hi), actMag))
+    }
+    val lowerViolated = row.hasLower && (if (row.lowerStrict) act + err <= lo else act + err < lo - lowerSlack)
+    val upperViolated = row.hasUpper && (if (row.upperStrict) act - err >= hi else act - err > hi + upperSlack)
+    if (lowerViolated || upperViolated) {
+        cols.pinBool(actVar, false)
+        return
+    }
+    val nominalLower = !row.hasLower || (if (row.lowerStrict) act - err > lo else act - err >= lo)
+    val nominalUpper = !row.hasUpper || (if (row.upperStrict) act + err < hi else act + err <= hi)
+    if (nominalLower && nominalUpper) {
+        cols.pinBool(actVar, true)
+    }
 }
 
 private fun roundIntegerRow(row: Linear): Linear {

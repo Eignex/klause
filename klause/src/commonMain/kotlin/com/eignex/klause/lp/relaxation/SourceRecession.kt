@@ -634,9 +634,11 @@ private fun LinearRow.keepsNumerical(
     when (val c = constants) {
         is IntegerConstants -> {
             var overReals = false
-            for (k in 0 until size) if (Term.isReal(ref(k))) {
-                overReals = true
-                break
+            for (k in 0 until size) {
+                if (Term.isReal(ref(k))) {
+                    overReals = true
+                    break
+                }
             }
             if (!overReals) {
                 var activity = 0L
@@ -666,22 +668,33 @@ private fun LinearRow.keepsNumerical(
             }
             return keepsRealRowNumerical(
                 point, ray, comparison, strictSide, rowSided, c.bound.toDouble(),
-                termCount = size, coeffAt = { c.coeff(it).toDouble() },
-            )
+                termCount = size,
+            ) { emit ->
+                for (k in 0 until size) emit(ref(k), c.coeff(k).toDouble())
+            }
         }
         is RealConstants -> {
             if (!c.bound.isFinite()) return false
             return keepsRealRowNumerical(
                 point, ray, comparison, strictSide, rowSided, c.bound,
-                termCount = c.sourceSize, coeffAt = { c.coefficientsAt(it).at(c.localIndex(it)) },
-            )
+                termCount = c.sourceSize,
+            ) { emit ->
+                for (k in 0 until size) {
+                    val rc = c.coefficientsAt(k)
+                    val local = c.localIndex(k)
+                    val start = rc.sourceStart(local)
+                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
+                    val r = ref(k)
+                    for (pos in start until end) emit(r, rc.sourceAt(pos))
+                }
+            }
         }
         else -> return false
     }
 }
 
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
-private inline fun LinearRow.keepsRealRowNumerical(
+private inline fun keepsRealRowNumerical(
     point: Sample,
     ray: NumericalSourceRay,
     comparison: LinearOp,
@@ -689,27 +702,33 @@ private inline fun LinearRow.keepsRealRowNumerical(
     rowSided: Boolean,
     bound: Double,
     termCount: Int,
-    coeffAt: (Int) -> Double,
+    forEachContribution: ((Int, Double) -> Unit) -> Unit,
 ): Boolean {
     var activity = 0.0
     var actMag = abs(bound)
     var slope = 0.0
     var slopeMag = 0.0
     var overReals = false
-    for (k in 0 until size) {
-        val coeff = coeffAt(k)
-        if (!coeff.isFinite()) return false
-        val r = ref(k)
+    var valid = true
+    forEachContribution { r, coeff ->
+        if (!valid) return@forEachContribution
+        if (!coeff.isFinite()) {
+            valid = false
+            return@forEachContribution
+        }
         val valTerm = coeff * point.numericalValue(r)
         val rateTerm = coeff * ray.rateD(r)
-        if (!valTerm.isFinite() || !rateTerm.isFinite()) return false
+        if (!valTerm.isFinite() || !rateTerm.isFinite()) {
+            valid = false
+            return@forEachContribution
+        }
         activity += valTerm
         actMag += abs(valTerm)
         slope += rateTerm
         slopeMag += abs(rateTerm)
         if (Term.isReal(r)) overReals = true
     }
-    if (!activity.isFinite() || !slope.isFinite()) return false
+    if (!valid || !activity.isFinite() || !slope.isFinite()) return false
     val free = !rowSided && !strictSide && overReals
     val slopeErr = (termCount + 4) * UNIT_ROUNDOFF * slopeMag + termCount * Double.MIN_VALUE
     val actErr = (termCount + 4) * UNIT_ROUNDOFF * actMag + termCount * Double.MIN_VALUE

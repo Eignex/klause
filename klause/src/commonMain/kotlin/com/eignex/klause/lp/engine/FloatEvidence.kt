@@ -1191,57 +1191,56 @@ internal fun refutesInBox(
         activity - most > evidenceTolerance * magnitude + mostError + sumRounding
 }
 
-// Bound sides a numerical integral Farkas ray cites for `column` in binary64: 0 = zero, 1 = lower, 2 = upper,
-// 3 = both finite sides (undecided within rounding), -1 = invalid/non-finite.
-@Suppress("ReturnCount")
-internal fun LpModel.floatRayColumnSides(ray: LongArray, column: Int): Int {
-    if (ray.size != m || column !in 0 until numVars) return -1
-    val view = FloatEvidenceModel(this)
-    val weights = DoubleArray(m) { ray[it].toDouble() }
-    var exactWeights = true
-    for (i in 0 until m) {
-        if (ray[i] == Long.MIN_VALUE || abs(ray[i]) > MAX_EXACT_INTEGER) {
-            exactWeights = false
-            break
-        }
-    }
-    var r = 0.0
-    var size = 0.0
-    var terms = 1
-    var supported = false
-    if (column >= n) {
-        val weight = ray[column - n]
-        if (weight == 0L) return 0
-        r = weights[column - n]
-        size = abs(r)
-        supported = true
-    } else {
-        view.forEachInColumn(column) { row, a ->
-            val weight = ray[row]
-            if (weight == 0L) return@forEachInColumn
-            val term = weights[row] * a
-            r += term
-            size += abs(term)
+// Precomputed numerical ray weights and view shared across every column check of one infeasibility clause.
+internal class FloatRayColumnLookup(private val model: LpModel, private val ray: LongArray) {
+    private val view = FloatEvidenceModel(model)
+    private val weights = DoubleArray(model.m) { ray[it].toDouble() }
+    private val exactWeights: Boolean = ray.all { it != Long.MIN_VALUE && abs(it) <= MAX_EXACT_INTEGER }
+    private val arithmetic = ExactDoubleArithmetic()
+
+    // Bound sides cited for `column` in binary64: 0 = zero, 1 = lower, 2 = upper,
+    // 3 = both finite sides (undecided within rounding), -1 = invalid/non-finite.
+    @Suppress("ReturnCount")
+    fun sides(column: Int): Int {
+        if (ray.size != model.m || column !in 0 until model.numVars) return -1
+        var r = 0.0
+        var size = 0.0
+        var terms = 1
+        var supported = false
+        if (column >= model.n) {
+            val weight = ray[column - model.n]
+            if (weight == 0L) return 0
+            r = weights[column - model.n]
+            size = abs(r)
             supported = true
-            terms++
+        } else {
+            view.forEachInColumn(column) { row, a ->
+                val weight = ray[row]
+                if (weight == 0L) return@forEachInColumn
+                val term = weights[row] * a
+                r += term
+                size += abs(term)
+                supported = true
+                terms++
+            }
         }
-    }
-    if (!supported) return 0
-    if (!r.isFinite() || !size.isFinite()) return -1
-    val error = if (column >= n) {
-        val weight = ray[column - n]
-        if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
-    } else if (exactWeights) {
-        view.combinationError(column, weights, ExactDoubleArithmetic())
-    } else {
-        (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
-    }
-    if (!error.isFinite()) return -1
-    if (r == 0.0 && error == 0.0) return 0
-    return if (abs(r) > error) {
-        if (r > 0.0) 2 else 1
-    } else {
-        3
+        if (!supported) return 0
+        if (!r.isFinite() || !size.isFinite()) return -1
+        val error = if (column >= model.n) {
+            val weight = ray[column - model.n]
+            if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
+        } else if (exactWeights) {
+            view.combinationError(column, weights, arithmetic)
+        } else {
+            (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
+        }
+        if (!error.isFinite()) return -1
+        if (r == 0.0 && error == 0.0) return 0
+        return if (abs(r) > error) {
+            if (r > 0.0) 2 else 1
+        } else {
+            3
+        }
     }
 }
 
