@@ -25,7 +25,8 @@ class HeuristicBooleanBranching internal constructor(
     private val heuristic: VariableBranching<BranchingState>,
     numBoolVars: Int,
     private val rng: Random,
-    private val savedPhase: ByteArray,
+    savedPhase: ByteArray,
+    private val atoms: SearchAtomRegistry? = null,
 ) : BooleanBranching,
     SearchRunObserver,
     SearchUnassignListener {
@@ -34,9 +35,28 @@ class HeuristicBooleanBranching internal constructor(
         heuristic: VariableBranching<BranchingState>,
         numBoolVars: Int,
         rng: Random = Random(0),
-    ) : this(heuristic, numBoolVars, rng, ByteArray(numBoolVars))
+    ) : this(heuristic, numBoolVars, rng, ByteArray(numBoolVars), null)
 
-    private val state = SessionBranchingState(numBoolVars)
+    /**
+     * Create heuristic Boolean branching covering all source Booleans and dynamically registered atoms
+     * in [atoms]. When [prioritizeSourceBools] is true, source Booleans are decided ahead of dynamic atoms.
+     */
+    constructor(
+        atoms: SearchAtomRegistry,
+        prioritizeSourceBools: Boolean = true,
+        rng: Random = Random(0),
+    ) : this(
+        heuristic = if (prioritizeSourceBools) Vsids.tiered(atoms.sourceBooleanCount) else Vsids(),
+        numBoolVars = atoms.booleanCount,
+        rng = rng,
+        savedPhase = ByteArray(atoms.booleanCount),
+        atoms = atoms,
+    )
+
+    internal val tracksDynamicAtoms: Boolean get() = atoms != null
+
+    private var savedPhase = savedPhase
+    private val state = SessionBranchingState(numBoolVars, atoms)
 
     // The decision whose conflict has not been attributed yet. A conflict that goes on to produce an
     // asserting clause is bumped from that clause instead, so each conflict decays the activity
@@ -55,6 +75,14 @@ class HeuristicBooleanBranching internal constructor(
             variable shl 1
         } else {
             (variable shl 1) or 1
+        }
+        val registry = atoms
+        if (registry != null) {
+            val primary = registry.assertion(first)
+            val secondary = registry.assertion(first xor 1)
+            if (primary != null && secondary != null) {
+                return listOf(SearchDecision.Theory(primary), SearchDecision.Theory(secondary))
+            }
         }
         return listOf(SearchDecision.Bool(first), SearchDecision.Bool(first xor 1))
     }
@@ -83,8 +111,15 @@ class HeuristicBooleanBranching internal constructor(
     }
 
     internal fun onUnassignValue(variable: Int, value: Boolean) {
-        if (variable in savedPhase.indices) {
-            savedPhase[variable] = if (value) PHASE_TRUE else PHASE_FALSE
+        if (variable >= 0) {
+            if (atoms != null && variable >= savedPhase.size && variable < atoms.booleanCount) {
+                savedPhase = savedPhase.copyOf(
+                    maxOf(atoms.booleanCount, savedPhase.size * 2 + DYNAMIC_BOOL_GROWTH_SLACK),
+                )
+            }
+            if (variable in savedPhase.indices) {
+                savedPhase[variable] = if (value) PHASE_TRUE else PHASE_FALSE
+            }
         }
         onUnassign(variable)
     }
@@ -98,8 +133,12 @@ class HeuristicBooleanBranching internal constructor(
         if (failed != null) heuristic.onConflict(failed, BranchingConflict.Empty)
     }
 
-    private fun failedVariable(): VarRef.Bool? =
-        (pendingConflict as? SearchDecision.Bool)?.let { VarRef.Bool(it.literal ushr 1) }
+    private fun failedVariable(): VarRef.Bool? = when (val decision = pendingConflict) {
+        is SearchDecision.Bool -> VarRef.Bool(decision.literal ushr 1)
+        is SearchDecision.Theory -> (decision.decision as? RegisteredTheoryDecision)
+            ?.let { VarRef.Bool(it.literal ushr 1) }
+        else -> null
+    }
 
     internal companion object {
         const val PHASE_FALSE: Byte = 1
@@ -129,77 +168,79 @@ internal class LubySearchRestart(private val base: Long) : SearchRestartPolicy {
     }
 }
 
-internal class ActivityRestartBooleanBranching(
-    private val numBoolVars: Int,
-    private val initialDecisions: Long,
-    private val subsequentRestart: SearchRestartPolicy = SearchRestart.Never,
-) : BooleanBranching, SearchRestartPolicy, SearchRunObserver, SearchUnassignListener {
-    private val sourceOrder = BooleanBranching.SourceOrder(numBoolVars)
-    private val savedPhase = ByteArray(numBoolVars)
-    private var activity: HeuristicBooleanBranching? = null
+// LBD exponential-moving-average restart with trail blocking (Biere and Fröhlich, "Evaluating CDCL Restart
+// Schemes", POS 2015, https://doi.org/10.29007/89dw). Restarts when recent learned LBD exceeds the slow
+// average by [restartMargin] after [warmupConflicts], unless the current trail exceeds [blockingFactor] times
+// its slow average.
+internal class EmaSearchRestart(
+    private val fastAlpha: Double = EMA_RESTART_FAST_ALPHA,
+    private val slowAlpha: Double = EMA_RESTART_SLOW_ALPHA,
+    private val restartMargin: Double = EMA_RESTART_MARGIN,
+    private val blockingFactor: Double = EMA_RESTART_BLOCKING_FACTOR,
+    private val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
+) : SearchRestartPolicy {
+    init {
+        require(fastAlpha in 0.0..1.0 && fastAlpha > 0.0) { "fastAlpha must be in (0, 1], got $fastAlpha" }
+        require(slowAlpha in 0.0..1.0 && slowAlpha > 0.0) { "slowAlpha must be in (0, 1], got $slowAlpha" }
+        require(restartMargin > 0.0) { "restartMargin must be positive, got $restartMargin" }
+        require(blockingFactor > 0.0) { "blockingFactor must be positive, got $blockingFactor" }
+        require(warmupConflicts >= 0) { "warmupConflicts must be non-negative, got $warmupConflicts" }
+    }
 
-    override fun alternatives(context: SearchContext): List<SearchDecision>? =
-        (activity ?: sourceOrder).alternatives(context)
+    private var fastLbd = 0.0
+    private var slowLbd = 0.0
+    private var slowTrail = 0.0
+    private var totalConflicts = 0L
+    private var conflictsSinceRestart = 0L
+    private var restartRequested = false
 
     override fun beginRun() {
-        if (activity != null) subsequentRestart.beginRun()
+        conflictsSinceRestart = 0L
+        restartRequested = false
     }
 
     override fun recordConflict(lbd: Int, trailSize: Int) {
-        if (activity != null) subsequentRestart.recordConflict(lbd, trailSize)
+        totalConflicts++
+        conflictsSinceRestart++
+        val lbdValue = maxOf(1, lbd).toDouble()
+        val trailValue = trailSize.toDouble()
+        if (totalConflicts == 1L) {
+            fastLbd = lbdValue
+            slowLbd = lbdValue
+            slowTrail = trailValue
+        } else {
+            fastLbd += fastAlpha * (lbdValue - fastLbd)
+            slowLbd += slowAlpha * (lbdValue - slowLbd)
+            slowTrail += slowAlpha * (trailValue - slowTrail)
+        }
+        if (totalConflicts < warmupConflicts || conflictsSinceRestart < warmupConflicts) return
+        if (trailValue > blockingFactor * slowTrail) {
+            restartRequested = false
+            return
+        }
+        restartRequested = fastLbd * restartMargin > slowLbd
     }
 
-    override fun shouldRestart(decisionsThisRun: Long): Boolean = if (activity == null) {
-        decisionsThisRun >= initialDecisions
-    } else {
-        subsequentRestart.shouldRestart(decisionsThisRun)
-    }
+    override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
 
     override fun onRestart() {
-        if (activity == null) {
-            activity = HeuristicBooleanBranching(Vsids(), numBoolVars, Random(0), savedPhase)
-        } else {
-            subsequentRestart.onRestart()
-        }
-    }
-
-    override fun onRestart(decisions: Long) {
-        activity?.onRestart(decisions)
+        conflictsSinceRestart = 0L
+        restartRequested = false
     }
 
     override fun onSolution() {
-        if (activity != null) subsequentRestart.onSolution()
-    }
-
-    override fun onConflict(decision: SearchDecision?) {
-        activity?.onConflict(decision)
-    }
-
-    override fun onLearnedConflict(conflict: SearchLearnedConflict) {
-        activity?.onLearnedConflict(conflict)
-    }
-
-    override fun onUnassign(variable: Int) {
-        activity?.onUnassign(variable)
-    }
-
-    internal fun onUnassignValue(variable: Int, value: Boolean) {
-        val active = activity
-        if (active != null) {
-            active.onUnassignValue(variable, value)
-        } else if (variable in savedPhase.indices) {
-            savedPhase[variable] = if (value) {
-                HeuristicBooleanBranching.PHASE_TRUE
-            } else {
-                HeuristicBooleanBranching.PHASE_FALSE
-            }
-        }
+        restartRequested = false
     }
 }
 
 // No integer columns are offered: an integer split stays with the component that owns its domain.
-private class SessionBranchingState(override val numBoolVars: Int) : BranchingState {
+private class SessionBranchingState(
+    private val fixedBoolCount: Int,
+    private val atoms: SearchAtomRegistry?,
+) : BranchingState {
     var context: SearchContext? = null
+
+    override val numBoolVars: Int get() = atoms?.booleanCount ?: fixedBoolCount
 
     override val numIntVars: Int get() = 0
 

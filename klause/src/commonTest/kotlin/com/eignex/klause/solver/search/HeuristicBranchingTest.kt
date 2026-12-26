@@ -1,78 +1,243 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
+import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HeuristicBranchingTest {
 
     @Test
-    fun `the first restart should switch Boolean order within the same decision budget`() {
-        val session = SearchSession(emptyList())
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        val branching = ActivityRestartBooleanBranching(numBoolVars = 4, initialDecisions = 2L)
-        val variables = mutableListOf<Int>()
-        val restarts = mutableListOf<Long>()
-        val observer = object : SearchRunObserver by branching {
-            override fun onRestart(decisions: Long) {
-                restarts += decisions
-            }
+    fun `tiered VSIDS should decide priority Booleans before higher activity secondary atoms`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        val atom = assertNotNull(session.registerAtom(TestAtomDecision(1), TestAtomDecision(-1)))
+        val atomVar = atom.positive.literal ushr 1
+        val branching = HeuristicBooleanBranching(atoms, prioritizeSourceBools = true)
+        session.openRun(numBoolVars = 2, booleanBranching = branching, observer = branching)
 
-            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                variables += (decision as SearchDecision.Bool).literal ushr 1
-            }
-        }
-        val run = session.openRun(4, SearchSolveParams(maxDecisions = 4L, restart = branching),
-            booleanBranching = branching, observer = observer)
+        branching.alternatives(session)
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(atom.positive.literal)))
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(1 shl 1)))
 
-        val result = run.next()
+        assertEquals(listOf(1, 1), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1 shl 1)))
+        assertEquals(listOf(0, 0), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
 
-        assertEquals(listOf(2L), restarts)
-        assertEquals(listOf(0, 1, 0, 3), variables)
-        assertIs<SearchRunEvent.Indeterminate.Budget>(result)
+        val atomSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(listOf(SearchDecision.Theory(atom.negative), SearchDecision.Theory(atom.positive)), atomSplit)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(atom.positive)))
+        assertNull(branching.alternatives(session))
+
+        session.popTo(2)
+        val restoredSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(atom.positive), SearchDecision.Theory(atom.negative)),
+            restoredSplit,
+        )
+        val restoredDecision = (restoredSplit[0] as SearchDecision.Theory).decision as RegisteredTheoryDecision
+        assertEquals(atomVar, restoredDecision.literal ushr 1)
     }
 
     @Test
-    fun `activity restart branching should restart on a Luby schedule and keep saved phases across the switch`() {
-        val session = SearchSession(emptyList())
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        val branching = ActivityRestartBooleanBranching(
-            numBoolVars = 4,
-            initialDecisions = 2L,
-            subsequentRestart = LubySearchRestart(base = 1L),
-        )
-        val restarts = mutableListOf<Long>()
-        val committed = mutableListOf<Int>()
-        val observer = object : SearchRunObserver by branching {
-            override fun onRestart(decisions: Long) {
-                branching.onRestart(decisions)
-                restarts += decisions
-            }
+    fun `untiered dynamic atom branching should allow bumped atoms ahead of source Booleans`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        val atom = assertNotNull(session.registerAtom(TestAtomDecision(1), TestAtomDecision(-1)))
+        val branching = HeuristicBooleanBranching(atoms, prioritizeSourceBools = false)
+        session.openRun(numBoolVars = 2, booleanBranching = branching, observer = branching)
 
-            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                committed += (decision as SearchDecision.Bool).literal
-            }
+        branching.alternatives(session)
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(atom.positive.literal)))
+
+        val split = assertNotNull(branching.alternatives(session))
+        assertEquals(listOf(SearchDecision.Theory(atom.negative), SearchDecision.Theory(atom.positive)), split)
+    }
+
+    @Test
+    fun `dynamic atom growth should preserve existing VSIDS activities and saved phases`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        val branching = HeuristicBooleanBranching(atoms, prioritizeSourceBools = true)
+        session.openRun(numBoolVars = 2, booleanBranching = branching, observer = branching)
+
+        branching.alternatives(session)
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(1 shl 1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1 shl 1)))
+        session.popTo(0)
+
+        val registered = (1..24).map { id ->
+            assertNotNull(session.registerAtom(TestAtomDecision(id), TestAtomDecision(-id)))
         }
-        // Hint var 0 to true during the initial SourceOrder run; after the switch, hints are omitted on
-        // direct branching checks, verifying saved phase from the initial run carried across the switch.
-        val run = session.openRun(
-            numBoolVars = 4,
-            params = SearchSolveParams(maxDecisions = 7L, restart = branching),
-            booleanBranching = branching,
-            observer = observer,
-            candidateHints = SearchCandidateHints { variable ->
-                if (variable == 0 && restarts.isEmpty()) true else null
+        assertEquals(
+            listOf(SearchDecision.Bool(1 shl 1), SearchDecision.Bool((1 shl 1) or 1)),
+            branching.alternatives(session),
+        )
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1 shl 1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        val targetAtom = registered.last()
+        branching.alternatives(session)
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(targetAtom.positive.literal)))
+
+        val split = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(targetAtom.negative), SearchDecision.Theory(targetAtom.positive)),
+            split,
+        )
+    }
+
+    @Test
+    fun `tiered VSIDS should rescale both heaps without losing ordering`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        val firstAtom = assertNotNull(session.registerAtom(TestAtomDecision(1), TestAtomDecision(-1)))
+        val secondAtom = assertNotNull(session.registerAtom(TestAtomDecision(2), TestAtomDecision(-2)))
+        val vsids = Vsids.tiered(priorityBoolCutoff = 2, decay = 0.5, rescaleThreshold = 4.0)
+        val branching = HeuristicBooleanBranching(
+            vsids,
+            atoms.booleanCount,
+            Random(0),
+            ByteArray(atoms.booleanCount),
+            atoms,
+        )
+        session.openRun(numBoolVars = 2, booleanBranching = branching, observer = branching)
+
+        branching.alternatives(session)
+        repeat(4) {
+            branching.onConflict(null)
+            branching.onLearnedConflict(asserting(intArrayOf(1 shl 1, secondAtom.positive.literal)))
+        }
+
+        assertEquals(listOf(1, 1), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1 shl 1)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        val atomSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(secondAtom.negative), SearchDecision.Theory(secondAtom.positive)),
+            atomSplit,
+        )
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(secondAtom.negative)))
+        val nextSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(firstAtom.negative), SearchDecision.Theory(firstAtom.positive)),
+            nextSplit,
+        )
+    }
+
+    @Test
+    fun `EMA search restart should wait for warmup and trigger on LBD spike`() {
+        val policy = EmaSearchRestart(
+            fastAlpha = 0.5,
+            slowAlpha = 0.05,
+            restartMargin = 0.8,
+            blockingFactor = 1.4,
+            warmupConflicts = 4,
+        )
+        policy.beginRun()
+
+        repeat(3) {
+            policy.recordConflict(lbd = 2, trailSize = 10)
+            assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+        }
+        policy.recordConflict(lbd = 2, trailSize = 10)
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+
+        policy.recordConflict(lbd = 10, trailSize = 10)
+        assertTrue(policy.shouldRestart(decisionsThisRun = 1L))
+
+        policy.onRestart()
+        policy.beginRun()
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+        repeat(3) {
+            policy.recordConflict(lbd = 10, trailSize = 10)
+            assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+        }
+        policy.recordConflict(lbd = 10, trailSize = 10)
+        assertTrue(policy.shouldRestart(decisionsThisRun = 1L))
+    }
+
+    @Test
+    fun `EMA search restart should block restarts on deep trails and clear on solution`() {
+        val policy = EmaSearchRestart(
+            fastAlpha = 0.5,
+            slowAlpha = 0.05,
+            restartMargin = 0.8,
+            blockingFactor = 1.4,
+            warmupConflicts = 2,
+        )
+        policy.beginRun()
+        policy.recordConflict(lbd = 2, trailSize = 10)
+        policy.recordConflict(lbd = 2, trailSize = 10)
+
+        policy.recordConflict(lbd = 12, trailSize = 20)
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+
+        policy.recordConflict(lbd = 12, trailSize = 10)
+        assertTrue(policy.shouldRestart(decisionsThisRun = 1L))
+
+        policy.onSolution()
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+    }
+
+    @Test
+    fun `search session should invoke clause exchange hooks without exporting imported or scoped clauses`() {
+        val exported = mutableListOf<Pair<IntArray, Int>>()
+        var closed = false
+        var pendingImport: IntArray? = null
+        val session = SearchSession(emptyList())
+        session.attachClauseExchange(
+            object : SearchClauseExchange {
+                override fun onLearnedClause(literals: IntArray, lbd: Int) {
+                    exported += literals.copyOf() to lbd
+                }
+
+                override fun onExchangeAtRoot(importClause: (IntArray) -> Unit) {
+                    pendingImport?.let {
+                        pendingImport = null
+                        importClause(it)
+                    }
+                }
+
+                override fun onClose() {
+                    closed = true
+                }
             },
         )
+        assertIs<ComponentResult.Consistent>(session.initialize())
 
-        val result = run.next()
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        assertEquals(1, exported.size)
+        assertContentEquals(intArrayOf(0, 2), exported[0].first)
 
-        assertEquals(listOf(2L, 1L, 1L, 2L, 1L), restarts)
-        // First decision after the initial switch (index 2) picks var 0 with its saved true polarity (literal 0).
-        assertEquals(0, committed[2])
-        assertIs<SearchRunEvent.Indeterminate.Budget>(result)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(4)))
+        session.beginBindingScope()
+        session.learn(SearchExplanation(intArrayOf(1, 3)))
+        session.popTo(0)
+        session.endBindingScope()
+        assertEquals(1, exported.size)
+
+        pendingImport = intArrayOf(6)
+        assertIs<ComponentResult.Consistent>(session.restart())
+        assertEquals(true, session.boolValue(3))
+        assertEquals(1, exported.size)
+
+        session.releaseLearning()
+        assertTrue(closed)
     }
 
     @Test
@@ -203,4 +368,6 @@ class HeuristicBranchingTest {
         override val decisionLevels: IntArray = IntArray(0)
         override fun apply(session: SearchSession): SearchLearnedConflictResult = SearchLearnedConflictResult.Resume
     }
+
+    private data class TestAtomDecision(val tag: Int) : SearchTheoryDecision
 }

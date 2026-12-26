@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.search.SearchClauseExchange
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
@@ -27,6 +28,7 @@ internal class ResumableOpenTheory(
     private val params: TheoryParams,
     private val state: OpenTheorySolveState = OpenTheorySolveState(params),
     private val automaticRealLinearScheduling: Boolean = false,
+    private val clauseExchange: SearchClauseExchange? = null,
 ) : AutoCloseable {
     private var globalToken: ExecutionControl = ExecutionControl.Never
     private var sliceEndWork = Long.MAX_VALUE
@@ -73,14 +75,22 @@ internal class ResumableOpenTheory(
                 run = it
             }
         }
-        val result = current.advance() ?: return null
+        val result = current.advance() ?: run {
+            current.session.flushClauseExchange()
+            return null
+        }
         return decide(result)
     }
 
     private fun begin(): OpenTheoryStart {
         val stop = followStopControl { globalToken }
-        return engine.begin(params.copy(cancellation = params.cancellation or stop), state, pausing,
-            automaticRealLinearScheduling)
+        return engine.begin(
+            params.copy(cancellation = params.cancellation or stop),
+            state,
+            pausing,
+            automaticRealLinearScheduling,
+            clauseExchange,
+        )
     }
 
     private fun decide(result: OpenTheoryResult): OpenTheoryResult {

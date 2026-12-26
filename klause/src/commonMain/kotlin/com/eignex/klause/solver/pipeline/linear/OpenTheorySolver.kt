@@ -9,6 +9,7 @@ import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
+import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenBranching
@@ -21,14 +22,14 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.backendName
-import com.eignex.klause.solver.search.ActivityRestartBooleanBranching
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.EmaSearchRestart
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
-import com.eignex.klause.solver.search.LubySearchRestart
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchSelection
 import com.eignex.klause.solver.search.SearchCandidateHints
+import com.eignex.klause.solver.search.SearchClauseExchange
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRestart
@@ -164,6 +165,7 @@ internal class OpenTheoryEngine(
         state: OpenTheorySolveState,
         nodePolicy: SearchNodePolicy,
         automaticRealLinearScheduling: Boolean = false,
+        clauseExchange: SearchClauseExchange? = null,
     ): OpenTheoryStart {
         val work = state.work
         val cancellation = params.timeout.withAccounting(params.cancellation).includingStop( params.cancellation)
@@ -247,6 +249,9 @@ internal class OpenTheoryEngine(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
+            if (clauseExchange != null && prepared.preservesSourceBooleans(cancellation)) {
+                planned.session.attachClauseExchange(clauseExchange)
+            }
             when (planned.session.initialize()) {
                 ComponentResult.Consistent -> Unit
 
@@ -264,29 +269,28 @@ internal class OpenTheoryEngine(
                     ),
                 )
             }
-            val activityRestart = if (automaticRealLinear && model.numBoolVars > 0) {
-                ActivityRestartBooleanBranching(
-                    model.numBoolVars,
-                    REAL_LINEAR_RESTART_DECISIONS,
-                    LubySearchRestart(OPEN_LUBY_RESTART_BASE),
-                )
-            } else null
             val selectedBranching = when (params.openBranching) {
-                OpenBranching.Automatic -> if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
-                    (planned.theory as? ExactLiraSearchComponent)?.defaultMixedPointOwner == true
-                ) OpenBranching.Activity else OpenBranching.SourceOrder
+                OpenBranching.Automatic -> if (
+                    (automaticRealLinear ||
+                        (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
+                            (planned.theory as? ExactLiraSearchComponent)?.defaultMixedPointOwner == true)) &&
+                    model.numBoolVars > 0
+                ) {
+                    OpenBranching.Activity
+                } else {
+                    OpenBranching.SourceOrder
+                }
                 else -> params.openBranching
             }
-            val branching = activityRestart ?: when (selectedBranching) {
+            val branching = when (selectedBranching) {
                 OpenBranching.Activity -> HeuristicBooleanBranching(Vsids(), model.numBoolVars)
                 OpenBranching.SourceOrder, OpenBranching.Automatic -> BooleanBranching.SourceOrder(model.numBoolVars)
             }
             val solveParams = SearchSolveParams(
                 maxDecisions = state.remainingDecisions(),
-                restart = activityRestart
-                    ?: params.sharedRestart?.let(SearchRestart::Every)
+                restart = params.sharedRestart?.let(SearchRestart::Every)
                     ?: if (selectedBranching == OpenBranching.Activity && model.numBoolVars > 0) {
-                        LubySearchRestart(OPEN_LUBY_RESTART_BASE)
+                        EmaSearchRestart()
                     } else {
                         SearchRestart.Never
                     },
@@ -366,6 +370,16 @@ internal class OpenTheoryEngine(
         }
 
         override fun close() = planned.close()
+    }
+
+    private fun PreparedSource.preservesSourceBooleans(cancellation: ExecutionControl): Boolean {
+        if (mapping.source === mapping.target) return true
+        val remap = mapping.retainedCoordinates(cancellation) ?: return false
+        if (remap.boolCount != source.numBoolVars) return false
+        for (b in 0 until remap.boolCount) {
+            if (remap.bool(b) != b) return false
+        }
+        return true
     }
 
     private fun prepare(cancellation: ExecutionControl): OpenSourcePreparation = preparation
