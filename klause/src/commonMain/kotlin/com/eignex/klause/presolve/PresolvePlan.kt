@@ -1,5 +1,12 @@
 package com.eignex.klause.presolve
 
+// Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
+// additionally bounds integer SAC work through a PresolveBudget slice.
+private const val STANDARD_PROBE_BUDGET_PER_VAR = 256
+private const val STANDARD_PROBE_TOTAL_BUDGET = 20_000
+private const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
+private const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
+
 /**
  * Preset effort levels. Each level is a bundle of enabled [PresolveTiming] tiers and a
  * round-to-fixpoint cap. Per-pass overrides on [PresolveConfig] sit on top of the level.
@@ -23,8 +30,8 @@ enum class PresolveEmphasis(
         "off",
         emptySet(),
         0,
-        256,
-        20_000,
+        STANDARD_PROBE_BUDGET_PER_VAR,
+        STANDARD_PROBE_TOTAL_BUDGET,
         aliases = listOf("none"),
     ),
 
@@ -33,8 +40,8 @@ enum class PresolveEmphasis(
         "conservative",
         setOf(PresolveTiming.FAST),
         1,
-        256,
-        20_000,
+        STANDARD_PROBE_BUDGET_PER_VAR,
+        STANDARD_PROBE_TOTAL_BUDGET,
         aliases = listOf("fast"),
     ),
 
@@ -43,8 +50,8 @@ enum class PresolveEmphasis(
         "default",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM),
         PresolveTuning.DEFAULT.maxPresolveRounds,
-        256,
-        20_000,
+        STANDARD_PROBE_BUDGET_PER_VAR,
+        STANDARD_PROBE_TOTAL_BUDGET,
         aliases = listOf("auto"),
     ),
 
@@ -53,8 +60,8 @@ enum class PresolveEmphasis(
         "aggressive",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM, PresolveTiming.EXHAUSTIVE),
         PresolveTuning.DEFAULT.maxPresolveRounds,
-        4_096,
-        250_000,
+        AGGRESSIVE_PROBE_BUDGET_PER_VAR,
+        AGGRESSIVE_PROBE_TOTAL_BUDGET,
     ),
     ;
 

@@ -67,8 +67,8 @@ internal data class PresolveTuning(
     val underdeterminedRatio: Int = 8,
     // Matrix occurrence index: variables with more occurrences defer removal to lazy compaction instead of eager swap.
     val occurrenceEagerRemoveLimit: Int = 32,
-    // Maximum integer domain span over which Diophantine and affine residue reductions carve interior holes
-    // (wider domains still tighten endpoints).
+    // Maximum integer domain span over which Diophantine reduction carves interior holes (wider domains still
+    // tighten endpoints); affine residue carving derives a 1/4 share ([residueDomainSpanCap]).
     val domainCarveSpanCap: Long = 4096L,
     // Bounded integer probing and bake-time SAC: depleting credit without refutations or exhausting a 1/N
     // slice of remaining presolve budget stops probing and keeps partial deductions; each refuted value
@@ -93,6 +93,10 @@ internal data class PresolveTuning(
         validateScheduleAndBudgets()
         validateProbingAndLinear()
     }
+
+    // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
+    // the tighter bound because partner restriction enumerates values against the pivot domain.
+    val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }

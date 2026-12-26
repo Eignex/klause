@@ -128,6 +128,8 @@ class EngineTuningTest {
             compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
+        assertEquals(8L, parsed.presolve.residueDomainSpanCap)
+        assertEquals(1024L, PresolveTuning.DEFAULT.residueDomainSpanCap)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
         assertFalse(parsed.isDefault)
