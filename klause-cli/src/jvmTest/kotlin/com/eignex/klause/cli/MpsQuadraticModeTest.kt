@@ -325,13 +325,14 @@ class MpsQuadraticModeTest {
         val output = solveMip(
             """
             Minimize
-                obj: [ - 2 x^2 + y^2 ] / 2
+                obj: z + [ - 2 x^2 ] / 2
             Subject To
+                c1: x - z >= 0
             Bounds
                 0 <= x
-                0 <= y <= 1
+                1 <= z <= 3
             Generals
-                x
+                z
             End
             """.trimIndent(),
             "--param", "node-limit=50",
