@@ -37,7 +37,7 @@ internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): 
 // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
 // https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
 // "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
-internal class SearchConflictAnalyzer {
+internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     private var seenStamps = EMPTY_INT_ARRAY
     private var sparseSeen: IntHashSet? = null
     private var seenStamp = 0
@@ -114,6 +114,7 @@ internal class SearchConflictAnalyzer {
     private fun initialConflictLevel(raw: IntArray, trail: SearchTrail): Int {
         var maxLevel = 0
         for (literal in raw) {
+            step()
             if (!trail.isFalseLiteral(literal)) return -1
             val level = trail.levelOf(literal)
             if (level > maxLevel) maxLevel = level
@@ -142,6 +143,7 @@ internal class SearchConflictAnalyzer {
         var pivotImplied = -1
         var pivotReason: SearchExplanation? = null
         while (cursor >= levelStart) {
+            step()
             val implied = boolTrail[cursor--]
             val variable = implied ushr 1
             if (!contains(variable)) continue
@@ -170,6 +172,7 @@ internal class SearchConflictAnalyzer {
         var hasImplied = false
         var maxLevel = conflictLevel
         for (literal in reasonLiterals) {
+            step()
             if (literal == implied) {
                 hasImplied = true
                 continue
@@ -183,6 +186,7 @@ internal class SearchConflictAnalyzer {
 
     private fun promoteConflictLevel(nextLevel: Int, trail: SearchTrail) {
         for (i in 0 until currentLevelLiterals.size) {
+            step()
             val literal = currentLevelLiterals[i]
             if (contains(literal ushr 1)) lowerLevelLiterals.add(literal)
         }
@@ -196,6 +200,7 @@ internal class SearchConflictAnalyzer {
 
     private fun ingestLiterals(literals: IntArray, skipLiteral: Int, trail: SearchTrail, bindingTop: Int) {
         for (literal in literals) {
+            step()
             if (literal == skipLiteral) continue
             val level = trail.levelOf(literal)
             if (level <= bindingTop) continue
@@ -224,12 +229,14 @@ internal class SearchConflictAnalyzer {
         if (count == 0) return
         var abstractLevels = 0L
         for (i in 0 until count) {
+            step()
             abstractLevels = abstractLevels or (1L shl (trail.levelOf(lowerLevelLiterals[i]) and 63))
         }
         var write = 0
         var nextBackjump = 0
         try {
             for (i in 0 until count) {
+                step()
                 val literal = lowerLevelLiterals[i]
                 if (!isRedundant(literal, trail, bindingTop, abstractLevels, reasonOf)) {
                     lowerLevelLiterals[write++] = literal
@@ -282,6 +289,7 @@ internal class SearchConflictAnalyzer {
             var failed = false
             var pushed = false
             while (idx < reason.size) {
+                step()
                 val lit = reason[idx++]
                 val u = lit ushr 1
                 if (u == v) continue
@@ -345,6 +353,7 @@ internal class SearchConflictAnalyzer {
         val falsified = implied xor 1
         var hasImplied = false
         for (lit in literals) {
+            step()
             if (lit == implied) {
                 hasImplied = true
                 continue
@@ -431,14 +440,17 @@ internal class SearchConflictAnalyzer {
     private fun materializeClause(): IntArray {
         var liveCurrent = 0
         for (i in 0 until currentLevelLiterals.size) {
+            step()
             if (contains(currentLevelLiterals[i] ushr 1)) liveCurrent++
         }
         val out = IntArray(lowerLevelLiterals.size + liveCurrent)
         var write = 0
         for (i in 0 until lowerLevelLiterals.size) {
+            step()
             out[write++] = lowerLevelLiterals[i]
         }
         for (i in 0 until currentLevelLiterals.size) {
+            step()
             val literal = currentLevelLiterals[i]
             if (contains(literal ushr 1)) out[write++] = literal
         }
@@ -462,6 +474,7 @@ internal class SearchConflictAnalyzer {
         stamps[conflictLevel] = stamp
         distinctLevels.add(conflictLevel)
         for (i in 0 until lowerLevelLiterals.size) {
+            step()
             val level = trail.levelOf(lowerLevelLiterals[i])
             if (stamps[level] != stamp) {
                 stamps[level] = stamp
@@ -478,5 +491,6 @@ internal class SearchConflictAnalyzer {
         const val MIN_POISON = 3
         val EMPTY_INT_ARRAY = IntArray(0)
         val EMPTY_BYTE_ARRAY = ByteArray(0)
+        val NO_STEP: () -> Unit = {}
     }
 }

@@ -1,0 +1,140 @@
+package com.eignex.klause.theory.qfnra
+
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class PolynomialBooleanPropagationTest {
+    @Test
+    fun `tiered decisions keep Boolean leaves ahead of numeric atoms after conflicts`() {
+        // First branch forces a Boolean conflict so VSIDS becomes active before the second branch decides.
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const g Bool) (declare-const a Bool) (declare-const b Bool) " +
+                "(assert (or (and (not g) a (not a)) (and g (or (> x 0) b))))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val regions = formula.booleanRegions(arithmetic, arithmeticPruning = false)
+            .asSequence().filterNotNull().toList()
+
+        assertEquals(
+            listOf(
+                PolynomialBooleanRegion(mapOf(0 to true), mapOf(0 to true)),
+                PolynomialBooleanRegion(emptyMap(), mapOf(0 to true, 2 to true)),
+            ),
+            regions,
+        )
+    }
+
+    @Test
+    fun `assumption refutation extracts only participating assumptions across learned conflicts`() {
+        // Unrelated assumption b0 must not appear in the conflict core of (b1 and b2) against (not b1 or not b2).
+        val source = SmtLibPolynomial.parse(
+            "(declare-const b0 Bool) (declare-const b1 Bool) (declare-const b2 Bool) (declare-const b3 Bool) " +
+                "(assert (and (or b0 b3) (or (not b1) (not b2))))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val conditioned = formula.conditionedAssumptions(
+            PolynomialCondition(bools = mapOf(0 to true, 1 to true, 2 to true)),
+            arithmetic,
+        )
+
+        val core = conditioned.refuteBooleanWithCore(arithmetic)
+
+        assertEquals(setOf(1, 2), core?.bools)
+    }
+
+    @Test
+    fun `permanent external blocking lemmas stay enforced across EMA restarts and conflicts`() {
+        // First exclude (g = false) externally, then refute the remaining branch via PHP(5, 4) conflicts.
+        val pigeons = 5
+        val holes = 4
+        val decls = (0 until pigeons).joinToString(" ") { p ->
+            (0 until holes).joinToString(" ") { h -> "(declare-const p${p}_$h Bool)" }
+        }
+        val atLeastOne = (0 until pigeons).joinToString(" ") { p ->
+            "(or " + (0 until holes).joinToString(" ") { h -> "p${p}_$h" } + ")"
+        }
+        val atMostOne = buildString {
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) {
+                        append(" (or (not p${p1}_$h) (not p${p2}_$h))")
+                    }
+                }
+            }
+        }
+        val source = SmtLibPolynomial.parse(
+            "(declare-const g Bool) $decls (assert (or (not g) (and $atLeastOne$atMostOne)))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val regions = formula.booleanRegions(arithmetic, arithmeticPruning = false)
+            .asSequence().filterNotNull().toList()
+
+        assertEquals(1, regions.size)
+        assertEquals(mapOf(0 to false), regions.single().bools)
+    }
+
+    @Test
+    fun `cooperative cancellation interrupts standalone Boolean CDCL search`() {
+        val pigeons = 6
+        val holes = 5
+        val decls = (0 until pigeons).joinToString(" ") { p ->
+            (0 until holes).joinToString(" ") { h -> "(declare-const p${p}_$h Bool)" }
+        }
+        val atLeastOne = (0 until pigeons).joinToString(" ") { p ->
+            "(or " + (0 until holes).joinToString(" ") { h -> "p${p}_$h" } + ")"
+        }
+        val atMostOne = buildString {
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) {
+                        append(" (or (not p${p1}_$h) (not p${p2}_$h))")
+                    }
+                }
+            }
+        }
+        val source = SmtLibPolynomial.parse("$decls (assert (and $atLeastOne$atMostOne))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val control = ExecutionControl({ spent >= 2_000L }, WorkMeter { spent += it })
+        val arithmetic = PolynomialArithmetic(control)
+
+        assertFailsWith<PolynomialInterrupted> {
+            formula.booleanRegions(arithmetic, arithmeticPruning = false).asSequence().toList()
+        }
+    }
+
+    @Test
+    fun `standalone Boolean CDCL decides satisfiable and unsatisfiable Tseitin DAGs`() {
+        val nodes = listOf(
+            FormulaNode.BooleanVariable(0),
+            FormulaNode.BooleanVariable(1),
+            FormulaNode.Not(0),
+            FormulaNode.Junction(conjunction = false, children = intArrayOf(0, 1)),
+            FormulaNode.Junction(conjunction = false, children = intArrayOf(2, 1)),
+            FormulaNode.Not(1),
+            FormulaNode.Junction(conjunction = true, children = intArrayOf(3, 4, 5)),
+        )
+        val arithmetic = PolynomialArithmetic()
+
+        val sat = PolynomialBooleanPropagation(nodes, root = 3, arithmetic = arithmetic)
+        val unsat = PolynomialBooleanPropagation(nodes, root = 6, arithmetic = arithmetic)
+
+        assertTrue(sat.solveBoolean())
+        assertEquals(TRUE, sat.value(3))
+        assertFalse(unsat.solveBoolean())
+    }
+}
