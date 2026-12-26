@@ -7,9 +7,11 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
@@ -108,6 +110,74 @@ class FiniteBnbAdapterTest {
             if (contribution == Contribution.Cut && origin == 0) cutCredit += amount
         }
         assertTrue(cutCredit > 0.0, "expected imported peer cuts to credit origin 0")
+    }
+
+    @Test
+    fun `peer cuts still drain after local root cuts reach maxRootCuts`() {
+        val problem = intProblem(
+            Array(10) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(2, 3, 4), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 3, 4), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(5, 6, 7), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(7, 8, 9), LinearOp.LE, 3),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(5, 8, 9), LinearOp.LE, 3),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(10) { -1L })
+        val cutPool = SharedCutPool()
+        val tally = ContributionTally()
+        val config = LpConfig(LpEmphasis.AGGRESSIVE)
+
+        val consumerParams = BacktrackParams(
+            randomSeed = 1L,
+            lpConfig = config,
+            cutExchange = PoolCutExchange(cutPool, origin = 1, tally = tally),
+        )
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = consumerParams,
+            lpConfig = config,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(lpTuning = LpTuning(cut = CutTuning(maxRootCuts = 1, maxRootCutsPerRound = 1))),
+        ).use { consumer ->
+            // Slice 1 harvests a local root cut (reaching maxRootCuts = 1) and pauses before closing.
+            val slice1 = consumer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L) {}
+            assertNull(slice1)
+
+            // Now a peer exports additional global cuts to the shared pool.
+            val producerParams = BacktrackParams(
+                randomSeed = 0L,
+                lpConfig = config,
+                cutExchange = PoolCutExchange(cutPool, origin = 0, tally = tally),
+            )
+            FiniteBnbSearch(
+                problem = problem,
+                objective = objective,
+                params = producerParams,
+                lpConfig = config,
+                solveContext = LpSolveContext.finite(true),
+                readExternalBound = { Double.POSITIVE_INFINITY },
+            ).use { producer ->
+                val opt = assertIs<MinimizeResult.Optimal>(
+                    producer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                )
+                assertEquals(-4.0, opt.objective, 1e-6)
+            }
+
+            // Resuming consumer drains the peer cuts in funded batches instead of discarding them.
+            val done = assertIs<MinimizeResult.Optimal>(
+                consumer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(-4.0, done.objective, 1e-6)
+        }
+
+        var cutCredit = 0.0
+        tally.drain { contribution, origin, amount ->
+            if (contribution == Contribution.Cut && origin == 0) cutCredit += amount
+        }
+        assertTrue(cutCredit > 0.0, "expected peer cuts arriving after maxRootCuts to still be drained")
     }
 
     @Test

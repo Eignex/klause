@@ -132,13 +132,11 @@ internal class FiniteBnbAdapter(
     private val rcFixingSafety = reducedCostFixingSafety(feasibilityTolerance)
     private val discreteRows = BnbDiscreteRows(problem, rowTolerance)
     private val cutPool = CutPool(
-        maxCuts = lpTuning.cut.maxRootCuts,
         feasibilityTolerance = feasibilityTolerance,
         tuning = lpTuning.cut,
     )
     private val importedCutUses = OriginCounts()
     private val pendingImportedCuts = ArrayList<Pair<Cut, Int>>()
-    private var importedCutsAppendedCount = 0
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
     private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
@@ -568,15 +566,11 @@ internal class FiniteBnbAdapter(
 
     private fun flushImportedCuts(stop: ExecutionControl) {
         if (pendingImportedCuts.isEmpty() || driver.solver.floatPaused || stop()) return
-        val remaining = lpTuning.cut.maxRootCuts - (rootCutsAddedCount + importedCutsAppendedCount)
-        if (remaining <= 0) {
-            pendingImportedCuts.clear()
-            return
-        }
-        val rows = ArrayList<LpScopedRow>(minOf(pendingImportedCuts.size, remaining))
+        val batchLimit = maxOf(1, lpTuning.cut.maxRootCutsPerRound)
+        val rows = ArrayList<LpScopedRow>(minOf(pendingImportedCuts.size, batchLimit))
         val origins = IntArrayList()
         var consumed = 0
-        while (consumed < pendingImportedCuts.size && rows.size < remaining) {
+        while (consumed < pendingImportedCuts.size && rows.size < batchLimit) {
             val (cut, origin) = pendingImportedCuts[consumed++]
             val row = cutToScopedRow(cut, takeCutRowId()) ?: continue
             rows.add(row)
@@ -588,13 +582,10 @@ internal class FiniteBnbAdapter(
         }
         if (driver.appendGlobalRows(rows, stop)) {
             pendingImportedCuts.subList(0, consumed).clear()
-            importedCutsAppendedCount += rows.size
             sink.lp.observeCuts(rows.size)
             for (i in 0 until origins.size) {
                 importedCutUses.note(origins[i])
             }
-        } else if (!stop()) {
-            pendingImportedCuts.clear()
         }
     }
 
@@ -778,18 +769,21 @@ internal class FiniteBnbAdapter(
             feasibilityTolerance = feasibilityTolerance,
             tuning = lpTuning.cut,
         )
-        val structural = ArrayList<Cut>()
+        val structuralCap = lpTuning.cut.maxRootCutsPerRound / 2
+        if (structuralCap <= 0) return
+        val structural = ArrayList<Cut>(structuralCap)
         for (sep in structuralSeparators) {
-            if (stop() || round.workSpent) break
+            if (stop() || round.workSpent || structural.size >= structuralCap) break
             val produced = sep.separate(ctx)
             round.candidates += produced.size
             for (cut in produced) {
+                if (structural.size >= structuralCap) break
                 if (cut.global && addToCutPool(cut, curRel)) {
                     structural.add(cut)
                 }
             }
         }
-        for (cut in structural.take(lpTuning.cut.maxRootCutsPerRound / 2)) {
+        for (cut in structural) {
             cutToScopedRow(cut, takeCutRowId())?.let(round.rows::add)
         }
     }
