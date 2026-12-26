@@ -2,6 +2,7 @@ package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
@@ -156,9 +157,26 @@ class ProblemSourceEvidenceTest {
         val source = Problem(count, 0, emptyArray(), arrayOf(row))
         val context = assertNotNull(source.sourceProofContext(scope))
         val verifier = SourceEvidenceVerifier(context)
+        val pinnedScope = scope.copy(condition = SourceCondition(bools = (0 until count).associateWith { false }))
+        val proof = SourceDerivation.Combination(
+            listOf(
+                SourceDerivation.Combination.Term(
+                    BigFraction.ONE,
+                    SourceDerivation.Premise("factor/0/row/0/booleans/0/side/0"),
+                ),
+            ) + (0 until count).map { id ->
+                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("bool/$id/false"))
+            },
+        )
+        val clause = SourceClaim.Clause((0 until count).associateWith { true })
+        val discharge = SourceDerivation.Discharge(SourceEvidence(pinnedScope, SourceClaim.Refutation, proof))
         val allFalse = Sample(BooleanArray(count), longArrayOf())
         val oneTrue = Sample(BooleanArray(count) { it == 0 }, longArrayOf())
 
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            verifier.verify(SourceEvidence(scope, clause, discharge)),
+        )
         assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(witness(allFalse)))
         assertEquals(SourceEvidenceCheck.Checked, verifier.verify(witness(oneTrue)))
     }
