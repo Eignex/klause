@@ -233,7 +233,7 @@ internal object AffineSingletons {
         columns: MatrixColumns,
         c: AffineCandidate,
         scan: PresolveScan,
-        residueSpanCap: Int,
+        residueSpanCap: Long,
     ): IntDomain? {
         if (c.termVars.size != 1) return null
         val domY = columns.closedIntDomainOrNull(c.termVars[0]) ?: return null

@@ -67,40 +67,36 @@ internal data class PresolveTuning(
     val underdeterminedRatio: Int = 8,
     // Matrix occurrence index: variables with more occurrences defer removal to lazy compaction instead of eager swap.
     val occurrenceEagerRemoveLimit: Int = 32,
-    // Matrix row sweep: Diophantine reduction skips interior hole carving above the span cap (still tightening
-    // endpoints).
-    val diophantineDomainSpanCap: Long = 4096L,
-    // Bake-time SAC probe budgets, in `propagate` calls. Exceeding per-variable or total budget stops probing that
-    // variable or pass, marks the invocation interrupted, and keeps deductions found so far.
-    val cappedProbeBudgetPerVar: Int = 256,
-    val cappedProbeTotalBudget: Int = 20_000,
-    val aggressiveProbeBudgetPerVar: Int = 4_096,
-    val aggressiveProbeTotalBudget: Int = 250_000,
-    // Bounded integer probing: depleting credit without refutations or exhausting its 1/N slice of remaining
-    // presolve budget aborts probing and keeps partial deductions; each refuted value restores
-    // integerProbeCreditPerRefutation credits.
+    // Maximum integer domain span over which Diophantine reduction carves interior holes (wider domains still
+    // tighten endpoints); affine residue carving derives a 1/4 share ([residueDomainSpanCap]).
+    val domainCarveSpanCap: Long = 4096L,
+    // Bounded integer probing and bake-time SAC: depleting credit without refutations or exhausting a 1/N
+    // slice of remaining presolve budget stops probing and keeps partial deductions; each refuted value
+    // restores integerProbeCreditPerRefutation credits.
     val integerProbeInitialCredit: Int = 128,
     val integerProbeCreditPerRefutation: Int = 32,
     val integerProbeBudgetDivisor: Long = 8L,
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
-    // Affine elimination: sparsity/representation heuristics for residue domain carving, wide folds on
-    // underdetermined models, and per-row fold depth within one pass.
-    val residueDomainSpanCap: Int = 1024,
+    // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
+    // per-row fold depth within one pass.
     val affineWideFillIn: Int = 64,
     val foldAbsorbCap: Int = 16,
     // Linear sparsification maximum scaling factor applied to a target row to avoid coefficient blowup.
     val subSumMaxScale: Long = 4L,
     // Compact factor expansion: factors exceeding these caps stay unexpanded with their native propagators.
     val maxExpandedBins: Int = 64,
-    val complementExpandCap: Long = 65_536L,
-    val denseRegularCap: Long = 65_536L,
+    val compactExpansionTableCap: Long = 65_536L,
 ) {
     init {
         validateScheduleAndBudgets()
         validateProbingAndLinear()
     }
+
+    // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
+    // the tighter bound because partner restriction enumerates values against the pivot domain.
+    val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
@@ -115,11 +111,7 @@ internal data class PresolveTuning(
         require(maxFruitlessPreBakeColumns > 0) { "maxFruitlessPreBakeColumns must be positive" }
         require(underdeterminedRatio > 0) { "underdeterminedRatio must be positive" }
         require(occurrenceEagerRemoveLimit >= 0) { "occurrenceEagerRemoveLimit must be non-negative" }
-        require(diophantineDomainSpanCap >= 0L) { "diophantineDomainSpanCap must be non-negative" }
-        require(cappedProbeBudgetPerVar >= 0) { "cappedProbeBudgetPerVar must be non-negative" }
-        require(cappedProbeTotalBudget >= 0) { "cappedProbeTotalBudget must be non-negative" }
-        require(aggressiveProbeBudgetPerVar >= 0) { "aggressiveProbeBudgetPerVar must be non-negative" }
-        require(aggressiveProbeTotalBudget >= 0) { "aggressiveProbeTotalBudget must be non-negative" }
+        require(domainCarveSpanCap >= 0L) { "domainCarveSpanCap must be non-negative" }
     }
 
     private fun validateProbingAndLinear() {
@@ -127,13 +119,11 @@ internal data class PresolveTuning(
         require(integerProbeCreditPerRefutation >= 0) { "integerProbeCreditPerRefutation must be non-negative" }
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
         require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
-        require(residueDomainSpanCap >= 0) { "residueDomainSpanCap must be non-negative" }
         require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
         require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }
         require(subSumMaxScale > 0L) { "subSumMaxScale must be positive" }
         require(maxExpandedBins >= 0) { "maxExpandedBins must be non-negative" }
-        require(complementExpandCap >= 0L) { "complementExpandCap must be non-negative" }
-        require(denseRegularCap >= 0L) { "denseRegularCap must be non-negative" }
+        require(compactExpansionTableCap >= 0L) { "compactExpansionTableCap must be non-negative" }
     }
 
     companion object {

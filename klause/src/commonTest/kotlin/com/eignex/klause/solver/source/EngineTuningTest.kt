@@ -108,20 +108,28 @@ class EngineTuningTest {
             listOf(
                 "presolve.max-presolve-rounds=12",
                 "presolve.rerun-change-fraction=0.05",
-                "presolve.diophantine-domain-span-cap=32",
+                "presolve.max-non-shrinking-rounds=3",
+                "presolve.fast-pass-cooldown-divisor=4",
+                "presolve.domain-carve-span-cap=32",
                 "presolve.pre-probing-lp-budget-divisor=8",
                 "presolve.integer-probe-budget-divisor=4",
+                "presolve.compact-expansion-table-cap=1024",
             ),
         )
 
         val expected = PresolveTuning.DEFAULT.copy(
             maxPresolveRounds = 12,
             rerunChangeFraction = 0.05,
-            diophantineDomainSpanCap = 32L,
+            maxNonShrinkingRounds = 3,
+            fastPassCooldownDivisor = 4,
+            domainCarveSpanCap = 32L,
             preProbingLpBudgetDivisor = 8L,
             integerProbeBudgetDivisor = 4L,
+            compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
+        assertEquals(8L, parsed.presolve.residueDomainSpanCap)
+        assertEquals(1024L, PresolveTuning.DEFAULT.residueDomainSpanCap)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
         assertFalse(parsed.isDefault)
@@ -353,6 +361,25 @@ class EngineTuningTest {
     }
 
     @Test
+    fun `consolidated presolve tuning keys should be rejected as unknown`() {
+        val removedKeys = listOf(
+            "presolve.capped-probe-budget-per-var=128",
+            "presolve.capped-probe-total-budget=10000",
+            "presolve.aggressive-probe-budget-per-var=2048",
+            "presolve.aggressive-probe-total-budget=100000",
+            "presolve.diophantine-domain-span-cap=4096",
+            "presolve.residue-domain-span-cap=1024",
+            "presolve.complement-expand-cap=65536",
+            "presolve.dense-regular-cap=65536",
+        )
+        for (entry in removedKeys) {
+            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
+                EngineTuning.parse(listOf(entry))
+            }
+        }
+    }
+
+    @Test
     fun `malformed tuning overrides should be rejected strictly`() {
         val malformed = listOf(
             "",
@@ -432,10 +459,13 @@ class EngineTuningTest {
             "presolve.max-presolve-rounds=-1",
             "presolve.rerun-change-fraction=-0.01",
             "presolve.rerun-change-fraction=1.5",
-            "presolve.diophantine-domain-span-cap=-1",
+            "presolve.max-non-shrinking-rounds=0",
+            "presolve.fast-pass-cooldown-divisor=0",
+            "presolve.domain-carve-span-cap=-1",
             "presolve.pre-probing-lp-budget-divisor=0",
             "presolve.integer-probe-budget-divisor=0",
             "presolve.sub-sum-max-scale=0",
+            "presolve.compact-expansion-table-cap=-1",
             "localsearch.implied-factor-initial-weight=0.0",
             "localsearch.schedule-window=0",
             "localsearch.anchored-draw-bits=62",

@@ -176,29 +176,25 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
             t.copy(rerunChangeFraction = v)
         },
         intTuningField("max-pass-slice-divisor", min = 1) { t, v -> t.copy(maxPassSliceDivisor = v) },
+        intTuningField("max-non-shrinking-rounds", min = 1) { t, v -> t.copy(maxNonShrinkingRounds = v) },
+        intTuningField("fast-pass-cooldown-divisor", min = 1) { t, v -> t.copy(fastPassCooldownDivisor = v) },
         intTuningField("max-presolve-harvest-rounds", min = 0) { t, v -> t.copy(maxPresolveHarvestRounds = v) },
         longTuningField("pre-probing-lp-budget-divisor", min = 1L) { t, v -> t.copy(preProbingLpBudgetDivisor = v) },
         intTuningField("max-fruitless-pre-bake-columns", min = 1) { t, v -> t.copy(maxFruitlessPreBakeColumns = v) },
         intTuningField("underdetermined-ratio", min = 1) { t, v -> t.copy(underdeterminedRatio = v) },
         intTuningField("occurrence-eager-remove-limit", min = 0) { t, v -> t.copy(occurrenceEagerRemoveLimit = v) },
-        longTuningField("diophantine-domain-span-cap", min = 0L) { t, v -> t.copy(diophantineDomainSpanCap = v) },
-        intTuningField("capped-probe-budget-per-var", min = 0) { t, v -> t.copy(cappedProbeBudgetPerVar = v) },
-        intTuningField("capped-probe-total-budget", min = 0) { t, v -> t.copy(cappedProbeTotalBudget = v) },
-        intTuningField("aggressive-probe-budget-per-var", min = 0) { t, v -> t.copy(aggressiveProbeBudgetPerVar = v) },
-        intTuningField("aggressive-probe-total-budget", min = 0) { t, v -> t.copy(aggressiveProbeTotalBudget = v) },
+        longTuningField("domain-carve-span-cap", min = 0L) { t, v -> t.copy(domainCarveSpanCap = v) },
         intTuningField("integer-probe-initial-credit", min = 0) { t, v -> t.copy(integerProbeInitialCredit = v) },
         intTuningField("integer-probe-credit-per-refutation", min = 0) { t, v ->
             t.copy(integerProbeCreditPerRefutation = v)
         },
         longTuningField("integer-probe-budget-divisor", min = 1L) { t, v -> t.copy(integerProbeBudgetDivisor = v) },
         longTuningField("probe-source-visits-per-row", min = 1L) { t, v -> t.copy(probeSourceVisitsPerRow = v) },
-        intTuningField("residue-domain-span-cap", min = 0) { t, v -> t.copy(residueDomainSpanCap = v) },
         intTuningField("affine-wide-fill-in", min = 0) { t, v -> t.copy(affineWideFillIn = v) },
         intTuningField("fold-absorb-cap", min = 0) { t, v -> t.copy(foldAbsorbCap = v) },
         longTuningField("sub-sum-max-scale", min = 1L) { t, v -> t.copy(subSumMaxScale = v) },
         intTuningField("max-expanded-bins", min = 0) { t, v -> t.copy(maxExpandedBins = v) },
-        longTuningField("complement-expand-cap", min = 0L) { t, v -> t.copy(complementExpandCap = v) },
-        longTuningField("dense-regular-cap", min = 0L) { t, v -> t.copy(denseRegularCap = v) },
+        longTuningField("compact-expansion-table-cap", min = 0L) { t, v -> t.copy(compactExpansionTableCap = v) },
     ),
 )
 

@@ -1254,7 +1254,7 @@ internal object MatrixRowSweep {
                 continue
             }
             val v = Term.intVar(ref)
-            val spanCap = matrix.tuning.diophantineDomainSpanCap
+            val spanCap = matrix.tuning.domainCarveSpanCap
             val dom = if (carveSmallDomains && columns.isIntClosed(v)) columns.closedIntDomainOrNull(v) else null
             val live = dom?.spanOrNull(spanCap)
             val curLo = if (columns.hasIntLower(v)) columns.intLower(v) else null

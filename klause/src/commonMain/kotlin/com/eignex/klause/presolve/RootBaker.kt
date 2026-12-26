@@ -48,6 +48,17 @@ object RootBaker {
         return fold(problem, extra)
     }
 
+    internal fun reseed(
+        problem: BakedProblem,
+        config: BakeConfig,
+        cancellation: ExecutionControl,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
+    ): BakedProblem {
+        if (!config.anyEnabled || problem.alreadyFolded) return problem
+        val extra = bakeInternal(problem, config, cancellation, tuning)
+        return fold(problem, extra, cancellation)
+    }
+
     internal fun reseedBounded(
         problem: BakedProblem,
         config: BakeConfig,
@@ -89,13 +100,21 @@ object RootBaker {
      * The base bake of [problem] merged with every finding of the [config]-enabled probing tiers. A fired
      * deadline yields a sound partial bake, since probing only ever tightens.
      */
-    fun bake(problem: BakedProblem, config: BakeConfig): PropagationResult {
+    fun bake(problem: BakedProblem, config: BakeConfig): PropagationResult =
+        bakeInternal(problem, config, problem.cancellation, tuning = null)
+
+    private fun bakeInternal(
+        problem: BakedProblem,
+        config: BakeConfig,
+        cancellation: ExecutionControl,
+        tuning: PresolveTuning?,
+    ): PropagationResult {
         val base = problem.baked
         if (base !is PropagationResult.Implied) return base
         if (!config.anyEnabled) return base
         var result: PropagationResult = base
         if (config.probeFailedLiterals) {
-            result = observeTier(problem, PresolvePass.PROBE_FAILED_LITERALS, result) { initial, token ->
+            result = observeTier(problem, PresolvePass.PROBE_FAILED_LITERALS, result, cancellation) { initial, token ->
                 probeFreeBools(problem, initial, token)
             }
             if (result is PropagationResult.Unsat) return result
@@ -104,17 +123,23 @@ object RootBaker {
             // Both tiers share weights so a failed probe steers subsequent integer candidates.
             val factorWeights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
             val rng by lazy { Random(config.probeSeed) }
-            result = observeTier(problem, PresolvePass.PROBE_INT_BOUNDS, result) { initial, token ->
-                probeBoundSac(problem, initial, config, factorWeights, rng, token)
+            result = observeTier(problem, PresolvePass.PROBE_INT_BOUNDS, result, cancellation) { initial, token ->
+                probeBoundSac(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
             }
             if (result is PropagationResult.Unsat) return result
             if (config.probeIntHoles) {
-                result = observeTier(problem, PresolvePass.PROBE_INT_HOLES, result) { initial, token ->
-                    probeIntHoles(problem, initial, config, factorWeights, rng, token)
+                result = observeTier(problem, PresolvePass.PROBE_INT_HOLES, result, cancellation) { initial, token ->
+                    probeIntHoles(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
                 }
             }
         }
         return result
+    }
+
+    private fun sacBudgetSlice(token: ExecutionControl, tuning: PresolveTuning?): ExecutionControl {
+        if (tuning == null) return token
+        val budget = token.presolveBudget() ?: return token
+        return token or budget.slice(budget.remaining() / tuning.integerProbeBudgetDivisor)
     }
 
     private fun observeTier(
@@ -426,7 +451,7 @@ private class SacProber(
         while (changed) {
             if (cancellation()) return
             changed = false
-            for (v in RootBaker.sacProbeOrder(problem, current(), factorWeights, rng)) {
+            for (v in RootBaker.sacProbeOrder(problem, current(), factorWeights, rng, cancellation)) {
                 if (cancellation()) return
                 val acc = current()
                 if (acc.intValueOrNull(v) != null) continue
