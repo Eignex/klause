@@ -55,7 +55,19 @@ class CoreRefinementTest {
     }
 
     @Test
-    fun `interruption retains the certified input core`() {
+    fun `interruption before a verified shrink retains the certified input core`() {
+        val literals = IntArray(3) { Lit.make(it, true) }
+        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(1, 3)))).bake()
+        var probes = 0
+
+        val refined = CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl { probes >= 1 },
+            onProbe = { probes++ }) {}
+
+        assertContentEquals(literals, refined)
+    }
+
+    @Test
+    fun `interruption after a verified shrink retains the reduced core`() {
         val literals = IntArray(3) { Lit.make(it, true) }
         val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(1, 3)))).bake()
         var probes = 0
@@ -63,7 +75,23 @@ class CoreRefinementTest {
         val refined = CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl { probes >= 2 },
             onProbe = { probes++ }) {}
 
-        assertContentEquals(literals, refined)
+        assertContentEquals(literals.copyOfRange(1, 3), refined)
+    }
+
+    @Test
+    fun `work limit after a verified shrink retains the reduced core`() {
+        val literals = IntArray(4) { Lit.make(it, true) }
+        val problem = Problem(4, 0, emptyArray(), arrayOf(Clause(literals.copyOfRange(2, 4)))).bake()
+        var firstProbeWork = 0L
+        CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl.Never,
+            candidates = intArrayOf(literals[0])) { firstProbeWork += it }
+        var probes = 0
+
+        val refined = CoreRefinement.refine(problem, literals, Assumptions.None, ExecutionControl.Never,
+            workLimit = firstProbeWork + 1L, onProbe = { probes++ }) {}
+
+        assertEquals(1, probes)
+        assertContentEquals(literals.copyOfRange(1, 4), refined)
     }
 
     @Test

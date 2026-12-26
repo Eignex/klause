@@ -16,6 +16,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.independentShare
@@ -41,7 +42,14 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import kotlin.time.TimeSource
 
 internal fun FinitePipeline.executeIndependent(
@@ -65,6 +73,8 @@ internal fun FinitePipeline.executeIndependent(
     var reason: TerminationReason? = null
     var direction: List<BigFraction>? = null
     var bound: BigFraction? = objective?.let { BigFraction.ofLong(it.constant) }
+    var baseBound: BigFraction? = bound
+    var activeOptStates: List<ActiveBlockState> = emptyList()
     var retainedSample: Sample? = null
     var retainedValue: BigFraction? = null
     var publishedCount = 0L
@@ -96,9 +106,17 @@ internal fun FinitePipeline.executeIndependent(
     ): FiniteExecutionResult.Completed {
         val elapsed = started.elapsedNow().inWholeMilliseconds
         val run = stats.run.copy(backend = stats.run.backend.ifEmpty { "components" }, wallMs = elapsed)
+        val coreGuided = if (stats.coreGuided.lowerBound != null) {
+            stats.coreGuided.copy(
+                lowerBound = composeCoreGuidedLowerBound(baseBound, problem, root, objective, activeOptStates),
+            )
+        } else {
+            stats.coreGuided
+        }
         val report = stats.copy(
             run = run,
             presolve = PresolveStats(components = layout.stats.copy(outcomes = outcomes.toList())),
+            coreGuided = coreGuided,
         )
         return FiniteExecutionResult.Completed(
             verdict, report, publishedCount, sample, elapsed,
@@ -209,6 +227,7 @@ internal fun FinitePipeline.executeIndependent(
             if (coeff != 0L) bound = bound + BigFraction.ofLong(coeff) * BigFraction.ofLong(value)
         }
     }
+    baseBound = bound
     if (groupLayout.unusedReals.isNotEmpty()) {
         if (activeGroups.isEmpty()) return execute(request, callbacks)
         val first = activeGroups[0]
@@ -345,6 +364,14 @@ internal fun FinitePipeline.executeIndependent(
     val companions = request.numericalCompanionParams?.independentShare(states.size)
     val satStates = states.filter { !it.hasObjective }
     val optStates = states.filter { it.hasObjective }
+    activeOptStates = optStates
+
+    fun mergeBlockStats(state: ActiveBlockState, blockStats: SolveStats) {
+        stats = stats.mergedWith(blockStats)
+        val lower = blockStats.coreGuided.lowerBound ?: return
+        val previous = state.coreGuidedLower
+        if (previous == null || lower > previous) state.coreGuidedLower = lower
+    }
 
     // Feasibility-only blocks run as satisfaction: any single point proves a zero objective contribution.
     if (satStates.size >= 2 && !request.optimize) {
@@ -490,7 +517,7 @@ internal fun FinitePipeline.executeIndependent(
         child: FiniteExecutionRequest,
         result: FiniteExecutionResult.Completed,
     ) {
-        stats = stats.mergedWith(result.stats)
+        mergeBlockStats(state, result.stats)
         state.completeAdmitted = state.completeAdmitted && result.completeSearchAdmitted == true
         val point = result.bestSample
         if (point != null) {
@@ -585,7 +612,7 @@ internal fun FinitePipeline.executeIndependent(
                 )
                 if (result !is FiniteExecutionResult.Completed) return result
                 if (result.verdict == FiniteExecutionVerdict.UNSAT) {
-                    stats = stats.mergedWith(result.stats)
+                    mergeBlockStats(state, result.stats)
                     outcomes.add(FiniteExecutionVerdict.UNSAT.name)
                     return finish(FiniteExecutionVerdict.UNSAT)
                 }
@@ -637,7 +664,7 @@ internal fun FinitePipeline.executeIndependent(
                     state.completeAdmitted = it.completeSearchAdmitted
                 }
             } catch (stopped: SearchInitializationCancelled) {
-                stats = stats.mergedWith(stopped.stats)
+                mergeBlockStats(state, stopped.stats)
                 reason = reason ?: interruptedReason()
                 null
             }
@@ -684,7 +711,7 @@ internal fun FinitePipeline.executeIndependent(
             if (terminal == null) return false
             val blockRefuted = applyMinimizeTerminal(state, fullChild, resumable, terminal)
             resumable.close()
-            stats = stats.mergedWith(resumable.stats)
+            mergeBlockStats(state, resumable.stats)
             if (state.lowerBound == null) state.lowerBound = resumable.nativeObjectiveBound?.value
             state.resumable = null
             state.child = null
@@ -751,7 +778,7 @@ internal fun FinitePipeline.executeIndependent(
                 val handle = state.resumable ?: continue
                 state.resumable = null
                 handle.close()
-                stats = stats.mergedWith(handle.stats)
+                mergeBlockStats(state, handle.stats)
                 if (state.lowerBound == null) state.lowerBound = handle.nativeObjectiveBound?.value
             }
         }
@@ -788,6 +815,56 @@ internal fun FinitePipeline.executeIndependent(
     }
     reason = reason ?: interruptedReason()
     return finish(FiniteExecutionVerdict.BEST_FOUND, sample)
+}
+
+private fun composeCoreGuidedLowerBound(
+    baseBound: BigFraction?,
+    problem: BakedProblem,
+    root: PropagationResult.Implied,
+    objective: LinearObjective?,
+    optStates: List<ActiveBlockState>,
+): BigInt? {
+    if (objective == null || baseBound == null || baseBound.den != BIG_ONE) return null
+    var total = baseBound.num
+    for (state in optStates) {
+        val blockLower = state.coreGuidedLower
+            ?: state.lowerBound?.floorInteger()
+            ?: trivialComponentLowerBound(state.block, problem, root, objective)
+            ?: return null
+        total += blockLower
+    }
+    return total
+}
+
+private fun trivialComponentLowerBound(
+    block: IndependentSourceProjection,
+    problem: BakedProblem,
+    root: PropagationResult.Implied,
+    objective: LinearObjective,
+): BigInt? {
+    for (id in block.reals) {
+        if (objective.realCoefficientValues.getOrElse(id) { 0.0 } != 0.0) return null
+    }
+    var lower = BIG_ZERO
+    for (id in block.bools) {
+        val weight = objective.boolWeightValues.getOrElse(id) { 0L }
+        if (weight == 0L) continue
+        val pinned = root.boolValueOrNull(id)
+        if (pinned == true || (pinned == null && weight < 0L)) lower += bigIntOf(weight)
+    }
+    for (id in block.ints) {
+        val coefficient = objective.intCoefficientValues.getOrElse(id) { 0L }
+        if (coefficient == 0L) continue
+        val extreme = if (coefficient > 0L) {
+            if (!problem.intBounds.hasLower(id)) return null
+            problem.rootIntDomain(id).min
+        } else {
+            if (!problem.intBounds.hasUpper(id)) return null
+            problem.rootIntDomain(id).max
+        }
+        lower += bigIntOf(coefficient) * bigIntOf(extreme)
+    }
+    return lower
 }
 
 private fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
@@ -888,6 +965,7 @@ private class ActiveBlockState(
     var bestSample: Sample? = null
     var bestValue: BigFraction? = null
     var lowerBound: BigFraction? = null
+    var coreGuidedLower: BigInt? = null
     var outcome: String? = null
     var completeAdmitted: Boolean = true
     var child: FiniteExecutionRequest? = null

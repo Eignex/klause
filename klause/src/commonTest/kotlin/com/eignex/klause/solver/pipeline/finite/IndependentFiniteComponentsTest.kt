@@ -386,6 +386,59 @@ class IndependentFiniteComponentsTest {
         assertEquals(0L, cost.evaluateLong(outcome.bestSample))
     }
 
+    @Test
+    fun `core guided lower bound includes source constant on a single active component`() {
+        val problem = Problem.of(
+            4,
+            0,
+            emptyArray(),
+            arrayOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(3, true))),
+            ),
+        )
+        val cost = LinearObjective(boolWeights = longArrayOf(-1, -1, -1, -1), constant = 4)
+
+        val outcome = coreGuidedRequest(problem, cost).complete()
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        assertEquals(2L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
+        assertEquals("2", outcome.stats.coreGuided.lowerBound.toString())
+    }
+
+    @Test
+    fun `core guided lower bound sums component floors and source constant across active blocks`() {
+        val problem = Problem.of(
+            6,
+            0,
+            emptyArray(),
+            arrayOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(4, false), Lit.make(5, false))),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(5, false))),
+            ),
+        )
+        val cost = LinearObjective(boolWeights = longArrayOf(-1, -1, -1, -1, -1, -1), constant = 6)
+
+        val outcome = coreGuidedRequest(problem, cost).complete()
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        assertEquals(4L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
+        assertEquals("4", outcome.stats.coreGuided.lowerBound.toString())
+    }
+
+    private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
+        SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
+            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,
+            executionOptions = ExecutionOptions.parse(listOf("bt-arm=core-guided")),
+            randomSeed = 17L,
+        )
+
     // One LP-guided backtrack arm that shares `budget` between the blocks.
     private fun lpDefaultRequest(problem: Problem, cost: LinearObjective, budget: NodeBudget) =
         SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
