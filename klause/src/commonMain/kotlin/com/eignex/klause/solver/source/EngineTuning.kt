@@ -132,12 +132,8 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         intTuningField("frontier-refutation-max-entries", min = 1) { t, v ->
             t.copy(frontierRefutationMaxEntries = v)
         },
-        longTuningField("frontier-refutation-max-work", min = 0L) { t, v -> t.copy(frontierRefutationMaxWork = v) },
-        intTuningField("frontier-refutation-max-verify-steps", min = 1) { t, v ->
-            t.copy(frontierRefutationMaxVerifySteps = v)
-        },
-        longTuningField("frontier-refutation-max-verify-polls", min = 1L) { t, v ->
-            t.copy(frontierRefutationMaxVerifyPolls = v)
+        longTuningField("frontier-refutation-work-divisor", min = 1L) { t, v ->
+            t.copy(frontierRefutationWorkDivisor = v)
         },
         intTuningField("compact-refutation-max-depth", min = 1) { t, v -> t.copy(compactRefutationMaxDepth = v) },
         intTuningField("compact-refutation-max-visited", min = 1) { t, v -> t.copy(compactRefutationMaxVisited = v) },
@@ -233,7 +229,7 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("parity-work-cap", min = 0L) { t, v -> t.copy(parityWorkCap = v) },
         longTuningField("parity-max-bytes", min = 0L) { t, v -> t.copy(parityMaxBytes = v) },
         intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
-        longTuningField("lp-verify-budget-millis", min = 0L) { t, v -> t.copy(lpVerifyBudgetMillis = v) },
+        longTuningField("lp-verify-work-divisor", min = 1L) { t, v -> t.copy(lpVerifyWorkDivisor = v) },
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
         intTuningField("lp-guidance-max-candidates", min = 0) { t, v -> t.copy(lpGuidanceMaxCandidates = v) },
@@ -242,7 +238,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
         longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
         longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
-        longTuningField("checked-history-max-work", min = 0L) { t, v -> t.copy(checkedHistoryMaxWork = v) },
         intTuningField("pump-rounds", min = 0) { t, v -> t.copy(pumpRounds = v) },
         intTuningField("pump-max-restarts", min = 0) { t, v -> t.copy(pumpMaxRestarts = v) },
         intTuningField("pump-min-flip", min = 1) { t, v -> t.copy(pumpMinFlip = v) },

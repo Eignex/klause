@@ -47,9 +47,7 @@ class EngineTuningTest {
                 "bnb.polish-required-decrease=0.75",
                 "bnb.max-guard-coefficient=25000",
                 "bnb.frontier-refutation-max-entries=16",
-                "bnb.frontier-refutation-max-work=0",
-                "bnb.frontier-refutation-max-verify-steps=2048",
-                "bnb.frontier-refutation-max-verify-polls=1024",
+                "bnb.frontier-refutation-work-divisor=16",
                 "bnb.compact-refutation-max-depth=16",
                 "bnb.compact-refutation-max-visited=64",
             ),
@@ -74,16 +72,14 @@ class EngineTuningTest {
             polishRequiredDecrease = 0.75,
             maxGuardCoefficient = 25_000L,
             frontierRefutationMaxEntries = 16,
-            frontierRefutationMaxWork = 0L,
-            frontierRefutationMaxVerifySteps = 2048,
-            frontierRefutationMaxVerifyPolls = 1024L,
+            frontierRefutationWorkDivisor = 16L,
             compactRefutationMaxDepth = 16,
             compactRefutationMaxVisited = 64,
         )
         assertEquals(expected, parsed.bnb)
         assertEquals(24, parsed.bnb.spatialExactCutAnchorMaxBits)
         assertEquals(48, parsed.bnb.spatialExactBoundMaxBits)
-        assertEquals(23, BNB_TUNING_SCHEMA.keys.size)
+        assertEquals(21, BNB_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -155,6 +151,7 @@ class EngineTuningTest {
                 "backtrack.learned-reduction-interval=500",
                 "backtrack.root-literal-limit=4096",
                 "backtrack.parity-max-bytes=2097152",
+                "backtrack.lp-verify-work-divisor=50",
                 "backtrack.clause-primal-initial-work=1024",
                 "backtrack.clause-primal-work-divisor=4",
                 "backtrack.lp-guidance-max-candidates=2048",
@@ -169,6 +166,7 @@ class EngineTuningTest {
             learnedReductionInterval = 500L,
             rootLiteralLimit = 4096,
             parityMaxBytes = 2_097_152L,
+            lpVerifyWorkDivisor = 50L,
             clausePrimalInitialWork = 1024L,
             clausePrimalWorkDivisor = 4L,
             lpGuidanceMaxCandidates = 2048,
@@ -178,7 +176,7 @@ class EngineTuningTest {
             regressionActivityDecay = 0.9,
         )
         assertEquals(expected, parsed.backtrack)
-        assertEquals(28, BACKTRACK_TUNING_SCHEMA.keys.size)
+        assertEquals(27, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
@@ -377,13 +375,18 @@ class EngineTuningTest {
             "bnb.polish-initial-entries=32",
             "bnb.polish-initial-rows=16",
             "bnb.polish-entries-per-charge=16",
+            "bnb.frontier-refutation-max-work=160000",
+            "bnb.frontier-refutation-max-verify-steps=4096",
+            "bnb.frontier-refutation-max-verify-polls=4096",
             "backtrack.learned-first-reduction-conflicts=300",
             "backtrack.learned-reduction-interval-increment=300",
             "backtrack.parity-max-scratch-bytes=4194304",
             "backtrack.parity-max-attach-bytes=4194304",
+            "backtrack.lp-verify-budget-millis=100",
             "backtrack.lp-branch-min-score=1e-9",
             "backtrack.lp-branch-scan-cap=8192",
             "backtrack.directional-history-max-candidates=8192",
+            "backtrack.checked-history-max-work=125000",
         )
         for (entry in removedKeys) {
             assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
@@ -452,9 +455,7 @@ class EngineTuningTest {
             "bnb.polish-required-decrease=1.5",
             "bnb.max-guard-coefficient=0",
             "bnb.frontier-refutation-max-entries=0",
-            "bnb.frontier-refutation-max-work=-1",
-            "bnb.frontier-refutation-max-verify-steps=0",
-            "bnb.frontier-refutation-max-verify-polls=0",
+            "bnb.frontier-refutation-work-divisor=0",
             "bnb.compact-refutation-max-depth=0",
             "bnb.compact-refutation-max-visited=0",
             "presolve.max-presolve-rounds=-1",
@@ -478,6 +479,7 @@ class EngineTuningTest {
             "backtrack.learned-idle-retired-per-mille=1001",
             "backtrack.root-literal-limit=0",
             "backtrack.parity-max-bytes=-1",
+            "backtrack.lp-verify-work-divisor=0",
             "backtrack.clause-primal-work-divisor=0",
             "backtrack.lp-guidance-max-candidates=-1",
             "backtrack.root-crash-work-limit=0",

@@ -151,6 +151,7 @@ class BacktrackTuningTest {
             listOf(
                 "backtrack.learned-reduction-interval=400",
                 "backtrack.root-literal-limit=4096",
+                "backtrack.lp-verify-work-divisor=50",
                 "backtrack.lp-guidance-max-candidates=2048",
                 "backtrack.pump-rounds=10",
             ),

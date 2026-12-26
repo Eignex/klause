@@ -388,7 +388,7 @@ internal class LpCheckedDirectionalHistory(
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / tuning.checkedHistoryWorkShare - probeWork)
             .coerceAtLeast(0L)
-        return minOf(earned, engine.numericalBranchProbeAllowance(), tuning.checkedHistoryMaxWork)
+        return minOf(earned, engine.numericalBranchProbeAllowance())
     }
 
     fun finishNode() = history.finishNode()

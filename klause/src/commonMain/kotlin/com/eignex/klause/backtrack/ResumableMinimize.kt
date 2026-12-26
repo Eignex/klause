@@ -83,6 +83,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.pollStop
@@ -104,7 +105,6 @@ import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // Paused occurs only in pausable mode.
@@ -1366,18 +1366,43 @@ internal class ResumableMinimize(
     private fun revalidateInitialCandidate(): MinimizeResult.WithSample? {
         val sample = initialCandidate ?: return null
         initialCandidate = null
-        val token = if (params.cancellation.workScheduled())
-            params.cancellation else
-            params.cancellation or ExecutionControl.after(solver.tuning.lpVerifyBudgetMillis.milliseconds)
+        val budget = lpEngine.effectiveRootWorkLimit().takeIf { it > 0L }?.let {
+            (it / solver.tuning.lpVerifyWorkDivisor).coerceAtLeast(1L)
+        }
+        var spent = 0L
+        val token = if (budget == null) {
+            params.cancellation
+        } else {
+            val meter = WorkMeter { units ->
+                spent = saturatedAdd(spent, units)
+                params.cancellation.charge(units)
+            }
+            val combined = params.cancellation or ExecutionControl(Cancellation { spent >= budget })
+            object : ExecutionControl(combined) {
+                override val accounting: WorkMeter get() = meter
+                override fun isCancelled(): Boolean = combined()
+                override fun nonQuotaCancelled(): Boolean = combined.nonQuotaCancelled()
+                override fun deadline() = combined.deadline()
+                override val stopPolling get() = combined.stopPolling
+                override val workScheduled get() = combined.workScheduled
+            }
+        }
         // A pooled point this run cannot adopt still guides its first dive.
-        val accepted = engineLeaf(sample, token) ?: return null.also { if (!token()) guideBy(sample) }
+        val accepted = engineLeaf(sample, token, remainingWork = {
+            budget?.let { (it - spent).coerceAtLeast(0L) }
+        }) ?: return null.also { if (!token()) guideBy(sample) }
         return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
     }
 
     // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins, the
     // rows propagation leaves to a check, and the real completion remain. A checked ray is kept in unboundedLeaf. Null,
     // with the reason given to onDecline, when any refuses it or the token stops it.
-    private fun engineLeaf(sample: Sample, token: ExecutionControl, onDecline: (String) -> Unit = {}): Sample? {
+    private fun engineLeaf(
+        sample: Sample,
+        token: ExecutionControl,
+        remainingWork: () -> Long? = { null },
+        onDecline: (String) -> Unit = {},
+    ): Sample? {
         fun decline(outcome: String): Sample? {
             onDecline(if (token()) "CANCELLED" else outcome)
             return null
@@ -1387,13 +1412,16 @@ internal class ResumableMinimize(
         if (sample.numBoolVars != problem.numBoolVars || sample.numIntVars != problem.numIntVars) {
             return decline("INVALID_COORDINATES")
         }
-        if (checkPointRestrictions(sample, currentAssumptions, token) != null) return decline("PINS_REJECTED")
+        if (checkPointRestrictions(sample, currentAssumptions, token) { token.charge(1L) } != null) {
+            return decline("PINS_REJECTED")
+        }
         if (session.projection.discreteFloatRows.violatedBy(sample, token)?.isEmpty() != true) {
             return decline("ROWS_REJECTED")
         }
         val leaf = if (problem.numRealVars == 0)
             sample else {
-            val real = realLeaf.complete(sample, token)
+            val realWorkLimit = remainingWork()?.also { if (it <= 0L) return decline("CANCELLED") } ?: 0L
+            val real = realLeaf.complete(sample, token, realWorkLimit)
             val completed = sample.copy(reals = real.reals, exactReals = real.exactReals)
             when (real.verdict) {
                 LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> completed

@@ -1293,6 +1293,8 @@ internal class LpEngine(
     private val rootWorkLimit: Long =
         if (params.lpPlan.rootMaxWork > 0L) maxOf(params.lpPlan.rootMaxWork, rootWorkShare) else 0L
 
+    internal fun effectiveRootWorkLimit(): Long = rootWorkLimit
+
     // Per-call work allowance for root structural cut separators, derived from the effective root work budget
     // (`rootMaxWork` / solve-budget root share) when bounded, or `cutTuning.separatorWorkLimit` when unlimited.
     internal fun rootSeparatorWorkLimit(): Long {

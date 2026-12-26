@@ -14,6 +14,13 @@ internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 // Least work of a segment under a node budget.
 internal const val MIN_TURN_WORK: Long = 512L
 
+// Default portfolio scheduling and companion defaults shared by PortfolioScenario, Portfolio, PortfolioInvocation,
+// and option resolution.
+internal const val DEFAULT_RESEED_STALE_THRESHOLD: Int = 3
+internal const val DEFAULT_MAX_SLICE_WORK: Long = 150_000L
+internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
+internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
+
 // Share of an arm's time that checking its candidates may take; deferred candidates are checked at segment end.
 internal const val CANDIDATE_CHECK_SHARE: Double = 0.2
 

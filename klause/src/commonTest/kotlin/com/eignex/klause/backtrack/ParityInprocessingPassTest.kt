@@ -11,6 +11,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -201,5 +202,23 @@ class ParityInprocessingPassTest {
         val problem = Problem(falsifiedCount + 3, 0, emptyArray(), factors.toTypedArray()).bake()
 
         assertStopsWithoutConflict(problem, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1_200L))
+    }
+
+    @Test
+    fun `explicit finite root work should override parityWorkCap while unlimited uses it`() {
+        val problem = contradictoryTriple().bake()
+        val zeroCapTuning = BacktrackTuning.DEFAULT.copy(parityWorkCap = 0L)
+
+        val unlimitedSession = PropagationSession(problem)
+        ParityInprocessingPass(zeroCapTuning).run(unlimitedSession, BacktrackParams(randomSeed = 0L), null)
+        assertFalse(unlimitedSession.isUnsatAtRoot)
+
+        val explicitSession = PropagationSession(problem)
+        ParityInprocessingPass(zeroCapTuning).run(
+            explicitSession,
+            BacktrackParams(randomSeed = 0L, inprocessingRootWork = 10_000L),
+            null,
+        )
+        assertTrue(explicitSession.isUnsatAtRoot)
     }
 }

@@ -125,7 +125,7 @@ class Portfolio(
     private val lsInstructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     // Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
     // equivalent base work segments. Whole lanes count each positive-work return. `0` disables re-seeding.
-    private val reseedStaleThreshold: Int = 3,
+    private val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     // Share of the bandit's evidence that survives the first incumbent. Finding a solution and improving one are
     // different jobs, so the improvement phase starts with a weak memory of the feasibility phase. Applies to
     // `thompson`'s policy and to priced family evidence; another policy keeps its evidence.
@@ -1578,7 +1578,7 @@ class Portfolio(
             baseSliceMillis: Long = 2_000,
             maxSliceMillis: Long = 60_000,
             sliceGrowth: Double = 1.5,
-            reseedStaleThreshold: Int = 3,
+            reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
             baseSliceWork: Long = 5_000,
             probeSliceMillis: Long = 1_000,
             phaseRetention: Double = DEFAULT_PHASE_RETENTION,

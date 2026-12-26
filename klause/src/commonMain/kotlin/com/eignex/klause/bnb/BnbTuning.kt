@@ -69,14 +69,13 @@ internal data class BnbTuning(
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
     // Exact linear compact frontier refutations: exceeding frontierRefutationMaxEntries evicts the oldest entry
-    // in FIFO order; exceeding frontierRefutationMaxWork skips further caching, verification, and lookups while
-    // exact search continues; exceeding frontierRefutationMaxVerifySteps or frontierRefutationMaxVerifyPolls
-    // aborts verification and drops that refutation without caching; exceeding compactRefutationMaxDepth or
-    // compactRefutationMaxVisited skips extracting a compact refutation from that derivation.
+    // in FIFO order; frontierRefutationWorkDivisor funds cumulative refutation work and per-verification budgets
+    // as a 1/divisor share of granted source LP work (and remaining allocation), pausing further caching,
+    // verification, and lookups until the solve earns more work while exact search continues; exceeding
+    // compactRefutationMaxDepth or compactRefutationMaxVisited skips extracting a compact refutation from that
+    // derivation.
     val frontierRefutationMaxEntries: Int = 32,
-    val frontierRefutationMaxWork: Long = 160_000L,
-    val frontierRefutationMaxVerifySteps: Int = 4096,
-    val frontierRefutationMaxVerifyPolls: Long = 4096L,
+    val frontierRefutationWorkDivisor: Long = 8L,
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
 ) {
@@ -108,9 +107,7 @@ internal data class BnbTuning(
         }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(frontierRefutationMaxEntries > 0) { "frontierRefutationMaxEntries must be > 0" }
-        require(frontierRefutationMaxWork >= 0L) { "frontierRefutationMaxWork must be >= 0" }
-        require(frontierRefutationMaxVerifySteps > 0) { "frontierRefutationMaxVerifySteps must be > 0" }
-        require(frontierRefutationMaxVerifyPolls > 0L) { "frontierRefutationMaxVerifyPolls must be > 0" }
+        require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
         require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
     }
