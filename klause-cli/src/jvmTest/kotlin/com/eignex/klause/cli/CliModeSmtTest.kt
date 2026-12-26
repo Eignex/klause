@@ -301,6 +301,27 @@ class CliModeSmtTest {
     }
 
     @Test
+    fun `SMT-LIB default statistics run should solve QF_UFLIA and print model`() {
+        val output = solveSource(
+            ".smt2",
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFLIA)
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (assert (= x 4))
+            (assert (= (f x) 9))
+            (check-sat)
+            (get-value (x (f 4)))
+            """.trimIndent(),
+            "-s",
+        )
+
+        assertEquals("sat", output.lineSequence().first(), output)
+        assertTrue("((x 4) ((f 4) 9))" in output.lines(), output)
+    }
+
+    @Test
     fun `SMT optimization objectives should use the source direction`() {
         for ((sort, bound) in listOf("Int" to "2", "Real" to "1.5")) {
             for (direction in listOf("minimize", "maximize")) {

@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -288,6 +291,157 @@ class SmtLibIncrementalSessionTest {
 
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should lower deep let chains iteratively without fallback`() {
+        val depth = 2500
+        val body = buildString {
+            repeat(depth) { i ->
+                val prev = if (i == 0) "x" else "v${i - 1}"
+                append("(let ((v$i (+ $prev 1))) ")
+            }
+            append("(= v${depth - 1} ${depth + 5})")
+            repeat(depth) { append(')') }
+        }
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            (assert $body)
+            (check-sat)
+            (get-value (x))
+        """.trimIndent()
+
+        val replies = nativeReplies(script)
+
+        assertEquals(listOf("sat", "((x 5))"), replies)
+    }
+
+    @Test
+    fun `incremental session should memoize diamond nullary define-fun chains`() {
+        val depth = 40
+        val defs = buildString {
+            appendLine("(define-fun d0 () Int (+ x 1))")
+            for (i in 1..depth) {
+                appendLine("(define-fun d$i () Int (ite (= d${i - 1} 0) d${i - 1} d${i - 1}))")
+            }
+        }
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_LIA)
+            (declare-const x Int)
+            $defs
+            (assert (= d$depth 7))
+            (check-sat)
+            (get-value (x))
+        """.trimIndent()
+
+        val replies = nativeReplies(script)
+
+        assertEquals(listOf("sat", "((x 6))"), replies)
+    }
+
+    @Test
+    fun `incremental session should interrupt during lowering instead of falling back`() {
+        val depth = 500
+        val chain = buildString {
+            repeat(depth) { i ->
+                val prev = if (i == 0) "x" else "v${i - 1}"
+                append("(let ((v$i (+ $prev 1))) ")
+            }
+            append("(= v${depth - 1} $depth)")
+            repeat(depth) { append(')') }
+        }
+        var armed = false
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { armed && ++polls > 250 })
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        var interrupted = false
+        try {
+            SmtLibSession.forIncremental(
+                fallbackSolve = {
+                    fallbackCalls++
+                    SmtSessionResult("sat")
+                },
+                respond = replies::add,
+                cancellation = stop,
+            ).use { session ->
+                session.execute(SExprReader("(set-logic QF_LIA) (declare-const x Int)"))
+                armed = true
+                session.execute(SExprReader("(assert $chain) (check-sat)"))
+            }
+        } catch (_: CancellationException) {
+            interrupted = true
+        }
+
+        assertEquals(0, fallbackCalls)
+        assertTrue(interrupted || replies.firstOrNull() == "unknown")
+    }
+
+    @Test
+    fun `incremental session should render get-model with define-fun and datatypes after solve deadline expires`() {
+        val script = """
+            (set-option :produce-models true)
+            (set-logic QF_DTLIA)
+            (declare-datatype Box ((box (val Int))))
+            (declare-const b Box)
+            (declare-const x Int)
+            (define-fun next ((v Int)) Int (+ v 1))
+            (assert (! (= (next x) 5) :named eq5))
+            (assert (= (val b) x))
+            (check-sat)
+            (get-model)
+        """.trimIndent()
+        var expired = false
+        val replies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("snapshot fallback must not run") },
+            respond = { line ->
+                replies.add(line)
+                if (line == "sat") expired = true
+            },
+            cancellation = ExecutionControl(Cancellation { expired }),
+        ).use { it.execute(SExprReader(script)) }
+
+        assertEquals(2, replies.size)
+        assertEquals("sat", replies[0])
+        assertTrue("(define-fun x () Int 4)" in replies[1], replies[1])
+        assertTrue("(define-fun b () Box (box 4))" in replies[1], replies[1])
+    }
+
+    @Test
+    fun `incremental session should satisfy equated stores with distinct base arrays in QF_AX`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AX)
+            (declare-sort Index 0)
+            (declare-sort Element 0)
+            (declare-const a1 (Array Index Element))
+            (declare-const a2 (Array Index Element))
+            (declare-const i1 Index)
+            (declare-const v1 Element)
+            (assert (= (store a1 i1 v1) (store a2 i1 v1)))
+            (assert (distinct a1 a2))
+            (check-sat)
+            (get-value ((= (store a1 i1 v1) (store a2 i1 v1)) (distinct a1 a2)))
+            (push 1)
+            (assert (= (select a1 i1) (select a2 i1)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "sat",
+                "(((= (store a1 i1 v1) (store a2 i1 v1)) true) ((distinct a1 a2) true))",
+                "unsat",
+            ),
+            replies,
+        )
     }
 
     private fun nativeReplies(script: String): List<String> {

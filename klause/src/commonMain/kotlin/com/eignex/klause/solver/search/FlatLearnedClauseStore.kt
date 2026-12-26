@@ -158,9 +158,12 @@ internal class FlatLearnedClauseStore(
 
     // Returns clauseId when newly inserted, or -1 when empty or already present.
     fun add(literals: IntArray, lbd: Int): Int {
-        val encoded = findOrAdd(literals, lbd, permanent = false)
+        val encoded = addOrFind(literals, lbd)
         return if (encoded >= 0 && (encoded and EXISTING_BIT) == 0) encoded else -1
     }
+
+    // Returns encoded result: bit 31 clear = newly inserted clauseId, bit 31 set = existing clauseId, -1 = empty.
+    fun addOrFind(literals: IntArray, lbd: Int): Int = findOrAdd(literals, lbd, permanent = false)
 
     // Returns encoded result: bit 31 clear = newly inserted clauseId, bit 31 set = existing clauseId, -1 = empty.
     fun addPermanent(literals: IntArray, lbd: Int): Int = findOrAdd(literals, lbd, permanent = true)
@@ -407,6 +410,7 @@ internal class FlatLearnedClauseStore(
 
     fun recheck(id: Int, host: ClauseWatchHost): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
+        if (!isAttached(id)) return attach(id, host)
         val start = clauseStart[id]
         val len = clauseLength[id]
         if (len == 1) {
@@ -419,18 +423,28 @@ internal class FlatLearnedClauseStore(
                 null -> imply(id, lit, host)
             }
         }
-        var unit = -1
-        for (pos in start until start + len) {
-            charge(1L)
+        val old0 = literalPool[start]
+        val old1 = literalPool[start + 1]
+        if (host.truth(old0) != false && host.truth(old1) != false) {
             watchVisits++
-            val lit = literalPool[pos]
-            when (host.truth(lit)) {
-                true -> return ComponentResult.Consistent
-                null -> if (unit >= 0) return ComponentResult.Consistent else unit = lit
-                false -> Unit
-            }
+            return ComponentResult.Consistent
         }
-        return if (unit < 0) conflict(id, host) else imply(id, unit, host)
+        // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
+        orderWatches(start, start + len, host)
+        val new0 = literalPool[start]
+        val new1 = literalPool[start + 1]
+        if (len > 2 && !((new0 == old0 && new1 == old1) || (new0 == old1 && new1 == old0))) {
+            removeWatch(old0, id)
+            removeWatch(old1, id)
+            addWatch(new0, blocker = new1, clauseId = id, binary = false)
+            addWatch(new1, blocker = new0, clauseId = id, binary = false)
+        }
+        watchVisits++
+        val truth0 = host.truth(new0)
+        if (truth0 == true) return ComponentResult.Consistent
+        if (truth0 == false) return conflict(id, host)
+        if (host.truth(new1) != false) return ComponentResult.Consistent
+        return imply(id, new0, host)
     }
 
     fun propagateUnits(host: ClauseWatchHost): ComponentResult {
@@ -795,6 +809,19 @@ internal class FlatLearnedClauseStore(
             sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
         }
         list.add(packWatch(blocker, clauseId, binary))
+    }
+
+    private fun removeWatch(literal: Int, clauseId: Int) {
+        val list = watchesOf(literal) ?: return
+        var write = 0
+        for (i in 0 until list.size) {
+            val entry = list[i]
+            if (watchClauseId(entry) != clauseId) list[write++] = entry
+        }
+        list.truncateTo(write)
+        if (write == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
+            sparseWatches?.remove(literal)
+        }
     }
 
     private fun linkSignature(id: Int, hash: Int) {

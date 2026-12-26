@@ -4,8 +4,8 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtScriptSessionKind
 import com.eignex.klause.cli.mode.canUseIncrementalSession
-import com.eignex.klause.cli.mode.prescanForParallelSession
-import com.eignex.klause.cli.mode.shouldPrescanForParallelPortfolio
+import com.eignex.klause.cli.mode.prescanSession
+import com.eignex.klause.cli.mode.shouldPrescanSession
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
     @Test
-    fun `parallel portfolio prescan activates only for multi-core file inputs eligible for incremental mode`() {
+    fun `session prescan activates for file inputs eligible for incremental mode`() {
         val defaultParallel = RunContext(CliOptions(parallel = 4))
         val mixedParallel = RunContext(CliOptions(engine = "mixed", parallel = 2))
         val portfolioParallel = RunContext(CliOptions(engine = "portfolio", parallel = 2))
@@ -29,30 +29,37 @@ class SmtLibModeRoutingTest {
         val fixedParallel = RunContext(CliOptions(engine = "fixed", parallel = 2))
         val reproducibleParallel = RunContext(CliOptions(parallel = 2, reproducible = true))
         val nodeLimitParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("node-limit=50")))
+        val progressParam = RunContext(
+            CliOptions(statistics = true, engineParams = listOf("node-limit=50", "portfolio-progress=false")),
+        )
         val otherParamParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("arms=4")))
 
-        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", defaultParallel))
-        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", mixedParallel))
-        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", portfolioParallel))
-        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", backtrackParallel))
-        assertTrue(shouldPrescanForParallelPortfolio("query.smt2", nodeLimitParallel))
+        assertTrue(shouldPrescanSession("query.smt2", defaultParallel))
+        assertTrue(shouldPrescanSession("query.smt2", mixedParallel))
+        assertTrue(shouldPrescanSession("query.smt2", portfolioParallel))
+        assertTrue(shouldPrescanSession("query.smt2", backtrackParallel))
+        assertTrue(shouldPrescanSession("query.smt2", singleCore))
+        assertTrue(shouldPrescanSession("query.smt2", defaultCores))
+        assertTrue(shouldPrescanSession("query.smt2", nodeLimitParallel))
+        assertTrue(shouldPrescanSession("query.smt2", statsParallel))
+        assertTrue(shouldPrescanSession("query.smt2", progressParam))
 
-        assertFalse(shouldPrescanForParallelPortfolio("-", defaultParallel))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", singleCore))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", defaultCores))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", statsParallel))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", presolveParallel))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", fixedParallel))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", reproducibleParallel))
-        assertFalse(shouldPrescanForParallelPortfolio("query.smt2", otherParamParallel))
+        assertFalse(shouldPrescanSession("-", defaultParallel))
+        assertFalse(shouldPrescanSession("query.smt2", presolveParallel))
+        assertFalse(shouldPrescanSession("query.smt2", fixedParallel))
+        assertFalse(shouldPrescanSession("query.smt2", reproducibleParallel))
+        assertFalse(shouldPrescanSession("query.smt2", otherParamParallel))
 
         assertTrue(canUseIncrementalSession(defaultParallel))
+        assertTrue(canUseIncrementalSession(statsParallel))
+        assertTrue(canUseIncrementalSession(progressParam))
+        assertTrue(canUseIncrementalSession(RunContext(CliOptions(statistics = true))))
         assertFalse(canUseIncrementalSession(fixedParallel))
         assertFalse(canUseIncrementalSession(reproducibleParallel))
     }
 
     @Test
-    fun `single-query scripts route to snapshot portfolio across ground logics and exit`() {
+    fun `single-query linear and bitvector scripts route to snapshot pipeline under session prescan`() {
         val scripts = listOf(
             """
             (set-logic QF_LIA)
@@ -63,12 +70,11 @@ class SmtLibModeRoutingTest {
             (exit)
             """,
             """
-            (set-logic QF_UFLIA)
-            (declare-fun f (Int) Int)
-            (declare-const a Int)
-            (assert (= (f a) 3))
-            (check-sat-assuming ((> a 0)))
-            (get-value (a (f a)))
+            (set-logic QF_UFBV)
+            (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+            (declare-const a (_ BitVec 8))
+            (assert (= (f a) #x03))
+            (check-sat)
             """,
             """
             (set-option :produce-unsat-cores true)
@@ -90,10 +96,48 @@ class SmtLibModeRoutingTest {
         )
 
         for (script in scripts) {
-            val prescan = prescanForParallelSession(SExprReader(script.trimIndent()))
+            val prescan = prescanSession(SExprReader(script.trimIndent()))
 
             assertEquals(SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT, prescan.kind, script)
             assertTrue(prescan.reachedEnd, script)
+            assertFalse(prescan.parseError, script)
+        }
+    }
+
+    @Test
+    fun `single-query UF array and datatype scripts stay on incremental session under session prescan`() {
+        val scripts = listOf(
+            """
+            (set-logic QF_UFLIA)
+            (declare-fun f (Int) Int)
+            (declare-const a Int)
+            (assert (= (f a) 3))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_AX)
+            (declare-const a (Array Int Int))
+            (assert (= (select a 0) 1))
+            (check-sat)
+            """,
+            """
+            (declare-datatype Option ((none) (some (val Int))))
+            (declare-const o Option)
+            (assert ((_ is some) o))
+            (check-sat)
+            """,
+            """
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (assert (= (f x) 5))
+            (check-sat)
+            """,
+        )
+
+        for (script in scripts) {
+            val prescan = prescanSession(SExprReader(script.trimIndent()))
+
+            assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
             assertFalse(prescan.parseError, script)
         }
     }
@@ -110,7 +154,7 @@ class SmtLibModeRoutingTest {
         )
 
         for ((script, expectedBuffered) in cases) {
-            val prescan = prescanForParallelSession(SExprReader(script))
+            val prescan = prescanSession(SExprReader(script))
 
             assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
             assertFalse(prescan.reachedEnd, script)
@@ -156,7 +200,7 @@ class SmtLibModeRoutingTest {
         )
 
         for (script in scripts) {
-            val prescan = prescanForParallelSession(SExprReader(script.trimIndent()))
+            val prescan = prescanSession(SExprReader(script.trimIndent()))
 
             assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
             assertFalse(prescan.parseError, script)
@@ -165,7 +209,7 @@ class SmtLibModeRoutingTest {
 
     @Test
     fun `prescan marks syntax errors and respects logical cancellation`() {
-        val malformed = prescanForParallelSession(SExprReader("(echo \"ok\") )"))
+        val malformed = prescanSession(SExprReader("(echo \"ok\") )"))
 
         assertEquals(SmtScriptSessionKind.INCREMENTAL, malformed.kind)
         assertTrue(malformed.parseError)
@@ -174,7 +218,7 @@ class SmtLibModeRoutingTest {
         var polls = 0
         val stopAfterTwo = ExecutionControl { ++polls > 2 }
         assertFailsWith<CancellationException> {
-            prescanForParallelSession(
+            prescanSession(
                 SExprReader("(declare-const a Int)(declare-const b Int)(declare-const c Int)(check-sat)"),
                 stopAfterTwo,
             )
