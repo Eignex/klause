@@ -58,27 +58,35 @@ class SymmetryHandlingTest {
     }
 
     @Test
-    fun `orbital fixing deductions and conflicts should carry sound explanations`() {
-        val symmetry = SymmetryHandling(listOf(intArrayOf(1, 2, 0) to intArrayOf()))
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 3) },
-            listOf(
-                symmetry,
-                LexLess(intArrayOf(0, 1, 2), intArrayOf(1, 2, 0), strict = false),
-                LexLess(intArrayOf(0, 1, 2), intArrayOf(2, 0, 1), strict = false),
-            ),
-        )
+    fun `orbital fixing deductions should carry sound explanations`() {
+        val problem = cycleSymmetryProblem()
 
-        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "orbital-deduction") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "orbital-deduction") { state ->
             state.tightenIntMin(0, 2L) && state.tightenIntMax(2, 2L)
         }
-        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "orbital-conflict") { state ->
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `orbital fixing conflicts should carry sound explanations`() {
+        val problem = cycleSymmetryProblem()
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "orbital-conflict") { state ->
             state.tightenIntMin(0, 2L) && state.tightenIntMax(2, 1L)
         }
 
-        assertEquals(Outcome.DEDUCTION, deduction)
-        assertEquals(Outcome.CONFLICT, conflict)
+        assertEquals(Outcome.CONFLICT, outcome)
     }
+
+    private fun cycleSymmetryProblem(): Problem = Problem(
+        0,
+        3,
+        Array(3) { IntDomain(0, 3) },
+        listOf(
+            SymmetryHandling(listOf(intArrayOf(1, 2, 0) to intArrayOf())),
+            LexLess(intArrayOf(0, 1, 2), intArrayOf(1, 2, 0), strict = false),
+            LexLess(intArrayOf(0, 1, 2), intArrayOf(2, 0, 1), strict = false),
+        ),
+    )
 }

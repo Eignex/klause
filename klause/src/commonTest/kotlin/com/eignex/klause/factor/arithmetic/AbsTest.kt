@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -83,121 +84,94 @@ class AbsTest {
     }
 
     @Test
-    fun `Abs deductions should be implied by their reasons across bounds and holes`() {
+    fun `Abs bound propagation should carry sound explanations`() {
         val problem = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(0, 3))
-
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-result-max") { state ->
-                state.tightenIntMax(1, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-positive-range") { state ->
-                state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-negative-range") { state ->
-                state.tightenIntMin(0, -2L) && state.tightenIntMax(0, -1L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-holes-around-zero") { state ->
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "abs-result-max" to { state -> state.tightenIntMax(1, 2L) },
+            "abs-positive-range" to { state -> state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 2L) },
+            "abs-negative-range" to { state -> state.tightenIntMin(0, -2L) && state.tightenIntMax(0, -1L) },
+            "abs-holes-around-zero" to { state ->
                 state.excludeIntValue(0, -1L) && state.excludeIntValue(0, 0L) && state.excludeIntValue(0, 1L)
             },
         )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-nonnegative-reverse") { state ->
-                state.tightenIntMin(0, 0L) && state.tightenIntMin(1, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-nonpositive-reverse") { state ->
-                state.tightenIntMax(0, 0L) && state.tightenIntMin(1, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-result-hole") { state ->
-                state.excludeIntValue(1, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-operand-holes") { state ->
-                state.excludeIntValue(0, -2L) && state.excludeIntValue(0, 2L) && state.excludeIntValue(0, 0L)
-            },
-        )
 
-        val rootHole = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(0, 3).excludeValue(2L))
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(rootHole, "abs-root-hole-edge") { state ->
-                state.tightenIntMin(0, 2L)
-            },
-        )
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.DEDUCTION, PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow))
+        }
     }
 
     @Test
-    fun `Abs conflicts should carry sound explanations`() {
-        val problem = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(-2, 3))
-
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-negative-result") { state ->
-                state.tightenIntMax(1, -1L)
-            },
+    fun `Abs sign-known reverse tightening should carry sound explanations`() {
+        val problem = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(0, 3))
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "abs-nonnegative-reverse" to { state -> state.tightenIntMin(0, 0L) && state.tightenIntMin(1, 2L) },
+            "abs-nonpositive-reverse" to { state -> state.tightenIntMax(0, 0L) && state.tightenIntMin(1, 2L) },
         )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-operand-too-high") { state ->
+
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.DEDUCTION, PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `Abs value exclusions should carry sound explanations`() {
+        val standard = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(0, 3))
+        val rootHole = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(0, 3).excludeValue(2L))
+        val cases = listOf<Triple<String, Problem, (PropagationState) -> Boolean>>(
+            Triple("abs-result-hole", standard) { state -> state.excludeIntValue(1, 2L) },
+            Triple("abs-operand-holes", standard) { state ->
+                state.excludeIntValue(0, -2L) && state.excludeIntValue(0, 2L) && state.excludeIntValue(0, 0L)
+            },
+            Triple("abs-root-hole-edge", rootHole) { state -> state.tightenIntMin(0, 2L) },
+        )
+
+        for ((label, problem, narrow) in cases) {
+            assertEquals(Outcome.DEDUCTION, PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow))
+        }
+    }
+
+    @Test
+    fun `Abs bound conflicts should carry sound explanations`() {
+        val problem = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(-2, 3))
+        val aliased = intProblem(Abs(0, 0), IntDomain(-2, 2))
+        val cases = listOf<Triple<String, Problem, (PropagationState) -> Boolean>>(
+            Triple("abs-negative-result", problem) { state -> state.tightenIntMax(1, -1L) },
+            Triple("abs-operand-too-high", problem) { state ->
                 state.tightenIntMin(0, 3L) && state.tightenIntMax(1, 2L)
             },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-operand-too-low") { state ->
+            Triple("abs-operand-too-low", problem) { state ->
                 state.tightenIntMax(0, -3L) && state.tightenIntMax(1, 2L)
             },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-gap-conflict") { state ->
+            Triple("abs-gap-conflict", problem) { state ->
                 state.excludeIntValue(0, -1L) && state.excludeIntValue(0, 0L) &&
                     state.excludeIntValue(0, 1L) && state.tightenIntMax(1, 1L)
             },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-upper-conflict") { state ->
+            Triple("abs-upper-conflict", problem) { state ->
                 state.tightenIntMin(0, -1L) && state.tightenIntMax(0, 1L) && state.tightenIntMin(1, 2L)
             },
+            Triple("abs-aliased-conflict", aliased) { state -> state.tightenIntMax(0, -1L) },
         )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-operand-exclusion-conflict") { state ->
-                state.setInt(0, 2L) && state.excludeIntValue(1, 2L)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "abs-result-exclusion-conflict") { state ->
+
+        for ((label, caseProblem, narrow) in cases) {
+            assertEquals(
+                Outcome.CONFLICT,
+                PropagationReasonOracle.assertReasonsImply(caseProblem, label, narrow = narrow),
+            )
+        }
+    }
+
+    @Test
+    fun `Abs value exclusion conflicts should carry sound explanations`() {
+        val problem = intProblem(Abs(0, 1), IntDomain(-3, 3), IntDomain(-2, 3))
+        val cases = listOf<Pair<String, (PropagationState) -> Boolean>>(
+            "abs-operand-exclusion-conflict" to { state -> state.setInt(0, 2L) && state.excludeIntValue(1, 2L) },
+            "abs-result-exclusion-conflict" to { state ->
                 state.setInt(1, 2L) && state.excludeIntValue(0, -2L) && state.excludeIntValue(0, 2L)
             },
         )
 
-        val aliased = intProblem(Abs(0, 0), IntDomain(-2, 2))
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(aliased, "abs-aliased-conflict") { state ->
-                state.tightenIntMax(0, -1L)
-            },
-        )
+        for ((label, narrow) in cases) {
+            assertEquals(Outcome.CONFLICT, PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow))
+        }
     }
 }
