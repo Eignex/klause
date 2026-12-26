@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.selector.RegressionVariableSelector
+import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -16,6 +17,7 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -36,6 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class BacktrackTuningTest {
     @Test
@@ -62,29 +65,42 @@ class BacktrackTuningTest {
     }
 
     @Test
-    fun `clause primal should decline objectives exceeding tuned max cost variables`() {
+    fun `work funded clause primal should solve with tuned initial work and yield to traversal`() {
+        val pairs = 6
         val problem = Problem(
-            numBoolVars = 3,
+            numBoolVars = 2 * pairs,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            ),
+            factors = Array(pairs) { index ->
+                Clause(intArrayOf(Lit.make(2 * index, true), Lit.make(2 * index + 1, true)))
+            },
         ).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 0L))
-        val declined = BacktrackSolver(problem).withTuning(
-            BacktrackTuning.DEFAULT.copy(clausePrimalMaxCostVariables = 1),
+        val objective = LinearObjective(boolWeights = LongArray(2 * pairs) { if (it % 2 == 0) 1L else 0L })
+        val deferred = BacktrackSolver(problem).withTuning(
+            BacktrackTuning.DEFAULT.copy(clausePrimalInitialWork = 0L, clausePrimalWorkDivisor = 2L),
         )
-        val admitted = BacktrackSolver(problem).withTuning(
-            BacktrackTuning.DEFAULT.copy(clausePrimalMaxCostVariables = 2),
+        val result = deferred.minimize(
+            objective,
+            BacktrackParams(randomSeed = 0L, lubyRestartBase = 2L),
         )
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(0.0, optimal.objectiveValue)
 
-        assertNull(MonotoneClausePrimal.create(declined, objective, BacktrackParams(), ExecutionControl.Never))
-        val primal = assertNotNull(
-            MonotoneClausePrimal.create(admitted, objective, BacktrackParams(), ExecutionControl.Never),
+        val bounded = BacktrackSolver(problem).withTuning(
+            BacktrackTuning.DEFAULT.copy(clausePrimalInitialWork = 1L, clausePrimalWorkDivisor = 4L),
         )
-        primal.close()
+        bounded.resumable(objective, BacktrackParams(randomSeed = 0L)).use { search ->
+            var terminal: MinimizeResult? = null
+            var sawReseedable = false
+            var slices = 0
+            while (terminal == null && slices < 100) {
+                terminal = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 4L) { }
+                if ((search as? ReseedGuard)?.canReseed == true) sawReseedable = true
+                slices++
+            }
+            assertTrue(sawReseedable)
+            assertEquals(0.0, assertIs<MinimizeResult.Optimal>(terminal).objectiveValue)
+        }
     }
 
     @Test

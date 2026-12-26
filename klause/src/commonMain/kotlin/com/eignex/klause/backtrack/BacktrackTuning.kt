@@ -55,18 +55,13 @@ internal data class BacktrackTuning(
     // without adopting it and starts search normally.
     val lpVerifyBudgetMillis: Long = 100L,
     // Clause primal: private repairs that propose models of an all-clause problem to the search.
-    // Part of the remaining time the clause primal may use: one over this divisor. A run that states neither a
-    // deadline nor a solve budget is limited by the active time alone.
-    val clausePrimalTimeDivisor: Long = 2L,
-    // Caps the clause primal's active time over the whole solve. Once reached the primal ends for good and the
-    // traversal keeps the rest of the run. Under work scheduling no clock ends it.
-    val clausePrimalActiveMillis: Long = 5_000L,
-    // Time one call may take when its caller states none. The primal pauses there and the next call resumes it.
-    val clausePrimalDefaultCallMillis: Long = 2_500L,
-    // Time one polishing pass may take. It pauses there and the next call resumes it.
-    val clausePrimalPolishingBudgetMillis: Long = 100L,
-    // Most variables with a cost the clause primal takes on. An objective with more is left to the traversal alone.
-    val clausePrimalMaxCostVariables: Int = 64,
+    // Work-funded from the solve: the primal starts with `clausePrimalInitialWork` node equivalents (one default
+    // portfolio slice, so small all-clause problems can seed an incumbent up front) and earns one more node
+    // equivalent for every `clausePrimalWorkDivisor` node equivalents of non-primal solve work (asymptotically at
+    // most 1 / (1 + clausePrimalWorkDivisor) of total solve work). Exceeding the current allowance pauses the primal
+    // and yields to root/traversal without ending it; it resumes once the solve earns more work.
+    val clausePrimalInitialWork: Long = 5_000L,
+    val clausePrimalWorkDivisor: Long = 2L,
     // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides
     // (default defined in `lp/LpGuidanceMargins.kt`).
     val lpBranchMinScore: Double = DEFAULT_LP_BRANCH_MIN_SCORE,
@@ -117,11 +112,8 @@ internal data class BacktrackTuning(
         require(parityMaxAttachBytes >= 0L) { "parityMaxAttachBytes must be non-negative" }
         require(parityMaxLearnedBinaryScan >= 0) { "parityMaxLearnedBinaryScan must be non-negative" }
         require(lpVerifyBudgetMillis >= 0L) { "lpVerifyBudgetMillis must be non-negative" }
-        require(clausePrimalTimeDivisor >= 1L) { "clausePrimalTimeDivisor must be positive" }
-        require(clausePrimalActiveMillis >= 0L) { "clausePrimalActiveMillis must be non-negative" }
-        require(clausePrimalDefaultCallMillis >= 0L) { "clausePrimalDefaultCallMillis must be non-negative" }
-        require(clausePrimalPolishingBudgetMillis >= 0L) { "clausePrimalPolishingBudgetMillis must be non-negative" }
-        require(clausePrimalMaxCostVariables >= 0) { "clausePrimalMaxCostVariables must be non-negative" }
+        require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
+        require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }
     }
 
     private fun validateLpAndSelector() {

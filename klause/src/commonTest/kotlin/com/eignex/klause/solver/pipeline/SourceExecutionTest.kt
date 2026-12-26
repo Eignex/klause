@@ -327,16 +327,18 @@ class SourceExecutionTest {
 
     @Test
     fun `finite optimization should retain native interruption after another invocation completes`() {
-        val source = Problem(4, 0, emptyArray(), arrayOf(
+        val source = Problem(8, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(6, true), Lit.make(7, true))),
         ))
         val attachment = SourceAttachment(source)
-        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1, 1), constant = 7)
+        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1, 1, 1, 1, 1, 1), constant = 7)
         val stopped = prepareSource(attachment, ExecutionOperation.OPTIMIZE, objective = objective)
         val completed = prepareSource(attachment, ExecutionOperation.OPTIMIZE, objective = objective)
 
-        val interrupted = BacktrackParams(maxDecisions = 3L, nativeSat = false, randomSeed = 0L)
+        val interrupted = BacktrackParams(maxDecisions = 5L, nativeSat = false, randomSeed = 0L)
         val first = execute(
             SourceExecutionRequest(stopped, finiteRequest = { backtrackRequest(it, interrupted) }),
         )
