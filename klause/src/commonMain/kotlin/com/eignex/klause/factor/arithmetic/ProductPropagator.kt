@@ -5,7 +5,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.numbers.saturatedMul
 
 internal class ProductPropagator(
@@ -94,9 +95,11 @@ internal class ProductPropagator(
         var tHi = Long.MIN_VALUE
         for (rn in longArrayOf(rLo, rHi)) {
             for (dn in longArrayOf(dLo, dHi)) {
-                val c = ceilDivLong(rn, dn)
-                val f = rn.floorDiv(dn)
-                if (c < tLo) tLo = c
+                // Only `Long.MIN_VALUE / -1` escapes signed 64-bit range (exact quotient is `Long.MAX_VALUE + 1`):
+                // it cannot lower `tLo`, and raises `tHi` to `Long.MAX_VALUE`.
+                val c = ceilDivOrNull(rn, dn)
+                val f = floorDivOrNull(rn, dn) ?: Long.MAX_VALUE
+                if (c != null && c < tLo) tLo = c
                 if (f > tHi) tHi = f
             }
         }
@@ -106,18 +109,13 @@ internal class ProductPropagator(
     }
 
     private fun narrowByDivisor(state: PropagationState, target: Int, divisor: Long, r: IntDomain): Boolean {
-        val rLo = r.min
-        val rHi = r.max
-        val lo: Long
-        val hi: Long
-        if (divisor > 0) {
-            lo = ceilDivLong(rLo, divisor)
-            hi = rHi.floorDiv(divisor)
-        } else {
-            lo = ceilDivLong(rHi, divisor)
-            hi = rLo.floorDiv(divisor)
-        }
-        if (lo > hi) return false
+        val loNum = if (divisor > 0) r.min else r.max
+        val hiNum = if (divisor > 0) r.max else r.min
+        // `loNum == Long.MIN_VALUE && divisor == -1` requires `target >= Long.MAX_VALUE + 1`, which has no
+        // signed 64-bit solution; `hiNum == Long.MIN_VALUE && divisor == -1` leaves `target` uncapped above.
+        val lo = ceilDivOrNull(loNum, divisor)
+        val hi = floorDivOrNull(hiNum, divisor) ?: Long.MAX_VALUE
+        if (lo == null || lo > hi) return false
         val reason = state.composeIntVarAtomAntecedents(if (target == a) b else a, result)
         return tightenLong(state, target, lo, hi, reason)
     }
