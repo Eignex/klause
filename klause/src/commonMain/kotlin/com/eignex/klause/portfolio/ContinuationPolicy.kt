@@ -63,7 +63,7 @@ internal class ContinuationPolicy(
     }
 
     fun recordNumericalChoice(claim: PortfolioClaim) {
-        if (numericalContinuationQueued || settings.lanes != 1 || settings.diagnostics != null ||
+        if (numericalContinuationQueued || settings.diagnostics != null ||
             workers[claim.arm].backtrackArm != BacktrackArm.LpDefault
         ) return
         numericalContinuationQueued = true

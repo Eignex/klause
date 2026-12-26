@@ -50,7 +50,7 @@ enum class EngineMix {
  * `arms < cores` [PortfolioBuilder.build] replicates the composed arms across the extra lanes with distinct
  * seeds.
  *
- * A curated single-core mixed optimization pool first searches with the default-sized pool. Additional
+ * A curated mixed optimization pool first searches with its initial active roster. Additional
  * variants join after the first incumbent; an explicit pool uses every selected arm from the start.
  */
 data class PortfolioScenario(
@@ -246,13 +246,14 @@ internal object PortfolioComposition {
         facts: ProblemFacts = ProblemFacts.assumed(scenario.kind),
     ): List<WorkerConfig> = seated(scenario, facts).map { it.config }
 
-    // A curated sequential mixed optimization pool larger than the default searches for its first solution with
-    // the default roster, which is its prefix.
+    // A curated mixed optimization pool larger than its initial active roster searches for its first solution with
+    // that prefix, leaving at least `cores` non-core arms active in parallel runs.
     internal fun plan(scenario: PortfolioScenario, facts: ProblemFacts): PortfolioArmPlan {
         val seated = seated(scenario, facts)
-        val deferred = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
+        val deferred = scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
             scenario.lsPool == null && scenario.btPool == null
-        val first = if (deferred) minOf(seated.size, PortfolioScenario.DEFAULT_ARMS) else seated.size
+        val activeLimit = maxOf(PortfolioScenario.DEFAULT_ARMS, scenario.cores + 1)
+        val first = if (deferred) minOf(seated.size, activeLimit) else seated.size
         return PortfolioArmPlan(seated.map { it.config }, first, seated.map { it.role }, seated.map { it.report })
     }
 

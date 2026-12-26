@@ -30,7 +30,7 @@ internal class PortfolioScheduler(
     private val rewards = RewardSettlement(roster, bandit, settings)
     private val ladder = SliceLadder(settings.slices)
     private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
-        workers.none { it.startAfterIncumbent }
+        workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof }
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
     private val probed = BooleanArray(workers.size)
@@ -78,25 +78,26 @@ internal class PortfolioScheduler(
         if (workLimitReached) return null
         val admitted = coverage.eligibleArms(improving, feasibilityComplete)
         val eligible = if (available == null) admitted else admitted.filter(available)
-        val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull { it in eligible && roster.free(it) }
-        val probe = if (dedicated) null else eligible.filter { !probed[it] && roster.free(it) }
+        val dedicatedLane = dedicated && available == null
+        val earlyCore = if (dedicatedLane) null else earlyCoreTrials.firstOrNull { it in eligible && roster.free(it) }
+        val probe = if (dedicatedLane) null else eligible.filter { !probed[it] && roster.free(it) }
             .minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
-        val canRevisit = !dedicated && !improving && earlyCore == null && probe == null
+        val canRevisit = !dedicatedLane && !improving && earlyCore == null && probe == null
         val revisit = if (canRevisit && eligible.none { !probed[it] && !roster.retired(it) }) {
             continuations.revisit(eligible)
         } else null
-        val priority = if (dedicated) lane else earlyCore ?: probe
+        val priority = if (dedicatedLane) lane else earlyCore ?: probe
             ?: coverage.owedArm(eligible, improving)
             ?: coverage.owedCompleteArm(eligible, feasibilityComplete)
             ?: revisit
             ?: priorityPick(eligible)
         val reserve = if (priority == null) continuations.reserve(eligible, ladder.resumptionWork) else null
         val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf)
-        if (arm < 0 || !roster.free(arm)) return null
+        if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
-        val initialProbe = !dedicated && !probed[arm]
+        val initialProbe = !dedicatedLane && !probed[arm]
         val probing = initialProbe || (improving && trials.needsProbe(arm))
-        return grant(arm, eligible, initialProbe, probing, revisiting, reserve, turnCap)
+        return grant(arm, eligible, dedicatedLane, initialProbe, probing, revisiting, reserve, turnCap)
     }
 
     private fun priorityPick(eligible: List<Int>): Int? {
@@ -114,6 +115,7 @@ internal class PortfolioScheduler(
     private fun grant(
         arm: Int,
         eligible: List<Int>,
+        dedicatedLane: Boolean,
         initialProbe: Boolean,
         probing: Boolean,
         revisiting: Boolean,
@@ -134,7 +136,7 @@ internal class PortfolioScheduler(
             minOf(baseTime, probeMillisLeft[arm].coerceAtLeast(1L))
         } else baseTime
         val hasDecisionBudget = turnCap != null && turnCap.decisionLeft < Long.MAX_VALUE
-        val whole = dedicated && (turnCap == null || (hasDecisionBudget && !workers[arm].acceptsInstructionBudget))
+        val whole = dedicatedLane && (turnCap == null || (hasDecisionBudget && !workers[arm].acceptsInstructionBudget))
         val cappedWork = if (turnCap == null) probeWork else when {
             workers[arm].acceptsInstructionBudget -> minOf(probeWork, turnCap.workLeft, turnCap.decisionLeft)
             hasDecisionBudget -> probeWork
@@ -198,7 +200,10 @@ internal class PortfolioScheduler(
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
         if (ordinary && !claim.probing && !claim.preparationRevisit && !claim.turnCapped && !turnInterrupted) {
-            ladder.advance()
+            val activeArms = coverage.eligibleArms(improving, feasibilityComplete).count {
+                !roster.retired(it) && !workers[it].auxiliaryProof
+            }
+            ladder.advance(minOf(settings.lanes, activeArms).coerceAtLeast(1))
         }
         return SegmentSettlement(reward, trial.trialExit?.let { ArmRetirement(arm, it) })
     }

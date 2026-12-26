@@ -13,6 +13,7 @@ internal class SliceLimits(
 internal class SliceLadder(private val limits: SliceLimits) {
     private var millis = limits.baseMillis
     private var work = limits.baseWork
+    private var strideProgress = 0
     val resumptionWork: Long get() = grow(work, limits.maxWork)
 
     fun timeAllowance(base: Boolean, continuingCore: Boolean): Long =
@@ -29,7 +30,11 @@ internal class SliceLadder(private val limits: SliceLimits) {
         else -> work
     }
 
-    fun advance() {
+    // Advance once per parallel round (stride completed ordinary segments) so multi-lane runs grow slices at
+    // the same wall-clock pace as single-lane runs instead of `lanes` times faster.
+    fun advance(stride: Int = 1) {
+        if (++strideProgress < stride.coerceAtLeast(1)) return
+        strideProgress = 0
         millis = grow(millis, limits.maxMillis)
         work = resumptionWork
     }

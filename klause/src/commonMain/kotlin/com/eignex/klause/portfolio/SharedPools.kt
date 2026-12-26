@@ -39,6 +39,9 @@ internal class SharedPools(
     val propagationIndexes: SharedPropagationIndexes? = null,
     val rootLpPoint: SharedRootLpPoint? = null,
 ) {
+    private val solutionVerifier: ModelEvidenceVerifier<Sample, Double>? =
+        identity?.let { ModelEvidenceVerifier(it, CandidateVerifier.trusting()) }
+
     fun offerSolution(
         model: ModelIdentity,
         sample: Sample,
@@ -51,10 +54,11 @@ internal class SharedPools(
         if (certificate?.publication != null && invocation == null) {
             return Publication.Indeterminate("native publication requires its containing runtime")
         }
-        val expected = identity ?: invocation?.model
-        if (expected != null) {
+        val verifier = solutionVerifier ?: invocation?.model?.let {
+            ModelEvidenceVerifier<Sample, Double>(it, CandidateVerifier.trusting())
+        }
+        if (verifier != null) {
             if (certificate == null) return Publication.Indeterminate("witness certificate is withheld")
-            val verifier = ModelEvidenceVerifier<Sample, Double>(expected, CandidateVerifier.trusting())
             val evidence = ModelEvidence.Witness(model, Candidate(sample, value), certificate)
             when (val verdict = verifier.verify(evidence, invocation?.scope, invocation, cancellation)) {
                 is Verification.Rejected -> return Publication.Rejected(verdict.reason)

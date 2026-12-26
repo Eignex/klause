@@ -474,4 +474,35 @@ class BooleanProofPortfolioTest {
             assertTrue(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L) is SolveResult.Unsat)
         }
     }
+
+    @Test
+    fun `parallel Boolean proof portfolio should solve sat and unsat across two lanes`() {
+        val unsatWorkers = PortfolioBuilder.build(
+            problem,
+            PortfolioScenario(2, 2, Kind.CSP, EngineMix.BACKTRACK, btPool = listOf(::orderedRecipe)),
+        )
+        Portfolio.thompson(unsatWorkers, lanes = 2).use { portfolio ->
+            portfolio.disjointBooleanProof = true
+            val result = portfolio.solve(ExecutionControl.Never)
+
+            assertTrue(result is SolveResult.Unsat)
+            assertNull(portfolio.lastBooleanProof.decline)
+            assertEquals(4, portfolio.lastBooleanProof.tasks)
+            assertEquals(4, portfolio.lastBooleanProof.nativeRefutations)
+        }
+
+        val satWorkers = PortfolioBuilder.build(
+            guarded,
+            PortfolioScenario(2, 2, Kind.CSP, EngineMix.BACKTRACK, btPool = listOf(::orderedRecipe)),
+        )
+        Portfolio.thompson(satWorkers, lanes = 2).use { portfolio ->
+            portfolio.disjointBooleanProof = true
+            val result = portfolio.solve(ExecutionControl.Never)
+
+            assertTrue(result is SolveResult.Sat)
+            assertTrue(result.assignment.boolValue(0))
+            assertNull(portfolio.lastBooleanProof.decline)
+            assertEquals(4, portfolio.lastBooleanProof.tasks)
+        }
+    }
 }

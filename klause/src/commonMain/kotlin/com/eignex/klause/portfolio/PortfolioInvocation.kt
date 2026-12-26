@@ -126,7 +126,7 @@ internal class PortfolioInvocation(
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
-            val automatic = controls.booleanProofTasks == null && controls.parallelism == 1 && objective == null &&
+            val automatic = controls.booleanProofTasks == null && objective == null &&
                 selected.profile?.let { profile ->
                     profile.problemClass == ProblemClass.Sat && !profile.optimizing
                 } == true

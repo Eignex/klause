@@ -506,12 +506,14 @@ internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolutio
 }
 
 /**
- * Default arm-pool size: [ARMS_PER_CORE] arms per core so every core has a pool to draw on, floored at
- * [PortfolioScenario.DEFAULT_ARMS].
+ * Default arm-pool size: [EXTRA_ARMS] more than the core count so every core has a pool to draw on
+ * (keeping the neighbourhood arm and deferred core worker eligible without doubling memory on wide hosts),
+ * floored at [PortfolioScenario.DEFAULT_ARMS].
  */
-internal fun autoArms(cores: Int): Int = maxOf(PortfolioScenario.DEFAULT_ARMS, cores * ARMS_PER_CORE)
+internal fun autoArms(cores: Int): Int = maxOf(PortfolioScenario.DEFAULT_ARMS, cores + EXTRA_ARMS)
 
-private const val ARMS_PER_CORE = 2
+// Two extra slots over the core count leave room for a deferred core worker and bandit diversity at every core count.
+private const val EXTRA_ARMS = 2
 
 /**
  * `var-selector` `--param` values, each mapping to a no-argument [VariableSelector].

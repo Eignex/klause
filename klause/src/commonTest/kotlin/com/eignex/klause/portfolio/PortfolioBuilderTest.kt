@@ -296,12 +296,18 @@ class PortfolioBuilderTest {
     fun `automatic core worker should wait for sibling incumbent discovery`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(1, 2))
-        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
+        for ((cores, arms) in listOf(1 to PortfolioScenario.DEFAULT_ARMS, 4 to PortfolioScenario.DEFAULT_ARMS)) {
+            val scenario = PortfolioScenario.sequential(Kind.COP).copy(cores = cores, arms = arms)
+            val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-        workers.useAll {
-            assertTrue(workers.single { it.label == "bt/core-guided" }.improvementOnly)
-            assertTrue(workers.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
-            assertTrue(workers.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
+            workers.useAll {
+                val core = workers.single { it.label == "bt/core-guided" }
+                assertTrue(core.improvementOnly, "cores=$cores")
+                assertTrue(core.auxiliaryProof, "cores=$cores")
+                assertTrue(workers.count { !it.improvementOnly } >= cores, "cores=$cores")
+                assertTrue(workers.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
+                assertTrue(workers.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
+            }
         }
     }
 

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalAtomicApi::class)
+
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.bnb.BnbTuning
@@ -55,6 +57,8 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -75,10 +79,9 @@ internal fun finiteNumericalCompanionEligibility(
         WorkerFragment.AFFINE_BINARY_MIXED,
         WorkerObjectiveView.CANONICAL, WorkerProofAuthority.CHECKED_TERMINALS, cost)
     val declines = buildList {
-        if (scenario.cores != 1) add("single-lane-required")
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
-        if (scenario.explicitArms || scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.btPool != null ||
+        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
             scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
         ) add("explicit-finite-recipe")
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
@@ -168,8 +171,8 @@ internal class FiniteNumericalCompanions private constructor(
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
     val incumbents = PortfolioIncumbents.exact(objective)
-    var objectiveBound: SourceEvidence? = null
-        private set
+    private val bound = AtomicReference<SourceEvidence?>(null)
+    val objectiveBound: SourceEvidence? get() = bound.load()
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null,
@@ -298,7 +301,7 @@ internal class FiniteNumericalCompanions private constructor(
                 val finished = search.runSlice(global, sliceMillis, sliceNodes) { sample, value ->
                     onIncumbent(MinimizeResult.BestFound(sample, value.toDouble(),
                         TerminationReason.BudgetExhausted, stats))
-                }.also { objectiveBound = search.objectiveBound } ?: return null
+                }.also { bound.store(search.objectiveBound) } ?: return null
                 val original = LinearOptimizationResult(context.scope, finished.terminal, finished.bound,
                     finished.incumbent, finished.value, finished.reason, finished.stats, context.semantics,
                     finished.gapClosed)
@@ -310,7 +313,7 @@ internal class FiniteNumericalCompanions private constructor(
             override fun close() {
                 if (closed) return
                 closed = true
-                objectiveBound = search.objectiveBound
+                bound.store(search.objectiveBound)
                 search.close()
             }
         }

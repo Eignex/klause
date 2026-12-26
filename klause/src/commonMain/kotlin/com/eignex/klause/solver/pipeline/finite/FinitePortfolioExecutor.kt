@@ -189,7 +189,7 @@ internal fun FinitePipeline.portfolioExecutor(
         }
         val finiteReserved = if (shares.isEmpty()) booleanIncumbentShares(workers) else shares
         val reserved = companionArms.reserve(workers, finiteReserved)
-        val probes = if (scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
+        val probes = if (scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
             scenario.btPool == null && scenario.lsPool == null && profile.realColumns && !scenario.explicitArms
         ) {
             workers.indices.filter { arm -> arms[arm] == BacktrackArm.LpDefault }.toSet()
@@ -218,7 +218,7 @@ internal fun clausalProofShares(
     profile: ProblemProfile,
     arms: List<BacktrackArm?>,
 ): DoubleArray {
-    if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
+    if (scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
         profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
         scenario.btEdit != null || scenario.annotationArm != null
     ) {
@@ -241,7 +241,7 @@ internal fun continuousLpShares(
     if (continuousMajority && !binaryIntegers) return DoubleArray(0)
     if (objective?.realCoefficientValues?.any { it != 0.0 } != true) return DoubleArray(0)
     if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
-    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+    if (scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
         !profile.realColumns || scenario.btPool != null || scenario.lsPool != null
     ) {
         return DoubleArray(0)

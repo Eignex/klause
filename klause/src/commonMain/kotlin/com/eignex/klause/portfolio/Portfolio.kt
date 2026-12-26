@@ -216,11 +216,12 @@ class Portfolio(
         lastBooleanProof =
             proofStats(null, decline = if (disjointBooleanProof) "unsupported-schedule" else "disabled")
         var proofTasks: BooleanProofPortfolio? = null
-        if (disjointBooleanProof && lanes == 1 && baseSliceWork == 5000L &&
+        if (disjointBooleanProof && baseSliceWork == 5000L &&
             maxSliceWork == 150000L && sliceGrowth == 1.5) {
             lastBooleanProof = lastBooleanProof.copy(decline = null)
-            proofTasks = BooleanProofPortfolio.forWorkers(workers, disjointBooleanProbe,
-                nativeOnly = automaticBooleanProof, cancellation = cancellation) {
+            proofTasks = BooleanProofPortfolio.forWorkers(workers, disjointBooleanProbe && lanes == 1,
+                nativeOnly = automaticBooleanProof, cancellation = cancellation,
+                concurrent = lanes > 1) {
                 lastBooleanProof = lastBooleanProof.copy(decline = it)
             }
             proofTasks?.let { run.restrictAvailability(it::available) }
@@ -487,7 +488,7 @@ class Portfolio(
         val start = runTimeSource.markNow()
         val observedCutoffs = arrayOfNulls<Double>(workers.size)
         val staleCredits = DoubleArray(workers.size)
-        var callbackFailure: Throwable? = null
+        val callbackFailure = AtomicReference<Throwable?>(null)
         var unbounded: MinimizeResult.Unbounded? = null
         var exhausted = false
         var solutionsRejected = false
@@ -517,7 +518,7 @@ class Portfolio(
                 onImprovement?.invoke(AttributedImprovement(worker.label, worker.armId, start.elapsedNow(), r))
                 sliceIncumbent?.invoke(r)
             } catch (failure: Throwable) {
-                callbackFailure = failure
+                callbackFailure.compareAndSet(null, failure)
                 run.finish()
                 throw failure
             }
@@ -657,10 +658,10 @@ class Portfolio(
             override fun conclude(outcome: SegmentOutcome<ResumableSearch>) {
                 run.exits?.minimized(arm, result, outcome.failure)
                 scorer?.takeFailure()?.let { thrown ->
-                    callbackFailure = thrown
+                    callbackFailure.compareAndSet(null, thrown)
                     run.finish()
                 }
-                callbackFailure?.let { throw it }
+                callbackFailure.load()?.let { throw it }
                 (result as? MinimizeResult.WithSample)?.let { accept(claim, it) }
                 check(claim)
                 interpretExhaustion(outcome.handle as? GapBoundedSearch)
@@ -784,7 +785,7 @@ class Portfolio(
                     offered.accepted()
                     terminalPublished = true
                 } catch (failure: Throwable) {
-                    callbackFailure = failure
+                    callbackFailure.compareAndSet(null, failure)
                     run.finish()
                     throw failure
                 }

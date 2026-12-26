@@ -136,6 +136,13 @@ class EngineParamsTest {
     }
 
     @Test
+    fun `autoArms should stay slightly above core count without doubling on wide hosts`() {
+        assertEquals(PortfolioScenario.DEFAULT_ARMS, autoArms(1))
+        assertEquals(PortfolioScenario.DEFAULT_ARMS, autoArms(4))
+        assertEquals(10, autoArms(8))
+    }
+
+    @Test
     fun `ls and bt params should set both the engine mix and the arm count`() {
         val bt = scenario(cores = 1, params = listOf("ls=0", "bt=3"))
         assertEquals(EngineMix.BACKTRACK, bt.engine)

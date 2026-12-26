@@ -1,6 +1,9 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -139,5 +142,97 @@ class PortfolioSchedulerTest {
 
         val sibling = checkNotNull(scheduler.claim(0, cap))
         assertEquals(1, sibling.arm)
+    }
+
+    @Test
+    fun `parallel numerical branch choice should queue continuation for the LP arm`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+            SchedulingArm(ArmFamily.Backtrack, emptySet()),
+            SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+        )
+        val snap = Array(3) { ArmSnapshot(hasResumableSearch = true) }
+        val localRoster = SchedulingRoster(arms, snap, BooleanArray(3), BooleanArray(3))
+        val parallel = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = false)
+        val scheduler = PortfolioScheduler(localRoster, parallel, fixedBandit(3, 1))
+        val lpCommitted = LpStatsSink().also { it.observeCheckedVariableCommit() }.snapshot()
+        repeat(3) {
+            val claim = checkNotNull(scheduler.claim(0))
+            val stats = if (claim.arm == 0) SolveStats(lp = lpCommitted) else null
+            scheduler.settle(claim, stats, newSearch = true, work = 10L, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(claim, 1L)
+        }
+
+        val next = checkNotNull(scheduler.claim(0))
+
+        assertEquals(0, next.arm)
+        val outcomes = scheduler.foldedLp(LpStats()).phases["BRANCH_CONTINUATION_NODE"]?.outcomes.orEmpty()
+        assertEquals(1L, outcomes["QUEUED"])
+        assertEquals(1L, outcomes["OFFERED"])
+    }
+
+    @Test
+    fun `parallel funded core continuation should prioritize core coverage workers`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), improvementOnly = true, restartingSearch = true),
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), auxiliaryProof = true),
+        )
+        val snap = Array(3) {
+            ArmSnapshot(hasResumableSearch = true, coreContinuationGrants = if (it == 2) 1L else 0L)
+        }
+        val localRoster = SchedulingRoster(arms, snap, BooleanArray(3), BooleanArray(3))
+        val parallel = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = false)
+        val scheduler = PortfolioScheduler(localRoster, parallel, fixedBandit(3, 1))
+        scheduler.endFeasibilityCoverage()
+        scheduler.startImprovementPhase()
+        repeat(3) {
+            val claim = checkNotNull(scheduler.claim(0))
+            scheduler.settle(claim, null, newSearch = true, work = 10L, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(claim, 1L)
+        }
+
+        val next = checkNotNull(scheduler.claim(0))
+
+        assertEquals(0, next.arm)
+        assertEquals(10L, next.sliceWork)
+    }
+
+    @Test
+    fun `parallel slice ladder should advance once per round of active lanes`() {
+        val arms = List(6) { SchedulingArm(ArmFamily.Backtrack, emptySet()) }
+        val snap = Array(6) { ArmSnapshot(hasResumableSearch = true) }
+        val localRoster = SchedulingRoster(arms, snap, BooleanArray(6), BooleanArray(6))
+        val growthLimits = SliceLimits(10, 1_000, 10, 1_000, 2.0)
+        val parallel = SchedulerSettings(growthLimits, TestTimeSource(), lanes = 4, workScheduled = true)
+        val scheduler = PortfolioScheduler(localRoster, parallel, fixedBandit(6, 0))
+        // Probe all 6 arms first.
+        repeat(6) {
+            val probe = checkNotNull(scheduler.claim(0))
+            assertEquals(10L, probe.sliceWork)
+            scheduler.settle(probe, null, newSearch = true, work = 10L, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(probe, 0)
+        }
+
+        // First 3 ordinary segments should not grow the slice yet on 4 active lanes.
+        repeat(3) {
+            val claim = checkNotNull(scheduler.claim(0))
+            assertEquals(10L, claim.sliceWork)
+            scheduler.settle(claim, null, newSearch = false, work = 10L, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(claim, 0)
+        }
+        // 4th ordinary segment completes one full parallel round and advances the ladder once.
+        val fourth = checkNotNull(scheduler.claim(0))
+        assertEquals(10L, fourth.sliceWork)
+        scheduler.settle(fourth, null, newSearch = false, work = 10L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(fourth, 0)
+
+        val nextRound = checkNotNull(scheduler.claim(0))
+        assertEquals(20L, nextRound.sliceWork)
     }
 }

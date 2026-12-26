@@ -24,6 +24,7 @@ import com.eignex.kumulant.bandit.univariate.UCB1
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
@@ -129,5 +130,24 @@ class PortfolioTest {
         val arms = smallMinimizationArms()
         val r = Portfolio(arms, MultiArmedBandit(arms.size, UCB1(), Random(0))).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
+    }
+
+    @Test
+    fun `parallel callback failure should propagate cleanly while sibling lanes conclude`() {
+        repeat(4) {
+            val handles = List(4) { arm -> ScriptedSearch({ true }, start = 100.0 - arm) {} }
+            val workers = handles.mapIndexed { arm, handle -> trackingWorker("arm$arm", arm, handle) }
+
+            val failure = assertFailsWith<IllegalStateException> {
+                Portfolio.thompson(workers, lanes = 4).use { portfolio ->
+                    portfolio.minimize { throw IllegalStateException("callback-boom") }
+                }
+            }
+
+            assertEquals("callback-boom", failure.message)
+            for (handle in handles) {
+                assertEquals(if (handle.sliceCount > 0) 1 else 0, handle.closes)
+            }
+        }
     }
 }

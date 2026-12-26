@@ -76,7 +76,7 @@ internal class CoveragePolicy(
         if (workScheduled) armWork[arm] else
             armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)
 
-    fun fundedCore(): Int? = if (settings.lanes != 1 || workScheduled) null else workers.indices.firstOrNull {
+    fun fundedCore(): Int? = if (workScheduled) null else workers.indices.firstOrNull {
         !roster.retired(it) && workers[it].auxiliaryProof &&
             roster[it].coreContinuationGrants > 0L
     }

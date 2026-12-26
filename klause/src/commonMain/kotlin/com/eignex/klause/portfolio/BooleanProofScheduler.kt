@@ -22,6 +22,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
+import com.eignex.util.concurrent.Mutex
 
 internal data class BooleanProofStep(
     val task: Int?,
@@ -37,7 +38,9 @@ internal class BooleanProofScheduler(
     parameters: List<BacktrackParams>,
     private val satisfactionQueries: Boolean = false,
     private val solvers: List<BacktrackSolver>? = null,
+    concurrent: Boolean = false,
 ) : AutoCloseable {
+    private val lock = Mutex(concurrent = concurrent)
     private class Worker {
         var search: RepairSearch? = null
         var lease: BooleanTaskLease? = null
@@ -57,14 +60,16 @@ internal class BooleanProofScheduler(
     var chargedWork: Long = 0L
         private set
 
-    val context: BooleanProofContext get() = tasks.context
-    val nativeCoverageComplete: Boolean get() = tasks.nativeCoverageComplete
-    val pending: Int get() = tasks.pending
-    val completed: Int get() = tasks.closed
-    val size: Int get() = tasks.size
-    val work: Long get() = workers.sumOf { it.retiredWork + (it.search?.work ?: 0L) }
-    val stats: SolveStats get() = workers.fold(SolveStats.EMPTY) { result, worker ->
-        result.mergedWith(worker.retiredStats).mergedWith(worker.search?.stats ?: SolveStats.EMPTY)
+    val context: BooleanProofContext get() = lock.withLock { tasks.context }
+    val nativeCoverageComplete: Boolean get() = lock.withLock { tasks.nativeCoverageComplete }
+    val pending: Int get() = lock.withLock { tasks.pending }
+    val completed: Int get() = lock.withLock { tasks.closed }
+    val size: Int get() = lock.withLock { tasks.size }
+    val work: Long get() = lock.withLock { workers.sumOf { it.retiredWork + (it.search?.work ?: 0L) } }
+    val stats: SolveStats get() = lock.withLock {
+        workers.fold(SolveStats.EMPTY) { result, worker ->
+            result.mergedWith(worker.retiredStats).mergedWith(worker.search?.stats ?: SolveStats.EMPTY)
+        }
     }
 
     init {
@@ -87,47 +92,85 @@ internal class BooleanProofScheduler(
         }
     }
 
-    // One serialized coordinator owns the board; a worker retains its exact lease through every pause.
+    // Shared board transitions serialize under `lock`; per-worker slice search executes outside the lock.
     fun runSlice(worker: Int, cancellation: ExecutionControl, millis: Long, offeredWork: Long): BooleanProofStep {
-        check(!closed)
         require(worker in workers.indices && offeredWork > 0L && millis > 0L)
-        witness?.let { return BooleanProofStep(null, sample = it) }
-        if (cancellation()) return BooleanProofStep(null, reason = TerminationReason.Cancelled)
         val slot = workers[worker]
-        val lease = slot.lease ?: tasks.acquire(worker)?.also { slot.lease = it }
-            ?: return BooleanProofStep(null)
+        val lease = acquireLease(worker, slot, cancellation) ?: return earlyStep(cancellation)
         try {
-            if (slot.search == null) {
-                val solver = solvers?.get(worker) ?: BacktrackSolver(problem)
-                val params = parameters[worker].copy(assumptions = Assumptions.None)
-                slot.search = if (satisfactionQueries) solver.openBooleanProof(params)
-                else solver.openRepair(objective, params)
-            }
-            val search = checkNotNull(slot.search)
-            if (started[worker] !== lease) {
-                search.begin(assumptions(lease), parameters[worker].maxDecisions,
-                    Double.POSITIVE_INFINITY, cancellation)
-                started[worker] = lease
-            }
+            val search = prepareSearch(worker, slot, lease, cancellation)
             val result = search.runSlice(cancellation, millis, offeredWork)
-            val sample = result.sample
-            // The task search propagated its lease pins; its model needs no second derivation.
-            if (sample != null) {
-                witness = sample
+            return settleStep(slot, lease, result.sample, result.reason)
+        } catch (failure: Throwable) {
+            releaseFailedSlice(worker, slot, lease, failure)
+            throw failure
+        }
+    }
+
+    private fun acquireLease(worker: Int, slot: Worker, cancellation: ExecutionControl): BooleanTaskLease? =
+        lock.withLock {
+            check(!closed)
+            if (witness != null || cancellation()) return@withLock null
+            slot.lease ?: tasks.acquire(worker)?.also { slot.lease = it }
+        }
+
+    private fun earlyStep(cancellation: ExecutionControl): BooleanProofStep = lock.withLock {
+        val found = witness
+        when {
+            found != null -> BooleanProofStep(null, sample = found)
+            cancellation() -> BooleanProofStep(null, reason = TerminationReason.Cancelled)
+            else -> BooleanProofStep(null)
+        }
+    }
+
+    private fun prepareSearch(
+        worker: Int,
+        slot: Worker,
+        lease: BooleanTaskLease,
+        cancellation: ExecutionControl,
+    ): RepairSearch {
+        val search = slot.search ?: run {
+            val solver = solvers?.get(worker) ?: BacktrackSolver(problem)
+            val params = parameters[worker].copy(assumptions = Assumptions.None)
+            (if (satisfactionQueries) solver.openBooleanProof(params) else solver.openRepair(objective, params))
+                .also { slot.search = it }
+        }
+        if (started[worker] !== lease) {
+            search.begin(assumptions(lease), parameters[worker].maxDecisions, Double.POSITIVE_INFINITY, cancellation)
+            started[worker] = lease
+        }
+        return search
+    }
+
+    private fun settleStep(
+        slot: Worker,
+        lease: BooleanTaskLease,
+        sample: Sample?,
+        reason: TerminationReason?,
+    ): BooleanProofStep {
+        // The task search propagated its lease pins; its model needs no second derivation.
+        if (sample != null) {
+            lock.withLock {
+                if (witness == null) witness = sample
                 tasks.release(lease)
                 slot.lease = null
-                return BooleanProofStep(lease.task, sample, result.reason)
             }
-            if (result.reason != null) {
+            return BooleanProofStep(lease.task, sample, reason)
+        }
+        if (reason != null) {
+            lock.withLock {
                 tasks.complete(lease) {
-                    if (result.reason == TerminationReason.SearchExhausted) {
-                        BooleanTaskCheck.NativeRefutation
-                    } else BooleanTaskCheck.Unresolved
+                    if (reason == TerminationReason.SearchExhausted) BooleanTaskCheck.NativeRefutation
+                    else BooleanTaskCheck.Unresolved
                 }
                 slot.lease = null
             }
-            return BooleanProofStep(lease.task, reason = result.reason)
-        } catch (failure: Throwable) {
+        }
+        return BooleanProofStep(lease.task, reason = reason)
+    }
+
+    private fun releaseFailedSlice(worker: Int, slot: Worker, lease: BooleanTaskLease, failure: Throwable) {
+        lock.withLock {
             if (slot.search == null && failure is SearchInitializationCancelled) {
                 slot.retiredWork += failure.work
                 slot.retiredStats = slot.retiredStats.mergedWith(failure.stats)
@@ -135,7 +178,6 @@ internal class BooleanProofScheduler(
             tasks.release(lease)
             slot.lease = null
             retire(worker, failure)
-            throw failure
         }
     }
 
@@ -178,7 +220,7 @@ internal class BooleanProofScheduler(
         )
     }
 
-    internal fun adopt(worker: Int, search: BooleanSatisfactionRepair, literal: Int): Boolean {
+    internal fun adopt(worker: Int, search: BooleanSatisfactionRepair, literal: Int): Boolean = lock.withLock {
         check(!closed && satisfactionQueries)
         require(worker in workers.indices && workers[worker].search == null && workers[worker].lease == null)
         require(splitVariablesForValidation == setOf(Lit.variable(literal)))
@@ -195,20 +237,22 @@ internal class BooleanProofScheduler(
         workers[worker].search = search
         workers[worker].lease = lease
         if (retained) started[worker] = lease
-        return retained
+        retained
     }
 
-    internal fun hasTask(worker: Int): Boolean = workers[worker].lease != null || pending > 0
+    internal fun hasTask(worker: Int): Boolean = lock.withLock { workers[worker].lease != null || tasks.pending > 0 }
 
-    internal fun workerWork(worker: Int): Long = workers[worker].let { it.retiredWork + (it.search?.work ?: 0L) }
+    internal fun workerWork(worker: Int): Long = lock.withLock {
+        workers[worker].let { it.retiredWork + (it.search?.work ?: 0L) }
+    }
 
-    internal fun workerStats(worker: Int): SolveStats = workers[worker].let {
-        it.retiredStats.mergedWith(it.search?.stats ?: SolveStats.EMPTY)
+    internal fun workerStats(worker: Int): SolveStats = lock.withLock {
+        workers[worker].let { it.retiredStats.mergedWith(it.search?.stats ?: SolveStats.EMPTY) }
     }
 
     private val started = arrayOfNulls<BooleanTaskLease>(parameters.size)
 
-    fun loseWorker(worker: Int) {
+    fun loseWorker(worker: Int) = lock.withLock {
         check(!closed)
         require(worker in workers.indices)
         tasks.loseWorker(worker)
@@ -216,11 +260,15 @@ internal class BooleanProofScheduler(
         retire(worker)
     }
 
-    fun replaceContext(replacement: BooleanProofContext) {
+    fun replaceContext(replacement: BooleanProofContext) = lock.withLock {
         check(!closed)
         validate(replacement)
         // Private learned state and permanent cutoffs belong to the preceding authority.
-        workers.indices.forEach(::loseWorker)
+        for (worker in workers.indices) {
+            tasks.loseWorker(worker)
+            workers[worker].lease = null
+            retire(worker)
+        }
         tasks.replaceContext(replacement)
         witness = null
     }
@@ -258,14 +306,16 @@ internal class BooleanProofScheduler(
     }
 
     override fun close() {
-        if (closed) return
-        closed = true
-        tasks.cancel()
-        workers.indices.runAll { worker ->
-            try {
-                retire(worker)
-            } finally {
-                workers[worker].lease = null
+        lock.withLock {
+            if (closed) return@withLock
+            closed = true
+            tasks.cancel()
+            workers.indices.runAll { worker ->
+                try {
+                    retire(worker)
+                } finally {
+                    workers[worker].lease = null
+                }
             }
         }
     }
