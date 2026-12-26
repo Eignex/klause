@@ -284,6 +284,21 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
+    fun `multi-round integral descent does not re-close open bounds on later rounds`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", -1L)
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(
+            OpenTheoryMinimizer(parsed.model, objective, PresolveConfig.NONE).minimize(),
+        )
+
+        assertEquals("-27", result.value.toString())
+        // Opening close runs once; subsequent rounds reuse those closed bounds rather than re-running 2 LPs per side.
+        val openPasses = result.stats.presolve?.lpStats?.standalonePasses?.sum ?: 0.0
+        assertEquals(0.0, openPasses)
+    }
+
+    @Test
     fun `a route with no integer column should be optimal at a constant objective`() {
         val parsed = admitSmt(
             """

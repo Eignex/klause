@@ -40,9 +40,12 @@ import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
@@ -68,6 +71,8 @@ internal class OpenTheoryEngine(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private var preparation: OpenSourcePreparation? = null
+    private var closedBounds: OpenPresolveResult? = null
+    private var closedLpStats: LpStats = LpStats()
 
     /**
      * Decide [model], preparing its source as the solve's first phase.
@@ -198,15 +203,24 @@ internal class OpenTheoryEngine(
         val model = if (reuseOpeningBoundAttempt) {
             routed.model
         } else {
-            val mark = TimeSource.Monotonic.markNow()
-            val closed = try {
-                routed.model.closeOpenBounds(
-                    boundCancellation(prepared, cancellation),
-                    stats.lp,
-                    lpTuning = lpTuning,
-                )
-            } finally {
-                prepared.elapsed += mark.elapsedNow()
+            val closed = closedBounds ?: run {
+                val boundStop = boundCancellation(prepared, cancellation)
+                val boundLp = LpStatsSink(LpRoute.STANDALONE)
+                val mark = TimeSource.Monotonic.markNow()
+                val result = try {
+                    routed.model.closeOpenBounds(boundStop, boundLp, lpTuning = lpTuning)
+                } finally {
+                    prepared.elapsed += mark.elapsedNow()
+                }
+                val snapshot = boundLp.snapshot()
+                if (snapshot.hasActivity()) closedLpStats = closedLpStats.mergedWith(snapshot)
+                if (!boundStop()) closedBounds = result
+                result
+            }
+            if (closedLpStats.hasActivity()) {
+                val base = prepared.stats
+                stats.presolve = base.copy(lpStats = base.lpStats.mergedWith(closedLpStats))
+            } else {
                 stats.presolve = prepared.stats
             }
             when (closed) {

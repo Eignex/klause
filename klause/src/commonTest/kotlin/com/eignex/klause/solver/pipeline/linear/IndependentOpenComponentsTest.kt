@@ -27,6 +27,8 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.independentShare
+import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -410,5 +412,70 @@ class IndependentOpenComponentsTest {
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals(BigFraction.ofLong(8L), optimal.value)
+    }
+
+    @Test
+    fun `independent budget sharing floors positive finite limits at one while preserving zero and unlimited`() {
+        val params = TheoryParams(
+            maxLeaves = 5L,
+            openWorkLimit = 0L,
+            maxDecisions = 3L,
+            maxFlips = Long.MAX_VALUE,
+            alnsIterations = 4,
+            maxInstructions = 2L,
+            sourceLpWorkLimit = 10L,
+            sourceLpAllocationLimit = Long.MAX_VALUE,
+            sourceLpOperations = 6,
+        )
+
+        val shared = params.independentShare(100)
+
+        assertEquals(1L, shared.maxLeaves)
+        assertEquals(0L, shared.openWorkLimit)
+        assertEquals(1L, shared.maxDecisions)
+        assertEquals(Long.MAX_VALUE, shared.maxFlips)
+        assertEquals(1, shared.alnsIterations)
+        assertEquals(1L, shared.maxInstructions)
+        assertEquals(1L, shared.sourceLpWorkLimit)
+        assertEquals(Long.MAX_VALUE, shared.sourceLpAllocationLimit)
+        assertEquals(1, shared.sourceLpOperations)
+    }
+
+    @Test
+    fun `deadline shortening honors the minimum slice floor for many components`() {
+        val clock = TestTimeSource()
+        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 1.seconds))
+
+        val shortened = params.shortenDeadline(1.0 / 1000.0, OPEN_BLOCK_MIN_DEADLINE)
+
+        clock += 40.milliseconds
+        assertTrue(!shortened.timeout())
+        clock += 20.milliseconds
+        assertTrue(shortened.timeout())
+    }
+
+    @Test
+    fun `many tiny independent open components batch and solve cleanly under tight finite budgets`() {
+        val count = 16
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = count,
+            intDomains = Array(count) { IntDomain(0, 1) },
+            factors = List(count) { i -> Linear(intArrayOf(1), intArrayOf(i), LinearOp.GE, i + 1) },
+            openIntHi = BooleanArray(count) { true },
+        )
+        val request = OpenTheoryRequest(source, presolveConfig = PresolveConfig.NONE)
+
+        val execution = OpenTheoryPipeline.execute(
+            request,
+            TheoryParams(maxLeaves = 8L),
+            FiniteEngine.BACKTRACK,
+            cores = 1,
+        )
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+        val sample = sat.assignment.toSample(source)
+        assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, sample))
+        for (i in 0 until count) assertTrue(sample.intValue(i) >= i + 1L)
     }
 }

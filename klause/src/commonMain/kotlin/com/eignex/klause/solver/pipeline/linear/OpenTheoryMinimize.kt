@@ -280,10 +280,9 @@ internal class OpenTheoryMinimizer(
             }
             prepared.elapsed = mark.elapsedNow()
             sink.presolve = prepared.stats
-            // A second bounded attempt on the same opening model cannot read a stronger input. If the
-            // first attempt changed a declared range or saw cancellation, let the round close again.
-            reuseOpeningBoundAttempt = base.sameDeclaredIntegerRanges(prepared.problem) &&
-                !closingInterrupted && !stop() && prepared.budget?.remaining() != 0L
+            // Every round decides `base` plus an objective bound row, so a completed opening close holds
+            // across the whole descent without re-running per round.
+            reuseOpeningBoundAttempt = !closingInterrupted && !stop() && prepared.budget?.remaining() != 0L
             return Opening(prepared, base, boundedPlan)
         }
 
@@ -315,7 +314,6 @@ internal class OpenTheoryMinimizer(
                 declaredRoute = opened.boundedPlan.theoryPipeline,
                 lpTuning = lpTuning,
             )
-            reuseOpeningBoundAttempt = false
             return ResumableOpenTheory(engine, params, state)
         }
 
@@ -526,23 +524,6 @@ internal class OpenTheoryMinimizer(
         val LONG_MIN: BigInt = bigIntOf(Long.MIN_VALUE)
         val LONG_MAX: BigInt = bigIntOf(Long.MAX_VALUE)
     }
-}
-
-private fun Problem.sameDeclaredIntegerRanges(other: Problem): Boolean {
-    if (numIntVars != other.numIntVars || factors !== other.factors ||
-        realLower !== other.realLower || realUpper !== other.realUpper
-    ) {
-        return false
-    }
-    val left = intBounds
-    val right = other.intBounds
-    for (v in 0 until numIntVars) {
-        if (left.hasLower(v) != right.hasLower(v) || left.hasUpper(v) != right.hasUpper(v)) return false
-        if (left.hasLower(v) && left.lower(v) != right.lower(v)) return false
-        if (left.hasUpper(v) && left.upper(v) != right.upper(v)) return false
-        if (declaredIntDomains.declaredOrNull(v) !== other.declaredIntDomains.declaredOrNull(v)) return false
-    }
-    return true
 }
 
 // Rational ray certificates cannot use an approximate or symbolic base coordinate.

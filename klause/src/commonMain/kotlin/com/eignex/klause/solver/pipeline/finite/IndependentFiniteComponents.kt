@@ -249,27 +249,9 @@ internal fun FinitePipeline.executeIndependent(
         return count
     }
 
-    // Merge zero-objective blocks during optimization (and tiny blocks when many exist in satisfaction)
-    // so hundreds of trivial feasibility blocks do not pay per-block preparation and portfolio startup.
-    val compactedGroups = ArrayList<GroupCoordinates>()
-    if (request.optimize) {
-        val satBatch = ArrayList<GroupCoordinates>()
-        for (group in activeGroups) {
-            if (groupHasObjective(group)) compactedGroups.add(group) else satBatch.add(group)
-        }
-        if (satBatch.size > 1) compactedGroups.add(mergeGroups(satBatch))
-        else compactedGroups.addAll(satBatch)
-    } else if (activeGroups.size > 8) {
-        val smallBatch = ArrayList<GroupCoordinates>()
-        for (group in activeGroups) {
-            if (group.factors.size <= 4 && group.reals.isEmpty()) smallBatch.add(group)
-            else compactedGroups.add(group)
-        }
-        if (smallBatch.size > 1) compactedGroups.add(mergeGroups(smallBatch))
-        else compactedGroups.addAll(smallBatch)
-    } else {
-        compactedGroups.addAll(activeGroups)
-    }
+    // Merge zero-objective blocks during optimization and tiny discrete blocks when many exist
+    // so hundreds of trivial components do not pay per-block preparation and portfolio startup.
+    val compactedGroups = compactFiniteGroups(activeGroups, request.optimize, ::groupHasObjective)
 
     // Solve feasibility-only blocks first (as satisfaction) and smallest blocks before larger ones.
     compactedGroups.sortWith(
@@ -867,6 +849,38 @@ private fun trivialComponentLowerBound(
     return lower
 }
 
+private fun compactFiniteGroups(
+    activeGroups: List<GroupCoordinates>,
+    optimize: Boolean,
+    hasObjective: (GroupCoordinates) -> Boolean,
+): ArrayList<GroupCoordinates> {
+    if (!optimize) return compactTinyDiscreteGroups(activeGroups)
+    val satBatch = ArrayList<GroupCoordinates>()
+    val optGroups = ArrayList<GroupCoordinates>()
+    for (group in activeGroups) {
+        if (hasObjective(group)) optGroups.add(group) else satBatch.add(group)
+    }
+    val compacted = ArrayList<GroupCoordinates>()
+    if (satBatch.size > 1) compacted.add(mergeGroups(satBatch)) else compacted.addAll(satBatch)
+    compacted.addAll(compactTinyDiscreteGroups(optGroups))
+    return compacted
+}
+
+private fun compactTinyDiscreteGroups(groups: List<GroupCoordinates>): ArrayList<GroupCoordinates> {
+    if (groups.size <= COMPONENT_COMPACTION_MIN_GROUPS) return ArrayList(groups)
+    val compacted = ArrayList<GroupCoordinates>()
+    val smallBatch = ArrayList<GroupCoordinates>()
+    for (group in groups) {
+        if (group.factors.size <= COMPONENT_TINY_MAX_FACTORS && group.reals.isEmpty()) {
+            smallBatch.add(group)
+        } else {
+            compacted.add(group)
+        }
+    }
+    if (smallBatch.size > 1) compacted.add(mergeGroups(smallBatch)) else compacted.addAll(smallBatch)
+    return compacted
+}
+
 private fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
     val factors = IntArrayList()
     val bools = IntArrayList()
@@ -930,9 +944,10 @@ private fun IndependentSourceProjection.bakeFrom(
         model.numBoolVars, model.numIntVars, Array(ints.size) { parent.rootIntDomain(ints[it]) },
         model.factors, pins, model.impliedFactorMask, model.hasSymmetryBreaking,
         model.numRealVars, model.realLower, model.realUpper,
-        modelBounds = model.intBounds, cancellation = cancellation, settings = model.settings,
-        projectionProviders = selection.providers, projectionSelection = selection::forEngineView,
-        semantics = model.semantics,
+        modelBounds = model.intBounds, cancellation = cancellation, alreadyFolded = true,
+        settings = model.settings, projectionProviders = selection.providers,
+        projectionSelection = selection::forEngineView, semantics = model.semantics,
+        rootDomainRefutation = false, trustedRootDeductions = pins,
     )
 }
 

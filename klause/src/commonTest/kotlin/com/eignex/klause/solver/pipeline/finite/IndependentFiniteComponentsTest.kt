@@ -432,6 +432,24 @@ class IndependentFiniteComponentsTest {
         assertEquals("4", outcome.stats.coreGuided.lowerBound.toString())
     }
 
+    @Test
+    fun `many tiny objective-bearing components compact and solve to the exact joint optimum`() {
+        val count = 16
+        val factors = Array<Factor>(count) { i ->
+            Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true)))
+        }
+        val weights = LongArray(count * 2) { i -> if (i % 2 == 0) 1L else 3L }
+        val problem = Problem.of(count * 2, 0, emptyArray(), factors)
+        val cost = LinearObjective(boolWeights = weights)
+
+        val outcome = plainRequest(problem, cost, FiniteEngine.FIXED, arms = 1).complete()
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        val best = assertNotNull(outcome.bestSample)
+        assertEquals(count.toLong(), cost.evaluateLong(best))
+        assertEquals(1, assertNotNull(outcome.stats.presolve?.components).outcomes.size)
+    }
+
     private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
         SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,

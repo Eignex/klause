@@ -86,6 +86,8 @@ internal object ComparisonClauseFold {
                 }
             }
 
+            val dropStart = occ.boolDropReadPos
+            val dropHead = occ.boolDropLogSize
             if (!cursor.hasVisitedSlots) {
                 for (slot in 0 until matrix.slotCount) {
                     if ((slot and 63) == 0 && scan.poll()) {
@@ -95,13 +97,8 @@ internal object ComparisonClauseFold {
                     collectSlot(slot)
                 }
             } else {
-                val touchedIds = matrix.drainChangedSlotIds(cursor, scan)
-                var anyTombstoned = false
-                for (slot in touchedIds) {
-                    if (!matrix.isLive(slot)) {
-                        anyTombstoned = true
-                        continue
-                    }
+                val touchedSlots = matrix.drainChangedSlots(cursor, scan)
+                for (slot in touchedSlots) {
                     val c = matrix.factorOrNull(slot) as? Clause
                     if (c != null && c.literals.size >= 2 && seenClause.add(slot)) {
                         candidateClauses.add(slot)
@@ -120,18 +117,18 @@ internal object ComparisonClauseFold {
                         true
                     }
                 }
-                if (anyTombstoned) {
-                    for (slot in 0 until matrix.slotCount) {
-                        if ((slot and 63) == 0 && scan.poll()) {
-                            cursor.restoreFrom(savedCursor)
-                            return@use MatrixPassResult.INTERRUPTED
-                        }
-                        collectSlot(slot)
+                for (i in dropStart until dropHead) {
+                    if ((i and 63) == 0 && scan.poll()) {
+                        cursor.restoreFrom(savedCursor)
+                        return@use MatrixPassResult.INTERRUPTED
                     }
+                    val aux = occ.boolDroppedAt(i)
+                    if (aux < matrix.numBoolVars) collectPeerClause(aux)
                 }
             }
 
             if (candidateClauses.isEmpty()) {
+                occ.acknowledgeBoolDroppedToTwo(dropHead)
                 matrix.syncCursor(cursor)
                 return@use MatrixPassResult.UNCHANGED
             }
@@ -177,6 +174,7 @@ internal object ComparisonClauseFold {
             if (interrupted) {
                 cursor.restoreFrom(savedCursor)
             } else {
+                occ.acknowledgeBoolDroppedToTwo(dropHead)
                 matrix.syncCursor(cursor)
             }
             MatrixPassResult(changed = changed, interrupted = interrupted)

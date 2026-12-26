@@ -179,7 +179,7 @@ internal object OriginalClauseSubsumption {
         var changed = false
         val clauseSet = IntHashSet()
         val matchOutcome = MatchOutcome()
-        while (state.nextQueueIdx < state.queue.size && work.active()) {
+        while (state.nextQueueIdx < state.queue.size && !work.isStopped) {
             if (!work.visit()) break
             val slot = state.queue[state.nextQueueIdx]
             val clauseObj = eligibleClauseOrNull(slot)
@@ -213,6 +213,12 @@ internal object OriginalClauseSubsumption {
                 } else {
                     rarestLiteralIndex(clause, matrix)
                 }
+                if (!resumingThisSlot && matrix.occurrences.boolDegree(Lit.variable(clause[rarestIdx])) <= 1) {
+                    if (slot < state.inQueue.size) state.inQueue.set(slot, false)
+                    state.clearActive()
+                    state.nextQueueIdx++
+                    continue
+                }
                 startLitIdx = rarestIdx
                 endLitIdx = rarestIdx + 1
             }
@@ -242,15 +248,18 @@ internal object OriginalClauseSubsumption {
                     if (other == slot || (seen != null && !seen.add(other))) continue
                     val peerSig = ensureSignature(other)
                     if (peerSig == 0L) continue
-                    val peerObj = eligibleClauseOrNull(other) ?: continue
+                    val forwardSigOk = (slotSig and peerSig.inv()) == 0L
+                    val reverseSigOk = checkReverse && (peerSig and slotSig.inv()) == 0L
+                    if (!forwardSigOk && !reverseSigOk) continue
+                    val peerObj = matrix.factorOrNull(other) as? Clause ?: continue
                     val peer = peerObj.literals
 
-                    val mayForward = clause.size <= peer.size && (slotSig and peerSig.inv()) == 0L
-                    val mayReverse = checkReverse && peer.size <= clause.size && (peerSig and slotSig.inv()) == 0L
+                    val mayForward = forwardSigOk && clause.size <= peer.size
+                    val mayReverse = reverseSigOk && peer.size <= clause.size
                     if (!mayForward && !mayReverse) continue
 
                     val outcome = matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
-                    if (!work.active()) {
+                    if (work.isStopped) {
                         state.activeSlot = slot
                         state.activeClauseRef = clauseObj
                         state.activeLitIdx = li
@@ -470,6 +479,8 @@ internal object OriginalClauseSubsumption {
             visits++
             return true
         }
+
+        val isStopped: Boolean get() = stopped
 
         fun active(): Boolean = !stopped && !cancellation()
 

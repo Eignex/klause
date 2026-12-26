@@ -205,4 +205,37 @@ class MatrixOccurrenceIndexTest {
         val otherCursor = matrix.newCursor()
         assertEquals(listOf(r0, f2), matrix.drainChangedSlots(otherCursor).toList())
     }
+
+    @Test
+    fun `tombstoned occurrences compact lazily and survive a rolled-back transaction`() {
+        val problem = intProblem(IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null))
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+        val slots = IntArray(20) { k ->
+            matrix.addRow(
+                MatrixRow.ofLong(
+                    refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                    coeffs = longArrayOf(1L, 1L),
+                    hasLower = false,
+                    lower = 0L,
+                    hasUpper = true,
+                    upper = 10L + k,
+                ),
+            )
+        }
+
+        // Tombstone inside a transaction, read live slots during the transaction, then roll back.
+        matrix.beginTransaction()
+        for (k in 0 until 15) matrix.tombstone(slots[k])
+        assertEquals(5, matrix.liveIntSlots(0).size)
+        matrix.rollbackTransaction()
+
+        assertEquals(20, matrix.occurrences.intDegree(0))
+        assertEquals(20, matrix.liveIntSlots(0).size)
+
+        // Commit tombstones outside a transaction; subsequent read compacts away the dead slots.
+        for (k in 0 until 15) matrix.tombstone(slots[k])
+        assertEquals(5, matrix.liveIntSlots(0).size)
+        assertEquals(5, matrix.occurrences.intDegree(0))
+        assertEquals(slots.slice(15 until 20).toSet(), matrix.liveIntSlots(0).toSet())
+    }
 }

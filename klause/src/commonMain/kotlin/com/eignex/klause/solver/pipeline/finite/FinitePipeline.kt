@@ -192,13 +192,14 @@ internal object FinitePipeline {
             request.numericalLp,
             captureSourceSignature = false,
             lpTuning = request.lpTuning,
+            optimizationRoot = objective != null || sourcePlan.weightedClauses != null,
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         var unsupportedModelPlan: PreparedSourcePlan? = null
         val searchModel = if (outcome.stats.infeasible) {
             outcome.problem
         } else {
-            val model = if (outcome.changed) outcome.problem else request.problem
+            val model = if (outcome.changed) outcome.problem else outcome.reusableBake ?: request.problem
             val projections = (model as? BakedProblem)?.factorProjections
                 ?.takeIf { it.providers === plan.factorProjections.providers }
                 ?: plan.factorProjections.forEngineView(model)

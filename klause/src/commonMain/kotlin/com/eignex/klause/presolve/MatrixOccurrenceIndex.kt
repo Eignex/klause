@@ -20,9 +20,25 @@ internal class MatrixOccurrenceIndex(
     var numBoolVars: Int = numBoolVars
         private set
 
-    private val bools = ColumnOccurrences(numBoolVars, eagerRemoveLimit)
+    private val boolDroppedToTwo = IntArrayList(0)
+    internal var boolDropReadPos: Int = 0
+        private set
+
+    private val bools = ColumnOccurrences(numBoolVars, eagerRemoveLimit, boolDroppedToTwo)
     private val ints = ColumnOccurrences(numIntVars, eagerRemoveLimit)
     private val reals = ColumnOccurrences(numRealVars, eagerRemoveLimit)
+
+    internal val boolDropLogSize: Int get() = boolDroppedToTwo.size
+
+    internal fun boolDroppedAt(index: Int): Int = boolDroppedToTwo[index]
+
+    internal fun acknowledgeBoolDroppedToTwo(pos: Int) {
+        if (pos > boolDropReadPos) boolDropReadPos = minOf(pos, boolDroppedToTwo.size)
+        if (boolDropReadPos == boolDroppedToTwo.size) {
+            boolDroppedToTwo.clear()
+            boolDropReadPos = 0
+        }
+    }
 
     // Deduplicate during factor indexing and list compaction.
     private val varMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
@@ -51,7 +67,7 @@ internal class MatrixOccurrenceIndex(
 
     internal fun indexRow(slot: Int, row: MatrixRow) = forEachColumn(row) { columns, v -> columns.add(v, slot) }
 
-    internal fun unindexRow(row: MatrixRow) = forEachColumn(row) { columns, v -> columns.shiftDegree(v, -1) }
+    internal fun unindexRow(row: MatrixRow) = forEachColumn(row) { columns, v -> columns.markTombstoned(v) }
 
     internal fun restoreTombstonedRow(row: MatrixRow) = forEachColumn(row) { columns, v -> columns.shiftDegree(v, 1) }
 
@@ -101,7 +117,7 @@ internal class MatrixOccurrenceIndex(
     internal fun indexFactor(slot: Int, factor: Factor): Int =
         forEachColumn(factor) { columns, v -> columns.add(v, slot) }
 
-    internal fun unindexFactor(factor: Factor): Int = forEachColumn(factor) { columns, v -> columns.shiftDegree(v, -1) }
+    internal fun unindexFactor(factor: Factor): Int = forEachColumn(factor) { columns, v -> columns.markTombstoned(v) }
 
     internal fun restoreTombstonedFactor(factor: Factor): Int =
         forEachColumn(factor) { columns, v -> columns.shiftDegree(v, 1) }
@@ -187,7 +203,14 @@ internal class MatrixOccurrenceIndex(
     ): IntArray {
         val list = columns.slots(variable)
         if (list == null || list.size == 0) return EMPTY_SLOTS
-        val out = IntArrayList(list.size)
+        if (columns.degree(variable) == 0) {
+            if (!matrix.inTransaction) {
+                columns.takeDirty(variable)
+                list.truncateTo(0)
+            }
+            return EMPTY_SLOTS
+        }
+        val out = IntArrayList(columns.degree(variable))
         forEachLiveSlot(columns, variable, matrix, control, mentions) { slot ->
             out.add(slot)
             true
@@ -204,7 +227,19 @@ internal class MatrixOccurrenceIndex(
         action: (Int) -> Boolean,
     ): Boolean {
         val list = columns.slots(variable) ?: return true
-        if (columns.takeDirty(variable)) compact(list, matrix, mentions)
+        if (columns.degree(variable) == 0) {
+            if (!matrix.inTransaction) {
+                columns.takeDirty(variable)
+                list.truncateTo(0)
+            }
+            return true
+        }
+        if (columns.takeDirty(variable)) {
+            compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)
+            if (matrix.inTransaction && list.size >= columns.degree(variable) * 2 && list.size > 0) {
+                columns.markDirty(variable)
+            }
+        }
         control.charge(1L)
         var i = 0
         while (i < list.size) {
@@ -216,13 +251,20 @@ internal class MatrixOccurrenceIndex(
         return true
     }
 
-    private inline fun compact(list: IntArrayList, matrix: PresolveMatrix, mentions: (Int) -> Boolean) {
+    private inline fun compact(
+        list: IntArrayList,
+        matrix: PresolveMatrix,
+        mentions: (Int) -> Boolean,
+        keepTombstoned: Boolean,
+    ) {
         slotMarks.ensureCapacity(matrix.slotCount)
         slotMarks.clear()
         var write = 0
         for (read in 0 until list.size) {
             val slot = list[read]
-            if (slot < matrix.slotCount && matrix.isLive(slot) && slot !in slotMarks && mentions(slot)) {
+            if (slot >= matrix.slotCount || slot in slotMarks) continue
+            val keep = if (matrix.isLive(slot)) mentions(slot) else keepTombstoned
+            if (keep) {
                 slotMarks.add(slot)
                 list[write++] = slot
             }
@@ -250,16 +292,21 @@ internal class MatrixOccurrenceIndex(
 internal class ColumnOccurrences(
     count: Int,
     private val eagerRemoveLimit: Int = PresolveTuning.DEFAULT.occurrenceEagerRemoveLimit,
+    private val droppedToTwo: IntArrayList? = null,
 ) {
     private var slots: Array<IntArrayList?> = arrayOfNulls(count)
     private var degrees = IntArray(count)
 
-    // Marks columns whose occurrence list may contain stale or duplicate live-slot entries after an in-place row edit.
+    // Marks columns whose occurrence list may contain stale, tombstoned, or duplicate entries.
     private var dirty = Bits(count)
 
     fun degree(v: Int): Int = degrees[v]
 
     fun slots(v: Int): IntArrayList? = slots[v]
+
+    fun markDirty(v: Int) {
+        dirty.set(v)
+    }
 
     fun takeDirty(v: Int): Boolean = dirty[v].also { if (it) dirty.clear(v) }
 
@@ -278,6 +325,14 @@ internal class ColumnOccurrences(
         degrees[v] += delta
     }
 
+    fun markTombstoned(v: Int) {
+        val next = degrees[v] - 1
+        degrees[v] = next
+        if (next == 2) droppedToTwo?.add(v)
+        val list = slots[v] ?: return
+        if (list.size >= next * 2) dirty.set(v)
+    }
+
     fun add(v: Int, slot: Int) {
         val list = slots[v] ?: IntArrayList(4).also { slots[v] = it }
         list.add(slot)
@@ -285,13 +340,17 @@ internal class ColumnOccurrences(
     }
 
     fun removeOnEdit(v: Int, slot: Int) {
-        degrees[v]--
+        val next = degrees[v] - 1
+        degrees[v] = next
+        if (next == 2) droppedToTwo?.add(v)
         val list = slots[v] ?: return
         if (list.size <= eagerRemoveLimit) list.removeValueSwap(slot) else dirty.set(v)
     }
 
     fun removeEagerly(v: Int, slot: Int) {
-        degrees[v]--
+        val next = degrees[v] - 1
+        degrees[v] = next
+        if (next == 2) droppedToTwo?.add(v)
         slots[v]?.removeValueSwap(slot)
     }
 }

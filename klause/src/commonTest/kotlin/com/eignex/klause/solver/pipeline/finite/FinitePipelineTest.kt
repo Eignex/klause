@@ -635,6 +635,28 @@ class FinitePipelineTest {
         assertFalse(presolveOutcome.problem is BakedProblem)
     }
 
+    @Test
+    fun `unchanged finite preparation should reuse the presolve root bake without a second bake`() {
+        val problem = Problem(
+            0, 2, Array(2) { IntDomain(0, 5) },
+            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)),
+        )
+        val budget = PresolveBudget(Long.MAX_VALUE)
+
+        val preparation = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                problem, FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.NONE,
+                presolveBudget = budget,
+            ),
+        )
+
+        val effort = assertNotNull(assertNotNull(preparation.presolve).effort)
+        val engineBake = effort.preparationStages.single { it.stage == PresolvePreparationStage.ENGINE_BAKE }
+        assertEquals(0L, engineBake.nativeWork)
+        assertEquals(3L, preparation.executableProblem().rootIntDomain(0).max)
+    }
+
     private fun FinitePipelinePreparation.enumerate() =
         BacktrackSolver(executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
 
