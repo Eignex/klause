@@ -1503,21 +1503,27 @@ class FiniteBnbAdapterTest {
 
     @Test
     fun `root RINS improves standing pooled incumbent on disagreeing neighborhood`() {
-        // x0..x3 in [0, 1], y in [0, 1]:
-        //   10*x2 - 10*y <= 3, 10*x3 - 10*y <= 3, 10*(x2 + x3) - 10*y >= 3,
-        //   x0 + x1 >= 1 -> x0=1, x1=0 agree with guide (1, 0, 0, 1, y=0.7) of cost 115,
-        //   while RINS fixes agreeing x0=1, x1=0 and improves to x2=1 (cost 25).
+        // x0..x4 in [0, 1], y in [0, 1]:
+        //   x0 + x1 >= 1, 10*x_i - 10*y <= 3 (i = 2..4), 10*(x2+x3+x4) - 10*y >= 10, 10*(x2+x3+x4) + 10*y <= 27.
+        // Root LP has x0=1, x1=0 (agreeing with standing guide (1,0,1,1,0, y=0.7) of cost 125) and x2=x3=x4=0.35.
+        // Nearest rounding and guided crossover both yield infeasible (1,0,0,0,0), while RINS fixes x0=1, x1=0
+        // and dives on the disagreeing columns to find (1,0,0,1,1, y=0.7) with cost 35.
         val problem = Problem.of(
             numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 1) },
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 1) },
             factors = listOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear.real(intArrayOf(2), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 3.0),
                 Linear.real(intArrayOf(3), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 3.0),
+                Linear.real(intArrayOf(4), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 3.0),
                 Linear.real(
-                    intArrayOf(2, 3), doubleArrayOf(10.0, 10.0),
-                    intArrayOf(0), doubleArrayOf(-10.0), LinearOp.GE, 3.0,
+                    intArrayOf(2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0),
+                    intArrayOf(0), doubleArrayOf(-10.0), LinearOp.GE, 10.0,
+                ),
+                Linear.real(
+                    intArrayOf(2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0),
+                    intArrayOf(0), doubleArrayOf(10.0), LinearOp.LE, 27.0,
                 ),
             ),
             numRealVars = 1,
@@ -1525,21 +1531,24 @@ class FiniteBnbAdapterTest {
             realUpper = doubleArrayOf(1.0),
         ).bake()
         val objective = LinearObjective(
-            intCoefficients = longArrayOf(1L, 50L, 10L, 100L),
+            intCoefficients = longArrayOf(1L, 50L, 100L, 10L, 10L),
             realCoefficients = doubleArrayOf(20.0),
         )
         val checkFeasible: (Sample) -> Boolean = { s ->
             val y = s.reals[0]
+            val subSum = (s.ints[2] + s.ints[3] + s.ints[4]).toDouble()
             y in -1e-6..1.0 + 1e-6 &&
                 s.ints[0] + s.ints[1] >= 1L &&
                 10.0 * s.ints[2] - 10.0 * y <= 3.0 + 1e-6 &&
                 10.0 * s.ints[3] - 10.0 * y <= 3.0 + 1e-6 &&
-                10.0 * (s.ints[2] + s.ints[3]) - 10.0 * y >= 3.0 - 1e-6
+                10.0 * s.ints[4] - 10.0 * y <= 3.0 + 1e-6 &&
+                10.0 * subSum - 10.0 * y >= 10.0 - 1e-6 &&
+                10.0 * subSum + 10.0 * y <= 27.0 + 1e-6
         }
         val pool = IncumbentExchange.minimizing<Sample>()
-        val standing = Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L), doubleArrayOf(0.7))
+        val standing = Sample(BooleanArray(0), longArrayOf(1L, 0L, 1L, 1L, 0L), doubleArrayOf(0.7))
         assertTrue(checkFeasible(standing))
-        pool.offer(standing, 115.0)
+        pool.offer(standing, 125.0)
 
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(
@@ -1555,7 +1564,7 @@ class FiniteBnbAdapterTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             sink = SolveStatsSink(backend = "bnb"),
-            boundSupplier = { 115.0 },
+            boundSupplier = { 125.0 },
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
@@ -1575,10 +1584,10 @@ class FiniteBnbAdapterTest {
             val witness = assertIs<Sample>(improved.witness)
             assertTrue(checkFeasible(witness))
             assertTrue(
-                improved.objective < 115.0 - 1e-5,
-                "expected RINS to improve standing incumbent below 115.0, got ${improved.objective}",
+                improved.objective < 125.0 - 1e-5,
+                "expected RINS to improve standing incumbent below 125.0, got ${improved.objective}",
             )
-            assertEquals(listOf(1L, 0L, 1L, 0L), witness.ints.toList())
+            assertEquals(listOf(1L, 0L, 0L, 1L, 1L), witness.ints.toList())
         }
     }
 }

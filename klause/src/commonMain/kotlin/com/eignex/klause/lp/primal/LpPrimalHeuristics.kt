@@ -11,6 +11,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -41,32 +42,190 @@ internal fun pinTowardLp(
     targetOf: (col: Int) -> Double?,
 ): Sample? {
     if (session.fixpointCancelled || session.probeCancelled) return null
-    val intOrder = (0 until problem.numIntVars).sortedBy { v ->
-        targetOf(relaxation.intColOf[v])?.let { abs(it - round(it)) } ?: Double.MAX_VALUE
+    if (!pinUnfixedIntsTowardLp(problem, session, relaxation, rounding, guide, integralityTolerance, targetOf)) {
+        return null
     }
-    for (v in intOrder) {
+    if (!pinUnfixedBoolsTowardLp(problem, session, relaxation, rounding, guide, integralityTolerance, targetOf)) {
+        return null
+    }
+    return pinnedDiscreteLeaf(session)
+}
+
+@Suppress("LongParameterList")
+private fun pinUnfixedIntsTowardLp(
+    problem: Problem,
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    rounding: LpRoundingMode,
+    guide: Sample?,
+    integralityTolerance: Double,
+    targetOf: (col: Int) -> Double?,
+): Boolean {
+    val unfixed = IntArrayList()
+    val targets = DoubleArray(problem.numIntVars) { Double.NaN }
+    val scores = DoubleArray(problem.numIntVars)
+    for (v in 0 until problem.numIntVars) {
         val d = session.intDomain(v)
         if (d.min == d.max) continue
+        val t = targetOf(relaxation.intColOf[v])
+        if (t != null) {
+            targets[v] = t
+            scores[v] = abs(t - round(t))
+        } else {
+            scores[v] = Double.MAX_VALUE
+        }
+        unfixed.add(v)
+    }
+    val order = argsortBy(unfixed.size) { a, b -> scores[unfixed[a]].compareTo(scores[unfixed[b]]) }
+    for (pos in order) {
+        val v = unfixed[pos]
+        val d = session.intDomain(v)
+        if (d.min == d.max) continue
+        val t = targets[v].takeUnless { it.isNaN() }
         val guideVal = guide?.takeIf { v in it.ints.indices }?.ints?.get(v)
-        if (!pinIntTowardLp(
-                session, v, targetOf(relaxation.intColOf[v]), d.min, d.max, rounding,
-                guideValue = guideVal, integralityTolerance = integralityTolerance,
-            )
-        ) return null
-        if (session.fixpointCancelled) return null
+        if (!pinIntTowardLp(session, v, t, d.min, d.max, rounding, guideVal, integralityTolerance)) return false
+        if (session.fixpointCancelled) return false
     }
-    val boolOrder = (0 until problem.numBoolVars).sortedByDescending { b ->
-        targetOf(relaxation.boolColOf[b])?.let { abs(it - 0.5) } ?: -1.0
-    }
-    for (b in boolOrder) {
+    return true
+}
+
+@Suppress("LongParameterList")
+private fun pinUnfixedBoolsTowardLp(
+    problem: Problem,
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    rounding: LpRoundingMode,
+    guide: Sample?,
+    integralityTolerance: Double,
+    targetOf: (col: Int) -> Double?,
+): Boolean {
+    val unfixed = IntArrayList()
+    val targets = DoubleArray(problem.numBoolVars) { Double.NaN }
+    val scores = DoubleArray(problem.numBoolVars)
+    for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
-        val target = targetOf(relaxation.boolColOf[b])
-        val first = preferredBoolForRounding(target, rounding, guide?.takeIf { b in it.bools.indices }?.bools?.get(b),
-            integralityTolerance)
-        val result = session.probeBool(b, first) ?: return null
+        val t = targetOf(relaxation.boolColOf[b])
+        if (t != null) {
+            targets[b] = t
+            scores[b] = abs(t - 0.5)
+        } else {
+            scores[b] = -1.0
+        }
+        unfixed.add(b)
+    }
+    val order = argsortBy(unfixed.size) { a, b -> scores[unfixed[b]].compareTo(scores[unfixed[a]]) }
+    for (pos in order) {
+        val b = unfixed[pos]
+        if (session.boolValue(b) != null) continue
+        val t = targets[b].takeUnless { it.isNaN() }
+        val guideVal = guide?.takeIf { b in it.bools.indices }?.bools?.get(b)
+        val first = preferredBoolForRounding(t, rounding, guideVal, integralityTolerance)
+        val result = session.probeBool(b, first) ?: return false
         if (result !is PropagationResult.Unsat) continue
-        val fallback = session.probeBool(b, !first) ?: return null
-        if (fallback is PropagationResult.Unsat) return null
+        val fallback = session.probeBool(b, !first) ?: return false
+        if (fallback is PropagationResult.Unsat) return false
+    }
+    return true
+}
+
+// Solution-guided crossover: fixes discrete LP columns closest to `guide` first (adopting `guide` when within
+// 0.5 of the LP coordinate) and moves disagreeing columns toward the LP rounding with fallback to `guide`.
+@Suppress("ReturnCount")
+internal fun pinGuidedCrossover(
+    problem: Problem,
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    primal: DoubleArray,
+    guide: Sample,
+    stop: ExecutionControl,
+): Sample? {
+    if (stop() || session.fixpointCancelled || session.probeCancelled) return null
+    val cols = IntArrayList()
+    val limit = minOf(primal.size, relaxation.colVarId.size)
+    for (col in 0 until limit) {
+        val v = relaxation.colVarId[col]
+        if (v < 0 || relaxation.colRealId[col] >= 0 || !primal[col].isFinite()) continue
+        val unfixed = if (relaxation.colIsBool[col]) session.boolValue(v) == null else !session.intDomain(v).isFixed
+        if (unfixed) cols.add(col)
+    }
+    val distToGuide = DoubleArray(cols.size) { i ->
+        val col = cols[i]
+        val v = relaxation.colVarId[col]
+        val x = primal[col]
+        val g = if (relaxation.colIsBool[col]) {
+            if (v in guide.bools.indices && guide.bools[v]) 1.0 else 0.0
+        } else {
+            if (v in guide.ints.indices) guide.ints[v].toDouble() else x
+        }
+        abs(x - g)
+    }
+    val order = argsortBy(cols.size) { a, b -> distToGuide[a].compareTo(distToGuide[b]) }
+    for (pos in order) {
+        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
+        val col = cols[pos]
+        if (!pinCrossoverColumn(session, relaxation, col, primal[col], distToGuide[pos] < 0.5, guide)) return null
+    }
+    return pinRemainingGuidedVars(problem, session, guide, stop)
+}
+
+@Suppress("LongParameterList")
+private fun pinCrossoverColumn(
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    col: Int,
+    x: Double,
+    agreesWithGuide: Boolean,
+    guide: Sample,
+): Boolean {
+    val v = relaxation.colVarId[col]
+    if (relaxation.colIsBool[col]) {
+        if (session.boolValue(v) != null) return true
+        val guideVal = if (v in guide.bools.indices) guide.bools[v] else (x >= 0.5)
+        return probeBoolWithFallback(session, v, if (agreesWithGuide) guideVal else (x >= 0.5))
+    }
+    val dom = session.intDomain(v)
+    if (dom.isFixed) return true
+    val lpTarget = round(x).toLong().coerceIn(dom.min, dom.max)
+    val guideTarget = if (v in guide.ints.indices) guide.ints[v].coerceIn(dom.min, dom.max) else lpTarget
+    val firstRaw = if (agreesWithGuide) guideTarget else lpTarget
+    val secondRaw = if (agreesWithGuide) lpTarget else guideTarget
+    val first = if (dom.contains(firstRaw)) firstRaw else dom.min
+    val second = when {
+        secondRaw != first && dom.contains(secondRaw) -> secondRaw
+        x >= first -> first + 1L
+        else -> first - 1L
+    }
+    val r1 = session.probeInt(v, first) ?: return false
+    if (r1 !is PropagationResult.Unsat) return true
+    if (second == first || !dom.contains(second)) return false
+    return session.probeInt(v, second)?.let { it !is PropagationResult.Unsat } ?: false
+}
+
+private fun pinRemainingGuidedVars(
+    problem: Problem,
+    session: PropagationSession,
+    guide: Sample,
+    stop: ExecutionControl,
+): Sample? {
+    for (b in 0 until problem.numBoolVars) {
+        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
+        if (session.boolValue(b) != null) continue
+        val pref = b in guide.bools.indices && guide.bools[b]
+        if (!probeBoolWithFallback(session, b, pref)) return null
+    }
+    for (i in 0 until problem.numIntVars) {
+        if (stop() || session.fixpointCancelled || session.probeCancelled) return null
+        val dom = session.intDomain(i)
+        if (dom.isFixed) continue
+        val g = if (i in guide.ints.indices) guide.ints[i] else dom.min
+        val first = if (dom.contains(g)) g else dom.min
+        val r1 = session.probeInt(i, first) ?: return null
+        if (r1 is PropagationResult.Unsat) {
+            val alt = if (first == dom.min) dom.max else dom.min
+            if (alt == first) return null
+            val r2 = session.probeInt(i, alt) ?: return null
+            if (r2 is PropagationResult.Unsat) return null
+        }
     }
     return pinnedDiscreteLeaf(session)
 }

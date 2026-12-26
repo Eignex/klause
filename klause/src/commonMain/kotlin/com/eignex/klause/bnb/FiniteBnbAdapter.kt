@@ -66,6 +66,7 @@ import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.pinGuidedCrossover
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
@@ -1532,12 +1533,16 @@ internal class FiniteBnbAdapter(
         pollPooledIncumbent()
         val guide = guidedIncumbent
         val standingCutoff = minOf(guidedIncumbentObjective, externalIncumbentCutoff())
-        var best = tryDirectedRounding(result.primal, guide, tryAllDirections = node.depth == 0, stop = stop)
+        var best = tryDirectedRounding(result.primal, guide, stop)
 
         fun adopt(candidate: BnbIncumbentCheck.Feasible?) {
             if (candidate != null && (best == null || candidate.objective < checkNotNull(best).objective)) {
                 best = candidate
             }
+        }
+
+        if (guide != null && !stop()) {
+            adopt(tryGuidedCrossover(result.primal, guide, stop))
         }
 
         val needsDive = best == null || (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
@@ -1565,24 +1570,32 @@ internal class FiniteBnbAdapter(
     private fun tryDirectedRounding(
         primal: DoubleArray,
         guide: Sample?,
-        tryAllDirections: Boolean,
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
-        val modes = if (tryAllDirections || guide == null) {
-            listOf(LpRoundingMode.NEAREST, LpRoundingMode.UP, LpRoundingMode.DOWN)
-        } else {
-            listOf(LpRoundingMode.NEAREST)
-        }
-        var best: BnbIncumbentCheck.Feasible? = null
-        for (mode in modes) {
-            if (stop()) break
-            val candidate = trySingleRounding(primal, mode, guide, stop)
-            if (candidate != null && (best == null || candidate.objective < best.objective)) {
-                best = candidate
-                if (!tryAllDirections) break
+        val nearest = trySingleRounding(primal, LpRoundingMode.NEAREST, guide, stop)
+        if (nearest != null || guide != null || stop()) return nearest
+        return trySingleRounding(primal, LpRoundingMode.UP, null, stop)
+            ?: if (!stop()) trySingleRounding(primal, LpRoundingMode.DOWN, null, stop) else null
+    }
+
+    private fun tryGuidedCrossover(
+        primal: DoubleArray,
+        guide: Sample,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val savedLevel = session.decisionLevel
+        return try {
+            session.withProbeInvocation(stop) {
+                val leaf = pinGuidedCrossover(problem, session, relaxation, primal, guide, stop)
+                if (leaf == null || stop() || session.fixpointCancelled || session.probeCancelled) {
+                    null
+                } else {
+                    (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
+                }
             }
+        } finally {
+            session.popToLevel(savedLevel)
         }
-        return best
     }
 
     private fun trySingleRounding(

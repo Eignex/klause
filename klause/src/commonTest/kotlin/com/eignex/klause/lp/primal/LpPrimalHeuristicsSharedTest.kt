@@ -336,4 +336,33 @@ class LpPrimalHeuristicsSharedTest {
             session.releaseRetainedState()
         }
     }
+
+    @Test
+    fun `pinGuidedCrossover retains agreeing guide coordinates and moves differing columns toward LP`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 5L, 2L, 4L))
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val primal = DoubleArray(relaxation.model.n)
+            primal[relaxation.intColOf[0]] = 0.8
+            primal[relaxation.intColOf[1]] = 0.2
+            primal[relaxation.intColOf[2]] = 0.9
+            primal[relaxation.intColOf[3]] = 0.1
+            val guide = Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L))
+
+            val crossed = session.withProbeInvocation(ExecutionControl.Never) {
+                pinGuidedCrossover(problem, session, relaxation, primal, guide, ExecutionControl.Never)
+            }
+            session.popToLevel(0)
+
+            assertEquals(listOf(1L, 0L, 1L, 0L), assertNotNull(crossed).ints.toList())
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
 }
