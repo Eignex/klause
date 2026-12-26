@@ -214,9 +214,10 @@ internal class SearchLearning(
     internal val allocatedClauseSlots: Int get() = store.allocatedSlots
     internal val usedLiteralInts: Int get() = store.usedLiteralInts
 
-    fun learn(literals: IntArray, host: ClauseWatchHost) {
+    // Returns the clause's LBD when newly admitted, or -1 when empty or already present.
+    fun learn(literals: IntArray, host: ClauseWatchHost): Int {
         lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
-        if (literals.isEmpty()) return
+        if (literals.isEmpty()) return -1
         val levels = IntHashSet(literals.size)
         for (literal in literals) {
             chargeOrdinary(1L)
@@ -226,7 +227,7 @@ internal class SearchLearning(
         val id = store.add(literals, lbd)
         if (id < 0) {
             relearnedClauses++
-            return
+            return -1
         }
         if (inBindingScope) bindingScopedClauses.add(id)
         store.setPendingAttach(id)
@@ -235,6 +236,7 @@ internal class SearchLearning(
         learnedClauses++
         if (lbd <= GLUE_LBD) glueClauses++
         peakLearnedClauses = maxOf(peakLearnedClauses, size.toLong())
+        return lbd
     }
 
     fun addLemma(literals: IntArray, host: ClauseWatchHost): ComponentResult {

@@ -61,3 +61,16 @@ internal const val LEARNED_MAX_DENSE_EQ_LITERAL: Int = 1 shl 20
 
 // Reclamation work charged per retired learned clause during budgeted count-cap reduction.
 internal const val LEARNED_RETIRE_WORK: Long = 16L
+
+// Exponential-moving-average restart parameters (Biere and Fröhlich, "Evaluating CDCL Restart Schemes", POS 2015,
+// https://doi.org/10.29007/89dw): restart when `fastLbd * margin > slowLbd` once `warmup` conflicts have elapsed
+// since start and since the previous restart, unless `trailSize > blockingFactor * slowTrail` indicates deep progress.
+internal const val EMA_RESTART_FAST_ALPHA: Double = 1.0 / 32.0
+internal const val EMA_RESTART_SLOW_ALPHA: Double = 1.0 / 16_384.0
+internal const val EMA_RESTART_MARGIN: Double = 0.8
+internal const val EMA_RESTART_BLOCKING_FACTOR: Double = 1.4
+internal const val EMA_RESTART_WARMUP_CONFLICTS: Int = 50
+
+// Minimum additive headroom when growing dynamic Boolean VSIDS heaps and phase-saving tables on atom registration,
+// avoiding repeated reallocation when the first few dynamic atoms are registered one at a time.
+internal const val DYNAMIC_BOOL_GROWTH_SLACK: Int = 16

@@ -73,6 +73,8 @@ class SearchSession(
         unassignListener?.onUnassign(variable, value)
     }
     private val conflictAnalyzer = SearchConflictAnalyzer()
+    private var clauseExchange: SearchClauseExchange? = null
+    private var importingPeerClause = false
     private var checks = 0L
     private var checksExhausted = false
     private var decisionsExhausted = false
@@ -313,11 +315,48 @@ class SearchSession(
         cancellationPollRequested = false
     }
 
+    /** Attach an optional root-valid learned-clause exchange bridge to this session. */
+    fun attachClauseExchange(exchange: SearchClauseExchange?) {
+        clauseExchange = exchange
+    }
+
+    internal fun flushClauseExchange() {
+        clauseExchange?.onPause()
+    }
+
+    internal fun exchangeClausesAtRoot() {
+        val exchange = clauseExchange ?: return
+        if (decisionLevel != 0 || bindingTop != 0 || cancelled()) return
+        importingPeerClause = true
+        try {
+            exchange.onExchangeAtRoot { raw ->
+                val normalized = normalizePeerClause(raw) ?: return@onExchangeAtRoot
+                learning.learn(normalized, this)
+            }
+        } finally {
+            importingPeerClause = false
+        }
+    }
+
+    private fun normalizePeerClause(raw: IntArray): IntArray? {
+        if (raw.isEmpty()) return null
+        val seen = IntHashSet(raw.size)
+        val out = IntArrayList(raw.size)
+        for (literal in raw) {
+            if (!acceptsLiteral(literal)) return null
+            if (seen.contains(literal xor 1)) return null
+            if (seen.add(literal)) out.add(literal)
+        }
+        return if (out.size == raw.size) raw else out.toIntArray()
+    }
+
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
         initializationStarted = true
         val result = runComponents { it.initialize(this) }
-        return if (result is ComponentResult.Consistent) propagate() else result
+        if (result !is ComponentResult.Consistent) return result
+        exchangeClausesAtRoot()
+        return propagate()
     }
 
     internal fun prepareInitialization(
@@ -341,6 +380,7 @@ class SearchSession(
                 return@sequence
             }
         }
+        exchangeClausesAtRoot()
         yield(propagate())
     }.iterator()
 
@@ -682,6 +722,9 @@ class SearchSession(
     internal fun restartAt(decisionLevel: Int): ComponentResult {
         popTo(decisionLevel)
         learning.onRestart(::cancelled) { executionControls.cancellation.charge(1L) }
+        if (decisionLevel == 0 && bindingTop == 0) {
+            exchangeClausesAtRoot()
+        }
         singleComponent?.onRestart(this) ?: components.forEach { it.onRestart(this) }
         return propagate()
     }
@@ -964,12 +1007,12 @@ class SearchSession(
         beginTraversal()
         val listener: TrailUnassignListener? = when (booleanBranching) {
             is HeuristicBooleanBranching -> TrailUnassignListener(booleanBranching::onUnassignValue)
-            is ActivityRestartBooleanBranching -> TrailUnassignListener(booleanBranching::onUnassignValue)
             is SearchUnassignListener -> TrailUnassignListener { variable, _ -> booleanBranching.onUnassign(variable) }
             else -> null
         }
+        val tracksDynamic = (booleanBranching as? HeuristicBooleanBranching)?.tracksDynamicAtoms == true
         observeUnassignments(
-            if (atoms != null && listener != null) {
+            if (atoms != null && listener != null && !tracksDynamic) {
                 TrailUnassignListener { variable, value ->
                     if (variable < numBoolVars) listener.onUnassign(variable, value)
                 }
@@ -1048,6 +1091,7 @@ class SearchSession(
     fun learnedClauseStats(): OpenTheoryClauseStats = learning.snapshot()
 
     internal fun releaseLearning() {
+        clauseExchange?.onClose()
         learning.release()
         trail.releaseLearning()
         conflictAnalyzer.release()
@@ -1062,7 +1106,10 @@ class SearchSession(
     private fun learn(literals: IntArray) {
         checkBindingCurrent()
         if (bindingTop == 0) {
-            learning.learn(literals, this)
+            val lbd = learning.learn(literals, this)
+            if (lbd >= 0 && !importingPeerClause) {
+                clauseExchange?.onLearnedClause(literals, lbd)
+            }
             return
         }
         // A clause satisfied at or below the binding top holds for the whole binding and teaches nothing under it.

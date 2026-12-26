@@ -42,6 +42,11 @@ internal const val CLAUSE_RECLAMATION_SCRATCH: Int = 2_000_000
 internal const val CLAUSE_SHARE_MAX_LBD: Int = 6
 internal const val CLAUSE_SHARE_MAX_LEN: Int = 12
 
+// Buffered learned clauses before a search-session bridge flushes early to the shared pool, avoiding a pool lock per
+// conflict while bounding memory between restarts and pauses; reaching it triggers an export flush (or drops further
+// buffering while cancelled).
+internal const val SEARCH_CLAUSE_EXPORT_FLUSH_BATCH: Int = 64
+
 // Shared cut pool: once full, further cuts are not added to the shared pool and remain local to their arm.
 internal const val SHARED_CUT_POOL_CAP: Int = 4096
 

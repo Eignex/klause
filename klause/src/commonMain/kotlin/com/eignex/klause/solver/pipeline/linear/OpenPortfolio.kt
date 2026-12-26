@@ -32,6 +32,8 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.SearchSessionClauseBridge
+import com.eignex.klause.portfolio.SharedClausePool
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.kind
@@ -72,6 +74,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
@@ -142,11 +145,16 @@ internal class OpenPortfolio(
         }
         val firstLocalArm = if (request != null) 1 else 0
         val localSearch = localSearchFactories(firstLocalArm, lifetime.includingStop( cancellation), objective = null)
+        val clausePool = if (request != null && model.numBoolVars > 0) {
+            SharedClausePool(lock = Mutex(concurrent = lanes > 1), booleanOnly = true)
+        } else {
+            null
+        }
         val factories = buildList {
             request?.let { source ->
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        theoryWorker(source, slot).bindEvidence(ModelIdentity.of(sourceModel))
+                        theoryWorker(source, slot, clausePool).bindEvidence(ModelIdentity.of(sourceModel))
                     },
                 )
             }
@@ -364,12 +372,16 @@ internal class OpenPortfolio(
             ) { slot -> factory.materialize(preparedPlan, slot) }
         }
 
-    private fun theoryWorker(request: OpenTheoryRequest, slot: PortfolioWorkerSlot): PortfolioWorker {
+    private fun theoryWorker(
+        request: OpenTheoryRequest,
+        slot: PortfolioWorkerSlot,
+        clausePool: SharedClausePool? = null,
+    ): PortfolioWorker {
         lateinit var worker: PortfolioWorker
         worker = PortfolioWorker.ofSolve(
             "theory/${request.route.name.lowercase()}",
             0,
-            resumable = { theorySlices(request, workerParams(slot)) { worker.evidenceInvocation } },
+            resumable = { theorySlices(request, workerParams(slot), clausePool) { worker.evidenceInvocation } },
         ) { slice, _ ->
             toSolveResult(
                 decide(
@@ -388,13 +400,24 @@ internal class OpenPortfolio(
     private fun theorySlices(
         request: OpenTheoryRequest,
         params: TheoryParams,
+        clausePool: SharedClausePool?,
         invocation: () -> EngineInvocation?,
     ): ResumableSolve = object : ResumableSolve {
+        private val exchange = clausePool?.let { pool ->
+            SearchSessionClauseBridge(
+                pool = pool,
+                origin = 0,
+                maxExportBoolVars = model.numBoolVars,
+                maxImportBoolVars = model.numBoolVars,
+                cancelled = { params.cancellation() || params.timeout() },
+            )
+        }
         private val search = ResumableOpenTheory(
             OpenTheoryPipeline.engineFor(request, lpTuning), params,
             automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
                 params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
+            clauseExchange = exchange,
         )
         override val isDone: Boolean get() = search.isDone
         override val stats: SolveStats get() = search.stats
@@ -403,7 +426,13 @@ internal class OpenPortfolio(
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
             search.runSlice(global, sliceMillis, sliceNodes)?.let { toSolveResult(it, invocation()) }
 
-        override fun close() = search.close()
+        override fun close() {
+            try {
+                search.close()
+            } finally {
+                exchange?.onClose()
+            }
+        }
     }
 
     private fun toSolveResult(result: OpenTheoryResult, invocation: EngineInvocation?): SolveResult = when (result) {
