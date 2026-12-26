@@ -24,8 +24,11 @@ internal data class BnbTuning(
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
     // caps pivots at `spatialNodeLpPivotFactor * (m + numVars) + spatialNodeLpPivotBase` and
     // numerical/singular restarts at `spatialNodeLpMaxRestarts` (0 leaves a side unbounded).
-    // Exceeding either yields the node LP to fallback (retaining any dual-feasible stopped bound
-    // and splitting the node box) so degenerate nonlinear envelopes do not stall spatial search.
+    // The 50*(m + numVars) + 200 pivot budget scales linearly with relaxation size well above
+    // typical spatial node solves (~60 pivots on 500-variable QPs) while bounding degenerate
+    // cycling; 4 restarts bounds singular/numerical recovery loops (which otherwise spin through
+    // dozens of singular refactorizations per pass on `qplib/QPLIB_3337`). Exceeding either yields
+    // the node LP to fallback (retaining any dual-feasible stopped bound and splitting the node box).
     val spatialNodeLpPivotFactor: Int = 50,
     val spatialNodeLpPivotBase: Int = 200,
     val spatialNodeLpMaxRestarts: Int = 4,
