@@ -128,67 +128,57 @@ private fun LpEngine.retainedRootLpRelaxationBound(
     }
     retainRootPrimalOwner(relaxation)
     try {
-        while (true) {
-            if (retainedRootRemainingWork() <= 0L) {
-                if (rootPointObservationEnabled) {
-                    observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ROOT_WORK, relaxation.model)
-                }
-                break
-            }
-            if (cancellation.pollStop()) {
-                if (rootPointObservationEnabled) {
-                    observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.CANCELLED, relaxation.model)
-                }
-                break
-            }
-            observeStage("AT_NUMERICAL_QUERY")
-            beginRootPointQuery(relaxation.model)
-            val attempt = solveNode(relaxation.model, null, cancellation)
-            if (rootPointObservationEnabled) {
-                endRootPointQuery(relaxation.model, attempt?.second,
-                    propagator.floatPaused, propagator.floatTermination)
-            }
-            if (attempt == null) {
-                val metrics = propagator.lastMetrics.copy(preparationOps = 0L)
-                observeRootWork(metrics, finished = !propagator.floatPaused)
-                if (!propagator.floatPaused || metrics.workOps == 0L) {
-                    observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
-                    return Double.NaN
-                }
-                observeNodePause()
-                continue
-            }
-            // Scoped preparation has already charged its scaling-construction reservation.
-            val metrics = if (nodeUsesTrail) propagator.lastMetrics.copy(preparationOps = 0L)
-            else attempt.first.lastMetrics
-            observeRootSolve(attempt.first, metrics)
-            val component = attempt.first as? ComponentLpSolverCapability
-            if (attempt.second?.optimal != true) {
-                retainRootPartialPrimalGuidance(relaxation, component, cancellation)
-            }
-            observeStage("AT_CERTIFICATION")
-            val lower = retainedRootLowerBound(
-                relaxation.model, attempt.second, cancellation,
-                component,
-            )
-            retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
-            val stopped = cancellation.pollStop()
-            val bound = if (stopped) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
-            observeStage(
-                when {
-                    stopped -> "CANCELLED_AFTER_QUERY"
-                    attempt.second == null && !bound.isNaN() -> "PARTIAL_BOUND"
-                    attempt.second == null -> "NO_FLOAT_${attempt.first.lastTermination?.name ?: "NO_TERMINATION"}"
-                    lower == null -> "CERTIFICATE_DECLINED"
-                    bound.isNaN() -> "SOURCE_PROJECTION_DECLINED"
-                    else -> "BOUND"
-                },
-            )
-            return bound
+        val declined = when {
+            retainedRootRemainingWork() <= 0L -> LpRootPointDisposition.ROOT_WORK
+            cancellation.pollStop() -> LpRootPointDisposition.CANCELLED
+            else -> null
         }
-        sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
-        observeStage("QUERY_LOOP_STOPPED")
-        return Double.NaN
+        if (declined != null) {
+            if (rootPointObservationEnabled) {
+                observeRootPoint(LpRootPointStage.QUERY_CALL, declined, relaxation.model)
+            }
+            sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
+            observeStage("QUERY_LOOP_STOPPED")
+            return Double.NaN
+        }
+        observeStage("AT_NUMERICAL_QUERY")
+        beginRootPointQuery(relaxation.model)
+        val attempt = solveNode(relaxation.model, null, cancellation)
+        if (rootPointObservationEnabled) {
+            endRootPointQuery(relaxation.model, attempt?.second, propagator.floatTermination)
+        }
+        if (attempt == null) {
+            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
+            observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
+            return Double.NaN
+        }
+        // Scoped preparation has already charged its scaling-construction reservation.
+        val metrics = if (nodeUsesTrail) propagator.lastMetrics.copy(preparationOps = 0L)
+        else attempt.first.lastMetrics
+        observeRootSolve(attempt.first, metrics)
+        val component = attempt.first as? ComponentLpSolverCapability
+        if (attempt.second?.optimal != true) {
+            retainRootPartialPrimalGuidance(relaxation, component, cancellation)
+        }
+        observeStage("AT_CERTIFICATION")
+        val lower = retainedRootLowerBound(
+            relaxation.model, attempt.second, cancellation,
+            component,
+        )
+        retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
+        val stopped = cancellation.pollStop()
+        val bound = if (stopped) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
+        observeStage(
+            when {
+                stopped -> "CANCELLED_AFTER_QUERY"
+                attempt.second == null && !bound.isNaN() -> "PARTIAL_BOUND"
+                attempt.second == null -> "NO_FLOAT_${attempt.first.lastTermination?.name ?: "NO_TERMINATION"}"
+                lower == null -> "CERTIFICATE_DECLINED"
+                bound.isNaN() -> "SOURCE_PROJECTION_DECLINED"
+                else -> "BOUND"
+            },
+        )
+        return bound
     } finally {
         cpAdapter.retainRootProbe(root)
     }
@@ -434,14 +424,6 @@ private fun LpEngine.checkRetainedRootBound(
         model, duals, limits.copy(maxWork = work, maxAllocation = allocation), cancellation,
         observer, solveContext.certificationPolicy, tuning = solveContext.tuning,
     ).bound?.value
-}
-
-internal fun LpEngine.recordRootQueryBound(relaxation: LpRelaxation, result: FloatLpResult) {
-    if (!measuresRootQueries) return
-    val lower = objectiveLowerBound(
-        relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE), charged = true,
-    )
-    if (!params.cancellation()) recordRootLowerBound(projectCertifiedLowerBound(relaxation, lower))
 }
 
 private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower: Double?): Double {

@@ -955,7 +955,7 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
             minOf(rootPrimalWorkBudget(), retainedRootRemainingWork()).coerceAtLeast(1L)
         })
         if (rootPointObservationEnabled) {
-            endRootPointQuery(model, attempt?.second, propagator.floatPaused, propagator.floatTermination)
+            endRootPointQuery(model, attempt?.second, propagator.floatTermination)
         }
         val result = attempt?.second
         val termination = propagator.floatTermination
@@ -963,7 +963,7 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
             "RETAINED_${termination?.name ?: "OTHER"}"
         }
         observeResult?.invoke(result, termination)
-        if (result?.optimal != true && (propagator.floatPaused || termination == LpFloatTermination.WORK ||
+        if (result?.optimal != true && (termination == LpFloatTermination.WORK ||
                 termination == LpFloatTermination.PIVOTS || termination == LpFloatTermination.CANCELLED)
         ) {
             rootRoundingInterrupted = true
@@ -971,7 +971,7 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
         return result?.takeIf { it.optimal }
     } finally {
         try {
-            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L), finished = !propagator.floatPaused)
+            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
         } finally {
             sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
         }

@@ -55,12 +55,6 @@ internal class LpScopedSolver(
         get() = pendingFloat?.let { pending ->
             ((solver as? ResumableLpSolver)?.currentWork ?: 0L) - pending.reported.workOps
         }?.coerceAtLeast(0L) ?: 0L
-    val pausedTrialProgress: Map<String, Long>
-        get() {
-            requireAvailable()
-            if (closed || pendingFloat == null) return emptyMap()
-            return solver?.trialProgress.orEmpty()
-        }
     val floatFundingStopped: Boolean get() = floatPaused &&
         (lastFloatTermination == LpFloatTermination.WORK || lastFloatTermination == LpFloatTermination.PIVOTS)
     private var lastPartialModel: ExactLpModel? = null

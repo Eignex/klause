@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class MpsLpQueryTest {
     @Test
-    fun `query measurement should run root bound and node pruning across query policies`() {
+    fun `query measurement should run root bound and node pruning with cold and retained owners`() {
         val problem = Problem.of(
             0,
             1,
@@ -35,7 +35,7 @@ class MpsLpQueryTest {
                 problem,
                 objective,
                 out,
-                modes = listOf("full-cold", "checkpoint-session"),
+                modes = listOf("full-cold", "full-retained"),
                 containingStop = ::pollLimit,
                 queryStop = ::pollLimit,
             )
@@ -44,7 +44,7 @@ class MpsLpQueryTest {
                 .filter { it.isNotBlank() }
                 .map { Reports.json.parseToJsonElement(it).jsonObject }
             assertEquals(
-                setOf("full-cold", "checkpoint-session"),
+                setOf("full-cold", "full-retained"),
                 records.map { it.getValue("mode").jsonPrimitive.content }.toSet(),
             )
             assertTrue(records.all { it.getValue("checkedNativeLowerBound").jsonPrimitive.double == 1.0 })

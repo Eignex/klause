@@ -102,7 +102,6 @@ internal class LpPropagator(
     private val onEdit: (Long) -> Unit = {},
     private val queryWorkAllowance: () -> Long? = { null },
     private val onPreparation: ((LpSolveMetrics) -> Unit)? = null,
-    private val continuationAllowance: () -> Long? = { null },
     private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
     private val onOwnerReleased: () -> Unit = {},
     private val structuralPreparationAllowance: (() -> Long?)? = null,
@@ -140,8 +139,6 @@ internal class LpPropagator(
     private var preparedRowStages = 0L
     private var preparedJoinStages = 0L
     private var solved = false
-    private var floatAttempt = 0L
-    private var floatContinuation = 0L
     private val witnesses = HashMap<Long, SearchAtomPremise>()
     var sourcePremises: LpSourcePremises? = null
         private set
@@ -155,11 +152,6 @@ internal class LpPropagator(
     val state: LpExactState? get() = owner?.state
     val metrics: LpScopedMetrics? get() = owner?.metrics
     val floatTermination get() = owner?.lastFloatTermination
-    val floatPaused: Boolean get() = owner?.floatPaused == true
-    val pausedTrialProgress: Map<String, Long> get() = owner?.pausedTrialProgress.orEmpty()
-    val pausedTrialAttempt: Long?
-        get() = floatAttempt.takeIf { floatPaused && floatContinuation > 0L && it < Long.MAX_VALUE }
-    val pausedTrialContinuation: Long? get() = pausedTrialAttempt?.let { floatContinuation }
 
     val primalGuidanceState: String get() = withOwner { it.primalGuidanceState } ?: "ABSENT_OWNER"
 
@@ -484,17 +476,6 @@ internal class LpPropagator(
             }
             val spent = (requested != null && requested <= 0L) || (standard != null && standard < 0L)
             val queryToken = if (spent) token or ExecutionControl { true } else token
-            val continuation = continuationAllowance()
-            if (continuation != null && current.state.depth == 0) {
-                val profile = effort()
-                if (floatAttempt < Long.MAX_VALUE) floatAttempt++
-                if (!current.floatPaused || floatContinuation == 0L) floatContinuation = floatAttempt
-                return@solveOwned current.advanceFloat(
-                    (offered ?: profile.work).coerceAtLeast(1L),
-                    LpFloatAllowance(continuation.coerceAtLeast(1L), profile.iterations), queryToken,
-                ).also { solved = true }
-            }
-            floatContinuation = 0L
             val allowance = if (solved || offered != null) {
                 effort().let { LpFloatAllowance((offered ?: it.work).coerceAtLeast(0L), it.iterations) }
             } else null
@@ -509,7 +490,6 @@ internal class LpPropagator(
         boundTarget: BigFraction? = null,
     ): CertifiedLpResult? =
         solveOwned {
-            floatContinuation = 0L
             val profile = effort()
             it.solve(
                 token = if (token === cancellation) cancellation else cancellation or token,
@@ -526,7 +506,6 @@ internal class LpPropagator(
         strictMarginColumn: Int = -1,
     ): CertifiedLpResult? =
         solveOwned {
-            floatContinuation = 0L
             val profile = effort()
             it.solvePartialConflict(
                 token = if (token === cancellation) cancellation else cancellation or token,
@@ -575,7 +554,6 @@ internal class LpPropagator(
     }
 
     fun resetRoot(): Boolean {
-        floatContinuation = 0L
         lastMetrics = LpSolveMetrics()
         if (withOwner { it.resetRoot(cancellation) } != true) return invalidate()
         witnesses.clear()
@@ -693,7 +671,6 @@ internal class LpPropagator(
     override fun onRestart(context: SearchContext) = policy.restart(context)
 
     fun releaseSolver() {
-        floatContinuation = 0L
         val current = owner ?: return
         val retained = current.state
         owner = null
@@ -711,7 +688,6 @@ internal class LpPropagator(
     }
 
     fun reset() {
-        floatContinuation = 0L
         val previous = owner
         owner = null
         if (previous != null) onOwnerReleased()
