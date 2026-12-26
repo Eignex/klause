@@ -25,7 +25,7 @@ internal const val CORE_CONTINUATION_PEER_SHARE_DENOMINATOR: Long = 4L
 
 // Short low-LBD clauses carried across query rebuilds after totalizer additions. Excess older clauses are
 // evicted in recency order; search stays sound and continues learning on the rebuilt solver.
-internal const val CORE_QUERY_LEARNING_MAX_CLAUSES: Int = 512
+internal const val CORE_QUERY_LEARNING_MAX_CLAUSES: Int = 16
 
 // Geometric divisor when stepping down the stratification threshold across dense distinct weights, keeping
 // stratum transitions logarithmic in weight span while still jumping across larger weight gaps.

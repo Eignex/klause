@@ -82,7 +82,7 @@ internal class CoreGuidedSearch(
     private val stratify: Boolean = true,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
-    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
@@ -305,7 +305,7 @@ internal class CoreGuidedSearch(
             remaining
         } ?: sliceMillis
         val sliceDuration = if (workOnly) Duration.INFINITE else minOf(sliceMillis, remainingMillis).milliseconds
-        val deadline = if (workOnly) null else timeSource.markNow() + sliceDuration
+        val deadline = if (workOnly) null else TimeSource.Monotonic.markNow() + sliceDuration
         val segment = object : ExecutionControl() {
             override val workScheduled: Boolean get() = token.workScheduled()
             override fun isCancelled(): Boolean = !workOnly && deadline != null &&
@@ -408,7 +408,7 @@ internal class CoreGuidedSearch(
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
             }
             val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-            val millis = deadline?.let { (it - timeSource.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
+            val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
                 ?: Long.MAX_VALUE
             val traversalToken = token or ExecutionControl { allowanceExhausted }
             if (queryRebindable && queryNeedsRebind) {
@@ -570,7 +570,10 @@ internal class CoreGuidedSearch(
             } else {
                 // Every feasible point violates a hardened literal and therefore costs at least `floor`.
                 val integerFloor = ceilInteger(floor)
-                if (integerFloor > lower) lower = integerFloor
+                if (integerFloor > lower) {
+                    lower = integerFloor
+                    completedCores++
+                }
                 publishLowerBound()
                 val incumbent = best
                 val incumbentValue = bestValue
