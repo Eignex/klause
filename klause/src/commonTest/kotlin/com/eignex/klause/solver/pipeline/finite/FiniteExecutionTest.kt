@@ -855,12 +855,16 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `Boolean proof controls should reject optimization and accept parallel satisfaction`() {
+    fun `Boolean proof controls should reject optimization`() {
         val optimizeRequest = requestsWithoutProofTasks("boolean-proof-tasks=true").single()
+
         assertFailsWith<PipelineConfigException> {
             FinitePipeline.solve(optimizeRequest, FiniteSolveCallbacks({}, {}))
         }
+    }
 
+    @Test
+    fun `Boolean proof controls should accept parallel satisfaction`() {
         val parallelRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             FiniteSolveShape(eitherColumn(), optimize = false, maximize = false, linearObjective = null),
             FiniteEngine.BACKTRACK,
@@ -870,7 +874,9 @@ class FiniteExecutionTest {
                 listOf("arms=2", "bt-arm=first-fail", "boolean-proof-tasks=true"),
             ),
         )
+
         val completed = parallelRequest.complete()
+
         assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
     }
 

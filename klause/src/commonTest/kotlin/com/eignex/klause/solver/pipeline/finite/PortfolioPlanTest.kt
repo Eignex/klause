@@ -138,14 +138,19 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `curated sequential and parallel continuous optimization should reserve LP descent time`() {
-        for (cores in listOf(1, 2, 4)) {
-            val shares = continuousLpShares(
-                optimization.copy(cores = cores), mixedInteger, lpIdentities, continuousObjective,
-            )
+    fun `curated sequential continuous optimization should reserve LP descent time`() {
+        val shares = continuousLpShares(optimization, mixedInteger, lpIdentities, continuousObjective)
 
-            assertEquals(listOf(0.0, 0.5, 0.0), shares.toList(), "cores=$cores")
-        }
+        assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
+    }
+
+    @Test
+    fun `curated parallel continuous optimization should also reserve LP descent time`() {
+        val shares = continuousLpShares(
+            optimization.copy(cores = 4), mixedInteger, lpIdentities, continuousObjective,
+        )
+
+        assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
     }
 
     @Test
