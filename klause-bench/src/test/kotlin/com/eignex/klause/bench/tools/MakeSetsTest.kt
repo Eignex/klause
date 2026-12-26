@@ -94,6 +94,7 @@ class MakeSetsTest {
         assertTrue(Files.notExists(sets.resolve("sweep-v3.txt")))
         assertTrue(Files.notExists(sets.resolve("sweep-v4.txt")))
         assertTrue(Files.notExists(sets.resolve("sweep-v5.txt")))
+        assertTrue(Files.notExists(sets.resolve("sweep-v7.txt")))
         assertTrue(Files.notExists(sets.resolve("mip.txt")))
         dir.toFile().deleteRecursively()
     }

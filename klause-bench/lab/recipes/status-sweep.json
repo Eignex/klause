@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v5: frozen sweep-v4 cohort plus 12 algebraic datatype SMT cases across all 6 datatype logics, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v7: rebalanced 250-case cohort (75 CP, 75 SMT across all 31 QF logics, 50 math programming, 20 PB, 17 SAT, 13 MaxSAT), solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v5\"}]",
+        "selections": "[{\"set\":\"sweep-v7\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v5"
+        "comparison-series": "sdk-v7"
       }
     },
     "referenceFilters": {}

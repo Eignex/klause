@@ -1,6 +1,6 @@
 {
-  "name": "status-sweep-multiseed-v5",
-  "description": "Occasional fixed seeds 1,3,5 baseline under the SDK sweep v5 controls. Retain every seed and failed case; qualify only matched controlled blocks.",
+  "name": "status-sweep-multiseed-v7",
+  "description": "Occasional fixed seeds 1,3,5 baseline under the SDK sweep v7 controls. Retain every seed and failed case; qualify only matched controlled blocks.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v5\"}]",
+        "selections": "[{\"set\":\"sweep-v7\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1,3,5",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v5"
+        "comparison-series": "sdk-v7"
       }
     },
     "referenceFilters": {}
