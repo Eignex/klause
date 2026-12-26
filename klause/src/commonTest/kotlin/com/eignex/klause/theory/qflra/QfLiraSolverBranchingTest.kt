@@ -24,6 +24,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.stats.SmtStatsSink
@@ -294,7 +295,7 @@ class QfLiraSolverBranchingTest {
             component.observeWith(stats)
             val session = startedSession(0, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtMost(0, 0L)))
-            assertIs<SearchResult.Exhausted>(session.solve(0))
+            assertIs<SearchRunEvent.Exhausted>(session.openConditionedRun(0).next())
             assertTrue(stats.snapshot().sourceLp.operations > 0L)
             session.popTo(0)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 1L)))

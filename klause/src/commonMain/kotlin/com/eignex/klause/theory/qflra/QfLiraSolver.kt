@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
@@ -24,7 +25,6 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -36,12 +36,10 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
@@ -2253,15 +2251,20 @@ class ExactLiraSearchComponent internal constructor(
             return ComponentResult.Indeterminate
         }
         if (lp.state?.conflict != null) {
-            val certified = solvePrimaryLp(LpClaim.CONTRADICTION) ?: return ComponentResult.Indeterminate
+            val pending = system.core.solvePendingConflict(
+                context,
+                sparsePointRecovery = true,
+                onQueryComplete = { primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics) },
+                fallbackPremises = { activeSourcePremise(context) },
+            )
             if (operationStop()) return ComponentResult.Indeterminate
-            if (certified.verdict == LpVerdict.INFEASIBLE) {
-                val explanation = lp.explainConflict(certified.conflictSupport, context)
-                smtStats?.observeConflict(explanation?.literals?.size)
-                outcome = ComponentCheck.Infeasible(explanation)
+            if (pending is ComponentResult.Conflict) {
+                smtStats?.observeConflict(pending.explanation?.literals?.size)
+                outcome = ComponentCheck.Infeasible(pending.explanation)
                 LpClaim.CONTRADICTION.consumed(primaryLpObserver)
-                return ComponentResult.Conflict(explanation)
+                return pending
             }
+            if (pending is ComponentResult.Indeterminate) return ComponentResult.Indeterminate
         }
         if (partialLinearPropagation && unassignedBooleans > 0) {
             val propagated = derivePartialLinearImplications(context)
@@ -2307,19 +2310,29 @@ class ExactLiraSearchComponent internal constructor(
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
-        var result = if (lpPartialConflictOnly) solvePartialPrimaryLp() else solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         var projectedWitness: ExactLiraAssignment? = null
-        if (!lpPartialConflictOnly && result != null && result.verdict != LpVerdict.INFEASIBLE &&
-            system.usesStrictMargin && !system.hasPositiveMargin(result.exactPrimal) &&
-            !repeatsDeclinedRefutation(result) && !operationStop()
-        ) {
-            // The auxiliary margin can be zero at a point that satisfies every original strict row.
-            if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
-                projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
-            }
-            if (projectedWitness == null) {
-                result = solvePrimaryLp(LpClaim.BOUND) ?: result
-            }
+        val solved = system.core.solveRelaxation(
+            context = context,
+            partialConflictOnly = lpPartialConflictOnly,
+            sparsePointRecovery = true,
+            requirePositiveMargin = system.usesStrictMargin,
+            stop = lpStop,
+            onQueryComplete = { primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics) },
+            onZeroMarginCandidate = { res ->
+                // The auxiliary margin can be zero at a point that satisfies every original strict row.
+                if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
+                    projectedWitness = checkedCompleteWitness(res.exactPrimal?.take(model.numRealVars))
+                    projectedWitness != null
+                } else {
+                    false
+                }
+            },
+            fallbackPremises = { activeSourcePremise(context) },
+        )
+        val result = when (solved) {
+            is RelaxationSolveOutcome.Conflict -> solved.certified
+            is RelaxationSolveOutcome.Feasible -> solved.certified
+            is RelaxationSolveOutcome.Indeterminate -> solved.certified
         }
         if (complete) {
             val key = if (result == null)
@@ -2352,7 +2365,15 @@ class ExactLiraSearchComponent internal constructor(
             LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
             return ComponentResult.Consistent
         }
-        candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
+        if (solved is RelaxationSolveOutcome.Conflict) {
+            smtStats?.observeConflict(solved.explanation?.literals?.size)
+            outcome = ComponentCheck.Infeasible(solved.explanation)
+            LpClaim.CONTRADICTION.consumed(primaryLpObserver)
+            return ComponentResult.Conflict(solved.explanation)
+        }
+        candidate = (solved as? RelaxationSolveOutcome.Feasible)
+            ?.takeIf { it.marginSatisfied }
+            ?.primal
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) {
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
@@ -2361,15 +2382,6 @@ class ExactLiraSearchComponent internal constructor(
             useSourcePolarityForRetainedPoint = sourcePolarity
         }
         unconsumedLpPoint = candidate
-        val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
-        if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
-            val support = if (marginConflict) result.bound?.support else result.conflictSupport
-            val explanation = lp.explainConflict(support, context)
-            smtStats?.observeConflict(explanation?.literals?.size)
-            outcome = ComponentCheck.Infeasible(explanation)
-            LpClaim.CONTRADICTION.consumed(primaryLpObserver)
-            return ComponentResult.Conflict(explanation)
-        }
         if (complete && candidate != null) smtStats?.observeCompleteSearchLinearPoint()
         if (unassignedBooleans > 0) {
             if (candidate != null) {
@@ -2409,25 +2421,6 @@ class ExactLiraSearchComponent internal constructor(
         completeTraversalObserved && hasOpenBranch && context.decisionLevel > 0 &&
             (model.numRealVars > 0 || model.numIntVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
-
-    // A bound query over the same rows ends on the same float ray, which the feasibility query could not certify.
-    private fun repeatsDeclinedRefutation(result: CertifiedLpResult): Boolean =
-        result.float == null && result.exactPrimal == null &&
-            lp.floatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
-
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(
-            sparsePointRecovery = true,
-            claim = claim,
-            boundTarget = BigFraction.ZERO.takeIf { system.usesStrictMargin },
-        ).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
-        }
-
-    private fun solvePartialPrimaryLp() =
-        lp.solvePartialConflict(strictMarginColumn = system.marginColumnIndex).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
-        }
 
     private fun collectIndexGuardedDisjunctions(): List<IndexGuardedDisjunction> {
         if (!hasSourceDisjunctions || model.numIntVars == 0) return emptyList()
@@ -2771,13 +2764,12 @@ class ExactLiraSearchComponent internal constructor(
                 return split?.let { disequalityBranches(comparison, it.positive, it.negative) }
             }
             observeCompleteStage("DISEQUALITY_SOURCE_BRANCH")
-            val ordered = comparison.ordered
-            val terms = List(ordered.size) { sourceBoundTerm(ordered.columnAt(it), ordered.coefficientAt(it)) }
-            val split = if (comparison.hasReals) {
-                SourceBoundAtom.rationalSplit(context, terms, comparison.bound, strict = true)
-            } else {
-                SourceBoundAtom.integerSplit(context, terms, comparison.bound - BigFraction.ONE)
-            }
+            val split = system.core.disequalitySplitAtom(
+                comparison.ordered,
+                comparison.bound,
+                comparison.hasReals,
+                context,
+            )
             if (split == null) {
                 observeCompleteStage("DISEQUALITY_REGISTER_DECLINED")
                 outcome = ComponentCheck.Indeterminate
@@ -2827,8 +2819,9 @@ class ExactLiraSearchComponent internal constructor(
             smtStats,
         )
         if (reduced == ExactLiraReduction.Infeasible) {
-            outcome = ComponentCheck.Infeasible()
-            smtStats?.observeConflict(null)
+            val explanation = explainActiveSourcePremises(context)
+            outcome = ComponentCheck.Infeasible(explanation)
+            smtStats?.observeConflict(explanation?.literals?.size)
             return null
         }
         if (reduced !is ExactLiraReduction.Bounded) {
@@ -2841,43 +2834,32 @@ class ExactLiraSearchComponent internal constructor(
         }
         node = node.copy(retainedReduction = reduced)
         nodesByLevel.put(context.decisionLevel, node)
-        candidate?.let { point ->
-            for (integer in 0 until reduced.system.integerColumns) {
-                if (!reduced.system.boundedColumn(reduced.system.realColumns + integer)) continue
-                val coefficients = reduced.system.transformedIntegerCoefficients(integer)
-                var value = BigFraction.ZERO
-                for (entry in coefficients.index.indices) {
-                    value +=
-                        coefficients.value[entry].asFraction() * point[model.numRealVars + coefficients.index[entry]]
-                }
-                if (!value.isInteger) {
-                    if (completeWithGmiTrial(gmiTrial, context)) return null
-                    return registeredSplit(reduced, integer, value, context)
-                }
-            }
-        }
-        val extension = (0 until reduced.system.realColumns + reduced.system.integerColumns)
-            .any { !reduced.system.boundedColumn(it) }
-        if (!extension) {
-            outcome = ComponentCheck.Indeterminate
-            return null
-        }
-        when (val bounded = reduced.solver.solve(node, operationStop)) {
-            is ExactReducedSearchResult.Split -> {
-                if (completeWithGmiTrial(gmiTrial, context)) return null
-                return registeredSplit(reduced, bounded.integer, bounded.floor.asFraction(), context)
+        when (val step = system.core.solveReducedLattice(
+            reduced = reduced,
+            node = node,
+            candidate = candidate,
+            context = context,
+            stop = operationStop,
+            explainInfeasible = { explainActiveSourcePremises(context) },
+            beforeSplit = { completeWithGmiTrial(gmiTrial, context) },
+        )) {
+            is LatticeReductionOutcome.Split -> {
+                observeCompleteStage("INTEGER_SPLIT_REDUCED")
+                return step.alternatives
             }
 
-            ExactReducedSearchResult.Infeasible -> {
-                outcome = ComponentCheck.Infeasible()
-                smtStats?.observeConflict(null)
+            is LatticeReductionOutcome.Infeasible -> {
+                outcome = ComponentCheck.Infeasible(step.explanation)
+                smtStats?.observeConflict(step.explanation?.literals?.size)
             }
 
-            ExactReducedSearchResult.Interrupted -> outcome = ComponentCheck.Indeterminate
+            LatticeReductionOutcome.Unavailable -> {
+                if (outcome == null) outcome = ComponentCheck.Indeterminate
+            }
 
-            is ExactReducedSearchResult.Found -> {
-                candidate = bounded.sourceValues
-                assignment = acceptWitness(bounded.sourceValues)
+            is LatticeReductionOutcome.FoundPoint -> {
+                candidate = step.point
+                assignment = acceptWitness(step.point)
                 outcome = if (assignment != null && !operationStop()) {
                     ComponentCheck.Feasible
                 } else {
@@ -3052,21 +3034,66 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun registeredSplit(
-        reduced: ExactLiraReduction.Bounded,
-        integer: Int,
-        value: BigFraction,
-        context: SearchContext,
-    ): List<SearchDecision>? {
-        val coefficients = reduced.system.transformedIntegerCoefficients(integer)
-        val terms = coefficients.index.indices.map {
-            SourceBoundTerm(SearchIntValue(coefficients.index[it]), coefficients.value[it].asFraction())
+    private fun activeSourcePremise(context: SearchContext): SearchAtomPremise {
+        val leaves = ArrayList<SearchAtomPremise>()
+        val bounded = node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound)
+        val published = bounded.branches.associateBy { it.variable }
+        for (integer in 0 until model.numIntVars) {
+            val branch = published[integer] ?: continue
+            val modelLo = model.intBounds.lowerAsBigInteger(integer)
+            if (branch.lower != null && (modelLo == null || branch.lower > modelLo)) {
+                leaves.add(context.intLowerBoundPremise(integer))
+            }
+            val modelHi = model.intBounds.upperAsBigInteger(integer)
+            if (branch.upper != null && (modelHi == null || branch.upper < modelHi)) {
+                leaves.add(context.intUpperBoundPremise(integer))
+            }
         }
-        val split = SourceBoundAtom.integerSplit(context, terms, value)
-        if (split == null) outcome = ComponentCheck.Indeterminate
-        else observeCompleteStage("INTEGER_SPLIT_REDUCED")
-        return split?.alternatives()
+        val intLo: (Int) -> Long? = { context.intLowerBound(it) }
+        val intHi: (Int) -> Long? = { context.intUpperBound(it) }
+        for (guarded in indexGuardedDisjunctions) {
+            val lo = intLo(guarded.intVar)
+            val hi = intHi(guarded.intVar)
+            if (lo != null && hi != null && lo == guarded.value && hi == guarded.value) {
+                val modelLo = model.intBounds.lowerAsBigInteger(guarded.intVar)
+                val modelHi = model.intBounds.upperAsBigInteger(guarded.intVar)
+                val valueBig = bigIntOf(guarded.value)
+                if (modelLo == null || valueBig > modelLo) leaves.add(context.intLowerBoundPremise(guarded.intVar))
+                if (modelHi == null || valueBig < modelHi) leaves.add(context.intUpperBoundPremise(guarded.intVar))
+            }
+        }
+        val complete = bounded.forEachSelectedRow(
+            model,
+            disjunctionAtoms,
+            indexGuardedByFactor,
+            intLowerBound = intLo,
+            intUpperBound = intHi,
+        ) { factor, index, row ->
+            val address = RowAddress(factor, index)
+            val truth = bounded.rowTruth(address, row, bools) ?: return@forEachSelectedRow
+            for (variable in row.booleanVariables()) {
+                leaves.add(
+                    SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE))),
+                )
+            }
+            bounded.rowAssertions[address]?.let { asserted ->
+                leaves.add(SearchAtomPremise.Asserted(SearchDecision.Theory(asserted)))
+            }
+            val activeOp = if (truth) row.relation else row.relation.complemented()
+            if (activeOp == LinearOp.NE && address in bounded.disequalityDirections) {
+                leaves.add(bounded.directionPremises[address] ?: SearchAtomPremise.Unavailable)
+            }
+        }
+        if (!complete) return SearchAtomPremise.Unavailable
+        for (atom in bounded.sourceBranches) {
+            val decision = branchNames[atom] ?: return SearchAtomPremise.Unavailable
+            leaves.add(SearchAtomPremise.Asserted(decision))
+        }
+        return SearchAtomPremise.All(leaves)
     }
+
+    private fun explainActiveSourcePremises(context: SearchContext): SearchExplanation? =
+        context.explainAtoms(activeSourcePremise(context))
 
     private fun sourceIntegerSplit(point: List<BigFraction>, context: SearchContext): List<SearchDecision>? {
         if (point.size != model.numRealVars + model.numIntVars) return null
