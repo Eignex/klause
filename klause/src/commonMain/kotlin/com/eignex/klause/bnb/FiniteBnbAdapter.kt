@@ -2084,6 +2084,9 @@ internal class FiniteBnbAdapter(
             if (!plan.bounding) return OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
             fun decline(outcome: OpenOutcome): OpenOutcome {
+                if (outcome != OpenOutcome.Unsupported) {
+                    params.variableSelector.onSessionCreated(session)
+                }
                 session.releaseRetainedState()
                 return outcome
             }
@@ -2176,6 +2179,7 @@ internal class FiniteBnbAdapter(
                 lastPublishedHi = lastPublishedHi,
                 initialPeerDeductions = peerDeductions,
             )
+            params.variableSelector.onSessionCreated(session)
             adapter.exchangeCuts(stop)
             adapter.pollPooledIncumbent()
             return OpenOutcome.Ready(adapter)

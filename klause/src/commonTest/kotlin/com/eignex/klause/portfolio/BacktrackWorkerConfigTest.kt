@@ -354,21 +354,26 @@ class BacktrackWorkerConfigTest {
         ).bake()
 
         for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val observedSessions = mutableListOf<String>()
             val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+                .withSessionObserver { label, _ -> observedSessions += label }
 
             val satWorker = config.materializeAlone(feasibleLinear, objective = null, allPools())
             val satResult = satWorker.use { worker ->
                 val handle = assertNotNull(worker.newResumableSolve())
                 handle.use { h ->
+                    var polls = 0
+                    val clock = ExecutionControl { ++polls > 20_000 }
                     var done: SolveResult? = null
-                    while (done == null) {
-                        done = h.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L)
+                    while (done == null && !clock()) {
+                        done = h.runSlice(clock, Long.MAX_VALUE, 2L)
                     }
                     done
                 }
             }
             val sat = assertIs<SolveResult.Sat>(satResult)
             assertEquals("bnb", sat.stats.run.backend, armLabel)
+            assertEquals(listOf("bt/$armLabel"), observedSessions, armLabel)
             val sum = sat.assignment.ints.sum()
             assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
             assertTrue(Contribution.Clause in satWorker.sharing, armLabel)

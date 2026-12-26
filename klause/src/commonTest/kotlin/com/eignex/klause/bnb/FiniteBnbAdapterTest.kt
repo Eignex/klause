@@ -1635,9 +1635,11 @@ class FiniteBnbAdapterTest {
                 solveContext = LpSolveContext.finite(numerical),
             )
             val result = FiniteBnbSolve(search).use { solve ->
+                var polls = 0
+                val clock = ExecutionControl { ++polls > 20_000 }
                 var done: SolveResult? = null
-                while (done == null) {
-                    done = solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L)
+                while (done == null && !clock()) {
+                    done = solve.runSlice(clock, Long.MAX_VALUE, 2L)
                 }
                 done
             }
@@ -1722,9 +1724,11 @@ class FiniteBnbAdapterTest {
             solveContext = LpSolveContext.finite(true),
         )
         val result = FiniteBnbSolve(search).use { solve ->
+            var polls = 0
+            val clock = ExecutionControl { ++polls > 20_000 }
             var done: SolveResult? = null
-            while (done == null) {
-                done = solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            while (done == null && !clock()) {
+                done = solve.runSlice(clock, Long.MAX_VALUE, 1L)
             }
             done
         }
