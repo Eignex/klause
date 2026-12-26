@@ -372,6 +372,10 @@ class IndexedPlanningTest {
                 mapOf("set" to "sweep-v8", "suite" to "qplib") to "LP",
                 mapOf("set" to "sweep-v8", "suite" to "minlplib") to "AMPL_NL",
                 mapOf("set" to "sweep-v8", "suite" to "netlib-lp") to "MPS",
+                mapOf("set" to "sweep-v9", "suite" to "orlib-bqp") to "LP",
+                mapOf("set" to "sweep-v9", "suite" to "orlib-pmedcap") to "MPS",
+                mapOf("set" to "sweep-v9", "suite" to "orlib-stein") to "MPS",
+                mapOf("set" to "sweep-v9", "suite" to "meszaros-problematic") to "MPS",
             )
             for ((params, expectedFormat) in requests) {
                 val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
@@ -392,6 +396,28 @@ class IndexedPlanningTest {
             )
             for (id in expectedOffline) {
                 assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
+            }
+        }
+    }
+
+    @Test
+    fun `sweep v9 and reference v3 PB and MaxSAT additions plan offline with committed indexes`() = withCache { cache ->
+        withProperties(cache, declared = true) {
+            val requests = listOf(
+                mapOf("set" to "reference-v3", "suite" to "pb-comp") to "OPB",
+                mapOf("set" to "reference-v3", "suite" to "pb-comp-2025") to "OPB",
+                mapOf("set" to "reference-v3", "suite" to "maxsat-unweighted") to "WCNF",
+                mapOf("set" to "reference-v3", "suite" to "maxsat-weighted") to "WCNF",
+            )
+            for ((params, expectedFormat) in requests) {
+                val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
+                assertTrue(cases.isNotEmpty(), "empty plan for $params")
+                for (case in cases) {
+                    assertEquals(expectedFormat, case.attributes["format"], case.id)
+                    assertEquals(BenchInputRoot.CORPUS, case.inputs.single().root, case.id)
+                    assertNotNull(case.inputs.single().sha256, case.id)
+                    assertNotNull(case.attributes["themes"], "missing themes for ${case.id}")
+                }
             }
         }
     }

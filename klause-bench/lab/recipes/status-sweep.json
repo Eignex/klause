@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v8: rebalanced 180-case cohort (54 CP, 54 SMT across all 31 QF logics, 36 math programming, 15 PB, 12 SAT, 9 MaxSAT), solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v9: rebalanced 180-case cohort (48 CP, 48 SMT across all 31 QF logics, 48 math programming, 16 PB, 10 SAT, 10 MaxSAT), solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v8\"}]",
+        "selections": "[{\"set\":\"sweep-v9\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v8"
+        "comparison-series": "sdk-v9"
       }
     },
     "referenceFilters": {}
