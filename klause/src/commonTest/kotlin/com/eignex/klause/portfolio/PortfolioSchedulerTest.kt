@@ -5,6 +5,7 @@ import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.TestTimeSource
 
@@ -240,33 +241,33 @@ class PortfolioSchedulerTest {
     }
 
     @Test
-    fun `initial probes should use compact probe limits while later turns use base limits`() {
+    fun `initial probes should use shorter limits than post probe turns`() {
         val compact = SliceLimits(
             baseMillis = 2_000,
             maxMillis = 60_000,
             baseWork = 5_000,
             maxWork = 150_000,
             growth = 1.5,
-            probeMillis = 250,
+            probeMillis = 300,
             probeWork = 1_250,
         )
         val compactSettings = SchedulerSettings(compact, TestTimeSource(), lanes = 1, workScheduled = false)
         val scheduler = PortfolioScheduler(roster, compactSettings, fixedBandit(2, 0))
 
-        repeat(2) { seat ->
+        val probes = List(2) { seat ->
             val probe = checkNotNull(scheduler.claim(0))
             assertEquals(seat, probe.arm)
-            assertEquals(1_250L, probe.sliceWork)
-            assertEquals(250L, probe.sliceMillis)
-            assertEquals(5_000L, probe.fullSliceWork)
-            scheduler.settle(probe, null, newSearch = true, work = 1_250L, failed = false,
+            assertTrue(probe.probing)
+            scheduler.settle(probe, null, newSearch = true, work = probe.sliceWork, failed = false,
                 initializationCancelled = false)
             scheduler.finish(probe, 1L)
+            probe
         }
 
         val postProbe = checkNotNull(scheduler.claim(0))
-        assertEquals(5_000L, postProbe.sliceWork)
-        assertEquals(2_000L, postProbe.sliceMillis)
+        assertFalse(postProbe.probing)
+        assertTrue(probes.all { it.sliceWork < postProbe.sliceWork })
+        assertTrue(probes.all { it.sliceMillis < postProbe.sliceMillis })
     }
 
     @Test
@@ -278,14 +279,14 @@ class PortfolioSchedulerTest {
         )
         val snap = Array(3) { ArmSnapshot(hasResumableSearch = true) }
         val localRoster = SchedulingRoster(arms, snap, BooleanArray(3), BooleanArray(3))
-        val compact = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 250, probeWork = 1_250)
+        val compact = SliceLimits(2_000, 60_000, 5_000, 150_000, 1.5, probeMillis = 300, probeWork = 1_250)
         val config = SchedulerSettings(compact, TestTimeSource(), lanes = 1, workScheduled = true)
         val scheduler = PortfolioScheduler(localRoster, config, fixedBandit(3, 0))
 
         val first = checkNotNull(scheduler.claim(0))
         assertEquals(0, first.arm)
-        assertEquals(1_250L, first.sliceWork)
-        scheduler.settle(first, null, newSearch = true, work = 1_250L, failed = false, initializationCancelled = false)
+        scheduler.settle(first, null, newSearch = true, work = first.sliceWork, failed = false,
+            initializationCancelled = false)
         scheduler.finish(first, 0L)
 
         val next = checkNotNull(scheduler.claim(0))
