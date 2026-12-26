@@ -1,8 +1,10 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -11,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -183,5 +186,37 @@ class PolynomialAffineReductionTest {
             .asSequence().filterNotNull().single()
 
         assertTrue(reduction.inconsistent)
+    }
+
+    @Test
+    fun `affine fibre reconstruction prefers integer coordinates when available`() {
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val x = Polynomial.variable(0)
+        val y = Polynomial.variable(1)
+        val formula = PolynomialFormula.conjunction(listOf(
+            PolynomialAtom(x, PolynomialRelation.GE),
+            PolynomialAtom(
+                arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(65535))),
+                PolynomialRelation.LE,
+            ),
+            PolynomialAtom(
+                arithmetic.add(arithmetic.scale(y, BigFraction.ofLong(2)), Polynomial.constant(BigFraction.ofLong(3))),
+                PolynomialRelation.GT,
+            ),
+            PolynomialAtom(arithmetic.add(y, Polynomial.ONE), PolynomialRelation.LE),
+        ), arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 2, arithmetic)
+            .asSequence().filterNotNull().single()
+        assertFalse(reduction.inconsistent)
+        assertEquals(2, reduction.eliminatedCount)
+        val seed = QfNraAssignment(BooleanArray(0), List(2) { algebraic.rational(BigFraction.ZERO) })
+        val point = reduction.prepareReconstruction(seed, arithmetic, algebraic)
+            .asSequence().filterNotNull().single()
+
+        assertNotNull(algebraic.exactInteger(point.getValue(0)))
+        assertEquals(BigFraction.MINUS_ONE, point.getValue(1).rational)
     }
 }

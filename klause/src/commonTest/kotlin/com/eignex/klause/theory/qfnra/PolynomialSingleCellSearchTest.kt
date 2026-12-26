@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
@@ -229,5 +230,32 @@ class PolynomialSingleCellSearchTest {
         assertTrue(cachedAfterFirst > 0)
         assertIs<QfNraResult.Unsatisfiable>(runOnce())
         assertEquals(cachedAfterFirst, cache.size)
+    }
+
+    @Test
+    fun `single cell sampling picks an integer endpoint on a closed unit interval`() {
+        val sat = unprobedSource(
+            "(assert (and (= (* x1 x1) 2) (>= x0 32768) (<= x0 32769)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
+    }
+
+    @Test
+    fun `single cell sampling avoids premature half when integers are feasible`() {
+        val sat = unprobedSource(
+            "(assert (and (> x0 0) (distinct x0 1) (<= x0 10)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
+    }
+
+    @Test
+    fun `single cell sampling prefers an integer gap over an earlier fractional gap`() {
+        val sat = unprobedSource(
+            "(assert (and (> (* 10 x0) 1) (>= (* (- (* 5 x0) 1) (- x0 2)) 0) (< x0 5)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
 }

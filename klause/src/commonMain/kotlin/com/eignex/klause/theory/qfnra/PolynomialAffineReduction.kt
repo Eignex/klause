@@ -41,7 +41,13 @@ internal class PolynomialAffineReduction private constructor(
             val comparison = if (lower != null && upper != null) algebraic.compare(lower.value, upper.value) else -1
             check(comparison < 0 || (comparison == 0 && !checkNotNull(lower).strict && !checkNotNull(upper).strict))
             point[fibre.variable] = if (comparison == 0) checkNotNull(lower).value
-            else algebraic.rational(algebraic.sampleBetween(lower?.value, upper?.value))
+            else sampleInFeasibleInterval(
+                lower = lower?.value,
+                lowerClosed = lower != null && !lower.strict,
+                upper = upper?.value,
+                upperClosed = upper != null && !upper.strict,
+                algebraic = algebraic,
+            )
         }
         arithmetic.step()
         yield(point)

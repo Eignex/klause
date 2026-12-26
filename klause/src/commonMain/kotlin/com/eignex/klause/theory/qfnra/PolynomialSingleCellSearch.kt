@@ -7,12 +7,20 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.ceilInteger
+import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.SparseCoefficients
 import com.eignex.klause.util.awaitResult
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.signum
 
 internal class PolynomialSingleCellSearch(
     val point: Map<Int, AlgebraicReal>?,
@@ -176,7 +184,6 @@ private class SingleCellCadSolver(
     private val trialZero = algebraic.rational(BigFraction.ZERO)
     private val trialOne = algebraic.rational(BigFraction.ONE)
     private val trialMinusOne = algebraic.rational(BigFraction.MINUS_ONE)
-    private val trialHalf = algebraic.rational(BigFraction.ofLong(2).reciprocal())
     private var lastYieldWork = work.spentWork
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -409,7 +416,7 @@ private class SingleCellCadSolver(
         atoms: List<ActiveAtom>,
         activeLearned: List<LearnedCell>,
     ): AlgebraicReal? {
-        val trials = arrayOf(trialZero, trialOne, trialMinusOne, trialHalf)
+        val trials = arrayOf(trialZero, trialOne, trialMinusOne)
         for (trial in trials) {
             arithmetic.step()
             if (findRejectorAtPoint(level, trial, atoms, activeLearned) == null) return trial
@@ -846,23 +853,26 @@ private class SingleCellCadSolver(
         return 0
     }
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun findFeasibleSampleFromIntervals(intervals: List<InfeasibleInterval>): AlgebraicReal? {
         if (intervals.isEmpty()) return trialZero
         val sorted = intervals.sortedWith { a, b ->
             arithmetic.step()
             compareLowerEndpoints(a, b)
         }
-        // Check if (-inf, first.lower) is uncovered.
         val first = sorted[0]
         if (first.lower != null) {
-            return sampleInOpenInterval(null, first.lower)
+            return sampleInUnboundedOpenInterval(null, first.lower, algebraic)
         }
         var frontierVal: AlgebraicReal? = first.upper
         var frontierClosed = first.upperClosed
         if (frontierVal == null) return null
-        var bestPoint: AlgebraicReal? = null
-        var bestSectorSample: AlgebraicReal? = null
+        // Prefer open-sector integers, then closed integer endpoints/points, then fractional open sectors, then
+        // isolated non-integer points so real relaxations avoid spurious fractional coordinates in integer B&B.
+        var bestIntSector: AlgebraicReal? = null
+        var bestIntPoint: AlgebraicReal? = null
+        var bestFracSector: AlgebraicReal? = null
+        var bestOtherPoint: AlgebraicReal? = null
         for (i in 1 until sorted.size) {
             arithmetic.step()
             val iv = sorted[i]
@@ -871,12 +881,27 @@ private class SingleCellCadSolver(
             if (ivLow != null) {
                 val cmp = algebraic.compare(ivLow, curVal)
                 if (cmp > 0) {
-                    val sample = sampleInOpenInterval(curVal, ivLow)
-                    if (bestSectorSample == null) bestSectorSample = sample
-                    if (sample.rational?.isZero == true) return sample
-                } else if (cmp == 0 && !frontierClosed && !iv.lowerClosed) {
-                    if (bestPoint == null || (bestPoint.rational == null && curVal.rational != null)) {
-                        bestPoint = curVal
+                    val intSample = sampleIntegerInOpenInterval(curVal, ivLow, algebraic)
+                    if (intSample != null) {
+                        if (intSample.rational?.isZero == true) return intSample
+                        if (bestIntSector == null) bestIntSector = intSample
+                    } else if (bestIntSector == null) {
+                        if (bestIntPoint == null && !frontierClosed) {
+                            bestIntPoint = exactIntegerReal(curVal)
+                        }
+                        if (bestIntPoint == null && !iv.lowerClosed) {
+                            bestIntPoint = exactIntegerReal(ivLow)
+                        }
+                        if (bestIntPoint == null && bestFracSector == null) {
+                            bestFracSector = algebraic.rational(algebraic.sampleBetween(curVal, ivLow))
+                        }
+                    }
+                } else if (cmp == 0 && !frontierClosed && !iv.lowerClosed && bestIntSector == null) {
+                    val intPoint = if (bestIntPoint == null) exactIntegerReal(curVal) else null
+                    if (intPoint != null) {
+                        bestIntPoint = intPoint
+                    } else if (bestOtherPoint == null || (bestOtherPoint.rational == null && curVal.rational != null)) {
+                        bestOtherPoint = curVal
                     }
                 }
             }
@@ -893,51 +918,15 @@ private class SingleCellCadSolver(
             }
         }
         if (frontierVal != null) {
-            val sample = sampleInOpenInterval(frontierVal, null)
-            if (bestSectorSample == null) bestSectorSample = sample
+            val sample = sampleInUnboundedOpenInterval(frontierVal, null, algebraic)
+            if (sample.rational?.isZero == true) return sample
+            if (bestIntSector == null) bestIntSector = sample
         }
-        return bestSectorSample ?: bestPoint
+        return bestIntSector ?: bestIntPoint ?: bestFracSector ?: bestOtherPoint
     }
 
-    private fun sampleInOpenInterval(lower: AlgebraicReal?, upper: AlgebraicReal?): AlgebraicReal {
-        if (lower == null && upper == null) return trialZero
-        if (lower == null) {
-            val u = checkNotNull(upper)
-            if (algebraic.sign(u) > 0) return trialZero
-            val candidate = u.lowerBound.floor() - BigFraction.ONE
-            if (algebraic.compare(algebraic.rational(candidate), u) < 0) return algebraic.rational(candidate)
-            return algebraic.rational(algebraic.sampleBetween(null, u))
-        }
-        if (upper == null) {
-            if (algebraic.sign(lower) < 0) return trialZero
-            val candidate = lower.upperBound.ceil() + BigFraction.ONE
-            if (algebraic.compare(algebraic.rational(candidate), lower) > 0) return algebraic.rational(candidate)
-            return algebraic.rational(algebraic.sampleBetween(lower, null))
-        }
-        if (algebraic.sign(lower) < 0 && algebraic.sign(upper) > 0) return trialZero
-        // Check if an integer lies strictly inside (lower, upper) after separating enclosures.
-        var a: AlgebraicReal = lower
-        var b: AlgebraicReal = upper
-        while (a.upperBound >= b.lowerBound) {
-            arithmetic.step()
-            a = algebraic.refine(a)
-            b = algebraic.refine(b)
-        }
-        val loInt = a.upperBound.floor() + BigFraction.ONE
-        val hiInt = b.lowerBound.ceil() - BigFraction.ONE
-        if (loInt <= hiInt) {
-            val chosen = if (loInt <= BigFraction.ZERO && hiInt >= BigFraction.ZERO) {
-                BigFraction.ZERO
-            } else if (loInt > BigFraction.ZERO) {
-                loInt
-            } else {
-                hiInt
-            }
-            val r = algebraic.rational(chosen)
-            if (algebraic.compare(lower, r) < 0 && algebraic.compare(r, upper) < 0) return r
-        }
-        return algebraic.rational((a.upperBound + b.lowerBound) * BigFraction.ofLong(2).reciprocal())
-    }
+    private fun exactIntegerReal(value: AlgebraicReal): AlgebraicReal? =
+        algebraic.exactInteger(value)?.let { algebraic.rational(BigFraction.of(it, BIG_ONE)) }
 
     @Suppress("CyclomaticComplexMethod")
     private fun computeMinimalCover(intervals: List<InfeasibleInterval>): List<InfeasibleInterval> {
@@ -1752,4 +1741,95 @@ private fun extractCommonMonomial(terms: List<PolynomialTerm>, arithmetic: Polyn
         if (powers[i] > 0) map[vars[i]] = powers[i]
     }
     return if (map.isEmpty()) null else Monomial.of(map)
+}
+
+internal fun sampleIntegerInOpenInterval(
+    lower: AlgebraicReal,
+    upper: AlgebraicReal,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal? {
+    if (algebraic.sign(lower) < 0 && algebraic.sign(upper) > 0) {
+        return algebraic.rational(BigFraction.ZERO)
+    }
+    val loInt = strictLowerInteger(lower, algebraic)
+    val hiInt = algebraic.ceilInteger(upper) - BIG_ONE
+    return closestIntegerInRange(loInt, hiInt, algebraic)
+}
+
+internal fun sampleInUnboundedOpenInterval(
+    lower: AlgebraicReal?,
+    upper: AlgebraicReal?,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal {
+    if (lower == null && upper == null) return algebraic.rational(BigFraction.ZERO)
+    if (lower == null) {
+        val u = checkNotNull(upper)
+        if (algebraic.sign(u) > 0) return algebraic.rational(BigFraction.ZERO)
+        return algebraic.rational(BigFraction.of(algebraic.ceilInteger(u) - BIG_ONE, BIG_ONE))
+    }
+    if (algebraic.sign(lower) < 0) return algebraic.rational(BigFraction.ZERO)
+    return algebraic.rational(BigFraction.of(strictLowerInteger(lower, algebraic), BIG_ONE))
+}
+
+@Suppress("ReturnCount")
+internal fun sampleInFeasibleInterval(
+    lower: AlgebraicReal?,
+    lowerClosed: Boolean,
+    upper: AlgebraicReal?,
+    upperClosed: Boolean,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal {
+    if (lower == null && upper == null) return algebraic.rational(BigFraction.ZERO)
+    if (lower == null) return sampleUpperBoundedInterval(checkNotNull(upper), upperClosed, algebraic)
+    if (upper == null) return sampleLowerBoundedInterval(lower, lowerClosed, algebraic)
+    val minInt = if (lowerClosed) algebraic.ceilInteger(lower) else strictLowerInteger(lower, algebraic)
+    val maxInt = if (upperClosed) weakUpperInteger(upper, algebraic) else algebraic.ceilInteger(upper) - BIG_ONE
+    closestIntegerInRange(minInt, maxInt, algebraic)?.let { return it }
+    return algebraic.rational(algebraic.sampleBetween(lower, upper))
+}
+
+private fun sampleUpperBoundedInterval(
+    upper: AlgebraicReal,
+    upperClosed: Boolean,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal {
+    val s = algebraic.sign(upper)
+    if (s > 0 || (s == 0 && upperClosed)) return algebraic.rational(BigFraction.ZERO)
+    val chosen = if (upperClosed) weakUpperInteger(upper, algebraic) else algebraic.ceilInteger(upper) - BIG_ONE
+    return algebraic.rational(BigFraction.of(chosen, BIG_ONE))
+}
+
+private fun sampleLowerBoundedInterval(
+    lower: AlgebraicReal,
+    lowerClosed: Boolean,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal {
+    val s = algebraic.sign(lower)
+    if (s < 0 || (s == 0 && lowerClosed)) return algebraic.rational(BigFraction.ZERO)
+    val chosen = if (lowerClosed) algebraic.ceilInteger(lower) else strictLowerInteger(lower, algebraic)
+    return algebraic.rational(BigFraction.of(chosen, BIG_ONE))
+}
+
+private fun strictLowerInteger(value: AlgebraicReal, algebraic: AlgebraicArithmetic): BigInt {
+    val c = algebraic.ceilInteger(value)
+    return if (algebraic.compare(value, algebraic.rational(BigFraction.of(c, BIG_ONE))) == 0) c + BIG_ONE else c
+}
+
+private fun weakUpperInteger(value: AlgebraicReal, algebraic: AlgebraicArithmetic): BigInt {
+    val c = algebraic.ceilInteger(value)
+    return if (algebraic.compare(value, algebraic.rational(BigFraction.of(c, BIG_ONE))) == 0) c else c - BIG_ONE
+}
+
+private fun closestIntegerInRange(
+    loInt: BigInt,
+    hiInt: BigInt,
+    algebraic: AlgebraicArithmetic,
+): AlgebraicReal? {
+    if (loInt > hiInt) return null
+    val chosen = when {
+        loInt.signum() <= 0 && hiInt.signum() >= 0 -> BigFraction.ZERO
+        loInt.signum() > 0 -> BigFraction.of(loInt, BIG_ONE)
+        else -> BigFraction.of(hiInt, BIG_ONE)
+    }
+    return algebraic.rational(chosen)
 }
