@@ -93,7 +93,7 @@ flowchart LR
     LS[Local search] -->|solutions| P[("Pool:<br/>best solution, bounds, clauses")]
     LNS[Neighborhood search] -->|solutions| P
     CP["Complete search<br/>(learning, LP-guided)"] -->|"solutions, bounds, clauses"| P
-    CORE[Core-guided search] -->|"lower bounds"| P
+    CORE[Core-guided search] -->|"solutions, bounds, clauses"| P
     P -->|"a cutoff to prune with,<br/>facts to reuse"| C2[Complete workers]
     P -->|"a better starting point"| H2[Heuristic workers]
 ```

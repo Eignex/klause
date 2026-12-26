@@ -61,7 +61,22 @@ internal data class CoreGuidedWorkerConfig(
         )
         var params = (edit?.invoke(base) ?: base).copy(nodeBudget = nodeBudget)
         lateinit var worker: PortfolioWorker
+        val sharing = HashSet<Contribution>()
         val meter = SharingMeter()
+        matched?.clauses?.let { clauses ->
+            params = params.copy(
+                clauseExchange = PoolClauseExchange(
+                    clauses,
+                    origin = site.index,
+                    tally = matched.contributions,
+                    skipPermanent = true,
+                    shareGlobalNogoods = false,
+                    meter = meter,
+                    maxExportBoolVars = problem.numBoolVars,
+                ),
+            )
+            sharing += Contribution.Clause
+        }
         matched?.bounds?.let { bounds ->
             params = params.copy(objectiveLowerBoundSink = { value ->
                 val invocation = worker.evidenceInvocation?.takeIf { worker.sharingInvocation != null }
@@ -71,6 +86,12 @@ internal data class CoreGuidedWorkerConfig(
                     matched.contributions.note(Contribution.Floor, site.index, raise)
                 }
             })
+            sharing += Contribution.Floor
+        }
+        matched?.solutions?.let {
+            params = params.copy(
+                improvedSolutionSink = incumbentSink(matched, identity, meter, params.cancellation) { worker },
+            )
         }
         worker = PortfolioWorker.of(
             workerLabel,
@@ -82,14 +103,12 @@ internal data class CoreGuidedWorkerConfig(
             ).session(),
             params,
             sourceObjective,
-            withBound = if (continueProductive) { parameters, supplier ->
-                parameters.copy(objectiveBoundSupplier = supplier)
-            } else null,
+            withBound = { parameters, supplier -> parameters.copy(objectiveBoundSupplier = supplier) },
         ).bindEvidence(identity, provesResults = CoreGuidedSearch.scalarProofs(problem, sourceObjective)).also {
             it.auxiliaryProof = maximumWork != null || maximumMillis != null
             it.sharedPools = matched
             it.sharingMeter = meter
-            it.sharing = if (matched?.bounds != null) setOf(Contribution.Floor) else emptySet()
+            it.sharing = sharing
         }
         return worker
     }
