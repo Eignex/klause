@@ -591,14 +591,15 @@ class RedundantConstraintsTest {
             fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
         )
         assertTrue(first)
-        val afterFirst = fullBudget.spent()
 
-        // Narrowing an unrelated integer column should not trigger a second clique merge.
+        // Narrowing an unrelated integer column should let the clique cursor skip without spending clique work.
         fullMatrix.tightenIntUpper(0, 5L, ExecutionControl.Never)
+        val tinyBudget = PresolveBudget(16L)
+        val tinyToken = tinyBudget.orSpent(ExecutionControl.Never)
         val second = RedundantConstraints.applyPhases3To5OnMatrix(
-            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
+            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, tinyToken,
         )
         assertFalse(second)
-        assertTrue(fullBudget.spent() - afterFirst < afterFirst / 10)
+        assertFalse(tinyToken())
     }
 }

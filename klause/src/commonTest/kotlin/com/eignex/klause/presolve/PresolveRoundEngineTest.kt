@@ -7,6 +7,7 @@ import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PresolveRoundEngineTest {
     @Test
@@ -212,7 +213,7 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `a multi-pass round should split its slice fairly across passes and leave budget for later rounds`() {
+    fun `a heavy early pass in a multi-pass round should leave later passes and rounds funded`() {
         val budget = PresolveBudget(16_000L)
         val passes = listOf(
             PresolvePass.STRENGTHEN_COEFFICIENTS,
@@ -220,30 +221,44 @@ class PresolveRoundEngineTest {
             PresolvePass.DUAL_FIX,
             PresolvePass.SUBSUME_CLAUSES,
         )
-        val round1Shares = ArrayList<Long>()
+        val ran = ArrayList<PresolvePass>()
+        var remainingFactors = 100L
+        var changedUnits = 0L
         val host = object : PresolveRoundEngine.RoundHost {
-            var round1Passes = 0
             override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-                val share = slice?.admission?.quotaRemaining ?: 0L
-                if (round1Passes < passes.size) {
-                    round1Shares.add(share)
-                    round1Passes++
+                ran.add(pass)
+                if (pass == PresolvePass.BREAK_SYMMETRIES) {
+                    val share = slice?.admission?.quotaRemaining ?: 0L
+                    budget.charge(share)
+                    return PassOutcome.INTERRUPTED
                 }
-                budget.charge(share)
+                if (pass == PresolvePass.SUBSUME_CLAUSES && remainingFactors == 100L) {
+                    if (slice?.invoke() == true) return PassOutcome.INTERRUPTED
+                    budget.charge(10L)
+                    remainingFactors -= 10L
+                    changedUnits += 10L
+                    return PassOutcome.CHANGED
+                }
+                if (pass == PresolvePass.STRENGTHEN_COEFFICIENTS && remainingFactors == 90L) {
+                    if (slice?.invoke() == true) return PassOutcome.INTERRUPTED
+                    budget.charge(10L)
+                    remainingFactors -= 10L
+                    changedUnits += 10L
+                    return PassOutcome.CHANGED
+                }
                 return PassOutcome.UNCHANGED
             }
-            override fun complexity(): Long = 100L
-            override fun modelSize(): Long = 100L
-            override fun changedUnits(): Long = 0L
+            override fun complexity(): Long = remainingFactors
+            override fun modelSize(): Long = remainingFactors
+            override fun changedUnits(): Long = changedUnits
         }
 
-        PresolveRoundEngine.run(passes, 4, budget.orSpent(ExecutionControl.Never), budget, host)
+        val result = PresolveRoundEngine.run(passes, 4, budget.orSpent(ExecutionControl.Never), budget, host)
 
-        assertEquals(passes.size, round1Shares.size)
-        for (share in round1Shares) {
-            assertEquals(1_000L, share)
-        }
-        assertEquals(12_000L, budget.remaining())
+        assertEquals(80L, remainingFactors)
+        assertEquals(listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.STRENGTHEN_COEFFICIENTS), result.fired)
+        assertTrue(ran.count { it == PresolvePass.STRENGTHEN_COEFFICIENTS } >= 2)
+        assertTrue(budget.remaining() > 0L)
     }
 
     @Test

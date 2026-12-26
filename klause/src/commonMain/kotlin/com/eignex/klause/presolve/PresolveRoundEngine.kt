@@ -67,6 +67,8 @@ internal object PresolveRoundEngine {
     ): Result {
         val rerunChangeFraction = tuning.rerunChangeFraction
         val maxPassSliceDivisor = tuning.maxPassSliceDivisor
+        val maxNonShrinkingRounds = tuning.maxNonShrinkingRounds
+        val fastPassCooldownDivisor = tuning.fastPassCooldownDivisor
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
         // The host's change counter just after an expensive pass last ran, so its own change never counts
@@ -129,7 +131,7 @@ internal object PresolveRoundEngine {
                 }
                 if (infeasible) break
                 val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                if (shouldCooldown(pass, outcome, observation, passShare)) {
+                if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
                     unitsAfterRun[pass] = host.changedUnits()
                     sizeAtRun[pass] = size
                     changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
@@ -149,7 +151,7 @@ internal object PresolveRoundEngine {
                 if (abortFraction > 0.0 && reduced.toDouble() < abortFraction * roundStartComplexity) break
             } else if (abortFraction > 0.0 && roundStartComplexity > 0L) {
                 nonShrinkingRounds++
-                if (nonShrinkingRounds >= 2) break
+                if (nonShrinkingRounds >= maxNonShrinkingRounds) break
             }
             roundStartComplexity = roundEndComplexity
         }
@@ -200,12 +202,13 @@ internal object PresolveRoundEngine {
         outcome: PassOutcome,
         observation: PresolveInvocationStats?,
         passShare: Long,
+        fastPassCooldownDivisor: Int,
     ): Boolean {
         if (pass.timing != PresolveTiming.FAST) return true
         return outcome == PassOutcome.INTERRUPTED ||
             observation?.outcome == PresolveInvocationOutcome.INTERRUPTED ||
             (outcome != PassOutcome.CHANGED && observation != null &&
-                passShare > 0L && observation.work >= passShare / 2)
+                passShare > 0L && observation.work >= passShare / fastPassCooldownDivisor)
     }
 
     private fun remainingBudget(budget: PresolveBudget, cancellation: ExecutionControl): Long {
