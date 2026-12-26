@@ -241,12 +241,27 @@ class PolynomialSingleCellSearchTest {
         assertEquals(cachedAfterFirst, cache.size)
     }
 
+    private fun assertSingleCellSamplesInteger(atoms: List<PolynomialAtom>) {
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+        val cursor = prepareSingleCellCadSearch(
+            formula, region, 1, searchArithmetic, searchAlgebraic, work, emptyMap(),
+        )
+        var outcome: PolynomialSingleCellSearch? = null
+        while (outcome == null) outcome = cursor.next()
+        val value = assertNotNull(assertNotNull(outcome.point)[0])
+        assertNotNull(searchAlgebraic.exactInteger(value))
+    }
+
     @Test
-    fun `single cell sampling prefers integers over premature half and fractional gaps`() {
+    fun `single cell sampling picks an integer endpoint on a closed unit interval`() {
         val arithmetic = PolynomialArithmetic()
         val x = Polynomial.variable(0)
-        val cases = listOf(
-            // Closed unit interval [32768, 32769] has no strictly interior integer; pick an integer endpoint.
+        assertSingleCellSamplesInteger(
             listOf(
                 PolynomialAtom(
                     arithmetic.subtract(x, Polynomial.constant(BigFraction.ofLong(32768))),
@@ -257,7 +272,14 @@ class PolynomialSingleCellSearchTest {
                     PolynomialRelation.LE,
                 ),
             ),
-            // Positive interval excluding 1 must not settle on 1/2 when integers >= 2 are feasible.
+        )
+    }
+
+    @Test
+    fun `single cell sampling avoids premature half when integers are feasible`() {
+        val arithmetic = PolynomialArithmetic()
+        val x = Polynomial.variable(0)
+        assertSingleCellSamplesInteger(
             listOf(
                 PolynomialAtom(x, PolynomialRelation.GT),
                 PolynomialAtom(arithmetic.subtract(x, Polynomial.ONE), PolynomialRelation.NE),
@@ -266,7 +288,14 @@ class PolynomialSingleCellSearchTest {
                     PolynomialRelation.LE,
                 ),
             ),
-            // Narrow fractional gap (1/10, 2/10) followed by integer-containing gap [2, 5).
+        )
+    }
+
+    @Test
+    fun `single cell sampling prefers an integer gap over an earlier fractional gap`() {
+        val arithmetic = PolynomialArithmetic()
+        val x = Polynomial.variable(0)
+        assertSingleCellSamplesInteger(
             listOf(
                 PolynomialAtom(
                     arithmetic.subtract(
@@ -291,20 +320,6 @@ class PolynomialSingleCellSearchTest {
                 ),
             ),
         )
-        for (atoms in cases) {
-            val formula = PolynomialFormula.conjunction(atoms, arithmetic)
-            val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
-            val work = QfNraWork(QfNraParams())
-            val searchArithmetic = PolynomialArithmetic(work)
-            val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
-            val cursor = prepareSingleCellCadSearch(
-                formula, region, 1, searchArithmetic, searchAlgebraic, work, emptyMap(),
-            )
-            var outcome: PolynomialSingleCellSearch? = null
-            while (outcome == null) outcome = cursor.next()
-            val value = assertNotNull(assertNotNull(outcome.point)[0])
-            assertNotNull(searchAlgebraic.exactInteger(value))
-        }
     }
 
     @Test

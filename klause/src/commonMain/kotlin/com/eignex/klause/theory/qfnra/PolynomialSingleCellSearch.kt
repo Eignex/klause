@@ -20,6 +20,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.signum
 
 internal class PolynomialSingleCellSearch(
     val point: Map<Int, AlgebraicReal>?,
