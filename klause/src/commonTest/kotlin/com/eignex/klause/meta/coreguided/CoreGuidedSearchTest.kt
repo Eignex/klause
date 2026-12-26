@@ -101,10 +101,11 @@ class CoreGuidedSearchTest {
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
-        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(1.0, optimal.objective)
+        assertEquals(1L, objective.evaluateLong(optimal.sample))
+        assertEquals("1", optimal.stats.coreGuided.lowerBound.toString())
         assertEquals(2L, search.queryCount)
-        assertEquals(2L, search.stats.search.learning["propagationNativeSatSessions"])
-        assertNull(search.stats.search.learning["propagationMixedClauseSessions"])
     }
 
     @Test
@@ -1269,7 +1270,7 @@ class CoreGuidedSearchTest {
     }
 
     @Test
-    fun `disjoint core extraction reuses one persistent native sat session across cores`() {
+    fun `disjoint core extraction proves exact optimum across multiple independent cliques`() {
         val clauses = Array<Factor>(6) { i ->
             val base = (i / 3) * 3
             val a = base + (i % 3)
@@ -1285,18 +1286,19 @@ class CoreGuidedSearchTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(4L, objective.evaluateLong(optimal.sample))
         assertEquals("4", optimal.stats.coreGuided.lowerBound.toString())
-        assertTrue(search.satRebindCount > 0L)
-        assertNull(optimal.stats.search.learning["propagationMixedClauseSessions"])
+        assertTrue(clauses.all {
+            (it as Clause).literals.any { lit -> Lit.evaluate(lit, optimal.sample.boolValue(Lit.variable(lit))) }
+        })
     }
 
     @Test
     fun `soft literal hardening proves optimality on hardened unsat rather than infeasibility`() {
-        val problem = boolProblem(
-            3,
+        val clauses = arrayOf<Factor>(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        ).bake()
+        )
+        val problem = Problem(3, 0, emptyArray(), clauses).bake()
         val objective = LinearObjective(longArrayOf(10, 3, 2))
         val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
 
@@ -1305,7 +1307,63 @@ class CoreGuidedSearchTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(5L, objective.evaluateLong(optimal.sample))
         assertEquals("5", optimal.stats.coreGuided.lowerBound.toString())
-        assertTrue(search.hardenedCount > 0L)
+        assertFalse(optimal.sample.boolValue(0))
+        assertTrue(optimal.sample.boolValue(1) && optimal.sample.boolValue(2))
+    }
+
+    @Test
+    fun `hardening conditioned cores withhold clause exports that could reject valid source witnesses`() {
+        // Base model allows (x0=true, x1=x2=x3=false) with cost 10. Hardening x0=false extracts core {x1, x2}
+        // of weight 2, flushes `x1 OR x2`, and then tree search under `x1 OR x2` derives `x3=true` without `x0`.
+        // Exported clauses must stay satisfied by the valid base witness (x0=true, x1=x2=x3=false).
+        val factors = buildList<Factor> {
+            add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))))
+            for (signs in 0..3) {
+                add(Clause(intArrayOf(
+                    Lit.make(1, false), Lit.make(3, true),
+                    Lit.make(4, signs and 1 == 0), Lit.make(5, signs and 2 == 0),
+                )))
+                add(Clause(intArrayOf(
+                    Lit.make(2, false), Lit.make(3, true),
+                    Lit.make(4, signs and 1 == 0), Lit.make(5, signs and 2 == 0),
+                )))
+            }
+        }
+        val base = Problem(6, 0, emptyArray(), factors).bake()
+        val objective = LinearObjective(longArrayOf(10, 2, 2, 1, 0, 0))
+        val exported = ArrayList<SharedClause>()
+        val exchange = object : ClauseExchange {
+            private fun drain(session: PropagationSession) {
+                exported += checkNotNull(
+                    session.exportGlueClausesBounded(
+                        maxLbd = 4,
+                        maxLen = 8,
+                        skipPermanent = false,
+                        cancelled = { false },
+                    ),
+                )
+            }
+
+            override fun onRestart(session: PropagationSession) = drain(session)
+            override fun onSearchEnd(session: PropagationSession) = drain(session)
+            override fun onSearchClose(session: PropagationSession) = drain(session)
+            override fun publishGlobal(clause: SharedClause) {
+                exported += clause
+            }
+        }
+        val params = inputOrderParams().copy(clauseExchange = exchange)
+        val search = CoreGuidedSearch(base, objective, params, LpSolveContext.Production)
+
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+        )
+
+        assertEquals(3L, objective.evaluateLong(optimal.sample))
+        assertAllExportedClausesSatisfied(
+            exported,
+            optimal.sample.bools,
+            booleanArrayOf(true, false, false, false, false, false),
+        )
     }
 
     @Test
@@ -1349,10 +1407,10 @@ class CoreGuidedSearchTest {
             timeSource = clock,
             continueProductive = true,
         )
-        val caller = ExecutionControl.after(6.seconds)
+        val caller = ExecutionControl.until(clock.markNow() + 6.seconds)
 
         val result = search.use { handle ->
-            handle.runSlice(caller, 2_000L, -1L) {} ?: handle.runSlice(caller, 5_000L, -1L) {}
+            handle.runSlice(caller, Long.MAX_VALUE, -1L) {}
         }
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)

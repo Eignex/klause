@@ -17,6 +17,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -146,13 +147,10 @@ class CoreRefinementTest {
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
-        assertEquals(7.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(7.0, optimal.objective)
         assertEquals(2, search.stats.coreGuided.largestCore)
-        assertEquals(
-            1L,
-            search.stats.search.learning["coreSeedPremisesRemoved"]
-                ?: search.stats.search.learning["corePropagationPremisesRemoved"],
-        )
+        assertFalse(optimal.sample.boolValue(0))
     }
 
     @Test

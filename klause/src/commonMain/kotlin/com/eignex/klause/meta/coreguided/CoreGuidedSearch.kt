@@ -110,6 +110,7 @@ internal class CoreGuidedSearch(
                 private fun scope(session: PropagationSession) {
                     session.exportBoolVarLimit = base.numBoolVars
                     session.skipPermanentExports = true
+                    if (hardenedCoreInstalled) session.withholdsExports = true
                 }
 
                 override fun onRestart(session: PropagationSession) {
@@ -201,10 +202,6 @@ internal class CoreGuidedSearch(
         private set
     internal var queryCount = 0L
         private set
-    internal var satRebindCount = 0L
-        private set
-    internal var hardenedCount = 0L
-        private set
     private var querySofts = IntArray(0)
     private var completedStats = SolveStats.EMPTY
     private var completedWork = 0L
@@ -222,6 +219,7 @@ internal class CoreGuidedSearch(
     private var hardenedAssumptions: Assumptions = Assumptions.None
     private var hardenedDirty = false
     private var hardenedFloor: BigFraction? = null
+    private var hardenedCoreInstalled = false
     private var coreWeight = BIG_ZERO
     private var completedCores = 0L
     private var largestCore = 0
@@ -230,7 +228,7 @@ internal class CoreGuidedSearch(
     private var refinementRemoved = 0L
     private var refinementWork = 0L
 
-    private class PendingCore(val literals: IntArray, val weight: BigInt)
+    private class PendingCore(val literals: IntArray, val weight: BigInt, val conditionedOnHardening: Boolean)
 
     private sealed interface Tail
 
@@ -252,7 +250,6 @@ internal class CoreGuidedSearch(
         return current.copy(
             search = current.search.copy(learning = current.search.learning +
                 mapOf("coreQueryPreparationWork" to preparationVisits, "coreQueryCount" to queryCount,
-                    "coreSatRebinds" to satRebindCount, "coreHardenedSofts" to hardenedCount,
                     "coreInstalledPremises" to installedPremises,
                     "corePropagationProbes" to refinementProbes, "corePropagationPremisesRemoved" to refinementRemoved,
                     "corePropagationProbeWork" to refinementWork) +
@@ -308,7 +305,7 @@ internal class CoreGuidedSearch(
             remaining
         } ?: sliceMillis
         val sliceDuration = if (workOnly) Duration.INFINITE else minOf(sliceMillis, remainingMillis).milliseconds
-        val deadline = if (workOnly) null else TimeSource.Monotonic.markNow() + sliceDuration
+        val deadline = if (workOnly) null else timeSource.markNow() + sliceDuration
         val segment = object : ExecutionControl() {
             override val workScheduled: Boolean get() = token.workScheduled()
             override fun isCancelled(): Boolean = !workOnly && deadline != null &&
@@ -411,7 +408,7 @@ internal class CoreGuidedSearch(
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
             }
             val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-            val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
+            val millis = deadline?.let { (it - timeSource.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
                 ?: Long.MAX_VALUE
             val traversalToken = token or ExecutionControl { allowanceExhausted }
             if (queryRebindable && queryNeedsRebind) {
@@ -419,7 +416,6 @@ internal class CoreGuidedSearch(
                 queryStartNodes = rebindable.stats.search.nodes.sum
                 rebindable.rebind(requireNotNull(queryPins), traversalToken.withLifetime(lifetime))
                 queryNeedsRebind = false
-                if (handleQueryCount > 0L) satRebindCount = saturatedAdd(satRebindCount, 1L)
                 handleQueryCount = saturatedAdd(handleQueryCount, 1L)
                 queryCount = saturatedAdd(queryCount, 1L)
             }
@@ -474,7 +470,9 @@ internal class CoreGuidedSearch(
                 }
 
                 is SolveResult.Unsat -> {
-                    val reboundSeedHandle = if (keepRebindable && zeroDecisionQuery) {
+                    val reboundSeedHandle = if (keepRebindable && zeroDecisionQuery &&
+                        coreRefinement == CoreRefinementMode.AUTO
+                    ) {
                         query as ResumableSatisfaction
                     } else {
                         null
@@ -503,7 +501,6 @@ internal class CoreGuidedSearch(
             )
         }
         if (value == lowerBound) return finish(MinimizeResult.Optimal(sample, value.toDouble(), stats))
-        hardenSofts()
         if (pendingCores.isNotEmpty() || spentTails.isNotEmpty()) {
             finishQuery()
             flushPreparation = flushPendingCores()
@@ -513,6 +510,7 @@ internal class CoreGuidedSearch(
         val current = requireNotNull(threshold)
         queryPins = null
         queryPreparation = sequence {
+            hardenSofts()
             val nextBelow = maximumWeight(current)
             if (nextBelow == null) {
                 check(!hardenedLiterals.isEmpty()) { "core objective identity differs from source objective" }
@@ -610,7 +608,7 @@ internal class CoreGuidedSearch(
             }
             yield(Unit)
         }
-        pendingCores.add(PendingCore(selected, coreWeight))
+        pendingCores.add(PendingCore(selected, coreWeight, conditionedOnHardening = !hardenedLiterals.isEmpty()))
         publishLowerBound()
         fundContinuation()
         hardenSofts()
@@ -623,17 +621,19 @@ internal class CoreGuidedSearch(
         }
     }.iterator()
 
-    private fun hasMoreDisjointSofts(justExtracted: IntArray): Boolean {
+    private suspend fun SequenceScope<Unit>.hasMoreDisjointSofts(justExtracted: IntArray): Boolean {
         val currentThreshold = threshold ?: BIG_ZERO
         for (literal in justExtracted) excludedInRound.add(literal)
         var remaining = false
         for (index in 0 until weightOrder.size) {
+            recordPreparation(1L)
             val literal = weightOrder[index]
-            val weight = weights[literal] ?: continue
-            if (weight >= currentThreshold && !excludedInRound.contains(literal)) {
+            val weight = weights[literal]
+            if (weight != null && weight >= currentThreshold && !excludedInRound.contains(literal)) {
                 remaining = true
                 break
             }
+            yield(Unit)
         }
         for (literal in justExtracted) excludedInRound.remove(literal)
         return remaining
@@ -706,6 +706,7 @@ internal class CoreGuidedSearch(
         spentTails.clear()
         excludedInRound.clear()
         for (pending in coresToRelax) {
+            if (pending.conditionedOnHardening) hardenedCoreInstalled = true
             factors.add(Clause(pending.literals))
             recordPreparation(1L + pending.literals.size)
             if (pending.literals.size > 1) {
@@ -770,24 +771,26 @@ internal class CoreGuidedSearch(
         return upper
     }
 
-    private fun hardenSofts() {
+    private suspend fun SequenceScope<Unit>.hardenSofts() {
         val upper = effectiveUpperBound() ?: return
         val upperCeil = ceilInteger(upper)
         val minWeight = upperCeil - lower
         if (minWeight <= BIG_ZERO) return
         for (index in 0 until weightOrder.size) {
+            recordPreparation(1L)
             val literal = weightOrder[index]
-            val weight = weights[literal] ?: continue
-            if (weight >= minWeight) {
+            val weight = weights[literal]
+            if (weight != null && weight >= minWeight) {
                 weights.remove(literal)
                 tails.remove(literal)
                 excludedInRound.remove(literal)
                 hardenedLiterals.add(literal)
-                hardenedCount++
                 hardenedDirty = true
                 val prev = hardenedFloor
                 if (prev == null || upper < prev) hardenedFloor = upper
+                recordPreparation(1L)
             }
+            yield(Unit)
         }
     }
 
