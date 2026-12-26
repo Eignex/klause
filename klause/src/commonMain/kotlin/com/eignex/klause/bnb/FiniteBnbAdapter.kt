@@ -52,6 +52,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
@@ -60,7 +61,17 @@ import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
+import com.eignex.klause.lp.primal.LpPrimalTuning
+import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.pinTowardLp
+import com.eignex.klause.lp.primal.pumpColTarget
+import com.eignex.klause.lp.primal.rinsAgreementTolerance
+import com.eignex.klause.lp.primal.runFeasibilityPump
+import com.eignex.klause.lp.primal.runLpDiving
+import com.eignex.klause.lp.primal.runLpRins
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
@@ -89,6 +100,7 @@ import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.floor
@@ -121,12 +133,14 @@ internal class FiniteBnbAdapter(
     private val onDualBound: (Double) -> Unit,
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
     private val lastPublishedLo: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min },
     private val lastPublishedHi: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max },
     initialPeerDeductions: Boolean = false,
 ) : BnbNodeAdapter, CutSharing, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
+    private val baseRelaxation: LpRelaxation = relaxation
     private val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
 
     // Conditional rows the LP carries for the synced path, with how many of them each path node leaves standing.
@@ -140,6 +154,7 @@ internal class FiniteBnbAdapter(
     private val objectiveClosureTolerance = bnbObjectiveClosureTolerance(feasibilityTolerance)
     private val rcFixingTolerance = reducedCostFixingTolerance(feasibilityTolerance)
     private val rcFixingSafety = reducedCostFixingSafety(feasibilityTolerance)
+    private val rinsTolerance = rinsAgreementTolerance(feasibilityTolerance)
     private val probeSideWorkLimit: Long = run {
         val model = relaxation.model
         val extent = model.n.toLong() + model.m.toLong() + model.csc.colPtr[model.n].toLong()
@@ -159,6 +174,9 @@ internal class FiniteBnbAdapter(
     private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
     private val roundingCadence: Long = tuning.roundingHeuristicCadence
     private var roundingAttempts = 0L
+    private var divingAttempts = 0L
+    private var rinsAttempts = 0L
+    private var rootPumpAttempted = false
     private var rootCutsApplied = false
     private var rootCutDeferredOnce = false
     private var rootLpSolved = false
@@ -1356,11 +1374,11 @@ internal class FiniteBnbAdapter(
             }
         }
 
-        // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
+        // Fractional LP point: periodically run shared primal heuristics (rounding, diving, RINS, and root pump).
         if (!stop() && (node.depth <= roundingFullDepth || roundingAttempts++ % roundingCadence == 0L)) {
-            val rounded = tryRoundingHeuristic(result.primal, stop)
-            if (rounded != null) {
-                return rounded
+            val found = runPrimalHeuristics(node, result, stop)
+            if (found != null) {
+                return found
             }
         }
         return BnbIncumbentCheck.NeedsBranching(null)
@@ -1506,198 +1524,271 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    private fun tryRoundingHeuristic(primal: DoubleArray, stop: ExecutionControl): BnbIncumbentCheck.Feasible? {
+    private fun runPrimalHeuristics(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
         pollPooledIncumbent()
         val guide = guidedIncumbent
-        val nearest = tryNearestRounding(primal, guide, stop)
-        if (nearest != null && (guide == null || nearest.objective < guidedIncumbentObjective)) {
-            return nearest
-        }
-        if (guide != null && !stop()) {
-            val guided = tryGuidedRounding(primal, guide, stop)
-            if (guided != null && (nearest == null || guided.objective < nearest.objective)) {
-                return guided
+        val standingCutoff = minOf(guidedIncumbentObjective, externalIncumbentCutoff())
+        var best = tryDirectedRounding(result.primal, guide, tryAllDirections = node.depth == 0, stop = stop)
+
+        fun adopt(candidate: BnbIncumbentCheck.Feasible?) {
+            if (candidate != null && (best == null || candidate.objective < checkNotNull(best).objective)) {
+                best = candidate
             }
         }
-        return nearest
+
+        val needsDive = best == null || (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
+        val runDive = needsDive && !stop() &&
+            (node.depth == 0 || divingAttempts++ % primalTuning.divingCadence == 0L)
+        if (runDive) {
+            adopt(tryLpDiving(result, guide, stop))
+        }
+
+        val rinsGuide = best?.witness as? Sample ?: guide
+        val rinsCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
+        val runRins = rinsGuide != null && !stop() &&
+            (node.depth == 0 || rinsAttempts++ % primalTuning.rinsCadence == 0L)
+        if (runRins) {
+            adopt(tryLpRins(result, checkNotNull(rinsGuide), rinsCutoff, stop))
+        }
+
+        if (node.depth == 0 && !rootPumpAttempted && best == null && guide == null && !stop()) {
+            rootPumpAttempted = true
+            adopt(tryRootFeasibilityPump(result.primal, stop))
+        }
+        return best
     }
 
-    private fun tryNearestRounding(
+    private fun tryDirectedRounding(
         primal: DoubleArray,
+        guide: Sample?,
+        tryAllDirections: Boolean,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val modes = if (tryAllDirections || guide == null) {
+            listOf(LpRoundingMode.NEAREST, LpRoundingMode.UP, LpRoundingMode.DOWN)
+        } else {
+            listOf(LpRoundingMode.NEAREST)
+        }
+        var best: BnbIncumbentCheck.Feasible? = null
+        for (mode in modes) {
+            if (stop()) break
+            val candidate = trySingleRounding(primal, mode, guide, stop)
+            if (candidate != null && (best == null || candidate.objective < best.objective)) {
+                best = candidate
+                if (!tryAllDirections) break
+            }
+        }
+        return best
+    }
+
+    private fun trySingleRounding(
+        primal: DoubleArray,
+        mode: LpRoundingMode,
         guide: Sample?,
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
         val savedLevel = session.decisionLevel
-        try {
-            val arr = collectUnfixedLpDiscreteColumns(primal)
-            val dist = DoubleArray(arr.size) { i ->
-                val x = primal[arr[i]]
-                abs(x - round(x))
-            }
-            val order = com.eignex.util.arrays.argsortBy(arr.size) { a, b -> dist[a].compareTo(dist[b]) }
-            for (pos in order) {
-                if (stop()) return null
-                val col = arr[pos]
-                val v = relaxation.colVarId[col]
-                val x = primal[col]
-                if (relaxation.colIsBool[col]) {
-                    if (session.boolValue(v) != null) continue
-                    val pref = if (abs(x - 0.5) <= integralityTolerance && guide != null && v in guide.bools.indices) {
-                        guide.bools[v]
-                    } else {
-                        x >= 0.5
-                    }
-                    if (!pinBoolWithFallback(v, pref)) return null
+        return try {
+            session.withProbeInvocation(stop) {
+                val leaf = pinTowardLp(
+                    problem = problem,
+                    session = session,
+                    relaxation = relaxation,
+                    rounding = mode,
+                    guide = guide,
+                    integralityTolerance = integralityTolerance,
+                ) { col -> primal.getOrNull(col)?.takeIf { it.isFinite() } }
+                if (leaf == null || stop() || session.fixpointCancelled || session.probeCancelled) {
+                    null
                 } else {
-                    val dom = session.intDomain(v)
-                    if (dom.isFixed) continue
-                    val fl = floor(x)
-                    val rounded = if (abs((x - fl) - 0.5) <= integralityTolerance &&
-                        guide != null && v in guide.ints.indices
-                    ) {
-                        val flLong = fl.toLong()
-                        if (guide.ints[v] <= flLong) flLong else flLong + 1L
-                    } else {
-                        round(x).toLong()
-                    }
-                    val target = rounded.coerceIn(dom.min, dom.max)
-                    val candidate = if (dom.contains(target)) target else dom.min
-                    val alt = if (x >= candidate) (candidate + 1L) else (candidate - 1L)
-                    if (!pinIntWithFallback(v, candidate, alt)) return null
+                    (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
                 }
             }
-            if (!completeRemainingCpVars(guide, stop)) return null
-            return (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
         } finally {
             session.popToLevel(savedLevel)
         }
     }
 
-    // Solution-guided crossover: fix columns agreeing with `guide` first, move differing columns toward the LP point.
-    private fun tryGuidedRounding(
-        primal: DoubleArray,
-        guide: Sample,
+    private fun tryLpDiving(
+        result: BnbNodeLpResult.Optimal,
+        guide: Sample?,
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
+        if (stop() || primalTuning.divingMaxSteps <= 0) return null
         val savedLevel = session.decisionLevel
-        try {
-            val arr = collectUnfixedLpDiscreteColumns(primal)
-            val distToGuide = DoubleArray(arr.size) { i ->
-                val col = arr[i]
-                val v = relaxation.colVarId[col]
-                val x = primal[col]
-                val g = if (relaxation.colIsBool[col]) {
-                    if (v in guide.bools.indices && guide.bools[v]) 1.0 else 0.0
-                } else {
-                    if (v in guide.ints.indices) guide.ints[v].toDouble() else x
-                }
-                abs(x - g)
-            }
-            val order = com.eignex.util.arrays.argsortBy(arr.size) { a, b ->
-                distToGuide[a].compareTo(distToGuide[b])
-            }
-            for (pos in order) {
-                if (stop()) return null
-                val col = arr[pos]
-                val v = relaxation.colVarId[col]
-                val x = primal[col]
-                val agreesWithGuide = distToGuide[pos] < 0.5
-                if (relaxation.colIsBool[col]) {
-                    if (session.boolValue(v) != null) continue
-                    val guideVal = if (v in guide.bools.indices) guide.bools[v] else (x >= 0.5)
-                    val pref = if (agreesWithGuide) guideVal else (x >= 0.5)
-                    if (!pinBoolWithFallback(v, pref)) return null
-                } else {
-                    val dom = session.intDomain(v)
-                    if (dom.isFixed) continue
-                    val lpTarget = round(x).toLong().coerceIn(dom.min, dom.max)
-                    val guideTarget = if (v in guide.ints.indices) {
-                        guide.ints[v].coerceIn(dom.min, dom.max)
-                    } else {
-                        lpTarget
-                    }
-                    val firstRaw = if (agreesWithGuide) guideTarget else lpTarget
-                    val secondRaw = if (agreesWithGuide) lpTarget else guideTarget
-                    val first = if (dom.contains(firstRaw)) firstRaw else dom.min
-                    val second = if (secondRaw != first && dom.contains(secondRaw)) {
-                        secondRaw
-                    } else if (x >= first) {
-                        first + 1L
-                    } else {
-                        first - 1L
-                    }
-                    if (!pinIntWithFallback(v, first, second)) return null
+        return try {
+            session.withProbeInvocation(stop) {
+                driver.withPrimalScope(result.basis, stop) { lpScope ->
+                    runLpDiving(
+                        problem = problem,
+                        session = session,
+                        relaxation = relaxation,
+                        initialPrimal = result.primal,
+                        guide = guide,
+                        integralityTolerance = integralityTolerance,
+                        maxSteps = primalTuning.divingMaxSteps,
+                        stepIterations = primalTuning.divingStepIterations,
+                        stop = stop,
+                        resolveLp = { iterLimit, stepStop ->
+                            lpScope.assertBoundsAndSolve(
+                                collectTightenedCpBounds(),
+                                probeSideWorkLimit,
+                                iterLimit,
+                                stepStop,
+                            )
+                        },
+                        completeLeaf = { leafStop ->
+                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
+                        },
+                    )
                 }
             }
-            if (!completeRemainingCpVars(guide, stop)) return null
-            return (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
         } finally {
             session.popToLevel(savedLevel)
         }
     }
 
-    private fun collectUnfixedLpDiscreteColumns(primal: DoubleArray): IntArray {
-        val cols = IntArrayList()
-        val limit = minOf(primal.size, relaxation.colVarId.size)
-        for (col in 0 until limit) {
-            if (columnKind(col) == BnbColumnKind.REAL) continue
-            val v = relaxation.colVarId[col]
-            if (v < 0) continue
-            val fixed = if (relaxation.colIsBool[col]) {
-                session.boolValue(v) != null
-            } else {
-                session.intDomain(v).isFixed
-            }
-            if (!fixed) cols.add(col)
-        }
-        return cols.toIntArray()
-    }
-
-    private fun pinBoolWithFallback(v: Int, pref: Boolean): Boolean {
-        var r = session.pinBool(v, pref)
-        if (session.fixpointCancelled) return false
-        if (r is PropagationResult.Unsat) {
-            r = session.pinBool(v, !pref)
-            if (session.fixpointCancelled || r is PropagationResult.Unsat) return false
-        }
-        return true
-    }
-
-    private fun pinIntWithFallback(v: Int, candidate: Long, alt: Long): Boolean {
-        var r = session.pinInt(v, candidate)
-        if (session.fixpointCancelled) return false
-        if (r is PropagationResult.Unsat) {
-            val dom = session.intDomain(v)
-            if (alt != candidate && alt in dom.min..dom.max && dom.contains(alt)) {
-                r = session.pinInt(v, alt)
-                if (session.fixpointCancelled) return false
-            }
-            if (r is PropagationResult.Unsat) return false
-        }
-        return true
-    }
-
-    private fun completeRemainingCpVars(guide: Sample?, stop: ExecutionControl): Boolean {
-        for (b in 0 until problem.numBoolVars) {
-            if (stop()) return false
-            if (session.boolValue(b) == null) {
-                val pref = if (guide != null && b in guide.bools.indices) guide.bools[b] else false
-                if (!pinBoolWithFallback(b, pref)) return false
-            }
-        }
-        for (i in 0 until problem.numIntVars) {
-            if (stop()) return false
-            val dom = session.intDomain(i)
-            if (!dom.isFixed) {
-                val pref = if (guide != null && i in guide.ints.indices && dom.contains(guide.ints[i])) {
-                    guide.ints[i]
-                } else {
-                    dom.min
+    private fun tryLpRins(
+        result: BnbNodeLpResult.Optimal,
+        guide: Sample,
+        cutoff: Double,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        if (stop()) return null
+        val savedLevel = session.decisionLevel
+        return try {
+            session.withProbeInvocation(stop) {
+                driver.withPrimalScope(result.basis, stop) { lpScope ->
+                    runLpRins(
+                        problem = problem,
+                        session = session,
+                        relaxation = relaxation,
+                        primal = result.primal,
+                        guide = guide,
+                        cutoff = cutoff,
+                        objectiveConstant = objectiveConstant,
+                        objectiveClosureTolerance = objectiveClosureTolerance,
+                        agreementTolerance = rinsTolerance,
+                        integralityTolerance = integralityTolerance,
+                        tuning = primalTuning,
+                        stop = stop,
+                        resolveLp = { iterLimit, stepStop ->
+                            lpScope.assertBoundsAndSolve(
+                                collectTightenedCpBounds(),
+                                probeSideWorkLimit,
+                                iterLimit,
+                                stepStop,
+                            )
+                        },
+                        completeLeaf = { leafStop ->
+                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
+                        },
+                    )
                 }
-                if (!pinIntWithFallback(i, pref, dom.min)) return false
+            }
+        } finally {
+            session.popToLevel(savedLevel)
+        }
+    }
+
+    private fun tryRootFeasibilityPump(
+        initialPrimal: DoubleArray,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val baseModel = baseRelaxation.model
+        if (primalTuning.pumpRounds <= 0 || baseModel.exactState != null || baseModel.sense != Sense.MINIMIZE ||
+            baseModel.n == 0 || stop()
+        ) return null
+        val pumpStop = stop.shorten(primalTuning.pumpSliceFraction)
+        val cols = IntArray(baseModel.n) { it }
+        return runFeasibilityPump(
+            problem = problem,
+            initialRelaxation = baseRelaxation,
+            initialPrimal = initialPrimal,
+            rounds = primalTuning.pumpRounds,
+            maxRestarts = primalTuning.pumpMaxRestarts,
+            minFlip = primalTuning.pumpMinFlip,
+            randomSeed = params.randomSeed ?: 0L,
+            integralityTolerance = integralityTolerance,
+            stop = pumpStop,
+            solveDistanceLp = { distance, stepStop ->
+                solvePumpDistanceLp(baseModel, cols, distance, stepStop)
+            },
+            tryPinAndAccept = { rel, intTarget, boolTarget, stepStop ->
+                val savedLevel = session.decisionLevel
+                try {
+                    session.withProbeInvocation(stepStop) {
+                        val leaf = pinTowardLp(
+                            problem = problem,
+                            session = session,
+                            relaxation = rel,
+                            rounding = LpRoundingMode.NEAREST,
+                            integralityTolerance = integralityTolerance,
+                        ) { col -> pumpColTarget(rel, intTarget, boolTarget, col) }
+                        when {
+                            session.probeCancelled || session.fixpointCancelled || stepStop() -> PumpPinOutcome.Stop
+                            leaf == null -> PumpPinOutcome.Continue
+                            else -> {
+                                val feasible = (completeAndScoreSample(stepStop) as? LeafOutcome.Feasible)?.check
+                                if (feasible != null) {
+                                    PumpPinOutcome.Accepted(feasible)
+                                } else {
+                                    PumpPinOutcome.Continue
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    session.popToLevel(savedLevel)
+                }
+            },
+        )
+    }
+
+    private fun solvePumpDistanceLp(
+        baseModel: LpModel,
+        cols: IntArray,
+        distance: LinearObjective,
+        stop: ExecutionControl,
+    ): Pair<LpRelaxation, DoubleArray>? {
+        if (stop()) return null
+        val coeffs = LongArray(baseModel.n) { col ->
+            val v = baseRelaxation.colVarId[col]
+            when {
+                v < 0 || baseRelaxation.colRealId[col] >= 0 -> 0L
+                baseRelaxation.colIsBool[col] && baseRelaxation.boolColOf[v] == col ->
+                    distance.boolWeightValues.getOrElse(v) { 0L }
+                !baseRelaxation.colIsBool[col] && baseRelaxation.intColOf[v] == col ->
+                    distance.intCoefficientValues.getOrElse(v) { 0L }
+                else -> 0L
             }
         }
-        return true
+        val rebound = try {
+            baseModel.withRowObjective(cols, coeffs)
+        } catch (_: CheckedLongOverflowException) {
+            return null
+        }
+        val simplex = newTableauCutSolver(
+            rebound,
+            stop,
+            workLimit = probeSideWorkLimit,
+            factory = solveContext.tunedEngineFactory,
+            pricing = LpPricingOptions(),
+            feasibilityTolerance = feasibilityTolerance,
+        )
+        return try {
+            sink.lp.observeSolve()
+            val res = simplex.solvePrimal(null)?.takeIf { it.optimal }
+                ?: simplex.solve(null)?.takeIf { it.optimal }
+            sink.lp.observeEngineCost(LpRoute.ROOT, simplex.lastMetrics)
+            res?.let { baseRelaxation.withModel(rebound) to it.primal }
+        } finally {
+            simplex.close()
+        }
     }
 
     private fun completeAndScoreSample(stop: ExecutionControl): LeafOutcome {
@@ -1946,6 +2037,7 @@ internal class FiniteBnbAdapter(
             stop: ExecutionControl,
             tuning: BnbTuning = BnbTuning.DEFAULT,
             lpTuning: LpTuning = LpTuning.DEFAULT,
+            primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
         ): OpenOutcome {
             if (params.componentFactory != null ||
                 problem.requiresRealCompletionSearch() ||
@@ -2044,6 +2136,7 @@ internal class FiniteBnbAdapter(
                 onDualBound = onDualBound,
                 tuning = tuning,
                 lpTuning = lpTuning,
+                primalTuning = primalTuning,
                 lastPublishedLo = lastPublishedLo,
                 lastPublishedHi = lastPublishedHi,
                 initialPeerDeductions = peerDeductions,

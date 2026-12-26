@@ -17,6 +17,7 @@ import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.portfolio.Contribution
 import com.eignex.klause.portfolio.ContributionTally
 import com.eignex.klause.portfolio.PoolClauseExchange
@@ -333,6 +334,16 @@ class FiniteBnbAdapterTest {
                     add(Linear(intArrayOf(1, 1), intArrayOf(base + i, base + (i + 1) % 7), LinearOp.LE, 1))
                 }
             }
+            // Maximum independent set on the second 7-cycle has size 3, so 4*x0 <= sum(x7..x13) implies x0 == 0
+            // globally while remaining fractional at the root LP (where sum(x7..x13) = 3.5 permits x0 = 0.875).
+            add(
+                Linear(
+                    intArrayOf(4, -1, -1, -1, -1, -1, -1, -1),
+                    intArrayOf(0, 7, 8, 9, 10, 11, 12, 13),
+                    LinearOp.LE,
+                    0,
+                ),
+            )
         }
         val problem = intProblem(Array(14) { IntDomain(0, 1) }, *factors.toTypedArray()).bake()
         val objective = LinearObjective(intCoefficients = LongArray(14) { -1L })
@@ -1198,6 +1209,218 @@ class FiniteBnbAdapterTest {
                 "expected deferred root cuts to tighten root LP bound above ${lp.objective}, " +
                     "got ${tightened.objective}",
             )
+        }
+    }
+
+    // 5 binaries x0..x4 in [0, 1], continuous y in [0, 1], min sum(x) + 20*y:
+    //   10*x_i - 10*y <= 2 (i = 0..4), 10*sum(x) - 10*y >= 12, 10*sum(x) + 10*y <= 38.
+    // Root LP optimum is x = (0.25, ..., 0.25), y = 0.05; NEAREST/DOWN round to all-0 and UP rounds to all-1,
+    // all infeasible, while diving and feasibility pump both recover a feasible witness (sum in {2, 3}, y = 0.8).
+    private fun roundingResistantMip(): Pair<com.eignex.klause.propagation.BakedProblem, LinearObjective> {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear.real(intArrayOf(0), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
+                Linear.real(intArrayOf(1), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
+                Linear.real(intArrayOf(2), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
+                Linear.real(intArrayOf(3), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
+                Linear.real(intArrayOf(4), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
+                Linear.real(
+                    intArrayOf(0, 1, 2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
+                    intArrayOf(0), doubleArrayOf(-10.0), LinearOp.GE, 12.0,
+                ),
+                Linear.real(
+                    intArrayOf(0, 1, 2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
+                    intArrayOf(0), doubleArrayOf(10.0), LinearOp.LE, 38.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(1L, 1L, 1L, 1L, 1L),
+            realCoefficients = doubleArrayOf(20.0),
+        )
+        return problem to objective
+    }
+
+    private fun roundingResistantMipFeasible(sample: Sample): Boolean {
+        val y = sample.reals[0]
+        if (y !in -1e-6..1.0 + 1e-6) return false
+        val sum = sample.ints.sum().toDouble()
+        val capOk = sample.ints.all { 10.0 * it - 10.0 * y <= 2.0 + 1e-6 }
+        return capOk && 10.0 * sum - 10.0 * y >= 12.0 - 1e-6 && 10.0 * sum + 10.0 * y <= 38.0 + 1e-6
+    }
+
+    private fun rootNode(): BnbNode = BnbNode(
+        id = 0L,
+        parent = null,
+        depth = 0,
+        boundChanges = emptyList(),
+        localRows = emptyList(),
+        dualBound = Double.NEGATIVE_INFINITY,
+        exactDualBound = null,
+        warmBasis = null,
+        branchColumn = -1,
+        branchUpper = false,
+        branchFraction = Double.NaN,
+        parentLpObjective = Double.NEGATIVE_INFINITY,
+        estimate = Double.NEGATIVE_INFINITY,
+    )
+
+    @Test
+    fun `root LP diving and feasibility pump recover feasible witnesses when direct rounding fails`() {
+        val (problem, objective) = roundingResistantMip()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            toleranceCheck = ::roundingResistantMipFeasible,
+        )
+
+        fun runRootCheck(primalTuning: LpPrimalTuning): BnbIncumbentCheck {
+            val opened = FiniteBnbAdapter.open(
+                problem = problem,
+                objective = objective,
+                params = params,
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+                primalTuning = primalTuning,
+            )
+            val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+            return adapter.use {
+                val root = rootNode()
+                assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+                val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+                val check = it.checkPrimalPoint(root, lp, ExecutionControl.Never)
+                // Subsequent child solve must still work cleanly after scoped primal heuristics unwind.
+                val child = BnbNode(
+                    id = 1L,
+                    parent = root,
+                    depth = 1,
+                    boundChanges = listOf(
+                        BnbBoundChange(0, upper = false, com.eignex.klause.lp.engine.ExactLpNumber.of(1L)),
+                    ),
+                    localRows = emptyList(),
+                    dualBound = lp.certifiedBound,
+                    exactDualBound = null,
+                    warmBasis = lp.basis,
+                    branchColumn = 0,
+                    branchUpper = false,
+                    branchFraction = 0.5,
+                    parentLpObjective = lp.objective,
+                    estimate = lp.certifiedBound,
+                )
+                assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(child, ExecutionControl.Never))
+                assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(child, lp.basis, ExecutionControl.Never))
+                check
+            }
+        }
+
+        // Direct rounding alone fails on all three directions.
+        assertIs<BnbIncumbentCheck.NeedsBranching>(
+            runRootCheck(LpPrimalTuning(divingMaxSteps = 0, pumpRounds = 0)),
+        )
+
+        // Scoped LP diving finds a valid witness (sum in {2, 3}).
+        val diveCheck = assertIs<BnbIncumbentCheck.Feasible>(
+            runRootCheck(LpPrimalTuning(divingMaxSteps = 8, pumpRounds = 0)),
+        )
+        val diveSample = assertIs<Sample>(diveCheck.witness)
+        assertTrue(roundingResistantMipFeasible(diveSample))
+        assertTrue(diveSample.ints.sum() in 2L..3L)
+
+        // Root feasibility pump also finds a valid witness when diving is off.
+        val pumpCheck = assertIs<BnbIncumbentCheck.Feasible>(
+            runRootCheck(LpPrimalTuning(divingMaxSteps = 0, pumpRounds = 8)),
+        )
+        val pumpSample = assertIs<Sample>(pumpCheck.witness)
+        assertTrue(roundingResistantMipFeasible(pumpSample))
+        assertTrue(pumpSample.ints.sum() in 2L..3L)
+    }
+
+    @Test
+    fun `root RINS improves standing pooled incumbent on disagreeing neighborhood`() {
+        // x0..x3 in [0, 1], y in [0, 1]:
+        //   10*x2 - 10*y <= 3, 10*x3 - 10*y <= 3, 10*(x2 + x3) - 10*y >= 3,
+        //   x0 >= 1, x1 <= 0 -> x0=1, x1=0 agree with guide (1, 0, 0, 1, y=0.7) of cost 100 + 20*0.7 = 114,
+        //   while LP has x0=1, x1=0, x2=0.333, x3=0.0, y=0.033 (cost 1 + 10/3 + ...).
+        // RINS fixes agreeing x0=1, x1=0 and improves the standing incumbent from x3=1 (cost 114) to x2=1 (cost 25).
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = Array(4) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.real(intArrayOf(2), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 3.0),
+                Linear.real(intArrayOf(3), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 3.0),
+                Linear.real(
+                    intArrayOf(2, 3), doubleArrayOf(10.0, 10.0),
+                    intArrayOf(0), doubleArrayOf(-10.0), LinearOp.GE, 3.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(1L, 50L, 10L, 100L),
+            realCoefficients = doubleArrayOf(20.0),
+        )
+        val checkFeasible: (Sample) -> Boolean = { s ->
+            val y = s.reals[0]
+            y in -1e-6..1.0 + 1e-6 &&
+                s.ints[0] + s.ints[1] >= 1L &&
+                10.0 * s.ints[2] - 10.0 * y <= 3.0 + 1e-6 &&
+                10.0 * s.ints[3] - 10.0 * y <= 3.0 + 1e-6 &&
+                10.0 * (s.ints[2] + s.ints[3]) - 10.0 * y >= 3.0 - 1e-6
+        }
+        val pool = IncumbentExchange.minimizing<Sample>()
+        val standing = Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L), doubleArrayOf(0.7))
+        assertTrue(checkFeasible(standing))
+        pool.offer(standing, 115.0)
+
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = lpConfig,
+            pooledIncumbents = pool,
+            toleranceCheck = checkFeasible,
+        )
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { 115.0 },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+            primalTuning = LpPrimalTuning(divingMaxSteps = 4, pumpRounds = 0),
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
+        adapter.use {
+            val root = rootNode()
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val improved = assertIs<BnbIncumbentCheck.Feasible>(it.checkPrimalPoint(root, lp, ExecutionControl.Never))
+            val witness = assertIs<Sample>(improved.witness)
+            assertTrue(checkFeasible(witness))
+            assertTrue(
+                improved.objective < 115.0 - 1e-5,
+                "expected RINS to improve standing incumbent below 115.0, got ${improved.objective}",
+            )
+            assertEquals(listOf(1L, 0L, 1L, 0L), witness.ints.toList())
         }
     }
 }

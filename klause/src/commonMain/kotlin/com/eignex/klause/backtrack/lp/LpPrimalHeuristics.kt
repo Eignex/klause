@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.snapshotAssignment
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.lp.bounding.LpEngine
@@ -25,27 +24,25 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
+import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.pinIntTowardLp as sharedPinIntTowardLp
+import com.eignex.klause.lp.primal.pinTowardLp
+import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
+import com.eignex.klause.lp.primal.pumpColTarget
+import com.eignex.klause.lp.primal.pumpTargetKey
+import com.eignex.klause.lp.primal.runFeasibilityPump
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.withModel
-import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.saturatedAdd
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.round
-import kotlin.random.Random
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -327,38 +324,16 @@ internal fun LpEngine.pinToward(
     relaxation: LpRelaxation,
     rounding: LpRounding = LpRounding.NEAREST,
     targetOf: (col: Int) -> Double?,
-): Sample? {
-    if (session.fixpointCancelled || session.probeCancelled) return null
-    val intOrder = (0 until problem.numIntVars).sortedBy { v ->
-        targetOf(relaxation.intColOf[v])?.let { abs(it - round(it)) } ?: Double.MAX_VALUE
-    }
-    for (v in intOrder) {
-        val d = session.intDomain(v)
-        if (d.min == d.max) continue
-        if (!pinIntTowardLp(session, v, targetOf(relaxation.intColOf[v]), d.min, d.max, rounding)) return null
-        if (session.fixpointCancelled) return null
-    }
-    val boolOrder = (0 until problem.numBoolVars).sortedByDescending { b ->
-        targetOf(relaxation.boolColOf[b])?.let { abs(it - 0.5) } ?: -1.0
-    }
-    for (b in boolOrder) {
-        if (session.boolValue(b) != null) continue
-        val target = targetOf(relaxation.boolColOf[b]) ?: 0.0
-        val first = when (rounding) {
-            LpRounding.NEAREST -> target >= 0.5
-            LpRounding.UP -> target > 0.0
-            LpRounding.DOWN -> target >= 1.0
-        }
-        val result = session.probeBool(b, first) ?: return null
-        if (result !is PropagationResult.Unsat) continue
-        val fallback = session.probeBool(b, !first) ?: return null
-        if (fallback is PropagationResult.Unsat) return null
-    }
-    return pinnedLeaf(session)
-}
+): Sample? = pinTowardLp(
+    problem = problem,
+    session = session,
+    relaxation = relaxation,
+    rounding = rounding.toPrimalMode(),
+    integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
+    targetOf = targetOf,
+)
 
-internal fun pinnedLeaf(session: PropagationSession): Sample? =
-    if (session.checkSelectedProjection() == ComponentCheck.Feasible) snapshotAssignment(session) else null
+internal fun pinnedLeaf(session: PropagationSession): Sample? = pinnedDiscreteLeaf(session)
 
 // A conflicting pin reverts before trying the other side of the LP value; interruption restores the last
 // complete fixpoint and withholds the proposal.
@@ -369,28 +344,12 @@ internal fun pinIntTowardLp(
     lo: Long,
     hi: Long,
     rounding: LpRounding,
-): Boolean {
-    if (lp == null) {
-        val result = session.probeInt(v, lo) ?: return false
-        if (result !is PropagationResult.Unsat) return true
-        if (lo != 0L || hi != 1L) return false
-        return session.probeInt(v, hi)?.let { it !is PropagationResult.Unsat } ?: false
-    }
-    val target = when (rounding) {
-        LpRounding.NEAREST -> round(lp)
-        LpRounding.UP -> ceil(lp)
-        LpRounding.DOWN -> floor(lp)
-    }
-    val first = target.toLong().coerceIn(lo, hi)
-    val result = session.probeInt(v, first) ?: return false
-    if (result !is PropagationResult.Unsat) return true
-    val second = when {
-        lp >= first && first < hi -> first + 1L
-        lp < first && first > lo -> first - 1L
-        else -> first
-    }
-    if (second == first) return false
-    return session.probeInt(v, second)?.let { it !is PropagationResult.Unsat } ?: false
+): Boolean = sharedPinIntTowardLp(session, v, lp, lo, hi, rounding.toPrimalMode())
+
+private fun LpRounding.toPrimalMode(): LpRoundingMode = when (this) {
+    LpRounding.NEAREST -> LpRoundingMode.NEAREST
+    LpRounding.UP -> LpRoundingMode.UP
+    LpRounding.DOWN -> LpRoundingMode.DOWN
 }
 
 // Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
@@ -420,114 +379,65 @@ private fun LpEngine.feasibilityPump(
     components: PumpComponentOwner?,
     tuning: BacktrackTuning,
 ): Sample? {
-    val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    var solved = solveRelaxation(objective, cancellation, components = components) ?: return null
-    val seen = HashSet<String>()
-    val rng = Random(params.randomSeed ?: 0L)
-    var restarts = 0
+    val initialSolved = solveRelaxation(objective, cancellation, components = components) ?: return null
     var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
-        admitPumpPreparation(solved.first, cancellation, tuning)
+        admitPumpPreparation(initialSolved.first, cancellation, tuning)
     } else null
-    repeat(tuning.pumpRounds) { step ->
-        if (cancellation()) return null
-        val (relaxation, primal) = solved
-        val intTarget = LongArray(problem.numIntVars) { v ->
-            val col = relaxation.intColOf[v]
-            val d = problem.rootDomainOf(v)
-            if (step == 0 && seed != null) seed.intValue(v).coerceIn(d.min, d.max) else {
-                if (col in 0 until primal.size) round(primal[col]).toLong().coerceIn(d.min, d.max) else d.min
-            }
-        }
-        val boolTarget = BooleanArray(problem.numBoolVars) { b ->
-            val col = relaxation.boolColOf[b]
-            if (step == 0 && seed != null) seed.boolValue(b) else col in 0 until primal.size && primal[col] >= 0.5
-        }
-        if (!seen.add(pumpKey(intTarget, boolTarget))) {
-            if (++restarts > tuning.pumpMaxRestarts) return null
-            val minFlip = tuning.pumpMinFlip.toLong()
-            val flips = saturatedAdd(minFlip, rng.nextLong(minFlip + 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            perturbRounding(relaxation, primal, intTarget, boolTarget, flips, rng)
-            seen.add(pumpKey(intTarget, boolTarget))
-        }
-        val started = TimeSource.Monotonic.markNow()
-        val session = PropagationSession(problem, cancellation)
-        var outcome = "PINNING_DECLINED"
-        var failedPinning = false
-        try {
-            if (!session.isUnsatAtRoot) {
-                val sample = pinToward(session, relaxation) { col ->
-                    targetOfCol(relaxation, intTarget, boolTarget, col)
+    return runFeasibilityPump(
+        problem = problem,
+        initialRelaxation = initialSolved.first,
+        initialPrimal = initialSolved.second,
+        initialSeed = initial,
+        rounds = tuning.pumpRounds,
+        maxRestarts = tuning.pumpMaxRestarts,
+        minFlip = tuning.pumpMinFlip,
+        randomSeed = params.randomSeed ?: 0L,
+        integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
+        stop = cancellation,
+        solveDistanceLp = { distance, stop ->
+            val next = solveRelaxation(distance, stop, preparedRoot, components)
+            if (preparedRoot?.valid == false) preparedRoot = null
+            next
+        },
+        tryPinAndAccept = { relaxation, intTarget, boolTarget, stop ->
+            val started = TimeSource.Monotonic.markNow()
+            val session = PropagationSession(problem, stop)
+            var outcome = "PINNING_DECLINED"
+            var failedPinning = false
+            var acceptedSample: Sample? = null
+            var cancelled = false
+            try {
+                if (!session.isUnsatAtRoot) {
+                    val sample = pinToward(session, relaxation) { col ->
+                        pumpColTarget(relaxation, intTarget, boolTarget, col)
+                    }
+                    if (session.probeCancelled) {
+                        cancelled = true
+                    } else {
+                        if (sample != null && !session.fixpointCancelled && !stop()) {
+                            outcome = "PROPOSED"
+                            acceptedSample = accept(sample)
+                        }
+                        failedPinning = sample == null && !session.fixpointCancelled
+                    }
                 }
-                if (session.probeCancelled) return null
-                if (sample != null && !session.fixpointCancelled && !cancellation()) {
-                    outcome = "PROPOSED"
-                    accept(sample)?.let { return it }
-                }
-                failedPinning = sample == null && !session.fixpointCancelled
+            } finally {
+                primalPropagationWork += session.work
+                if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
+                sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
+                session.releaseRetainedState()
             }
-        } finally {
-            primalPropagationWork += session.work
-            if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
-            sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
-        }
-        if (failedPinning && components?.continueAfterFailedPinning(session, cancellation) == false) return null
-        val distance = distanceObjective(relaxation, intTarget, boolTarget) ?: return null
-        solved = solveRelaxation(distance, cancellation, preparedRoot, components) ?: return null
-        if (preparedRoot?.valid == false) preparedRoot = null
-    }
-    return null
+            when {
+                cancelled -> PumpPinOutcome.Stop
+                acceptedSample != null -> PumpPinOutcome.Accepted(acceptedSample)
+                failedPinning && components?.continueAfterFailedPinning(session, stop) == false -> PumpPinOutcome.Stop
+                else -> PumpPinOutcome.Continue
+            }
+        },
+    )
 }
 
-private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String =
-    intTarget.joinToString(",") + "|" + boolTarget.joinToString(",")
-
-// Flips the most-fractional coordinates in place (a Boolean its bit, an integer the other rounding, clamped)
-// so a cycled pump escapes; with none fractional, random live coordinates flip. Pure steering.
-private fun LpEngine.perturbRounding(
-    relaxation: LpRelaxation,
-    primal: DoubleArray,
-    intTarget: LongArray,
-    boolTarget: BooleanArray,
-    count: Int,
-    rng: Random,
-) {
-    // Live structural columns by fractionality |primal − target|, descending.
-    val cols = IntArrayList()
-    val live = IntArrayList()
-    val fracs = ArrayList<Double>()
-    for (col in relaxation.colVarId.indices) {
-        if (col >= primal.size || relaxation.colVarId[col] < 0 || relaxation.model.fixed(col)) continue
-        val variable = relaxation.colVarId[col]
-        if (!relaxation.colIsBool[col] && problem.rootDomainOf(variable).valueCount <= 1L) continue
-        live.add(col)
-        val t = targetOfCol(relaxation, intTarget, boolTarget, col) ?: continue
-        val f = abs(primal[col] - t)
-        if (f > lpIntegralityTolerance()) {
-            cols.add(col)
-            fracs.add(f)
-        }
-    }
-    // An integral distance optimum can repeat a feasible point the consumer declined.
-    val order = if (cols.size == 0) {
-        (0 until live.size).shuffled(rng).map { live[it] }
-    } else (0 until cols.size).sortedByDescending { fracs[it] }.map { cols[it] }
-    for (rank in 0 until minOf(count, order.size)) {
-        val col = order[rank]
-        val v = relaxation.colVarId[col]
-        if (relaxation.colIsBool[col]) {
-            boolTarget[v] = !boolTarget[v]
-        } else {
-            val d = problem.rootDomainOf(v)
-            val cur = intTarget[v]
-            intTarget[v] = when {
-                primal[col] >= cur && cur < d.max -> cur + 1L
-                cur > d.min -> cur - 1L
-                cur < d.max -> cur + 1L
-                else -> cur
-            }
-        }
-    }
-}
+private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String = pumpTargetKey(intTarget, boolTarget)
 
 private fun LpEngine.solveRelaxation(
     obj: LinearObjective,
@@ -976,55 +886,4 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
             sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
         }
     }
-}
-
-private fun LpEngine.targetOfCol(
-    relaxation: LpRelaxation,
-    intTarget: LongArray,
-    boolTarget: BooleanArray,
-    col: Int,
-): Double? {
-    if (col < 0 || col >= relaxation.colVarId.size) return null
-    val v = relaxation.colVarId[col]
-    return if (relaxation.colIsBool[col]) {
-        if (boolTarget[v]) 1.0 else 0.0
-    } else {
-        intTarget[v].toDouble()
-    }
-}
-
-// +1·x for a target at the lower bound, −1·x at the upper bound, 0 for an interior integer target whose
-// |x − t| is not linear. Null when no coordinate contributes.
-private fun LpEngine.distanceObjective(
-    relaxation: LpRelaxation,
-    intTarget: LongArray,
-    boolTarget: BooleanArray,
-): LinearObjective? {
-    var any = false
-    val intCoef = LongArray(problem.numIntVars) { v ->
-        if (relaxation.intColOf[v] < 0) return@LongArray 0L
-        val d = problem.rootDomainOf(v)
-        when {
-            intTarget[v] <= d.min -> {
-                any = true
-                1L
-            }
-
-            intTarget[v] >= d.max -> {
-                any = true
-                -1L
-            }
-
-            else -> 0L
-        }
-    }
-    val boolCoef = LongArray(problem.numBoolVars) { b ->
-        if (relaxation.boolColOf[b] < 0) {
-            0L
-        } else {
-            any = true
-            if (boolTarget[b]) -1L else 1L
-        }
-    }
-    return if (any) LinearObjective(boolWeights = boolCoef, intCoefficients = intCoef) else null
 }
