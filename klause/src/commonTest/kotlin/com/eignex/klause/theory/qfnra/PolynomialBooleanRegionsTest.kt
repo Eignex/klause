@@ -742,8 +742,8 @@ class PolynomialBooleanRegionsTest {
     }
 
     @Test
-    fun `CDCL restarts terminate cleanly across multiple Luby restart boundaries`() {
-        // PHP(6, 5) forces > 300 conflicts so CDCL crosses restartIndex >= 4 while staying fast.
+    fun `CDCL restarts terminate cleanly across multiple EMA restart boundaries`() {
+        // PHP(6, 5) forces > 300 conflicts so CDCL crosses multiple EMA restart windows while staying fast.
         val pigeons = 6
         val holes = 5
         val decls = (0 until pigeons).joinToString(" ") { p ->

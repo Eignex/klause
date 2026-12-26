@@ -1,18 +1,34 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.BranchingState
+import com.eignex.klause.solver.search.ClauseWatchHost
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.EmaSearchRestart
+import com.eignex.klause.solver.search.SearchConflictAnalyzer
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchLearnedDbParams
+import com.eignex.klause.solver.search.SearchLearning
+import com.eignex.klause.solver.search.SearchTrail
+import com.eignex.klause.solver.search.TrailUnassignListener
+import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.search.Vsids
+import com.eignex.klause.solver.search.WatchedClauseStore
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
-import com.eignex.klause.util.lubyN
-import com.eignex.util.collections.IndexedMaxHeap
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import kotlin.random.Random
 
 internal enum class BooleanDecideOutcome { DECIDED, COMPLETE, RESTARTED, ASSUMPTION_CONFLICT }
 
-// CDCL Boolean engine over a Tseitin-encoded [FormulaNode] DAG: two-watched literals with blockers,
-// first-UIP conflict analysis with recursive clause minimization, VSIDS over leaf variables,
-// phase saving, Luby restarts, learned-clause reduction and assumption-core extraction.
+// CDCL Boolean engine over a Tseitin-encoded [FormulaNode] DAG backed by the shared `solver.search` core:
+// flat 2-watch base and learned clause stores with blocker literals and LBD tiers, first-UIP conflict analysis
+// with recursive clause minimization, tiered VSIDS (Booleans ahead of atoms), phase saving, EMA restarts,
+// DAG witness early-stop, cooperative polynomial work metering, and assumption-core extraction.
 @Suppress("TooManyFunctions")
 internal class PolynomialBooleanPropagation(
     private val nodes: List<FormulaNode>,
@@ -22,59 +38,124 @@ internal class PolynomialBooleanPropagation(
     private val assumptions: IntArray = EMPTY_INT_ARRAY,
     private val onBacktrack: ((Int) -> Unit)? = null,
 ) {
-    private val values = IntArray(nodes.size) { UNASSIGNED }
-    private val levels = IntArray(nodes.size)
-    private val reasons = IntArray(nodes.size) { NO_REASON }
+    private val trail = SearchTrail()
+    private val baseClauses = WatchedClauseStore(
+        initialClauses = nodes.size * 2,
+        initialLiterals = nodes.size * 4,
+        denseLiteralCapacity = nodes.size * 2,
+    )
+    private val learning = SearchLearning(
+        SearchLearnedDbParams(
+            maxClauses = QFNRA_CDCL_LEARNED_LIMIT,
+            glueLbd = QFNRA_CDCL_GLUE_LBD,
+        ),
+        chargeWork = { arithmetic.step() },
+    )
+    private val analyzer = SearchConflictAnalyzer()
+    private val restart = EmaSearchRestart().apply { beginRun() }
+
     private val savedPhase = IntArray(nodes.size) { FALSE }
-    private val trail = IntArrayList()
-    private val trailLim = IntArrayList()
-    private var qhead = 0
+    private val reasonKind = ByteArray(nodes.size)
+    private val reasonClause = IntArray(nodes.size) { NO_REASON }
+    private var baseQhead = 0
+    private var pendingConflictKind = REASON_NONE
+    private var pendingConflictClause = NO_CONFLICT
 
-    private val boolLeaves = IntArrayList()
-    private val atomLeaves = IntArrayList()
+    // Leaves laid out with Boolean leaves in [0, boolLeafCount) and atom leaves in [boolLeafCount, leaves.size).
+    private val leaves = IntArrayList()
+    private var boolLeafCount = 0
     private val nodeToLeaf = IntArray(nodes.size) { -1 }
-    private var boolHeap: IndexedMaxHeap? = null
-    private var atomHeap: IndexedMaxHeap? = null
-    private var varIncrement = 1.0
-
-    private val clauses = ArrayList<IntArray?>()
-
-    // The literal block distance of each learned clause, 0 for a permanent clause, which reduction never drops.
-    private val clauseLbd = IntArrayList()
-    private val watches = arrayOfNulls<IntArrayList>(nodes.size * 2)
-
-    private val seen = IntArray(nodes.size)
-    private var seenStamp = 0
-    private val levelSeen = IntArray(nodes.size + 2)
-    private var levelStamp = 0
-    private val minMark = IntArray(nodes.size)
-    private var minStamp = 0
-    private val minStack = IntArrayList()
-    private val minVisited = IntArrayList()
-    private val learnedScratch = IntArrayList()
-    private val dedupScratch = IntArrayList()
-
-    private var witnesses: PolynomialBooleanWitness? = null
+    private var vsids: Vsids? = null
+    private val vsidsRng = Random(0)
+    private var boolScanCursor = 0
+    private var atomScanCursor = 0
     private var conflicts = 0L
-    private var conflictsSinceRestart = 0L
-    private var restartIndex = 1L
-    private var restartLimit = QFNRA_CDCL_RESTART_BASE
-    private var learnedActiveCount = 0
-    private var learnedLimit = QFNRA_CDCL_INITIAL_LEARNED_LIMIT
+
+    private val dedupSeen = IntArray(nodes.size)
+    private var dedupStamp = 0
+    private val dedupScratch = IntArrayList()
+    private val conflictLeafScratch = IntArrayList()
+    private var conflictBumpStamp = 0
+    private var witnesses: PolynomialBooleanWitness? = null
     private var assumptionConflict: IntArray = EMPTY_INT_ARRAY
 
-    val trailSize: Int get() = trail.size
-    val currentLevel: Int get() = trailLim.size
-    val hasPending: Boolean get() = qhead < trail.size
+    private val baseWatchHost = object : ClauseWatchHost {
+        override fun truth(literal: Int): Boolean? {
+            arithmetic.step()
+            return literalTruth(literal)
+        }
+
+        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
+
+        override fun implied(clause: Int, literal: Int): ComponentResult {
+            assignInternal(literal ushr 1, literalValue(literal), REASON_BASE, clause)
+            return ComponentResult.Consistent
+        }
+
+        override fun conflicted(clause: Int): ComponentResult {
+            pendingConflictKind = REASON_BASE
+            pendingConflictClause = clause
+            return CONFLICT_SENTINEL
+        }
+    }
+
+    // FlatLearnedClauseStore meters each watch visit and literal read through chargeWork.
+    private val learnedWatchHost = object : ClauseWatchHost {
+        override fun truth(literal: Int): Boolean? = literalTruth(literal)
+
+        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
+
+        override fun implied(clause: Int, literal: Int): ComponentResult {
+            learning.implied(clause, literal)
+            assignInternal(literal ushr 1, literalValue(literal), REASON_LEARNED, clause)
+            return ComponentResult.Consistent
+        }
+
+        override fun conflicted(clause: Int): ComponentResult {
+            pendingConflictKind = REASON_LEARNED
+            pendingConflictClause = clause
+            return CONFLICT_SENTINEL
+        }
+    }
+
+    private val leafBranchingState = object : BranchingState {
+        override val numBoolVars: Int get() = leaves.size
+        override val numIntVars: Int get() = 0
+        override fun needsBoolDecision(variable: Int): Boolean = trail.rawBoolValue(leaves[variable]) == UNASSIGNED
+        override fun needsIntDecision(variable: Int): Boolean = false
+    }
+
+    private val unassignListener = TrailUnassignListener { variable, value ->
+        arithmetic.step()
+        savedPhase[variable] = if (value) TRUE else FALSE
+        if (reasonKind[variable] == REASON_LEARNED) learning.unassigned(variable)
+        reasonKind[variable] = REASON_NONE
+        reasonClause[variable] = NO_REASON
+        witnesses?.changed(variable)
+        if (nodes[variable] is FormulaNode.Atom) numericChanges++
+        val leafIdx = nodeToLeaf[variable]
+        if (leafIdx >= 0) {
+            vsids?.onUnassign(VarRef.Bool(leafIdx))
+            if (leafIdx < boolLeafCount) {
+                if (leafIdx < boolScanCursor) boolScanCursor = leafIdx
+            } else {
+                val atomOffset = leafIdx - boolLeafCount
+                if (atomOffset < atomScanCursor) atomScanCursor = atomOffset
+            }
+        }
+    }
+
+    val trailSize: Int get() = trail.booleanCount
+    val currentLevel: Int get() = trail.decisionLevel
     val conflictAssumptionIndices: IntArray get() = assumptionConflict
     var numericChanges: Long = 0
         private set
 
-    fun value(index: Int): Int = values[index]
+    fun value(index: Int): Int = trail.rawBoolValue(index)
 
-    fun decisionLevel(index: Int): Int = levels[index]
+    fun decisionLevel(index: Int): Int = trail.levelOf(index shl 1)
 
-    fun trailAt(position: Int): Int = trail[position]
+    fun trailAt(position: Int): Int = trail.boolTrail[position] ushr 1
 
     fun witnessed(index: Int): Boolean = checkNotNull(witnesses).witnessed(index)
 
@@ -84,6 +165,7 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             if (node is FormulaNode.BooleanVariable) registerLeaf(index)
         }
+        boolLeafCount = leaves.size
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (node is FormulaNode.Atom) registerLeaf(index)
@@ -114,7 +196,7 @@ internal class PolynomialBooleanPropagation(
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (node !is FormulaNode.Atom) continue
-            val value = values[index]
+            val value = trail.rawBoolValue(index)
             if (value == UNASSIGNED) continue
             val atom = atoms[node.atom]
             result.add(if (value == TRUE) atom else atom.complemented())
@@ -124,197 +206,94 @@ internal class PolynomialBooleanPropagation(
 
     fun assign(index: Int, value: Int): Boolean {
         arithmetic.step()
-        val current = values[index]
+        val current = trail.rawBoolValue(index)
         if (current != UNASSIGNED) return current == value
-        assignInternal(index, value, NO_REASON)
+        assignInternal(index, value, REASON_NONE, NO_REASON)
         return true
     }
 
     fun propagate(): Boolean = propagateConflict() == NO_CONFLICT
 
     fun propagateConflict(): Int {
-        while (qhead < trail.size) {
-            arithmetic.step()
-            val node = trail[qhead++]
-            val falseLit = (node shl 1) or (values[node] xor 1)
-            val list = watches[falseLit] ?: continue
-            var read = 0
-            var write = 0
-            val count = list.size
-            while (read < count) {
-                val id = list[read]
-                val blocker = list[read + 1]
-                read += WATCH_STRIDE
+        pendingConflictKind = REASON_NONE
+        pendingConflictClause = NO_CONFLICT
+        while (true) {
+            while (baseQhead < trail.booleanCount) {
                 arithmetic.step()
-                val clause = clauses[id] ?: continue
-                if (isTrue(blocker)) {
-                    list[write] = id
-                    list[write + 1] = blocker
-                    write += WATCH_STRIDE
-                    continue
+                val falsified = trail.boolTrail[baseQhead++] xor 1
+                val result = baseClauses.propagate(falsified, baseWatchHost)
+                if (result !is ComponentResult.Consistent) {
+                    baseQhead--
+                    return encodePendingConflict()
                 }
-                if (clause[0] == falseLit) {
-                    clause[0] = clause[1]
-                    clause[1] = falseLit
-                }
-                val first = clause[0]
-                if (isTrue(first)) {
-                    list[write] = id
-                    list[write + 1] = first
-                    write += WATCH_STRIDE
-                    continue
-                }
-                val replacement = findReplacement(clause)
-                if (replacement >= 0) {
-                    clause[1] = clause[replacement]
-                    clause[replacement] = falseLit
-                    addWatch(clause[1], id, first)
-                    continue
-                }
-                list[write] = id
-                list[write + 1] = first
-                write += WATCH_STRIDE
-                if (isFalse(first)) {
-                    while (read < count) {
-                        list[write++] = list[read++]
-                    }
-                    list.truncateTo(write)
-                    qhead = trail.size
-                    return id
-                }
-                assignInternal(first ushr 1, first and 1, id)
             }
-            list.truncateTo(write)
+            val beforeLearned = trail.booleanCount
+            val learnedResult = learning.propagate(learnedWatchHost, trail.boolTrail)
+            if (learnedResult !is ComponentResult.Consistent) return encodePendingConflict()
+            if (trail.booleanCount == beforeLearned) return NO_CONFLICT
         }
-        return NO_CONFLICT
     }
 
     fun analyzeAndBackjump(conflictId: Int): Boolean {
         if (currentLevel == 0) return false
-        val conflictClause = clauses[conflictId] ?: return false
-        val stamp = nextSeenStamp()
-        learnedScratch.clear()
-        learnedScratch.add(0)
-        var counter = 0
-
-        fun ingest(clause: IntArray, skipVar: Int) {
-            for (i in clause.indices) {
-                arithmetic.step()
-                val lit = clause[i]
-                val v = lit ushr 1
-                if (v == skipVar) continue
-                val lvl = levels[v]
-                if (lvl == 0 || seen[v] == stamp) continue
-                seen[v] = stamp
-                bumpLeaf(v)
-                if (lvl == currentLevel) counter++ else learnedScratch.add(lit)
-            }
-        }
-
-        ingest(conflictClause, -1)
-        var trailIdx = trail.size - 1
-        var pivot = -1
-        while (true) {
-            arithmetic.step()
-            while (seen[trail[trailIdx]] != stamp) {
-                arithmetic.step()
-                trailIdx--
-            }
-            pivot = trail[trailIdx--]
-            counter--
-            if (counter == 0) break
-            val reasonId = reasons[pivot]
-            check(reasonId >= 0)
-            val reasonClause = checkNotNull(clauses[reasonId])
-            ingest(reasonClause, pivot)
-        }
-        val uipLit = (pivot shl 1) or (values[pivot] xor 1)
-        learnedScratch[0] = uipLit
-        minimizeLearned(stamp)
-        val size = learnedScratch.size
-        val assertLevel: Int
-        val lbd: Int
-        if (size == 1) {
-            assertLevel = 0
-            lbd = 1
+        val isLearned = (conflictId and 1) != 0
+        val clauseId = conflictId ushr 1
+        val conflictLiterals = if (isLearned) {
+            learning.explanationOf(clauseId).literals
         } else {
-            var maxIdx = 1
-            var maxLvl = levels[learnedScratch[1] ushr 1]
-            for (i in 2 until size) {
-                arithmetic.step()
-                val lvl = levels[learnedScratch[i] ushr 1]
-                if (lvl > maxLvl) {
-                    maxLvl = lvl
-                    maxIdx = i
-                }
-            }
-            if (maxIdx != 1) {
-                val tmp = learnedScratch[1]
-                learnedScratch[1] = learnedScratch[maxIdx]
-                learnedScratch[maxIdx] = tmp
-            }
-            assertLevel = maxLvl
-            lbd = computeLbd()
+            baseClauses.explanationOf(clauseId).literals
         }
-        decayActivities()
-        backtrackTo(assertLevel)
-        if (size == 1) {
-            assignInternal(uipLit ushr 1, uipLit and 1, NO_REASON)
-        } else {
-            val learnedClause = learnedScratch.toIntArray()
-            val learnedId = addClauseInternal(learnedClause, lbd)
-            learnedActiveCount++
-            assignInternal(uipLit ushr 1, uipLit and 1, learnedId)
-        }
-        conflicts++
-        conflictsSinceRestart++
-        return true
+        return analyzeConflictLiterals(conflictLiterals)
     }
 
     // Adds a permanent clause falsified under the current trail (e.g. a region blocking cube or numeric core)
     // and resolves it via CDCL backjumping. Returns false when the remaining search space is exhausted.
     fun addExternalConflict(rawLits: IntArray): Boolean {
-        val stamp = nextSeenStamp()
+        val stamp = nextDedupStamp()
         dedupScratch.clear()
         for (i in rawLits.indices) {
             arithmetic.step()
             val lit = rawLits[i]
             val v = lit ushr 1
-            if (levels[v] == 0 && isFalse(lit)) continue
-            if (seen[v] == stamp) continue
-            seen[v] = stamp
+            if (trail.levelOf(lit) == 0 && isFalse(lit)) continue
+            if (dedupSeen[v] == stamp) continue
+            dedupSeen[v] = stamp
             dedupScratch.add(lit)
         }
         val count = dedupScratch.size
         if (count == 0) return false
         if (count == 1) {
             val unitLit = dedupScratch[0]
-            bumpLeaf(unitLit ushr 1)
-            decayActivities()
+            recordConflictAndBump(intArrayOf(unitLit), lbd = 1)
             backtrackTo(0)
             if (isFalse(unitLit)) return false
-            if (!isTrue(unitLit)) assignInternal(unitLit ushr 1, unitLit and 1, NO_REASON)
-            conflicts++
-            conflictsSinceRestart++
+            if (!isTrue(unitLit)) assignInternal(unitLit ushr 1, literalValue(unitLit), REASON_NONE, NO_REASON)
             return true
         }
         val clause = dedupScratch.toIntArray()
-        placeHighestLevelsFirst(clause)
-        val firstLevel = levels[clause[0] ushr 1]
-        val secondLevel = levels[clause[1] ushr 1]
-        if (firstLevel == 0) return false
+        var firstLevel = -1
+        var secondLevel = -1
+        for (i in clause.indices) {
+            arithmetic.step()
+            val level = trail.levelOf(clause[i])
+            if (level > firstLevel) {
+                secondLevel = firstLevel
+                firstLevel = level
+            } else if (level > secondLevel) {
+                secondLevel = level
+            }
+        }
+        if (firstLevel <= 0) return false
         if (firstLevel > secondLevel) {
-            val id = addClauseInternal(clause)
-            for (i in clause.indices) bumpLeaf(clause[i] ushr 1)
-            decayActivities()
+            recordConflictAndBump(clause, lbd = countDistinctLevels(clause))
             backtrackTo(secondLevel)
-            assignInternal(clause[0] ushr 1, clause[0] and 1, id)
-            conflicts++
-            conflictsSinceRestart++
-            return true
+            val result = learning.addLemma(clause, learnedWatchHost)
+            return result is ComponentResult.Consistent
         }
         if (currentLevel > firstLevel) backtrackTo(firstLevel)
-        return analyzeAndBackjump(addClauseInternal(clause))
+        // Retain the external blocking/theory lemma permanently even when learned clauses are later reduced.
+        learning.addLemma(clause, learnedWatchHost)
+        return analyzeConflictLiterals(clause)
     }
 
     fun assumeNext(): BooleanDecideOutcome {
@@ -322,27 +301,28 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             val p = assumptions[currentLevel]
             if (isTrue(p)) {
-                trailLim.add(trail.size)
+                enterLevel(SearchDecision.Bool(p))
                 continue
             }
             if (isFalse(p)) {
                 assumptionConflict = computeAssumptionConflict(p, currentLevel)
                 return BooleanDecideOutcome.ASSUMPTION_CONFLICT
             }
-            trailLim.add(trail.size)
-            assignInternal(p ushr 1, p and 1, NO_REASON)
+            enterLevel(SearchDecision.Bool(p))
+            assignInternal(p ushr 1, literalValue(p), REASON_NONE, NO_REASON)
             return BooleanDecideOutcome.DECIDED
         }
         return BooleanDecideOutcome.COMPLETE
     }
 
     fun decideNext(allowRestart: Boolean = true): BooleanDecideOutcome {
-        if (allowRestart && currentLevel > assumptions.size && conflictsSinceRestart >= restartLimit) {
+        if (allowRestart && currentLevel > assumptions.size && restart.shouldRestart(0L)) {
             backtrackTo(0)
-            conflictsSinceRestart = 0L
-            restartIndex++
-            restartLimit = lubyN(restartIndex) * QFNRA_CDCL_RESTART_BASE
-            if (learnedActiveCount > learnedLimit) reduceLearnedClauses()
+            restart.onRestart()
+            learning.onRestart(
+                cancelled = { arithmetic.execution.stopped },
+                charge = { arithmetic.step() },
+            )
             return BooleanDecideOutcome.RESTARTED
         }
         if (currentLevel < assumptions.size) {
@@ -354,8 +334,9 @@ internal class PolynomialBooleanPropagation(
         if (trackWitnesses && witnessed(root)) return BooleanDecideOutcome.COMPLETE
         val leaf = pickUnassignedLeaf() ?: return BooleanDecideOutcome.COMPLETE
         arithmetic.step()
-        trailLim.add(trail.size)
-        assignInternal(leaf, savedPhase[leaf], NO_REASON)
+        val phase = savedPhase[leaf]
+        enterLevel(SearchDecision.Bool(lit(leaf, phase)))
+        assignInternal(leaf, phase, REASON_NONE, NO_REASON)
         return BooleanDecideOutcome.DECIDED
     }
 
@@ -379,13 +360,13 @@ internal class PolynomialBooleanPropagation(
 
     // Traces a subset of assigned nodes back through reason clauses to the assumption indices that forced them.
     fun assumptionCoreForNodes(coreNodes: IntArray): IntArray {
-        if (assumptions.isEmpty() || trailLim.isEmpty()) return EMPTY_INT_ARRAY
-        val stamp = nextSeenStamp()
+        if (assumptions.isEmpty() || currentLevel == 0) return EMPTY_INT_ARRAY
+        val stamp = nextDedupStamp()
         val result = IntArrayList()
         for (i in coreNodes.indices) {
             arithmetic.step()
             val node = coreNodes[i]
-            if (levels[node] > 0) seen[node] = stamp
+            if (trail.levelOf(node shl 1) > 0) dedupSeen[node] = stamp
         }
         collectAssumptionReasons(stamp, result)
         return result.toIntArray()
@@ -393,272 +374,188 @@ internal class PolynomialBooleanPropagation(
 
     fun backtrackTo(targetLevel: Int) {
         if (targetLevel >= currentLevel) return
-        val mark = trailLim[targetLevel]
-        trailLim.truncateTo(targetLevel)
-        val bHeap = boolHeap
-        val aHeap = atomHeap
-        while (trail.size > mark) {
-            arithmetic.step()
-            val last = trail.size - 1
-            val node = trail[last]
-            trail.truncateTo(last)
-            savedPhase[node] = values[node]
-            values[node] = UNASSIGNED
-            levels[node] = 0
-            reasons[node] = NO_REASON
-            witnesses?.changed(node)
-            val leafNode = nodes[node]
-            if (leafNode is FormulaNode.Atom) numericChanges++
-            val leafIdx = nodeToLeaf[node]
-            if (leafIdx >= 0) {
-                val heap = if (leafNode is FormulaNode.BooleanVariable) bHeap else aHeap
-                if (heap != null && !heap.contains(leafIdx)) heap.restore(leafIdx)
-            }
-        }
-        qhead = trail.size
+        trail.retractTo(targetLevel, unassignListener)
+        val mark = trail.booleanCount
+        learning.onRetraction(mark, trail.decisionLevel)
+        baseQhead = mark
         onBacktrack?.invoke(mark)
     }
 
+    private fun analyzeConflictLiterals(rawConflict: IntArray): Boolean {
+        if (currentLevel == 0) return false
+        conflictBumpStamp = nextDedupStamp()
+        conflictLeafScratch.clear()
+        collectConflictLeaves(rawConflict)
+        val outcome = analyzer.analyze(rawConflict, trail, bindingTop = 0, reasonOf = ::reasonForAnalysis)
+        val asserting = when (outcome) {
+            is SearchConflictAnalyzer.Outcome.Asserting -> outcome
+            SearchConflictAnalyzer.Outcome.Invalid,
+            SearchConflictAnalyzer.Outcome.Exhausted,
+            is SearchConflictAnalyzer.Outcome.Unasserting,
+            -> return false
+        }
+        val clause = asserting.clause
+        collectConflictLeaves(clause)
+        val lbd = asserting.levels.size
+        conflicts++
+        flushConflictBumps()
+        restart.recordConflict(lbd = lbd, trailSize = trail.booleanCount)
+        backtrackTo(asserting.backjump)
+        if (clause.size == 1) {
+            val uipLit = clause[0]
+            if (isFalse(uipLit)) return false
+            if (!isTrue(uipLit)) assignInternal(uipLit ushr 1, literalValue(uipLit), REASON_NONE, NO_REASON)
+            return true
+        }
+        val learnedLbd = learning.learn(clause, learnedWatchHost)
+        if (learnedLbd < 0) {
+            val recheck = learning.addLemma(clause, learnedWatchHost)
+            if (recheck !is ComponentResult.Consistent) return false
+        }
+        return true
+    }
+
+    private fun reasonForAnalysis(variable: Int, implied: Int): SearchExplanation? {
+        arithmetic.step()
+        val explanation = when (reasonKind[variable]) {
+            REASON_BASE -> baseClauses.explanationOf(reasonClause[variable])
+            REASON_LEARNED -> {
+                learning.onReasonUsed(variable, learnedWatchHost)
+                learning.explanationOf(reasonClause[variable])
+            }
+            else -> return null
+        }
+        collectConflictLeaves(explanation.literals)
+        return explanation
+    }
+
+    private fun collectConflictLeaves(literals: IntArray) {
+        val stamp = conflictBumpStamp
+        for (i in literals.indices) {
+            val v = literals[i] ushr 1
+            if (dedupSeen[v] == stamp) continue
+            dedupSeen[v] = stamp
+            val leafIdx = nodeToLeaf[v]
+            if (leafIdx >= 0) conflictLeafScratch.add(leafIdx)
+        }
+    }
+
+    private fun recordConflictAndBump(literals: IntArray, lbd: Int) {
+        conflicts++
+        conflictBumpStamp = nextDedupStamp()
+        conflictLeafScratch.clear()
+        collectConflictLeaves(literals)
+        flushConflictBumps()
+        restart.recordConflict(lbd = lbd, trailSize = trail.booleanCount)
+    }
+
+    private fun flushConflictBumps() {
+        val heuristic = ensureVsids() ?: return
+        val bumped = if (conflictLeafScratch.size > 0) {
+            BranchingConflict(conflictLeafScratch.toIntArray())
+        } else {
+            BranchingConflict.Empty
+        }
+        heuristic.onConflict(null, bumped)
+    }
+
+    private fun ensureVsids(): Vsids? {
+        if (leaves.size == 0) return null
+        vsids?.let { return it }
+        val heuristic = Vsids.tiered(boolLeafCount)
+        // Size the internal heaps once against an empty-need state so the first conflict's bumps are retained.
+        val sizingState = object : BranchingState {
+            override val numBoolVars: Int get() = leaves.size
+            override val numIntVars: Int get() = 0
+            override fun needsBoolDecision(variable: Int): Boolean = false
+            override fun needsIntDecision(variable: Int): Boolean = false
+        }
+        heuristic.pick(sizingState, vsidsRng)
+        vsids = heuristic
+        return heuristic
+    }
+
+    // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches never trigger spurious partial checks.
+    // Before the first conflict all VSIDS activities are equal, so scanning in source order avoids unnecessary heap work.
+    private fun pickUnassignedLeaf(): Int? {
+        if (leaves.size == 0) return null
+        if (conflicts == 0L) {
+            while (boolScanCursor < boolLeafCount) {
+                arithmetic.step()
+                val node = leaves[boolScanCursor++]
+                if (trail.rawBoolValue(node) == UNASSIGNED) return node
+            }
+            val atomCount = leaves.size - boolLeafCount
+            while (atomScanCursor < atomCount) {
+                arithmetic.step()
+                val node = leaves[boolLeafCount + atomScanCursor++]
+                if (trail.rawBoolValue(node) == UNASSIGNED) return node
+            }
+            return null
+        }
+        val heuristic = ensureVsids() ?: return null
+        val picked = heuristic.pick(leafBranchingState, vsidsRng) as? VarRef.Bool ?: return null
+        return leaves[picked.varId]
+    }
+
+    private fun enterLevel(decision: SearchDecision) {
+        trail.enter(decision)
+        learning.onEnterLevel()
+    }
+
+    private fun assignInternal(node: Int, value: Int, kind: Byte, clauseId: Int) {
+        trail.assignBool(node, value, source = null, atoms = null)
+        reasonKind[node] = kind
+        reasonClause[node] = clauseId
+        savedPhase[node] = value
+        witnesses?.changed(node)
+        if (nodes[node] is FormulaNode.Atom) numericChanges++
+    }
+
     private fun computeAssumptionConflict(falsifiedAssumption: Int, assumptionIndex: Int): IntArray {
-        val stamp = nextSeenStamp()
+        val stamp = nextDedupStamp()
         val result = IntArrayList()
         result.add(assumptionIndex)
         val node = falsifiedAssumption ushr 1
-        if (levels[node] > 0 && trailLim.size > 0) {
-            seen[node] = stamp
+        if (trail.levelOf(falsifiedAssumption) > 0 && currentLevel > 0) {
+            dedupSeen[node] = stamp
             collectAssumptionReasons(stamp, result)
         }
         return result.toIntArray()
     }
 
     private fun collectAssumptionReasons(stamp: Int, result: IntArrayList) {
-        val levelOneStart = trailLim[0]
-        for (pos in trail.size - 1 downTo levelOneStart) {
+        val levelOneStart = trail.levelStart(1)
+        for (pos in trail.booleanCount - 1 downTo levelOneStart) {
             arithmetic.step()
-            val node = trail[pos]
-            if (seen[node] != stamp) continue
-            val reasonId = reasons[node]
-            if (reasonId == NO_REASON) {
-                val lvl = levels[node]
+            val node = trail.boolTrail[pos] ushr 1
+            if (dedupSeen[node] != stamp) continue
+            val kind = reasonKind[node]
+            if (kind == REASON_NONE) {
+                val lvl = trail.levelOf(node shl 1)
                 if (lvl in 1..assumptions.size) result.add(lvl - 1)
             } else {
-                val clause = clauses[reasonId] ?: continue
-                for (i in clause.indices) {
+                val lits = if (kind == REASON_LEARNED) {
+                    learning.explanationOf(reasonClause[node]).literals
+                } else {
+                    baseClauses.explanationOf(reasonClause[node]).literals
+                }
+                for (i in lits.indices) {
                     arithmetic.step()
-                    val v = clause[i] ushr 1
-                    if (levels[v] > 0) seen[v] = stamp
+                    val v = lits[i] ushr 1
+                    if (trail.levelOf(v shl 1) > 0) dedupSeen[v] = stamp
                 }
             }
         }
     }
 
-    private fun minimizeLearned(seenMark: Int) {
-        val lStamp = nextLevelStamp()
-        for (i in 1 until learnedScratch.size) {
+    private fun countDistinctLevels(clause: IntArray): Int {
+        val levels = IntHashSet(clause.size)
+        for (i in clause.indices) {
             arithmetic.step()
-            levelSeen[levels[learnedScratch[i] ushr 1]] = lStamp
+            levels.add(trail.levelOf(clause[i]))
         }
-        var write = 1
-        for (i in 1 until learnedScratch.size) {
-            arithmetic.step()
-            val lit = learnedScratch[i]
-            if (!isLitRedundant(lit ushr 1, seenMark, lStamp)) {
-                learnedScratch[write++] = lit
-            }
-        }
-        learnedScratch.truncateTo(write)
-    }
-
-    private fun isLitRedundant(startVar: Int, seenMark: Int, lStamp: Int): Boolean {
-        if (reasons[startVar] < 0) return false
-        val redundantTag = nextMinStamp()
-        val poisonTag = nextMinStamp()
-        minStack.clear()
-        minVisited.clear()
-        minStack.add(startVar)
-        minVisited.add(startVar)
-        while (minStack.size > 0) {
-            arithmetic.step()
-            val last = minStack.size - 1
-            val current = minStack[last]
-            minStack.truncateTo(last)
-            val reasonId = reasons[current]
-            if (reasonId < 0) {
-                markAll(minVisited, poisonTag)
-                return false
-            }
-            val clause = clauses[reasonId] ?: run {
-                markAll(minVisited, poisonTag)
-                return false
-            }
-            for (i in clause.indices) {
-                arithmetic.step()
-                val v = clause[i] ushr 1
-                if (v == current) continue
-                val lvl = levels[v]
-                if (lvl == 0 || seen[v] == seenMark || minMark[v] == redundantTag) continue
-                if (reasons[v] < 0 || levelSeen[lvl] != lStamp || minMark[v] == poisonTag) {
-                    markAll(minVisited, poisonTag)
-                    return false
-                }
-                if (minMark[v] != redundantTag) {
-                    minMark[v] = redundantTag
-                    minStack.add(v)
-                    minVisited.add(v)
-                }
-            }
-        }
-        markAll(minVisited, redundantTag)
-        return true
-    }
-
-    private fun markAll(list: IntArrayList, tag: Int) {
-        for (i in 0 until list.size) {
-            minMark[list[i]] = tag
-        }
-    }
-
-    private fun computeLbd(): Int {
-        val stamp = nextLevelStamp()
-        var count = 0
-        for (i in 0 until learnedScratch.size) {
-            arithmetic.step()
-            val lvl = levels[learnedScratch[i] ushr 1]
-            if (levelSeen[lvl] != stamp) {
-                levelSeen[lvl] = stamp
-                count++
-            }
-        }
-        return count
-    }
-
-    private fun reduceLearnedClauses() {
-        val candidates = IntArrayList()
-        for (id in clauses.indices) {
-            arithmetic.step()
-            val clause = clauses[id] ?: continue
-            if (clause.size <= 2 || clauseLbd[id] <= QFNRA_CDCL_GLUE_LBD) continue
-            if (reasons[clause[0] ushr 1] == id) continue
-            candidates.add(id)
-        }
-        val toDrop = candidates.size / 2
-        if (toDrop > 0) {
-            // Sort descending by LBD so lower-quality clauses are removed first.
-            sortByLbdDesc(candidates)
-            for (i in 0 until toDrop) {
-                arithmetic.step()
-                clauses[candidates[i]] = null
-                learnedActiveCount--
-            }
-            for (lit in watches.indices) {
-                val list = watches[lit] ?: continue
-                var read = 0
-                var write = 0
-                while (read < list.size) {
-                    arithmetic.step()
-                    val id = list[read]
-                    val blocker = list[read + 1]
-                    read += WATCH_STRIDE
-                    if (clauses[id] != null) {
-                        list[write] = id
-                        list[write + 1] = blocker
-                        write += WATCH_STRIDE
-                    }
-                }
-                list.truncateTo(write)
-            }
-        }
-        learnedLimit += QFNRA_CDCL_LEARNED_LIMIT_GROWTH
-    }
-
-    private fun sortByLbdDesc(ids: IntArrayList) {
-        val n = ids.size
-        // Insertion/shell sort on primitive IntArrayList avoids boxed Integer sorting.
-        var gap = n ushr 1
-        while (gap > 0) {
-            for (i in gap until n) {
-                arithmetic.step()
-                val keyId = ids[i]
-                val keyLbd = clauseLbd[keyId]
-                var j = i
-                while (j >= gap) {
-                    arithmetic.step()
-                    val prevId = ids[j - gap]
-                    val prevLbd = clauseLbd[prevId]
-                    if (prevLbd > keyLbd || (prevLbd == keyLbd && prevId < keyId)) break
-                    ids[j] = prevId
-                    j -= gap
-                }
-                ids[j] = keyId
-            }
-            gap = gap ushr 1
-        }
-    }
-
-    private fun buildHeap(count: Int): IndexedMaxHeap {
-        val h = IndexedMaxHeap.fullWithZeroKeys(count)
-        // Tiny descending tie-breaker keeps source leaf order before conflicts bump activities.
-        if (count > 0) {
-            val scale = QFNRA_CDCL_INITIAL_TIE_BREAK / count.toDouble()
-            for (i in 0 until count) {
-                arithmetic.step()
-                h.updateKey(i, (count - i).toDouble() * scale)
-            }
-        }
-        return h
-    }
-
-    private fun ensureBoolHeap(): IndexedMaxHeap = boolHeap ?: buildHeap(boolLeaves.size).also { boolHeap = it }
-
-    private fun ensureAtomHeap(): IndexedMaxHeap = atomHeap ?: buildHeap(atomLeaves.size).also { atomHeap = it }
-
-    // Every unassigned leaf stays in its heap because backtrackTo restores any leaf popped off the trail.
-    private fun pickUnassignedFrom(leaves: IntArrayList, heap: IndexedMaxHeap): Int? {
-        while (heap.size > 0) {
-            arithmetic.step()
-            val leafIdx = heap.extractMax()
-            val node = leaves[leafIdx]
-            if (values[node] == UNASSIGNED) return node
-        }
-        return null
-    }
-
-    // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches never trigger spurious partial checks.
-    private fun pickUnassignedLeaf(): Int? {
-        if (boolLeaves.size > 0) {
-            pickUnassignedFrom(boolLeaves, ensureBoolHeap())?.let { return it }
-        }
-        if (atomLeaves.size > 0) {
-            pickUnassignedFrom(atomLeaves, ensureAtomHeap())?.let { return it }
-        }
-        return null
-    }
-
-    private fun bumpLeaf(node: Int) {
-        val leafIdx = nodeToLeaf[node]
-        if (leafIdx < 0) return
-        val h = if (nodes[node] is FormulaNode.BooleanVariable) ensureBoolHeap() else ensureAtomHeap()
-        h.updateKey(leafIdx, h.keyOf(leafIdx) + varIncrement)
-    }
-
-    private fun decayActivities() {
-        varIncrement /= QFNRA_CDCL_VAR_DECAY
-        if (varIncrement > QFNRA_CDCL_ACTIVITY_RESCALE) {
-            val scale = 1.0 / QFNRA_CDCL_ACTIVITY_RESCALE
-            boolHeap?.scaleKeys(scale)
-            atomHeap?.scaleKeys(scale)
-            varIncrement *= scale
-        }
-    }
-
-    private fun assignInternal(node: Int, value: Int, reasonId: Int) {
-        values[node] = value
-        levels[node] = currentLevel
-        reasons[node] = reasonId
-        savedPhase[node] = value
-        witnesses?.changed(node)
-        if (nodes[node] is FormulaNode.Atom) numericChanges++
-        trail.add(node)
+        return levels.size
     }
 
     private fun encodeNode(index: Int, node: FormulaNode): Boolean = when (node) {
@@ -688,14 +585,13 @@ internal class PolynomialBooleanPropagation(
     }
 
     private fun addBaseClause(raw: IntArray): Boolean {
-        val stamp = nextSeenStamp()
+        val stamp = nextDedupStamp()
         dedupScratch.clear()
         for (i in raw.indices) {
             arithmetic.step()
             val l = raw[i]
             val v = l ushr 1
-            if (seen[v] == stamp) {
-                // Check for tautology vs duplicate.
+            if (dedupSeen[v] == stamp) {
                 for (j in 0 until dedupScratch.size) {
                     if ((dedupScratch[j] ushr 1) == v) {
                         if (dedupScratch[j] != l) return true
@@ -704,75 +600,22 @@ internal class PolynomialBooleanPropagation(
                 }
                 continue
             }
-            seen[v] = stamp
+            dedupSeen[v] = stamp
             dedupScratch.add(l)
         }
         return when (dedupScratch.size) {
             0 -> false
-            1 -> assign(dedupScratch[0] ushr 1, dedupScratch[0] and 1)
+            1 -> assign(dedupScratch[0] ushr 1, literalValue(dedupScratch[0]))
             else -> {
-                addClauseInternal(dedupScratch.toIntArray())
-                true
+                val id = baseClauses.add(dedupScratch.toIntArray())
+                baseClauses.attach(id, baseWatchHost) is ComponentResult.Consistent
             }
         }
-    }
-
-    private fun addClauseInternal(clause: IntArray, lbd: Int = 0): Int {
-        val id = clauses.size
-        clauses.add(clause)
-        clauseLbd.add(lbd)
-        addWatch(clause[0], id, clause[1])
-        addWatch(clause[1], id, clause[0])
-        return id
-    }
-
-    private fun addWatch(watchedLit: Int, clauseId: Int, blocker: Int) {
-        val list = watches[watchedLit] ?: IntArrayList().also { watches[watchedLit] = it }
-        list.add(clauseId)
-        list.add(blocker)
-    }
-
-    private fun findReplacement(clause: IntArray): Int {
-        for (k in 2 until clause.size) {
-            arithmetic.step()
-            if (!isFalse(clause[k])) return k
-        }
-        return -1
-    }
-
-    private fun placeHighestLevelsFirst(clause: IntArray) {
-        var first = 0
-        var firstLevel = levels[clause[0] ushr 1]
-        var second = 1
-        var secondLevel = levels[clause[1] ushr 1]
-        if (secondLevel > firstLevel) {
-            first = 1
-            firstLevel = secondLevel
-            second = 0
-            secondLevel = levels[clause[0] ushr 1]
-        }
-        for (i in 2 until clause.size) {
-            arithmetic.step()
-            val level = levels[clause[i] ushr 1]
-            if (level > firstLevel) {
-                second = first
-                secondLevel = firstLevel
-                first = i
-                firstLevel = level
-            } else if (level > secondLevel) {
-                second = i
-                secondLevel = level
-            }
-        }
-        swap(clause, 0, first)
-        if (second == 0) second = first
-        swap(clause, 1, second)
     }
 
     private fun registerLeaf(index: Int) {
-        val target = if (nodes[index] is FormulaNode.BooleanVariable) boolLeaves else atomLeaves
-        nodeToLeaf[index] = target.size
-        target.add(index)
+        nodeToLeaf[index] = leaves.size
+        leaves.add(index)
     }
 
     private fun buildWitnessTracker() {
@@ -805,50 +648,47 @@ internal class PolynomialBooleanPropagation(
                 else -> Unit
             }
         }
-        witnesses = PolynomialBooleanWitness(nodes, values, parentOffsets, parentTargets, arithmetic)
+        witnesses = PolynomialBooleanWitness(nodes, trail, parentOffsets, parentTargets, arithmetic)
     }
 
-    private fun nextSeenStamp(): Int {
-        if (seenStamp == Int.MAX_VALUE) {
-            seen.fill(0)
-            seenStamp = 0
+    private fun encodePendingConflict(): Int {
+        check(pendingConflictClause >= 0)
+        return if (pendingConflictKind == REASON_LEARNED) {
+            (pendingConflictClause shl 1) or 1
+        } else {
+            pendingConflictClause shl 1
         }
-        return ++seenStamp
     }
 
-    private fun nextLevelStamp(): Int {
-        if (levelStamp == Int.MAX_VALUE) {
-            levelSeen.fill(0)
-            levelStamp = 0
+    private fun nextDedupStamp(): Int {
+        if (dedupStamp == Int.MAX_VALUE) {
+            dedupSeen.fill(0)
+            dedupStamp = 0
         }
-        return ++levelStamp
+        return ++dedupStamp
     }
 
-    private fun nextMinStamp(): Int {
-        if (minStamp >= Int.MAX_VALUE - 2) {
-            minMark.fill(0)
-            minStamp = 0
-        }
-        return ++minStamp
+    private fun literalTruth(literal: Int): Boolean? {
+        val v = trail.rawBoolValue(literal ushr 1)
+        return if (v < 0) null else v == ((literal and 1) xor 1)
     }
 
-    private fun isTrue(lit: Int): Boolean = values[lit ushr 1] == (lit and 1)
+    private fun isTrue(literal: Int): Boolean = trail.rawBoolValue(literal ushr 1) == ((literal and 1) xor 1)
 
-    private fun isFalse(lit: Int): Boolean = values[lit ushr 1] == ((lit and 1) xor 1)
+    private fun isFalse(literal: Int): Boolean = trail.rawBoolValue(literal ushr 1) == (literal and 1)
 
     companion object {
         const val NO_CONFLICT: Int = -1
         private const val NO_REASON: Int = -1
-        private const val WATCH_STRIDE: Int = 2
+        private const val REASON_NONE: Byte = 0
+        private const val REASON_BASE: Byte = 1
+        private const val REASON_LEARNED: Byte = 2
         private val EMPTY_INT_ARRAY = IntArray(0)
+        private val CONFLICT_SENTINEL = ComponentResult.Conflict(SearchExplanation(EMPTY_INT_ARRAY))
 
-        fun lit(node: Int, value: Int): Int = (node shl 1) or value
+        // Shared search literal encoding: even is TRUE (1), odd is FALSE (0).
+        fun lit(node: Int, value: Int): Int = (node shl 1) or (value xor 1)
 
-        private fun swap(array: IntArray, left: Int, right: Int) {
-            if (left == right) return
-            val tmp = array[left]
-            array[left] = array[right]
-            array[right] = tmp
-        }
+        private fun literalValue(literal: Int): Int = (literal and 1) xor 1
     }
 }

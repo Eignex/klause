@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.solver.search.SearchTrail
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
@@ -8,7 +9,7 @@ import com.eignex.util.collections.IntArrayDeque
 
 internal class PolynomialBooleanWitness(
     private val nodes: List<FormulaNode>,
-    private val values: IntArray,
+    private val trail: SearchTrail,
     private val parentOffsets: IntArray,
     private val parentTargets: IntArray,
     private val arithmetic: PolynomialArithmetic,
@@ -53,7 +54,7 @@ internal class PolynomialBooleanWitness(
     }
 
     private fun support(index: Int): Int {
-        val value = values[index]
+        val value = trail.rawBoolValue(index)
         if (value == UNASSIGNED) return UNASSIGNED
         val confirmed = when (val node = nodes[index]) {
             is FormulaNode.Constant -> value == if (node.value) TRUE else FALSE
