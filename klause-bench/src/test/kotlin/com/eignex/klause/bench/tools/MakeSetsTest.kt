@@ -52,7 +52,7 @@ class MakeSetsTest {
         features.resolve("suite.jsonl").writeText(
             "not a problem\n" + problems.joinToString("\n") { p ->
                 """{"collection":"c","problem":"$p","suite":"suite","family":"${p.substringBefore('/')}",""" +
-                    """"format":"MZN","themes":["sat","pb"]}"""
+                    """"format":"MZN","themes":["bool-sat","bool-pb"]}"""
             } + "\n"
         )
         val references = dir.resolve("references.csv")

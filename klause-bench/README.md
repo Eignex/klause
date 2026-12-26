@@ -71,12 +71,13 @@ Concurrent planners atomically publish complete listing skeletons and reuse the 
 Source-dependent classification labels (`structure`, `logic`, `themes`) for corpus collections are
 committed under `klause-bench/corpus-features/<collection>.tsv.gz`
 (`path<TAB>structure<TAB>logic<TAB>themes`). Plans emit these labels offline for MiniZinc, XCSP3,
-MPS, LP, AMPL NL and generated corpora, while deriving DIMACS (`sat`), WCNF (`maxsat`), OPB (`pb`) and
-declared `smtlib-*` logic labels directly from format and collection metadata and classifying vendored
-sources locally. Numerical mathematical-programming formats emit `lp`, `mip`, `qp`, `miqp`, `nlp` or
-`minlp`, and MiniZinc float models emit `float-cp`, keeping them separate from exact SMT-LIB arithmetic
-(`linear-int`, `linear-real`, `nonlinear-int`, `nonlinear-real`). MiniZinc and XCSP3 models without
-floats or globals carry the `finite-cp` theme.
+MPS, LP, AMPL NL and generated corpora, while deriving DIMACS (`bool-sat`), WCNF (`bool-maxsat`),
+OPB (`bool-pb`) and declared `smtlib-*` logic labels directly from format and collection metadata
+and classifying vendored sources locally. Themes are prefixed by domain: numerical mathematical
+programming emits `mp-lp`, `mp-mip`, `mp-qp`, `mp-miqp`, `mp-nlp` or `mp-minlp`; MiniZinc and
+XCSP3 emit `cp-finite`, `cp-float`, `cp-globals`, `cp-packing`, `cp-routing` or `cp-scheduling`;
+and exact SMT-LIB emits `smt-*` (`smt-linear-int`, `smt-linear-real`, `smt-nonlinear-int`,
+`smt-nonlinear-real`, `smt-arrays`, `smt-bitvectors`, `smt-datatypes`, `smt-free-functions`, etc.).
 Regenerate committed feature tables with
 `CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]`, `scripts/capture-corpus-features.sh`,
 or `lab/corpus-features.json` (`collection=<id>` and optional `paths=<rel,...>`).
