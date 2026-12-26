@@ -261,7 +261,7 @@ class LearnedReclamationTest {
     fun `a pending first attachment should survive reclamation and consume its root premise`() {
         val session = PropagationSession(Problem(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(1)))))
         session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
-        session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
+        session.tryImportClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
         val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
         session.pinBool(2, true)
@@ -389,7 +389,7 @@ class LearnedReclamationTest {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
-            session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
+            session.tryImportClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }

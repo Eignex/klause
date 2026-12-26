@@ -32,7 +32,7 @@ class ArrayTheoryComponentTest {
         val v = cc.addConstant(VALUE_SORT)
         val stored = arrays.addStore(a, i, v)
         val read = arrays.addSelect(stored, i)
-        assertTrue(cc.addUnconditionalDisequality(read, v))
+        cc.separate(read, v)
 
         val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
         assertIs<ComponentResult.Conflict>(session.initialize())
@@ -47,8 +47,8 @@ class ArrayTheoryComponentTest {
         val stored = arrays.addStore(a, i, v)
         val readStored = arrays.addSelect(stored, j)
         val readBase = arrays.addSelect(a, j)
-        assertTrue(cc.addUnconditionalDisequality(i, j))
-        assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
+        cc.separate(i, j)
+        cc.separate(readStored, readBase)
 
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))
@@ -63,7 +63,7 @@ class ArrayTheoryComponentTest {
         val stored = arrays.addStore(a, i, v)
         val readStored = arrays.addSelect(stored, j)
         val readBase = arrays.addSelect(a, j)
-        assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
+        cc.separate(readStored, readBase)
 
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Satisfied>(session.solve(0))
@@ -78,7 +78,7 @@ class ArrayTheoryComponentTest {
         val i = cc.addConstant(INDEX_SORT)
         val ai = arrays.addSelect(a, i)
         val same = arrays.addStore(a, i, ai)
-        assertTrue(cc.addUnconditionalDisequality(same, a))
+        cc.separate(same, a)
 
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))
@@ -95,7 +95,7 @@ class ArrayTheoryComponentTest {
         val fStored = cc.addApplication(f, intArrayOf(stored), VALUE_SORT)
         val fA = cc.addApplication(f, intArrayOf(a), VALUE_SORT)
         assertTrue(cc.addUnconditionalEquality(ai, v))
-        assertTrue(cc.addUnconditionalDisequality(fStored, fA))
+        cc.separate(fStored, fA)
 
         val session = startedSession(0, arrays, cc)
         assertIs<SearchResult.Exhausted>(session.solve(0))
@@ -113,7 +113,7 @@ class ArrayTheoryComponentTest {
         val v = arrays.addSelect(inner, j)
         val innerSame = arrays.addStore(inner, j, v)
         val outerSame = arrays.addStore(outer, i, innerSame)
-        assertTrue(cc.addUnconditionalDisequality(outerSame, outer))
+        cc.separate(outerSame, outer)
 
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))

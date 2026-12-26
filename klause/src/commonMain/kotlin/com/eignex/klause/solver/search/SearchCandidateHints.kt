@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.util.collections.MutableIntIntMap
-
 /**
  * Unverified branch-order steering from candidate producers such as local search, partial theory points
  * or cached solutions. A hint only chooses which side of a split is tried first; it is never an
@@ -14,38 +12,6 @@ fun interface SearchCandidateHints {
     /** Supply nothing, the branch order of a search with no hint producer attached. */
     data object None : SearchCandidateHints {
         override fun preferredBool(variable: Int): Boolean? = null
-    }
-
-    /** Builders for the partial Boolean hints a producer can express. */
-    companion object {
-        private const val UNHINTED = 0
-        private const val HINTED_TRUE = 1
-        private const val HINTED_FALSE = 2
-        private const val CONTRADICTED = 3
-
-        /**
-         * Hints from encoded Boolean [literals], in the encoding [SearchDecision.Bool] uses. A variable
-         * hinted both ways is left unhinted.
-         */
-        fun ofLiterals(literals: IntArray): SearchCandidateHints {
-            if (literals.isEmpty()) return None
-            val polarity = MutableIntIntMap(literals.size)
-            for (literal in literals) {
-                val variable = literal ushr 1
-                val hint = if (literal and 1 == 0) HINTED_TRUE else HINTED_FALSE
-                when (polarity.getOrDefault(variable, UNHINTED)) {
-                    UNHINTED, hint -> polarity.put(variable, hint)
-                    else -> polarity.put(variable, CONTRADICTED)
-                }
-            }
-            return SearchCandidateHints { variable ->
-                when (polarity.getOrDefault(variable, UNHINTED)) {
-                    HINTED_TRUE -> true
-                    HINTED_FALSE -> false
-                    else -> null
-                }
-            }
-        }
     }
 }
 

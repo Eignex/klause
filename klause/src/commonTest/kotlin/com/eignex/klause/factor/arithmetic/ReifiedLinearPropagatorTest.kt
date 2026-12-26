@@ -142,7 +142,7 @@ class ReifiedLinearPropagatorTest {
             state.currentLevel = 1
             if (value) assertTrue(state.tightenIntMax(0, 5L)) else assertTrue(state.tightenIntMin(0, 6L))
             assertNull(state.runToFixpoint(allFactors = false))
-            val reason = state.boolAntecedents[0]
+            val reason = state.booleanReasons.antecedentsAt(0)
             state.currentLevel = 2
             if (value) assertTrue(state.tightenIntMax(0, 3L)) else assertTrue(state.tightenIntMin(0, 8L))
 
@@ -158,7 +158,8 @@ class ReifiedLinearPropagatorTest {
             assertNull(state.runToFixpoint(allFactors = false))
             assertEquals(!value, state.boolValues[0])
             val siblingAtom = if (value) state.atomVarGe(0, 6L) else state.atomVarLe(0, 5L)
-            assertEquals(listOf(Lit.make(siblingAtom, false)), state.reasonOf(state.boolAntecedents[0])?.toList())
+            val siblingReason = state.reasonOf(state.booleanReasons.antecedentsAt(0))
+            assertEquals(listOf(Lit.make(siblingAtom, false)), siblingReason?.toList())
         }
     }
 
@@ -185,7 +186,10 @@ class ReifiedLinearPropagatorTest {
                 assertEquals(op == LinearOp.NE, state.boolValues[0])
                 assertEquals(target - 2L, state.intDomains[0].min)
                 assertEquals(target + 2L, state.intDomains[0].max)
-                assertEquals(listOf(Lit.make(state.atomVarEq(0, target), true)), state.boolAntecedents[0]?.toList())
+                assertEquals(
+                    listOf(Lit.make(state.atomVarEq(0, target), true)),
+                    state.booleanReasons.antecedentsAt(0)?.toList(),
+                )
                 state.undoTo(root)
                 assertNull(state.boolValues[0])
                 assertTrue(target in state.intDomains[0])
@@ -345,7 +349,10 @@ class ReifiedLinearPropagatorTest {
                 assertEquals(op == LinearOp.NE, state.boolValues[0])
                 assertEquals(0L, state.intDomains[0].min)
                 assertEquals(4L, state.intDomains[0].max)
-                assertEquals(listOf(Lit.make(state.atomVarEq(0, 2L), true)), state.boolAntecedents[0]?.toList())
+                assertEquals(
+                    listOf(Lit.make(state.atomVarEq(0, 2L), true)),
+                    state.booleanReasons.antecedentsAt(0)?.toList(),
+                )
                 state.undoTo(root)
                 assertNull(state.boolValues[0])
                 assertTrue(2L in state.intDomains[0])

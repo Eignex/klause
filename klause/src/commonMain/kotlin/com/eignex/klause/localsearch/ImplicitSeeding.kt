@@ -13,20 +13,15 @@ class ImplicitSeeding(
 ) {
 
     private var preparedElected: IntArray? = null
+
+    // Largest-scope-first subset of the elected factors sharing no int variable, so seeding one never overwrites
+    // another and the seeded assignment satisfies all of them.
     private var preparedSeedFactors: IntArray? = null
 
     /** Factors whose structured moves preserve their own feasibility ([Invariant.providesImplicitNeighbourhood]);
      *  the engine draws those moves even while infeasible and seeds them feasible at start. */
     val electedImplicit: IntArray
         get() = preparedElected ?: electImplicitFactors().also { preparedElected = it }
-
-    /** Largest-scope-first subset of [electedImplicit] sharing no int variable, so seeding one never overwrites
-     *  another and the seeded assignment satisfies all of them. */
-    val implicitSeedFactors: IntArray
-        get() {
-            seedSetSteps().forEach { }
-            return checkNotNull(preparedSeedFactors)
-        }
 
     /** `ownerInt(v)` is the factor owning int var `v`, or `-1` when `v` is searched freely. Once its global is seeded
      *  feasibly, only that global's structured moves change it. Null until the first seeding pass. */

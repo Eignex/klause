@@ -64,10 +64,6 @@ class BooleanProofTasks(
     /** Exhaustive native coverage only, without an independent UNSAT or optimality claim. */
     val nativeCoverageComplete: Boolean get() = closed == size
 
-    /** Every region has an independently checked scoped refutation. */
-    val independentlyCheckedCoverageComplete: Boolean
-        get() = closures.all { it == BooleanTaskCheck.IndependentlyCheckedRefutation }
-
     init {
         require(variables.size <= 12 && variables.distinct().size == variables.size)
         require(variables.all { it in 0..(Int.MAX_VALUE ushr 1) })

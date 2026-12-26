@@ -42,7 +42,7 @@ object PropagationReasonOracle {
             val value = state.boolValues[b] ?: continue
             if (boolsBefore[b] != null) continue
             deduced = true
-            val reason = state.reasonOf(state.boolAntecedents[b])
+            val reason = state.reasonOf(state.booleanReasons.antecedentsAt(b))
             for (s in solutions) {
                 val implied = s.bools[b] == value ||
                     (reason ?: IntArray(0)).any { lit -> litTrueUnder(problem, state, lit, s) }

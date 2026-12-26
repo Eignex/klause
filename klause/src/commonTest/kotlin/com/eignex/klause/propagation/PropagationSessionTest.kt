@@ -17,7 +17,6 @@ import com.eignex.klause.solver.*
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -114,7 +113,7 @@ class PropagationSessionTest {
 
             assertEquals(Assumptions(ints = mapOf(0 to 2L)), session.currentAssumptions())
             if (lower) session.pinIntAtLeast(0, 1L) else session.pinIntAtMost(0, 3L)
-            session.popUntilUnpinned(VarKind.Int, 0)
+            repeat(2) { session.popLast() }
             assertEquals(IntDomain(0, 3), session.intDomain(0))
             assertTrue(session.currentAssumptions().isEmpty)
             assertEquals(0, session.decisionLevel)
@@ -511,8 +510,8 @@ class PropagationSessionTest {
             val p = Problem(numBoolVars = 3, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf<Factor>())
             val s = PropagationSession(p, nativeSat = native)
             s.seed(Assumptions.None)
-            s.importClause(SharedClause(intArrayOf(Lit.make(0, false), Lit.make(1, true)), LongArray(0), lbd = 2), 4)
-            s.importClause(SharedClause(intArrayOf(Lit.make(2, true), Lit.make(1, false)), LongArray(0), lbd = 2))
+            s.tryImportClause(SharedClause(intArrayOf(Lit.make(0, false), Lit.make(1, true)), LongArray(0), lbd = 2), 4)
+            s.tryImportClause(SharedClause(intArrayOf(Lit.make(2, true), Lit.make(1, false)), LongArray(0), lbd = 2))
 
             s.pinBool(0, true)
             val uses = HashMap<Int, Long>()
@@ -520,27 +519,6 @@ class PropagationSessionTest {
 
             assertEquals(mapOf(4 to 1L), uses, "native lane: $native")
         }
-    }
-
-    @Test
-    fun `popUntilUnpinned should pop to the target`() {
-        val p = Problem(3, 0, emptyArray(), emptyList())
-        val s = PropagationSession(p)
-        s.seed(Assumptions.None)
-        s.pinBool(0, true)
-        s.pinBool(1, true)
-        s.pinBool(2, true)
-        s.popUntilUnpinned(VarKind.Bool, 1)
-        assertEquals(Assumptions(bools = mapOf(0 to true)), s.currentAssumptions())
-    }
-
-    @Test
-    fun `native pop should reject a variable beyond the declared range`() {
-        val clause = Clause(intArrayOf(0, 2))
-        val session = PropagationSession(Problem(257, 0, emptyArray(), listOf(clause)), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-
-        assertFailsWith<IndexOutOfBoundsException> { session.popUntilUnpinned(VarKind.Bool, 257) }
     }
 
     @Test
@@ -770,7 +748,7 @@ class PropagationSessionTest {
 
         val dst = PropagationSession(twoIntVars())
         assertEquals(0, dst.learnedClauseCount)
-        dst.importClause(exported.single())
+        dst.tryImportClause(exported.single())
         assertEquals(1, dst.learnedClauseCount)
 
         assertEquals(exported.single().key, dst.exportGlueClauses(10, 10).single().key)

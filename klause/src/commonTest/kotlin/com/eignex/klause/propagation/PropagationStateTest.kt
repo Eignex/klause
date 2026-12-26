@@ -25,7 +25,7 @@ class PropagationStateTest {
     }
 
     @Test
-    fun `public Boolean metadata should remain live through pinning and undo`() {
+    fun `public Boolean reasons should remain live through pinning and undo`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause))
         for (native in listOf(false, true)) {
@@ -33,25 +33,13 @@ class PropagationStateTest {
             state.undoLogging = true
             assertTrue(state.pinBoolAsDecision(0, false))
             val mark = state.mark()
-            val levels = state.boolLevel
             val factors = state.boolReason
-            val premises = state.boolAntecedents
 
             assertNull(state.runToFixpoint(allFactors = false))
 
-            assertEquals(1, levels[1])
             assertEquals(0, factors[1])
-            val antecedents = intArrayOf(Lit.make(0, true))
-            premises[1] = antecedents
-            assertContentEquals(antecedents, state.booleanReasons.antecedentsAt(1))
-            levels[1] = 2
-            assertEquals(2, state.booleanReasons.levelAt(1))
-            factors[1] = -1
-            assertEquals(-1, state.booleanReasons.factorAt(1))
             state.undoTo(mark)
-            assertEquals(-1, levels[1])
-            assertNull(premises[1])
-            assertEquals(1, levels[0])
+            assertEquals(-1, factors[1])
         }
     }
 

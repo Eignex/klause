@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.propagation.forEachBinaryPartner
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.stats.SearchStatsSink
@@ -266,7 +267,7 @@ class RootInprocessingTest {
     fun `root refresh should preserve imported origin through compaction`() {
         for (native in listOf(false, true)) {
             val session = rootSession(native, intArrayOf(1))
-            session.importClause(SharedClause(intArrayOf(0, 2, 4), longArrayOf(), 3), origin = 7)
+            session.tryImportClause(SharedClause(intArrayOf(0, 2, 4), longArrayOf(), 3), origin = 7)
 
             val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
             repeat(8) { loop.onRestart(session, BacktrackParams(randomSeed = 0L)) }

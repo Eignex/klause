@@ -17,11 +17,7 @@ internal class BooleanReasons private constructor(
 ) {
     val storesAntecedents: Boolean get() = nativePremises != null || premises != null
 
-    fun materializeLevels(): IntArray = nativeLevels?.materialize() ?: checkNotNull(levels)
-
     fun materializeFactors(): IntArray = nativeFactors?.materialize() ?: checkNotNull(factors)
-
-    fun materializeAntecedents(): Array<IntArray?> = nativePremises?.materialize() ?: checkNotNull(premises)
 
     fun levelAt(variable: Int): Int =
         nativeLevels?.get(variable) ?: levels?.get(variable) ?: if (assignments.assignedAt(variable)) 0 else -1
@@ -72,6 +68,8 @@ internal class BooleanReasons private constructor(
         }
     }
 
+    // Eager antecedent literals or a lazy-reason marker. Null denotes a decision, an assumption or a deduction with no
+    // recorded reason, a leaf in conflict analysis.
     fun antecedentsAt(variable: Int): IntArray? =
         nativePremises?.get(variable) ?: premises?.get(variable)
 

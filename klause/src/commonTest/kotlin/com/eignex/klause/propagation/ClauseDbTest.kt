@@ -399,7 +399,7 @@ class ClauseDbTest {
     fun `an import should attach against root facts before the next decision fixpoint`() {
         for (nativeSat in listOf(false, true)) {
             val session = clauseSession(3, Clause(intArrayOf(Lit.make(0, false))), nativeSat = nativeSat)
-            session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
+            session.tryImportClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
             assertIs<PropagationResult.Implied>(session.pinBool(2, true))
 
@@ -449,8 +449,8 @@ class ClauseDbTest {
         for (nativeSat in listOf(false, true)) {
             val session = clauseSession(5, Clause(intArrayOf(5)), nativeSat = nativeSat)
             session.seed(Assumptions.None.withBool(0, true).withBool(1, false))
-            session.importClause(SharedClause(intArrayOf(1, 2), longArrayOf(), 2), origin = 1)
-            session.importClause(SharedClause(intArrayOf(4, 6), longArrayOf(), 2), origin = 2)
+            session.tryImportClause(SharedClause(intArrayOf(1, 2), longArrayOf(), 2), origin = 1)
+            session.tryImportClause(SharedClause(intArrayOf(4, 6), longArrayOf(), 2), origin = 2)
             assertIs<PropagationResult.Unsat>(session.pinBool(4, true))
 
             session.seed(Assumptions.None.withBool(0, false))
@@ -559,7 +559,7 @@ class ClauseDbTest {
         for (nativeSat in listOf(false, true)) {
             val session = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()), nativeSat = nativeSat)
             session.seed(Assumptions.None.withBool(0, true))
-            session.importClause(SharedClause(intArrayOf(1, 2), longArrayOf(), 2), origin = 3)
+            session.tryImportClause(SharedClause(intArrayOf(1, 2), longArrayOf(), 2), origin = 3)
             session.pinBool(2, true)
             assertEquals(true, session.boolValue(1))
 
