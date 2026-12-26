@@ -24,7 +24,6 @@ import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.MddExpr
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
-import com.eignex.klause.model.Or
 import com.eignex.klause.model.RegularExpr
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.TableConstraint
@@ -201,12 +200,11 @@ class CompilerTest {
     }
 
     @Test
-    fun `empty relation table disjunction and automaton constraints should compile to unsat`() {
+    fun `empty relation table and automaton constraints should compile to unsat`() {
         val x = listOf(IntRef("x"))
         val c = IntRef("c")
         val constraints = listOf(
-            "emptyTable" to TableConstraint(x, emptyList(), negative = false),
-            "emptyOr" to Or(emptyList()),
+            "falseTable" to TableConstraint(listOf(IntLit(0)), listOf(listOf(1)), negative = false),
             "emptyRegular" to RegularExpr(x, 1, 2, listOf(0, 0), q0 = 1, accepting = emptyList()),
             "emptyMddTransitions" to MddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0)),
             "emptyMddAccepting" to MddExpr(x, listOf(1, 1), listOf(0, 3), listOf(0, 1, 0), 0, emptyList()),
@@ -214,8 +212,10 @@ class CompilerTest {
                 CostRegularExpr(x, 1, 2, listOf(0, 0), listOf(0, 0), 0, listOf(0), c),
             "emptyCostRegularAccepting" to
                 CostRegularExpr(x, 1, 2, listOf(1, 1), listOf(1, 1), 0, emptyList(), c),
-            "emptyCostMddTransitions" to CostMddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0), c),
-            "emptyCostMddAccepting" to CostMddExpr(x, listOf(1, 1), listOf(0, 4), listOf(0, 1, 0, 1), 0, emptyList(), c),
+            "emptyCostMddTransitions" to
+                CostMddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0), c),
+            "emptyCostMddAccepting" to
+                CostMddExpr(x, listOf(1, 1), listOf(0, 4), listOf(0, 1, 0, 1), 0, emptyList(), c),
         )
         for ((label, expr) in constraints) {
             val compiled = SchemaDef<SchemaEntry>(

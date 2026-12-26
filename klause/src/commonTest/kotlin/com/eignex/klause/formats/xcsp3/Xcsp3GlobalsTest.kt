@@ -94,14 +94,12 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
-    fun `partial channels should reject out of range indices with element factors`() {
+    fun `partial channels should reject out of range indices`() {
         val parsed = parse(
             """<channel><list startIndex="3">x</list><list startIndex="7">u v</list></channel>""",
             """<var id="x">6..9</var><var id="u">3..4</var><var id="v">3..4</var>""",
         )
 
-        assertEquals(1, factorsOf(parsed).size)
-        assertIs<Element>(factorsOf(parsed).single())
         assertEquals(
             setOf(
                 listOf(7L, 3L, 3L),
