@@ -6,4 +6,4 @@ package com.eignex.klause.backtrack.lp
 
 // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides
 // (fixed-node MIP A/B over 1e-11..1e-6, 3 seeds, tied verdicts, objectives and nodes).
-internal const val DEFAULT_LP_BRANCH_MIN_SCORE: Double = 1e-9
+internal const val LP_BRANCH_MIN_SCORE: Double = 1e-9

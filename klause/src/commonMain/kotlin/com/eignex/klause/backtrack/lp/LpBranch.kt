@@ -15,11 +15,11 @@ internal fun LpEngine.lpBranchPick(
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): VarRef? {
     hints ?: return null
-    if (problem.numBoolVars + problem.numIntVars > tuning.lpBranchScanCap) return null
+    if (problem.numBoolVars + problem.numIntVars > tuning.lpGuidanceMaxCandidates) return null
     if (hints.hasComponentValues) return null
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
-    var bestScore = tuning.lpBranchMinScore
+    var bestScore = LP_BRANCH_MIN_SCORE
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
         val s = hints.branchScore(b, isBool = true)

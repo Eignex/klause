@@ -127,42 +127,16 @@ class BacktrackTuningTest {
             val skipped = engine.lpBranchPick(
                 session,
                 hints,
-                BacktrackTuning.DEFAULT.copy(lpBranchScanCap = 2),
+                BacktrackTuning.DEFAULT.copy(lpGuidanceMaxCandidates = 2),
             )
             val picked = engine.lpBranchPick(
                 session,
                 hints,
-                BacktrackTuning.DEFAULT.copy(lpBranchScanCap = 4),
+                BacktrackTuning.DEFAULT.copy(lpGuidanceMaxCandidates = 4),
             )
 
             assertNull(skipped)
             assertNotNull(picked)
-        }
-    }
-
-    @Test
-    fun `lp branch pick should ignore variables below tuned min score`() {
-        val problem = intProblem(
-            Array(2) { IntDomain(0, 5) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-        ).bake()
-        val hints = LpHints(problem.numIntVars, 0)
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L, 1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("branch-min-score"),
-        ).use { engine ->
-            val session = PropagationSession(problem)
-            val relaxation = assertNotNull(engine.lpRelaxer).build(session)
-            hints.record(
-                relaxation,
-                DoubleArray(relaxation.model.n) { 0.2 },
-                DoubleArray(relaxation.model.m),
-            )
-
-            assertNull(engine.lpBranchPick(session, hints, BacktrackTuning.DEFAULT.copy(lpBranchMinScore = 0.25)))
-            assertNotNull(engine.lpBranchPick(session, hints, BacktrackTuning.DEFAULT.copy(lpBranchMinScore = 0.1)))
         }
     }
 
@@ -175,9 +149,9 @@ class BacktrackTuningTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 3L))
         val options = ExecutionOptions(ExecutionOption.seed(0L)).withTuning(
             listOf(
-                "backtrack.learned-first-reduction-conflicts=400",
+                "backtrack.learned-reduction-interval=400",
                 "backtrack.root-literal-limit=4096",
-                "backtrack.lp-branch-min-score=1e-8",
+                "backtrack.lp-guidance-max-candidates=2048",
                 "backtrack.pump-rounds=10",
             ),
         )

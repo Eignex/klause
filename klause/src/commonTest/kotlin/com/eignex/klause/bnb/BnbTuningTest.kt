@@ -27,14 +27,14 @@ import kotlin.test.assertTrue
 
 class BnbTuningTest {
     @Test
-    fun `pseudocost store should apply overridden default pseudocost and score floor`() {
-        val tuning = BnbTuning.DEFAULT.copy(defaultPseudocost = 2.5, pseudocostScoreFloor = 0.1)
-        val store = PseudocostStore(tuning = tuning)
+    fun `bnb tuning should derive exact rounding bit caps from spatialExactRoundingBits`() {
+        val default = BnbTuning.DEFAULT
+        assertEquals(32, default.spatialExactCutAnchorMaxBits)
+        assertEquals(64, default.spatialExactBoundMaxBits)
 
-        assertEquals(2.5, store.globalAvgDown())
-        assertEquals(2.5, store.globalAvgUp())
-        assertEquals(0.01, store.score(0.0, 0.0), 1e-12)
-        assertEquals(0.2, store.score(2.0, 0.0), 1e-12)
+        val custom = default.copy(spatialExactRoundingBits = 20)
+        assertEquals(20, custom.spatialExactCutAnchorMaxBits)
+        assertEquals(40, custom.spatialExactBoundMaxBits)
     }
 
     @Test
@@ -118,7 +118,7 @@ class BnbTuningTest {
         )
         val options = ExecutionOptions().withTuning(
             listOf(
-                "bnb.default-pseudocost=2.0",
+                "bnb.polish-max-rounds=6",
                 "bnb.aggressive-root-cut-rounds=2",
                 "bnb.rounding-heuristic-cadence=4",
             ),

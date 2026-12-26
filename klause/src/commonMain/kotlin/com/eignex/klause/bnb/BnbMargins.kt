@@ -102,3 +102,16 @@ internal const val SPATIAL_FBBT_LP_BOUND_CAP: Double = 1e100
 // and clamp magnitude for the adopted pivot; points outside these fall back to a fixed finite split point.
 internal const val SPATIAL_OPEN_SPLIT_INTERIOR_MARGIN: Double = 1e-3
 internal const val SPATIAL_OPEN_SPLIT_MAX_PIVOT: Double = 1e6
+
+// Pseudocost branching: the least gain a side scores (fixed-node MIP A/B over 1e-8..1e-4, 3 seeds, tied
+// verdicts, objectives and nodes); clamps smaller gains so a zero side does not collapse the product.
+internal const val PSEUDOCOST_SCORE_FLOOR: Double = 1e-6
+
+// Exact spatial propagation keeps a bound only when it moves by more than this share of its size
+// (fixed-node MINLP/QFNRA A/B over 1e-6..1e-2, 2 seeds, tied verdicts and objectives); smaller moves are
+// ignored without re-enqueuing, except when leaving zero or collapsing to a point or empty box.
+internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
+
+// Spatial point polish ends conjugate gradients early once relative gradient norm drops below this share
+// (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied verdicts and objectives).
+internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
