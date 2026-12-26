@@ -56,7 +56,7 @@ class FinitePortfolioLpCaptureTest {
         val admission = notConfiguredRecord()
 
         window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
-            automatic = false, admission = admission), 1L)
+            admission = admission), 1L)
         window.observe("bt/lp-default", RootEvent(owner, 2L, stage = "CLOSE_BEGIN", disposition = "BEGIN"), 2L)
         window.observe("bt/lp-default", RootEvent(owner, 3L, stage = "CLOSE_END", disposition = "END"), 3L)
         val snapshot = window.snapshot()
@@ -103,7 +103,7 @@ class FinitePortfolioLpCaptureTest {
         val admission = notConfiguredRecord()
 
         window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
-            automatic = false, admission = admission), 1L)
+            admission = admission), 1L)
         window.observe("bt/lp-default", RootEvent(owner, 2L, stage = "QUERY_CALL", disposition = "ENTERED",
             query = 1L, model = model), 2L)
         window.observe("bt/lp-default", RootEvent(owner, 3L, stage = "QUERY_CALL", disposition = "OPTIMAL",
@@ -141,7 +141,7 @@ class FinitePortfolioLpCaptureTest {
         val window = FinitePortfolioLpCapture.RootPointWindow("any")
 
         window.observe("bt/lp-default", RootEvent(Any(), 1L, stage = "ADMISSION", disposition = payload.disposition,
-            automatic = false, admission = payload), 1L)
+            admission = payload), 1L)
         val snapshot = window.snapshot()
 
         if (variant.startsWith("valid-")) {
@@ -370,11 +370,11 @@ class FinitePortfolioLpCaptureTest {
         val window = FinitePortfolioLpCapture.RootPointWindow("any",
             FinitePortfolioLpCapture.RootPointLimits(ownerEvents = if (drop) 2 else 512))
         val event = RootEvent(Any(), 1L, point = Any(), previousPoint = Any(),
-            model = Any(), pointObjective = Any(), sourceRoot = true, paused = false, termination = "LIMIT")
+            model = Any(), pointObjective = Any(), sourceRoot = true, termination = "LIMIT")
         window.observe("bt/lp-default", event, 11L)
         window.observe("bt/lp-default", event.copy(sequence = 2L, stage = "CLOSE_BEGIN", disposition = "BEGIN",
             model = null, point = null, previousPoint = null, pointObjective = null, sourceRoot = null,
-            paused = null, termination = null), 12L)
+            termination = null), 12L)
         window.observe("bt/lp-default", event.copy(sequence = 3L, stage = "CLOSE_END", disposition = "END"), 13L)
 
         val snapshot = window.snapshot()
@@ -389,8 +389,8 @@ class FinitePortfolioLpCaptureTest {
         assertEquals(if (drop) "1" else null,
             json.getValue("droppedStages").jsonObject["CLOSE_END"]?.jsonPrimitive?.content)
         assertEquals(setOf("worker", "owner", "source", "objective", "pointObjective", "model", "point",
-            "previousPoint", "sequence", "queryCall", "stage", "disposition", "automatic", "auxiliary",
-            "partial", "sourceRoot", "paused", "termination", "elapsedNs"), first.keys)
+            "previousPoint", "sequence", "queryCall", "stage", "disposition", "auxiliary",
+            "partial", "sourceRoot", "termination", "elapsedNs"), first.keys)
         assertEquals("bt/lp-default", first.getValue("worker").jsonPrimitive.content)
         for (name in listOf("owner", "source", "objective", "model", "point", "queryCall")) {
             assertEquals(0L, first.getValue(name).jsonPrimitive.long)
@@ -401,18 +401,16 @@ class FinitePortfolioLpCaptureTest {
         assertEquals(11L, first.getValue("elapsedNs").jsonPrimitive.long)
         assertEquals("OWNER", first.getValue("stage").jsonPrimitive.content)
         assertEquals("RETAINED", first.getValue("disposition").jsonPrimitive.content)
-        assertEquals("true", first.getValue("automatic").jsonPrimitive.content)
         assertEquals("false", first.getValue("auxiliary").jsonPrimitive.content)
         assertEquals("false", first.getValue("partial").jsonPrimitive.content)
         assertEquals("true", first.getValue("sourceRoot").jsonPrimitive.content)
-        assertEquals("false", first.getValue("paused").jsonPrimitive.content)
         assertEquals("LIMIT", first.getValue("termination").jsonPrimitive.content)
         assertEquals("true", json.getValue("partialQueryCoverage").jsonPrimitive.content)
         assertEquals("false", json.getValue("absenceEvidence").jsonPrimitive.content)
         assertEquals("UNKNOWN", json.getValue("cursorLineage").jsonPrimitive.content)
         val closing = json.getValue("events").jsonArray[1].jsonObject
         for (name in listOf("model", "point", "previousPoint", "pointObjective",
-            "sourceRoot", "paused", "termination")) {
+            "sourceRoot", "termination")) {
             assertEquals(JsonNull, closing.getValue(name))
         }
         assertEquals(setOf("owner", "worker", "seen", "dropped", "retainedOwnerObserved", "closeBegin", "closeEnd",
@@ -477,11 +475,9 @@ class FinitePortfolioLpCaptureTest {
         val point: Any? = null,
         val previousPoint: Any? = null,
         val query: Long = 0L,
-        val automatic: Boolean = true,
         val auxiliary: Boolean = false,
         val partial: Boolean = false,
         val sourceRoot: Boolean? = null,
-        val paused: Boolean? = null,
         val termination: String? = null,
         val admission: FinitePortfolioLpCapture.RootAdmissionRecord? = null,
     )
