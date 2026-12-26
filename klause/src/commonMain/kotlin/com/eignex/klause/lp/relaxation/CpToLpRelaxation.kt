@@ -700,32 +700,6 @@ internal class CpToLpRelaxation(
             return c
         }
 
-        // auxCol = -1 means no aux term. Only rows whose constants baked in live bounds pass global = false.
-        @Suppress("LongParameterList")
-        private fun addIntRow(
-            vars: IntArray,
-            coeffs: LongArray,
-            auxCol: Int,
-            auxCoeff: Long,
-            rel: Relation,
-            rhs: Long,
-            global: Boolean = true,
-            premises: LpRowPremises? = null,
-        ) {
-            val extra = if (auxCol >= 0) 1 else 0
-            val cols = IntArray(vars.size + extra)
-            val vals = LongArray(vars.size + extra)
-            for (k in vars.indices) {
-                cols[k] = intColumn(vars[k])
-                vals[k] = coeffs[k]
-            }
-            if (auxCol >= 0) {
-                cols[vars.size] = auxCol
-                vals[vars.size] = auxCoeff
-            }
-            builder.addRow(cols, vals, rel, rhs, global, premises)
-        }
-
         // A negative literal counts w·(1 − x_b); its constant w moves to the rhs. Null weights are unit.
         private fun addBoolRow(literals: IntArray, weights: LongArray?, rel: Relation, rhs: Long) {
             val cols = IntArray(literals.size)
@@ -1114,7 +1088,7 @@ internal class CpToLpRelaxation(
         ) {
             if (skipRow(contribution)) return
             val rel = relationOf(op) ?: return
-            addIntRow(intVars, coeffs, auxCol = -1, auxCoeff = 0L, rel = rel, rhs = bound)
+            builder.addRow(IntArray(intVars.size) { intColumn(intVars[it]) }, coeffs, rel, bound)
         }
 
         override fun boolRow(

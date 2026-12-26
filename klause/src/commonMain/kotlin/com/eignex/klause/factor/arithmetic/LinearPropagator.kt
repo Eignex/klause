@@ -82,7 +82,7 @@ internal class LinearPropagator private constructor(
             }
             val slack = if (useLo) range[0] - compactBound - 1 else compactBound - range[1] - 1
             return if (slack < 0) {
-                collectLinearDirAntecedents(state, compact, vars, excludeIdx = -1, extraLit = 0, useLo = useLo)
+                collectLinearDirAntecedents(state, compact, vars, useLo)
             } else {
                 collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
             }

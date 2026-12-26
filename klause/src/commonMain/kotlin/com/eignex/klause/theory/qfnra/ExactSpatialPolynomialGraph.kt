@@ -119,11 +119,10 @@ internal fun buildExactPolynomialGraph(
     atoms: List<PolynomialAtom>,
     variables: Int,
     arithmetic: PolynomialArithmetic,
-    extraOps: List<SpatialOpNode> = emptyList(),
     integerColumns: Set<Int> = emptySet(),
     requireProducts: Boolean = true,
 ): ExactPolynomialGraphBuild = try {
-    buildExactPolynomialGraphChecked(atoms, variables, arithmetic, extraOps, integerColumns, requireProducts)
+    buildExactPolynomialGraphChecked(atoms, variables, arithmetic, integerColumns, requireProducts)
 } catch (_: PolynomialResourceLimit) {
     ExactPolynomialGraphBuild.Unsupported
 }
@@ -133,7 +132,6 @@ private fun buildExactPolynomialGraphChecked(
     atoms: List<PolynomialAtom>,
     variables: Int,
     arithmetic: PolynomialArithmetic,
-    extraOps: List<SpatialOpNode>,
     integerColumns: Set<Int>,
     requireProducts: Boolean,
 ): ExactPolynomialGraphBuild {
@@ -279,7 +277,7 @@ private fun buildExactPolynomialGraphChecked(
         )
         rowAtoms.add(atomIdx)
     }
-    if (requireProducts && ops.isEmpty() && extraOps.isEmpty()) {
+    if (requireProducts && ops.isEmpty()) {
         return ExactPolynomialGraphBuild.Unsupported
     }
     arithmetic.matrixCells(rows.size.toLong() + ops.size.toLong() + 1L, columnCount.toLong())
@@ -303,9 +301,6 @@ private fun buildExactPolynomialGraphChecked(
     }
     for (c in variables until columnCount) {
         columns.add(SpatialColumnSpec("_p$c", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY))
-    }
-    for (extra in extraOps) {
-        ops.add(SpatialOpNode(ops.size, extra.operator, extra.arguments, extra.result))
     }
     val graph = SpatialExpressionGraph(columns, rows, ops, objective = null)
     val provenance = ExactPolynomialGraphProvenance(
