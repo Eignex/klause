@@ -16,9 +16,17 @@ class EdgeFindingOmegasTest {
         val omegas = EdgeFindingOmegas(order, ranks, ests, lcts, energies)
 
         assertEquals(3L, omegas.earliestStartAfter(2, 2, 4))
+        assertEquals(2L, omegas.windowStart)
+        assertEquals(4L, omegas.windowEnd)
         assertEquals(3L, omegas.earliestStartAfter(3, 2, 4))
+        assertEquals(2L, omegas.windowStart)
+        assertEquals(4L, omegas.windowEnd)
         assertEquals(4L, omegas.earliestStartAfter(3, 4, 4))
+        assertEquals(2L, omegas.windowStart)
+        assertEquals(4L, omegas.windowEnd)
         assertEquals(8L, omegas.earliestStartAfter(4, 2, 4))
+        assertEquals(6L, omegas.windowStart)
+        assertEquals(14L, omegas.windowEnd)
     }
 
     @Test

@@ -70,7 +70,7 @@ internal class CumulativePropagator(
     private fun View.explainPayload(p: IntArray) {
         when (p[0]) {
             TIME_TABLE -> shaveReason(p[1], lower = p[2] == 1, unpack(p, 3))
-            EDGE -> edgeReason(p[1], tau = unpack(p, 2))
+            EDGE -> edgeReason(p[1], tau = unpack(p, 2), omegaStart = unpack(p, 4), omegaEnd = unpack(p, 6))
             REVERSE_EDGE -> {
                 for (v in intVars) domainOf(v)
                 for (i in 0 until n) if (present(i)) task(i)
@@ -461,7 +461,12 @@ internal class CumulativePropagator(
                     }
                     if (!tightenMax(state, starts[task], newMax) { intArrayOf(REVERSE_EDGE) }) return false
                 } else {
-                    if (!tightenMin(state, starts[task], newEst) { packed(EDGE, task, tau) }) return false
+                    val omegaStart = windows.windowStart
+                    val omegaEnd = windows.windowEnd
+                    val tightened = tightenMin(state, starts[task], newEst) {
+                        packed(EDGE, task, tau, omegaStart, omegaEnd)
+                    }
+                    if (!tightened) return false
                 }
             }
         }
@@ -623,9 +628,9 @@ internal class CumulativePropagator(
         }
 
         // `i` ends after every task of a set completing by `tau`: with it, an est-suffix of the set overflows the
-        // capacity up to `tau`. Its new earliest start is the one an est-suffix of that set's energy beyond what
-        // fits beside `i` forces.
-        fun edgeReason(i: Int, tau: Long) {
+        // capacity up to `tau`. Its new earliest start is forced by the subset of that set lying inside
+        // `[omegaStart, omegaEnd]`, whose energy beyond what fits beside `i` must run before `i` starts.
+        fun edgeReason(i: Int, tau: Long, omegaStart: Long, omegaEnd: Long) {
             val cap = capMax()
             val c = resMin(i)
             task(i)
@@ -636,30 +641,11 @@ internal class CumulativePropagator(
             val theta = theta(tau, i)
             val (e1, overflow) = envelopeSubset(theta + i, cap)
             for (k in overflow) if (k == i) startGe(i, e1) else inWindow(k, e1, tau)
-            val order = argsortBy(theta.size) { a, b -> est(theta[b]).compareTo(est(theta[a])) }
-            val byEstDesc = IntArray(theta.size) { theta[order[it]] }
-            var energy = 0L
-            var windowEnd = Long.MIN_VALUE
-            var best = Long.MIN_VALUE
-            var bestAt = -1
-            var bestEnd = 0L
-            for ((p, x) in byEstDesc.withIndex()) {
-                energy += energy(x)
-                windowEnd = maxOf(windowEnd, lct(x))
-                val rest = energy - (cap - c) * (windowEnd - est(x))
-                if (rest <= 0L) continue
-                val b = est(x) + (rest + c - 1L) / c
-                if (b > best) {
-                    best = b
-                    bestAt = p
-                    bestEnd = windowEnd
-                }
+            // Recording the winning omega window preserves soundness across tied earliest starts and mid-pass
+            // tightenings of earlier tasks, whose updated starts could otherwise reorder `theta`.
+            for (k in theta) {
+                if (est(k) >= omegaStart && lct(k) <= omegaEnd) inWindow(k, omegaStart, omegaEnd)
             }
-            if (bestAt < 0) return
-            // The bound rests on this set's own window, so its members are cited as ending by its own latest
-            // completion, not merely by tau.
-            val from = est(byEstDesc[bestAt])
-            for (p in 0..bestAt) inWindow(byEstDesc[p], from, bestEnd)
         }
 
         // The tasks inside `[xMin, xMax]` carry their least energy there: it bounds `i`'s height or duration by

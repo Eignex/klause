@@ -8,6 +8,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.recordingState
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
@@ -15,8 +17,10 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ProductTest {
     @Test
@@ -77,5 +81,55 @@ class ProductTest {
             state.tightenIntMin(0, 2L) && state.tightenIntMin(1, 2L) && state.tightenIntMax(2, 3L)
         }
         assertEquals(Outcome.CONFLICT, conflict)
+    }
+
+    @Test
+    fun `reverse division by fixed minus one should keep satisfiable bounds at Long min value`() {
+        val problem = intProblem(
+            Product(a = 0, b = 1, result = 2),
+            IntDomain(-2L, -1L),
+            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE),
+            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1L),
+        )
+        val state = recordingState(problem)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(-1L, -1L), state.intDomains[0])
+        assertEquals(IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), state.intDomains[1])
+    }
+
+    @Test
+    fun `reverse division by fixed minus one should conflict when result is Long min value`() {
+        val problem = intProblem(
+            Product(a = 0, b = 1, result = 2),
+            IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
+            IntDomain(-1L, -1L),
+            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
+        )
+        val state = recordingState(problem)
+        state.currentFactor = 0
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+    }
+
+    @Test
+    fun `reverse division over negative divisor range should not overflow at Long min value`() {
+        for ((resultDomain, expectedA) in listOf(
+            IntDomain(Long.MIN_VALUE, -1L) to IntDomain(1L, Long.MAX_VALUE),
+            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE) to IntDomain(1L shl 62, Long.MAX_VALUE),
+        )) {
+            val problem = intProblem(
+                Product(a = 0, b = 1, result = 2),
+                IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
+                IntDomain(-2L, -1L),
+                resultDomain,
+            )
+            val state = recordingState(problem)
+            state.currentFactor = 0
+
+            assertTrue(state.factorAt(0).propagate(state, 0), "$resultDomain")
+            assertEquals(expectedA, state.intDomains[0], "$resultDomain")
+        }
     }
 }
