@@ -2,6 +2,7 @@ package com.eignex.klause.bench.source
 
 import org.apache.commons.compress.archivers.zip.ZipFile
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.tukaani.xz.XZInputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
@@ -65,6 +66,7 @@ internal class CorpusZipCollection(
                     val input = when {
                         member.path.endsWith(".gz") -> GZIPInputStream(packed)
                         member.path.endsWith(".bz2") -> BZip2CompressorInputStream(packed)
+                        member.path.endsWith(".xz") -> XZInputStream(packed)
                         else -> packed
                     }
                     input.use { source -> plain.outputStream().use { source.copyTo(it) } }
@@ -80,6 +82,7 @@ internal class CorpusZipCollection(
     private fun stripCompressionSuffix(name: String): String = when {
         name.endsWith(".gz") -> name.removeSuffix(".gz")
         name.endsWith(".bz2") -> name.removeSuffix(".bz2")
+        name.endsWith(".xz") -> name.removeSuffix(".xz")
         else -> name
     }
 

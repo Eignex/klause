@@ -534,8 +534,19 @@ internal object CorpusFetcher {
 
     private fun runCmd(cmd: List<String>) {
         val rc = ProcessBuilder(cmd).inheritIO().start().waitFor()
-        require(rc == 0) { "command failed (exit $rc): ${cmd.joinToString(" ")}" }
+        require(rc == 0) {
+            val rendered = if (cmd.size <= MAX_ERROR_ARGS) {
+                cmd.joinToString(" ")
+            } else {
+                cmd.take(ERROR_ARG_PREVIEW).joinToString(" ") + " ... (${cmd.size} args)"
+            }
+            "command failed (exit $rc): $rendered"
+        }
     }
 
     private fun log(msg: String) = System.err.println("[corpus] $msg")
+
+    private const val MAX_ERROR_ARGS = 10
+
+    private const val ERROR_ARG_PREVIEW = 6
 }
