@@ -122,7 +122,7 @@ internal class JointRepairNeighborhood private constructor(
                     topology.add(columns)
                 }
             }
-            return if (cancellation()) null else topology.build(integers, null)
+            return if (cancellation()) null else topology.build(integers)
         }
 
         // Frees the first `integers` columns; the side choices behind them only connect rows, like the reals.
@@ -160,7 +160,7 @@ internal class JointRepairNeighborhood private constructor(
                 if (guarded.slack < 0) continue
                 add(guarded.row.columns, guarded.guards)
             }
-            return if (cancellation()) null else topology.build(integers, null)
+            return if (cancellation()) null else topology.build(integers)
         }
     }
 
