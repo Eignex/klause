@@ -56,6 +56,12 @@ internal class BnbNodeLpDriver(
     var probeLpWork: Long = 0L
         private set
 
+    // How many nodes of `syncedPath` before the last `syncTo` (or `popToRoot`) remained standing.
+    var lastSharedNodes: Int = 0
+        private set
+
+    val syncedPathSize: Int get() = syncedPath.size
+
     // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
     // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
     fun syncTo(
@@ -72,6 +78,7 @@ internal class BnbNodeLpDriver(
         while (lcaIdx < maxCommon && syncedPath[lcaIdx] === targetPath[lcaIdx]) {
             lcaIdx++
         }
+        lastSharedNodes = lcaIdx
         val lcaDepth = if (lcaIdx == 0) 0 else targetPath[lcaIdx - 1].depth
         if (solver.state.depth > lcaDepth) {
             if (!solver.pop(lcaDepth, stop)) return null
@@ -298,9 +305,36 @@ internal class BnbNodeLpDriver(
         }
     }
 
+    // Append globally valid rows permanently to the base LP without altering the active node scope.
+    // Returns false when paused mid-LP, stopped, or when row capacity declines the batch.
+    fun appendGlobalRows(rows: List<LpScopedRow>, stop: ExecutionControl): Boolean {
+        if (rows.isEmpty()) return true
+        if (solver.floatPaused || stop()) return false
+        val appended = solver.append(emptyList(), rows, scoped = false, token = stop)
+        if (appended) lastSolvedNode = null
+        return appended
+    }
+
+    // Pop the LP back to depth 0 while keeping any depth-0 root entry in `syncedPath`.
+    fun popToRoot(stop: ExecutionControl): Boolean {
+        if (solver.floatPaused || stop()) return false
+        if (solver.state.depth > 0) {
+            if (!solver.pop(0, stop)) return false
+            popOriginsAbove(0)
+        }
+        while (syncedPath.size > 0 && syncedPath[syncedPath.lastIndex].depth > 0) {
+            syncedPath.removeAt(syncedPath.lastIndex)
+        }
+        lastSharedNodes = syncedPath.size
+        lastSolvedNode = null
+        pendingFloatNode = null
+        return true
+    }
+
     // Reset tracked synced path after root cuts or model compaction change the base LP layout.
     fun resetSyncTracking() {
         syncedPath.clear()
+        lastSharedNodes = 0
         lastSolvedNode = null
         pendingFloatNode = null
     }

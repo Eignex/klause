@@ -11,7 +11,7 @@ import com.eignex.util.numbers.BigFraction
 // was interrupted.
 internal class BnbCpTrail(
     private val session: PropagationSession,
-    private val rootLevel: Int,
+    val rootLevel: Int,
     private val applyNode: (BnbNode) -> Boolean?,
 ) {
     private val nodes = ArrayList<BnbNode>()
@@ -55,6 +55,14 @@ internal class BnbCpTrail(
     // Keep the pins made since the last `syncTo` for the subtree of the node the session holds.
     fun retainPins() {
         if (!levels.isEmpty()) levels[levels.size - 1] = session.decisionLevel
+    }
+
+    // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
+    fun popToRoot() {
+        nodes.clear()
+        levels.clear()
+        sharedNodes = 0
+        session.popToLevel(rootLevel)
     }
 
     fun clear() {

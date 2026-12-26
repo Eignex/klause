@@ -65,7 +65,7 @@ internal class BnbEngine(
 
     // Stops the current plunge, returns any pending plunge child to the open-node heap without
     // discarding any open node, and preserves the persistent global dual bound.
-    fun restart() {
+    fun restart(stop: ExecutionControl = ExecutionControl.Never) {
         plungeNode?.let {
             tree.push(it)
             plungeNode = null
@@ -73,6 +73,7 @@ internal class BnbEngine(
         plungeDepth = 0
         nodesSinceRestart = 0L
         stats.restarts++
+        adapter.onRestart(stop)
         refreshDualBound()
     }
 
@@ -164,7 +165,17 @@ internal class BnbEngine(
             }
 
             if (config.restartNodeInterval > 0L && nodesSinceRestart >= config.restartNodeInterval) {
-                restart()
+                restart(sliceStop)
+            }
+
+            if (adapter.isRootInfeasible()) {
+                val cutoffInfo = effectiveCutoffInfo()
+                if (cutoffInfo.externalTighter) {
+                    recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+                }
+                plungeNode = null
+                tree.clear()
+                return finishExhausted()
             }
 
             val cutoffBeforePop = effectiveCutoffInfo()
@@ -366,6 +377,27 @@ internal class BnbEngine(
                 if (checkGapClosed()) {
                     adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
                     return NodeOutcome.Done(requireNotNull(terminal))
+                }
+
+                // 5b. Import peer clauses at root once the unconditional dual bound and root cuts are published.
+                if (node.depth == 0) {
+                    when (val imported = adapter.importRootClauses(sliceStop)) {
+                        is BnbPropagationOutcome.Infeasible -> {
+                            if (adapter.mayDependOnExternalCutoff() && cutoffInfo.externalTighter) {
+                                recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                                stats.prunedByBound++
+                                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = imported.evidence)
+                            } else {
+                                stats.prunedByPropagation++
+                                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = imported.evidence)
+                            }
+                            return NodeOutcome.Continue
+                        }
+                        is BnbPropagationOutcome.Indeterminate ->
+                            return interruptNode(node, imported.reason, stop, sliceStop)
+                        BnbPropagationOutcome.Paused -> return pauseNode(node)
+                        is BnbPropagationOutcome.Consistent -> Unit
+                    }
                 }
 
                 // 6. Reduced-cost fixing / domain tightening.
@@ -828,6 +860,12 @@ internal class BnbEngine(
     }
 
     private fun finishExhausted(): BnbTerminal {
+        if (adapter.mayDependOnExternalCutoff()) {
+            val cutoffInfo = effectiveCutoffInfo()
+            if (cutoffInfo.externalTighter) {
+                recordPrune(cutoffInfo, tree.globalDualBound, tree.globalExactDualBound, viaGapOnly = false)
+            }
+        }
         val witness = incumbentWitness
         val externalDominates = prunedByExternalCutoff && (
             !incumbentObjective.isFinite() || minExternalCutoffApplied < incumbentObjective
