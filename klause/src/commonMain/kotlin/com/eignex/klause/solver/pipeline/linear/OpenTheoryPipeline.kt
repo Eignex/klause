@@ -261,7 +261,7 @@ internal object OpenTheoryPipeline {
             FiniteEngine.FIXED -> executeDirect(request, params, values, publication, bnbTuning, lpTuning)
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
                 request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
-                request.preparedPlan, values, publication, lpTuning.engine,
+                request.preparedPlan, values, publication, lpTuning,
             )
         }
         return whole.mapComponentStats { stats ->
@@ -429,7 +429,7 @@ internal object OpenTheoryPipeline {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> unsupportedExecution(objective)
             FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, adaptive = true, cores,
                 preparedSource = prepared, sourceObjective = values, publication = publication,
-                lpEngineTuning = lpTuning.engine)
+                lpTuning = lpTuning)
         }
     }
 
