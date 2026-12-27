@@ -401,10 +401,16 @@ internal object SpatialBnbGraphBuilder {
                     } else if (view != null) {
                         if (origIdx >= 0) {
                             val scale = requireNotNull(quadraticRowScale)
-                            if (quadraticRowIdx < view.source.rowValues.size) {
+                            val sourceAbs = if (quadraticRowIdx < view.source.rowValues.size) {
                                 scale.absoluteSlack(policyAbs, scale.exponent(quadraticRowIdx))
                             } else {
                                 policyAbs
+                            }
+                            val denomScale = view.sourceRowScale(origIdx)
+                            if (denomScale == BIG_ONE || sourceAbs.isZero) {
+                                sourceAbs
+                            } else {
+                                sourceAbs * BigFraction.of(denomScale, BIG_ONE)
                             }
                         } else {
                             val pScale = problemRowScale()

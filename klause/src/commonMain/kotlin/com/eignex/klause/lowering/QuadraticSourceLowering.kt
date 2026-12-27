@@ -174,7 +174,8 @@ internal fun lowerQuadraticSource(
                 negativeZeroAbscissa = it.negativeZeroAbscissa?.let(::real), result = real(it.result))
         },
         elementaries.map { it.copy(argument = real(it.argument), result = real(it.result)) },
-        sourceRowByFactor = view.sourceRowByFactor)
+        sourceRowByFactor = view.sourceRowByFactor,
+        sourceRowScaleByFactor = view.sourceRowScaleByFactor)
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)
