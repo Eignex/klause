@@ -368,7 +368,7 @@ internal class RationalTheoryDescent(
         val exactWitness = OpenTheoryAssignment.Sampled(sample).exactWitness(source.numRealVars) ?: return null
         val hasRealObjective = objective.realCoefficientValues.any { it != 0.0 }
         if (!hasRealObjective && rayRefusedForEveryWitness) return null
-        val branchStop = stop.shorten(0.5)
+        val branchStop = stop.shorten(OPEN_BRANCH_REFINEMENT_TIME_SHARE)
         if (!hasRealObjective) {
             val ray = source.objectiveUnboundedBelow(
                 objective,

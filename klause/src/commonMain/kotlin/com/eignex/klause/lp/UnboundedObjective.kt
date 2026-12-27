@@ -15,13 +15,6 @@ import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal sealed interface BranchOptimum {
-    data object Unbounded : BranchOptimum
-    data class Attained(val point: List<BigFraction>, val objective: BigFraction) : BranchOptimum
-    data class Limit(val bound: BigFraction) : BranchOptimum
-    data object Undecided : BranchOptimum
-}
-
 // The witness fixes every conditional row, disjunct and disequality side, leaving a polyhedron inside the
 // model that contains it; a rational recession direction strictly decreasing the objective is then a ray of
 // the model. The cone of a rational polyhedron holding a mixed-integer point is the cone of its

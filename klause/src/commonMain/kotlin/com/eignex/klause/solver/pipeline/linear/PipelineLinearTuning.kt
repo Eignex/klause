@@ -26,3 +26,8 @@ internal val OPEN_SEED_BUDGET: Duration = 500.milliseconds
 internal const val OPEN_BLOCK_COMPACTION_MIN_GROUPS: Int = 8
 internal const val OPEN_BLOCK_TINY_MAX_FACTORS: Int = 4
 internal val OPEN_BLOCK_MIN_DEADLINE: Duration = 50.milliseconds
+
+// Share of remaining solve time allotted to an exact branch ray or continuous-branch LP check per witness:
+// half leaves room for subsequent descent rounds to keep improving or refuting; exceeding it cancels only
+// the branch check and falls back to ordinary descent with the current incumbent.
+internal const val OPEN_BRANCH_REFINEMENT_TIME_SHARE: Double = 0.5
