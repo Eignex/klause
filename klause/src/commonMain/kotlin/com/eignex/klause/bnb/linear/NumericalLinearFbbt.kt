@@ -17,12 +17,21 @@ import kotlin.math.pow
 // Sentinel row exponent marking synthetic/auxiliary rows without a source `ToleranceRowScale` entry.
 internal const val FBBT_SKIP_ROW_EXPONENT: Int = Int.MIN_VALUE
 
+internal class LinearFbbtSeed(
+    val realLo: DoubleArray,
+    val realHi: DoubleArray,
+    val intLo: DoubleArray,
+    val intHi: DoubleArray,
+    val complete: Boolean,
+)
+
 internal sealed interface NumericalFbbtResult {
     data object Infeasible : NumericalFbbtResult
     class Tightened(
         val intLower: Array<BigFraction?>,
         val intUpper: Array<BigFraction?>,
         val tightenedCount: Int,
+        val seed: LinearFbbtSeed? = null,
     ) : NumericalFbbtResult
 }
 
@@ -57,6 +66,8 @@ internal class LinearFbbtAdjacency(
 // declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent`).
 // Skips positive relative-tolerance models because coalesced `ExactRationalInequality` rows do
 // not retain authored uncoalesced/Boolean term magnitudes needed to bound relative row slack.
+// When `seed` holds a completed root fixpoint for the same active row set, child nodes start from
+// the root-tightened box and enqueue only rows incident to integer columns narrowed below root.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 internal fun propagateLinearFbbt(
     rows: List<ExactRationalInequality>,
@@ -69,6 +80,8 @@ internal fun propagateLinearFbbt(
     relTolerance: Double = 0.0,
     rowExponents: IntArray? = null,
     adjacency: LinearFbbtAdjacency? = null,
+    seed: LinearFbbtSeed? = null,
+    captureSeed: Boolean = false,
     workBudget: Long = Long.MAX_VALUE,
     onWork: (Long) -> Unit = {},
     stop: ExecutionControl,
@@ -85,7 +98,7 @@ internal fun propagateLinearFbbt(
             intLower[col - numRealVars]
         }
         val d = exact?.toDouble() ?: Double.NEGATIVE_INFINITY
-        if (!d.isFinite()) {
+        val base = if (!d.isFinite()) {
             Double.NEGATIVE_INFINITY
         } else if (col < numRealVars) {
             val widened = (d.nextDown() - absTolerance.nextUp()).nextDown()
@@ -93,6 +106,7 @@ internal fun propagateLinearFbbt(
         } else {
             d.nextDown()
         }
+        if (col < numRealVars && seed != null) maxOf(base, seed.realLo[col]) else base
     }
     val hi = DoubleArray(totalCols) { col ->
         val exact = if (col < numRealVars) {
@@ -101,7 +115,7 @@ internal fun propagateLinearFbbt(
             intUpper[col - numRealVars]
         }
         val d = exact?.toDouble() ?: Double.POSITIVE_INFINITY
-        if (!d.isFinite()) {
+        val base = if (!d.isFinite()) {
             Double.POSITIVE_INFINITY
         } else if (col < numRealVars) {
             val widened = (d.nextUp() + absTolerance.nextUp()).nextUp()
@@ -109,6 +123,7 @@ internal fun propagateLinearFbbt(
         } else {
             d.nextUp()
         }
+        if (col < numRealVars && seed != null) minOf(base, seed.realHi[col]) else base
     }
     val intLoOrig = DoubleArray(numIntVars) { id ->
         intLower[id]?.toDouble() ?: Double.NEGATIVE_INFINITY
@@ -116,20 +131,25 @@ internal fun propagateLinearFbbt(
     val intHiOrig = DoubleArray(numIntVars) { id ->
         intUpper[id]?.toDouble() ?: Double.POSITIVE_INFINITY
     }
-    val intLoCur = intLoOrig.copyOf()
-    val intHiCur = intHiOrig.copyOf()
+    val intLoCur = DoubleArray(numIntVars) { id ->
+        if (seed != null) maxOf(intLoOrig[id], seed.intLo[id]) else intLoOrig[id]
+    }
+    val intHiCur = DoubleArray(numIntVars) { id ->
+        if (seed != null) minOf(intHiOrig[id], seed.intHi[id]) else intHiOrig[id]
+    }
+    var anyIntTightened = false
     for (id in 0 until numIntVars) {
         lo[numRealVars + id] = intLoCur[id]
         hi[numRealVars + id] = intHiCur[id]
+        if (intLoCur[id] > intLoOrig[id] || intHiCur[id] < intHiOrig[id]) anyIntTightened = true
         if (intLoCur[id].isFinite() && intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
             return NumericalFbbtResult.Infeasible
         }
     }
 
     val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols)
-    val inQueue = BooleanArray(rows.size) { true }
-    val queue = IntArrayDeque(rows.size)
-    for (r in rows.indices) queue.addLast(r)
+    val inQueue = BooleanArray(rows.size)
+    val queue = IntArrayDeque(minOf(rows.size, 64))
 
     fun enqueueColumn(col: Int, skipRow: Int) {
         for (p in adj.colStart[col] until adj.colStart[col + 1]) {
@@ -141,8 +161,20 @@ internal fun propagateLinearFbbt(
         }
     }
 
+    if (seed != null && seed.complete) {
+        for (id in 0 until numIntVars) {
+            if (intLoCur[id] > seed.intLo[id] || intHiCur[id] < seed.intHi[id]) {
+                enqueueColumn(numRealVars + id, skipRow = -1)
+            }
+        }
+    } else {
+        for (r in rows.indices) {
+            inQueue[r] = true
+            queue.addLast(r)
+        }
+    }
+
     var work = 0L
-    var anyIntTightened = false
     try {
         while (queue.isNotEmpty() && work < workBudget && !stop()) {
             val rowIdx = queue.removeFirst()
@@ -282,7 +314,19 @@ internal fun propagateLinearFbbt(
         if (work > 0L) onWork(work)
     }
 
-    if (!anyIntTightened) return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
+    val outSeed = if (captureSeed) {
+        LinearFbbtSeed(
+            realLo = lo.copyOf(numRealVars),
+            realHi = hi.copyOf(numRealVars),
+            intLo = intLoCur.copyOf(),
+            intHi = intHiCur.copyOf(),
+            complete = queue.isEmpty(),
+        )
+    } else {
+        null
+    }
+
+    if (!anyIntTightened) return NumericalFbbtResult.Tightened(intLower, intUpper, 0, outSeed)
     val outLower = intLower.copyOf()
     val outUpper = intUpper.copyOf()
     var tightened = 0
@@ -305,5 +349,5 @@ internal fun propagateLinearFbbt(
             return NumericalFbbtResult.Infeasible
         }
     }
-    return NumericalFbbtResult.Tightened(outLower, outUpper, tightened)
+    return NumericalFbbtResult.Tightened(outLower, outUpper, tightened, outSeed)
 }

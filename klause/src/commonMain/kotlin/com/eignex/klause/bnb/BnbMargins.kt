@@ -117,6 +117,7 @@ internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
 internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
 
 // Numerical linear FBBT re-enqueues a real column only when its bound tightens by at least this share of its
-// magnitude or finite span (above feasibility tolerance), avoiding slow Zeno convergence on continuous cycles
-// while still checking real bound crossings immediately and keeping all integer deductions exact.
-internal const val LINEAR_FBBT_MIN_REAL_IMPROVEMENT: Double = 1e-2
+// magnitude or finite span (above feasibility tolerance), avoiding slow geometric decay on coupled blending rows
+// while always accepting infinite-to-finite transitions, checking real bound crossings immediately, and keeping
+// all integer deductions exact.
+internal const val LINEAR_FBBT_MIN_REAL_IMPROVEMENT: Double = 0.25

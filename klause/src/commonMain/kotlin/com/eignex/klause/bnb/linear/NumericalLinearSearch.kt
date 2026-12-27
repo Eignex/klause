@@ -122,7 +122,10 @@ internal class NumericalLinearSearch(
         val rows: List<ExactRationalInequality>,
         val rowExponents: IntArray,
         val adjacency: LinearFbbtAdjacency,
-    )
+    ) {
+        var rootFbbtSeed: LinearFbbtSeed? = null
+        var rootFbbtInfeasible: Boolean = false
+    }
 
     private class RepairFrame(
         val condition: SourceCondition,
@@ -202,6 +205,7 @@ internal class NumericalLinearSearch(
         val rawBox = box(condition, stop) ?: return bnbDeclined()
         if (rawBox.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val activeRegion = regionFor(condition, stop) ?: return bnbDeclined()
+        if (activeRegion.rootFbbtInfeasible) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val rows = activeRegion.rows
         val sourcePolicy = source.problem.semantics.effective.feasibilityTolerance
         val fbbtAbsTol = maxOf(
@@ -209,6 +213,7 @@ internal class NumericalLinearSearch(
             sourcePolicy?.absolute?.toDouble() ?: 0.0,
         )
         val fbbtRelTol = sourcePolicy?.relative?.toDouble() ?: 0.0
+        val isRegionRoot = condition.lower.isEmpty() && condition.upper.isEmpty()
         val fbbt = propagateLinearFbbt(
             rows = rows,
             numRealVars = source.problem.numRealVars,
@@ -220,16 +225,24 @@ internal class NumericalLinearSearch(
             relTolerance = fbbtRelTol,
             rowExponents = activeRegion.rowExponents,
             adjacency = activeRegion.adjacency,
+            seed = activeRegion.rootFbbtSeed,
+            captureSeed = isRegionRoot && activeRegion.rootFbbtSeed?.complete != true,
             workBudget = budget.funding?.availableWork ?: Long.MAX_VALUE,
             onWork = { units -> budget.observe(floatWork = units) },
             stop = stop,
         )
         val box = when (fbbt) {
-            NumericalFbbtResult.Infeasible -> return BnbNodeLpResult.Infeasible(exactCertified = false)
-            is NumericalFbbtResult.Tightened -> if (fbbt.tightenedCount == 0) {
-                rawBox
-            } else {
-                boxFromBounds(fbbt.intLower, fbbt.intUpper, stop) ?: return bnbDeclined()
+            NumericalFbbtResult.Infeasible -> {
+                if (isRegionRoot) activeRegion.rootFbbtInfeasible = true
+                return BnbNodeLpResult.Infeasible(exactCertified = false)
+            }
+            is NumericalFbbtResult.Tightened -> {
+                if (isRegionRoot && fbbt.seed != null) activeRegion.rootFbbtSeed = fbbt.seed
+                if (fbbt.tightenedCount == 0) {
+                    rawBox
+                } else {
+                    boxFromBounds(fbbt.intLower, fbbt.intUpper, stop) ?: return bnbDeclined()
+                }
             }
         }
         if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)

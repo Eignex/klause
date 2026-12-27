@@ -45,9 +45,9 @@ class NumericalLinearHeuristicsTest {
 
     @Test
     fun `numerical MIP heuristics find valid mixed integer witness at root via continuous completion`() {
-        // Fixed-charge mixed-integer problem with open real upper bounds (routes to numerical open linear):
+        // Fixed-charge mixed-integer problem with open integer upper bounds (routes to numerical open linear):
         // min 4*x0 + 4*x1 + y0 + 2*y1
-        // s.t. y0 + y1 == 3, y0 <= 4*x0, y1 <= 4*x1, x0, x1 in {0, 1}, y0, y1 >= 0.
+        // s.t. y0 + y1 == 3, y0 <= 4*x0, y1 <= 4*x1, x0, x1 >= 0 (open hi), y0, y1 >= 0.
         // Root LP puts x0 = 0.75, y0 = 3, x1 = 0, y1 = 0; rounding x0 -> 1 with continuous completion
         // yields a valid mixed-integer witness (objective = 7) at the root node (maxLeaves = 1).
         val model = Problem(
@@ -74,6 +74,7 @@ class NumericalLinearHeuristicsTest {
                     BigFraction.ZERO,
                 ),
             ),
+            openIntHi = booleanArrayOf(true, true),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
@@ -118,9 +119,9 @@ class NumericalLinearHeuristicsTest {
 
     @Test
     fun `numerical mixed integer component splitting solves independent blocks jointly`() {
-        // Two completely independent mixed-integer blocks with open real upper bounds:
-        // Block 0: min 3*x0 + y0 s.t. 2*x0 + y0 >= 3, y0 <= 2*x0, x0 in {0, 1}, y0 >= 0 => x0=1, y0=1, obj=4.
-        // Block 1: min 5*x1 + 2*y1 s.t. 2*x1 + y1 >= 3, y1 <= 2*x1, x1 in {0, 1}, y1 >= 0 => x1=1, y1=1, obj=7.
+        // Two completely independent mixed-integer blocks with open integer upper bounds:
+        // Block 0: min 3*x0 + y0 s.t. 2*x0 + y0 >= 3, y0 <= 2*x0, x0 >= 0, y0 >= 0 => x0=1, y0=1, obj=4.
+        // Block 1: min 5*x1 + 2*y1 s.t. 2*x1 + y1 >= 3, y1 <= 2*x1, x1 >= 0, y1 >= 0 => x1=1, y1=1, obj=7.
         // Joint optimum = 11.
         val model = Problem(
             numBoolVars = 0,
@@ -152,6 +153,7 @@ class NumericalLinearHeuristicsTest {
                     BigFraction.ZERO,
                 ),
             ),
+            openIntHi = booleanArrayOf(true, true),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
@@ -191,9 +193,9 @@ class NumericalLinearHeuristicsTest {
 
     @Test
     fun `numerical mixed integer splitting preserves parent row tolerance scaling across blocks`() {
-        // Absolute tolerance t = 2^-20:
-        // Block 0: 2*y + x <= 0, x in {0, 1}, y >= 7*t/4 (full source row exponent -1 admits y = 3*t/4, x = 0).
-        // Block 1: 2^30*z + j <= 0, j in {0, 1}, z >= 0 (pulls whole model outside no-scaling window).
+        // Absolute tolerance t = 2^-20 with open integer upper bounds (routes to numerical open linear):
+        // Block 0: 2*y + x <= 0, x >= 0, y >= 7*t/4 (full source row exponent -1 admits y = 3*t/4, x = 0).
+        // Block 1: 2^30*z + j <= 0, j >= 0, z >= 0 (pulls whole model outside no-scaling window).
         val tDen = 1L shl 20
         val semantics = SourceSemantics(
             SourceFormat.IR,
@@ -220,6 +222,7 @@ class NumericalLinearHeuristicsTest {
                     BigFraction.ZERO,
                 ),
             ),
+            openIntHi = booleanArrayOf(true, true),
             numRealVars = 2,
             realLower = doubleArrayOf(yLo, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
