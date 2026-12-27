@@ -6,6 +6,7 @@ import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.util.partitionPoint
 import kotlin.random.Random
+import kotlin.random.nextULong
 
 /** Primitive-`Long` visitor for the `IntDomain` iteration methods; a `fun interface` rather than
  *  `(Long) -> Unit` so values are not boxed on propagation hot paths. */
@@ -132,6 +133,7 @@ interface IntDomain {
     /** Largest in-domain value strictly less than [value]; requires `value > `[min] so one exists.
      *  Skips interior holes — the contiguous fast path returns `value - 1`. */
     fun lower(value: Long): Long {
+        if (value > max) return max
         val cand = value - 1
         if (cand in this) return cand
         val count = partitionPoint(0, values.size) { values.valueAt(it) < value }
@@ -141,6 +143,7 @@ interface IntDomain {
     /** Smallest in-domain value strictly greater than [value]; requires `value < `[max] so one exists.
      *  Skips interior holes — the contiguous fast path returns `value + 1`. */
     fun higher(value: Long): Long {
+        if (value < min) return min
         val cand = value + 1
         if (cand in this) return cand
         val count = partitionPoint(0, values.size) { values.valueAt(it) <= value }
@@ -191,8 +194,12 @@ internal fun IntDomain.overlapsRange(lo: Long, hi: Long): Boolean {
 fun IntDomain.randomValue(rng: Random): Long {
     val indexable = spanOrNull()
     if (indexable != null) return indexable.valueAt(rng.nextInt(indexable.size))
-    val width = max - min
-    val sample = if (width < 0L || width == Long.MAX_VALUE) rng.nextLong() else min + rng.nextLong(width + 1L)
+    val span = (max - min).toULong()
+    val sample = if (span == ULong.MAX_VALUE) {
+        rng.nextLong()
+    } else {
+        (min.toULong() + rng.nextULong(span + 1uL)).toLong()
+    }
     return clamp(sample)
 }
 

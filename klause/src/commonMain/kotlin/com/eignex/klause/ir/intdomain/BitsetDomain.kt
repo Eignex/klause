@@ -284,6 +284,55 @@ internal class BitsetDomain private constructor(
 
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
+    override fun forEachRun(action: RunConsumer) {
+        val arr = bitset
+        if (arr == null) {
+            emitWordRuns(word0, bitsetLo, action)
+            return
+        }
+        val minBit = (min - bitsetLo).toInt()
+        val maxBit = (max - bitsetLo).toInt()
+        val firstWord = minBit ushr 6
+        val lastWord = maxBit ushr 6
+        var hasRun = false
+        var runLo = 0L
+        var runHi = 0L
+        for (w in firstWord..lastWord) {
+            var word = maskedWord(arr, w, firstWord, lastWord, minBit, maxBit)
+            if (word == 0L) continue
+            val base = bitsetLo + (w.toLong() shl 6)
+            while (word != 0L) {
+                val lo = word.countTrailingZeroBits()
+                val inv = (word ushr lo).inv()
+                val len = if (inv == 0L) 64 - lo else inv.countTrailingZeroBits()
+                val segLo = base + lo
+                val segHi = segLo + len - 1L
+                word = if (lo + len == 64) 0L else word and (-1L shl (lo + len))
+                if (hasRun && runHi + 1L == segLo) {
+                    runHi = segHi
+                } else {
+                    if (hasRun) action.accept(runLo, runHi)
+                    runLo = segLo
+                    runHi = segHi
+                    hasRun = true
+                }
+            }
+        }
+        if (hasRun) action.accept(runLo, runHi)
+    }
+
+    private fun emitWordRuns(initialWord: Long, base: Long, action: RunConsumer) {
+        var word = initialWord
+        while (word != 0L) {
+            val lo = word.countTrailingZeroBits()
+            val inv = (word ushr lo).inv()
+            val len = if (inv == 0L) 64 - lo else inv.countTrailingZeroBits()
+            val segLo = base + lo
+            action.accept(segLo, segLo + len - 1L)
+            word = if (lo + len == 64) 0L else word and (-1L shl (lo + len))
+        }
+    }
+
     internal inline fun walkValues(visit: (Long) -> Unit) {
         val arr = bitset
         if (arr == null) {

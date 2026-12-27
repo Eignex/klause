@@ -9,6 +9,8 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BinPackingInvariantTest {
@@ -73,5 +75,35 @@ class BinPackingInvariantTest {
 
         assertTrue(sink.list.isNotEmpty())
         for (move in sink.list) assertTrue(state.netDelta(move) < 0L, "expected improving move, got $move")
+    }
+
+    @Test
+    fun `moving items through distinct bins should keep loads accurate and bound retained bin slots`() {
+        val factor = BinPacking(intArrayOf(0, 1), longArrayOf(2L, 3L), capacity = 4L)
+        val problem = intProblem(factor, IntDomain(0L, 1_000_000_000L), IntDomain(0L, 1_000_000_000L))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        val invariant = state.factors[0] as BinPackingInvariant
+        state.assignAndRecompute(10L, 20L)
+
+        for (bin in 100L..300L) {
+            state.apply(IntSet(0, bin))
+        }
+        assertFalse(invariant.isViolated(state, 0))
+        assertTrue(invariant.retainedBinSlots(state, 0) <= 2)
+        assertEquals(1L, state.netDelta(IntSet(0, 20L)))
+
+        state.apply(IntSet(0, 20L))
+        assertTrue(invariant.isViolated(state, 0))
+        assertEquals(1, invariant.violationDegree(state, 0))
+        assertTrue(invariant.retainedBinSlots(state, 0) <= 1)
+
+        state.apply(IntSet(1, 10L))
+        assertFalse(invariant.isViolated(state, 0))
+        assertEquals(1L, state.netDelta(IntSet(0, 10L)))
+
+        state.apply(IntSet(0, 10L))
+        assertTrue(invariant.isViolated(state, 0))
+        assertEquals(1, invariant.violationDegree(state, 0))
+        assertTrue(invariant.retainedBinSlots(state, 0) <= 1)
     }
 }
