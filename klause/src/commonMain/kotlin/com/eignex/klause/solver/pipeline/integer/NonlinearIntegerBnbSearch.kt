@@ -812,29 +812,31 @@ private class NonlinearIntegerBnbAdapter(
         cursor.close()
     }
 
+    private fun openNodeQuery(node: BnbNode, state: NonlinearBnbNode): QfNraQuery = QfNraQuery(
+        source.formula,
+        source.boolCount,
+        source.numericCount,
+        QfNraParams(
+            cancellation = work, maximumWork = null, polynomialLimits = limits,
+            bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+        ),
+        state.condition,
+        sharedSubresultantCache = sharedSubresultantCache,
+        preparedRoot = preparedRoot,
+        integerCoordinates = integerSet,
+        regionIntegerRefuter = { atoms, arith ->
+            refuteFastNonlinearIntegerRegion(atoms, integerSet, state.condition, arith)
+        },
+    ).also {
+        state.pendingQuery = it
+        activeQueries.put(node.id, it)
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
         val state = stateOf(node)
         activeCondition = state.condition
-        val query = state.pendingQuery ?: QfNraQuery(
-            source.formula,
-            source.boolCount,
-            source.numericCount,
-            QfNraParams(
-                cancellation = work, maximumWork = null, polynomialLimits = limits,
-                bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
-            ),
-            state.condition,
-            sharedSubresultantCache = sharedSubresultantCache,
-            preparedRoot = preparedRoot,
-            integerCoordinates = integerSet,
-            regionIntegerRefuter = { atoms, arith ->
-                refuteFastNonlinearIntegerRegion(atoms, integerSet, state.condition, arith)
-            },
-        ).also {
-            state.pendingQuery = it
-            activeQueries.put(node.id, it)
-        }
+        var query = state.pendingQuery ?: openNodeQuery(node, state)
 
         while (true) {
             val beforeCad = work.spent
@@ -859,6 +861,7 @@ private class NonlinearIntegerBnbAdapter(
                 val earned = (state.cadWorkSpent / INTEGER_INTERVAL_WORK_SHARE_DIVISOR) - state.cheapInterleavedSpent
                 if (earned > 0L) {
                     val beforeCheap = work.spent
+                    val prevCondition = state.condition
                     try {
                         while (work.spent - beforeCheap < earned) {
                             val verdict = cheapRefuter.step()
@@ -873,9 +876,32 @@ private class NonlinearIntegerBnbAdapter(
                             }
                             if (stop() || sliceExpired()) break
                         }
+                        val tightened = applyCheapBounds(node, state, cheapRefuter.drainTightened())
+                        if (tightened is BnbPropagationOutcome.Infeasible) {
+                            finishQuery(node, state, query)
+                            return BnbNodeLpResult.Infeasible(exactCertified = true, iterations = 1)
+                        }
+                        if (state.condition !== prevCondition) {
+                            activeCondition = state.condition
+                            if (state.congruenceRefuter == null && !state.congruenceDone) {
+                                val reopened = openNodeCongruenceRefuter(state)
+                                if (reopened == null) {
+                                    state.congruenceDone = true
+                                    finishQuery(node, state, query)
+                                    return BnbNodeLpResult.Infeasible(exactCertified = true, iterations = 1)
+                                }
+                                state.congruenceRefuter = reopened
+                            }
+                            finishQuery(node, state, query)
+                            query = openNodeQuery(node, state)
+                        }
                     } catch (_: PolynomialInterrupted) {
                         finishQuery(node, state, query)
                         return BnbNodeLpResult.Indeterminate(reason = workStopReason())
+                    } catch (limit: PolynomialResourceLimit) {
+                        finishQuery(node, state, query)
+                        recordResource(limit.resource)
+                        return BnbNodeLpResult.Indeterminate(reason = TerminationReason.RepresentationDeclined)
                     } finally {
                         state.cheapInterleavedSpent += (work.spent - beforeCheap).coerceAtLeast(0L)
                     }
