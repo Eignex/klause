@@ -1,10 +1,14 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -488,6 +492,67 @@ class MatrixRowTest {
 
         assertFalse(colsWide.infeasible)
         assertTrue(colsWide.intLower(0) <= 1L && colsWide.intUpper(0) >= 1L)
+    }
+
+    @Test
+    fun `relaxed fixed substitution should retain a violated strict floating inequality inside error margin`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 1_000_000L)
+        val cols = MatrixColumns.fromProblem(
+            Problem.of(
+                numBoolVars = 0,
+                intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+                factors = emptyArray(),
+                numRealVars = 2,
+                realLower = doubleArrayOf(1.0, 1.0),
+                realUpper = doubleArrayOf(1.0, 1.0),
+                semantics = mps,
+            ),
+        )
+        val row = MatrixRow.ofDouble(
+            refs = intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            coeffs = doubleArrayOf(1.0, 1.0),
+            lower = Double.NEGATIVE_INFINITY,
+            upper = 2.0,
+            upperStrict = true,
+        )
+
+        val substituted = row.substituteFixed(cols)
+
+        assertEquals(2, substituted.size)
+        assertTrue(substituted.upperStrict)
+    }
+
+    @Test
+    fun `an unrelated real variable in FlatZinc semantics should not add slack to discrete rows`() {
+        val fzn = SourceSemantics(
+            SourceFormat.FLATZINC,
+            floats = FloatSemantics.Continuous,
+            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000L))),
+        ).resolve()
+        val cols = MatrixColumns.fromProblem(
+            Problem.of(
+                numBoolVars = 1,
+                intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+                factors = emptyArray(),
+                numRealVars = 1,
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(1.0),
+                semantics = fzn,
+            ),
+        )
+        val row = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofLit(Lit.make(0, true))),
+            coeffs = longArrayOf(100_000_000L),
+            hasLower = false,
+            lower = 0L,
+            hasUpper = true,
+            upper = 99_999_999L,
+        )
+
+        val result = assertIs<RowFoldResult.Tombstone>(row.foldUnconditional(cols))
+
+        assertEquals(0, result.changedBool)
+        assertEquals(false, cols.boolValueOrNull(0))
     }
 
     // The relation, bound and strictness left after pinning the activator of [row] to false.
