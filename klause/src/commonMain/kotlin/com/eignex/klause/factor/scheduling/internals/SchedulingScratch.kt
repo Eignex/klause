@@ -15,6 +15,14 @@ internal class SchedulingScratch {
     private var theta: CumulativeThetaTree? = null
     private var omega: OmegaScratch? = null
     private var mandatory: MandatoryProfile? = null
+    private var diffnScratch: DiffnScratch? = null
+
+    fun diffn(n: Int): DiffnScratch {
+        if (n > RETAINED_TASKS) return DiffnScratch().also { it.ensureBoxes(n) }
+        val scratch = diffnScratch ?: DiffnScratch().also { diffnScratch = it }
+        scratch.ensureBoxes(n)
+        return scratch
+    }
 
     fun profile(n: Int): MandatoryProfile {
         if (n > RETAINED_TASKS) return MandatoryProfile()

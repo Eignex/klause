@@ -791,4 +791,38 @@ class CumulativePropagatorTest {
             },
         )
     }
+
+    @Test
+    fun `cumulative time-tabling should skip shaving when peak compulsory load fits every task`() {
+        val fixed = 24
+        val count = fixed + 100
+        val domains = Array(2 * count) { idx ->
+            when {
+                idx < fixed -> IntDomain(idx * 4L, idx * 4L)
+                idx < count -> IntDomain(0, 100)
+                idx < count + fixed -> IntDomain(2, 4)
+                else -> IntDomain(96, 100)
+            }
+        }
+        val problem = Problem(
+            0,
+            domains.size,
+            domains,
+            arrayOf<Factor>(
+                Cumulative(
+                    starts = IntArray(count) { it },
+                    durations = LongArray(count) { if (it < fixed) 2L else 96L },
+                    resources = LongArray(count) { 10L },
+                    capacity = 1000L,
+                    durationVars = IntArray(count) { count + it },
+                ),
+            ),
+        )
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 25 }, propagationCancelFloor = 0)
+
+        val result = session.seed(Assumptions.None)
+
+        assertIs<PropagationResult.Implied>(result)
+    }
 }

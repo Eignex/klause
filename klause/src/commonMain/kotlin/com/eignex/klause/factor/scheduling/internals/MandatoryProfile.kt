@@ -26,6 +26,10 @@ internal class MandatoryProfile {
     var segCount = 0
         private set
 
+    // Peak load across all segments after a successful build, allowing callers to skip shaving when every task fits.
+    var maxLevel = 0L
+        private set
+
     // Start of the overloaded segment after a failed build, so callers can cite exactly the covering tasks.
     var overloadTime = 0L
         private set
@@ -38,6 +42,7 @@ internal class MandatoryProfile {
         times.clear()
         deltas.clear()
         segCount = 0
+        maxLevel = 0L
         lastTimeLoad = 0L
         overloadTime = 0L
         shavedBound = 0L
@@ -59,6 +64,7 @@ internal class MandatoryProfile {
     // False as soon as a level exceeds cap.
     fun build(cap: Long): Boolean {
         segCount = 0
+        maxLevel = 0L
         val count = times.size
         if (count == 0) return lastTimeFits(cap)
         if (sort.capacity < count) {
@@ -81,6 +87,7 @@ internal class MandatoryProfile {
                 segFromA[segCount] = cursor
                 segToA[segCount] = t
                 segLevelA[segCount] = level
+                if (level > maxLevel) maxLevel = level
                 segCount++
             }
             level += deltas[event]

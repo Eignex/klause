@@ -585,4 +585,75 @@ class DiffnPropagatorTest {
 
         assertIs<PropagationResult.Unsat>(problem.propagate())
     }
+
+    @Test
+    fun `variable size diffn with wide unplaced boxes should propagate within linear work budget`() {
+        val count = 120
+        val domains = Array(3 * count) { idx ->
+            when {
+                idx < count -> IntDomain(0, 36)
+                idx < 2 * count -> IntDomain(0, 1800)
+                else -> IntDomain(1, 10)
+            }
+        }
+        val problem = Problem(
+            0,
+            domains.size,
+            domains,
+            arrayOf(
+                Diffn(
+                    xs = IntArray(count) { it },
+                    ys = IntArray(count) { count + it },
+                    widths = longArrayOf(),
+                    heights = LongArray(count) { 100L },
+                    widthVars = IntArray(count) { 2 * count + it },
+                ),
+            ),
+        )
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+
+        val result = session.seed(Assumptions.None)
+
+        assertIs<PropagationResult.Implied>(result)
+    }
+
+    @Test
+    fun `variable size diffn should prune and detect overlap among narrow boxes amidst wide peers`() {
+        val count = 10
+        val domains = Array(3 * count) { idx ->
+            when {
+                idx == 0 -> IntDomain(0, 10)
+                idx == 1 -> IntDomain(0, 2)
+                idx == count -> IntDomain(0, 1)
+                idx == count + 1 -> IntDomain(0, 1)
+                idx < count -> IntDomain(0, 100)
+                idx < 2 * count -> IntDomain(0, 1000)
+                else -> IntDomain(3, 6)
+            }
+        }
+        val problem = Problem(
+            0,
+            domains.size,
+            domains,
+            arrayOf(
+                Diffn(
+                    xs = IntArray(count) { it },
+                    ys = IntArray(count) { count + it },
+                    widths = longArrayOf(),
+                    heights = LongArray(count) { 4L },
+                    widthVars = IntArray(count) { 2 * count + it },
+                ),
+            ),
+        )
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(3L, result.deductions.intMinOrNull(0))
+
+        val overlapDomains = domains.copyOf()
+        overlapDomains[0] = IntDomain(0, 2)
+        val overlapProblem = Problem(0, overlapDomains.size, overlapDomains, problem.factors)
+        assertIs<PropagationResult.Unsat>(overlapProblem.propagate())
+    }
 }

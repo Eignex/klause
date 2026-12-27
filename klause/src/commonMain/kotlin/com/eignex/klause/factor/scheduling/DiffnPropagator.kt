@@ -1,8 +1,9 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.scheduling.internals.DiffnScratch
+import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.DiffnEnd
@@ -18,11 +19,8 @@ import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.seedConflictFactor
-import com.eignex.klause.util.partitionPoint
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
 
 // A compulsory-part sweep over both axes using minimum dimensions
@@ -45,7 +43,7 @@ internal class DiffnPropagator(
     private val x = Axis(xs, widths, widthVars, affineEnds?.x)
     private val y = Axis(ys, heights, heightVars, affineEnds?.y)
     private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
-    private val uniqueOrigins = !varSize && hasUniqueOrigins()
+    private val disjointOrigins = hasDisjointOrigins()
     private val hasDegenerateFixedSize = !varSize &&
         (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
 
@@ -60,7 +58,7 @@ internal class DiffnPropagator(
 
         fun linkedEndVariable(i: Int): Int? = ends?.get(i)?.linked?.variable
 
-        val hasEndBounds: Boolean get() = ends != null
+        val hasEndBounds: Boolean = ends != null && ends.any { it != null }
 
         inline fun affineEnd(i: Int, lower: (Int) -> Long): DiffnEnd? = ends?.get(i)?.strongest(lower)
 
@@ -80,10 +78,16 @@ internal class DiffnPropagator(
     fun hasPositiveArea(state: PropagationState, box: Int): Boolean =
         x.minimum(state, box) > 0 && y.minimum(state, box) > 0
 
-    private fun hasUniqueOrigins(): Boolean {
-        val seen = IntHashSet(2 * n)
-        for (origin in x.origins) if (!seen.add(origin)) return false
-        for (origin in y.origins) if (!seen.add(origin)) return false
+    private fun hasDisjointOrigins(): Boolean {
+        val origins = IntHashSet(2 * n)
+        for (origin in x.origins) if (!origins.add(origin)) return false
+        for (origin in y.origins) if (!origins.add(origin)) return false
+        x.sizeVars?.let { for (v in it) if (v in origins) return false }
+        y.sizeVars?.let { for (v in it) if (v in origins) return false }
+        for (i in 0 until n) {
+            x.linkedEndVariable(i)?.let { if (it in origins) return false }
+            y.linkedEndVariable(i)?.let { if (it in origins) return false }
+        }
         return true
     }
 
@@ -275,376 +279,426 @@ internal class DiffnPropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
         if (n < 2) return true
+        val scratch = state.schedulingBuffers().diffn(n)
+        val checkPairs = varSize || hasDegenerateFixedSize
+        snapshotBoxes(state, scratch, includePairStats = checkPairs)
         // Forced overlap can survive without a compulsory part. Empty strict boxes also require separation.
-        if (varSize || hasDegenerateFixedSize) {
-            pairConflictReason(state)?.let {
+        if (checkPairs) {
+            pairConflictReason(state, scratch)?.let {
                 state.propagatorFailures[this] = it
                 return false
             }
         }
         // A shared movable origin can turn expansion into a bound crawl before the pair check sees the conflict.
         val expanded = varSize && coupledOrigins.all { state.intDomains[it].isFixed }
-        return Sweep(state, factorId, xAxis = true, expanded).run() &&
-            Sweep(state, factorId, xAxis = false, expanded).run()
+        buildObstacleCandidates(scratch, expanded)
+        if (scratch.candCount == 0) return true
+        return runSweep(state, factorId, scratch, xAxis = true, expanded) &&
+            runSweep(state, factorId, scratch, xAxis = false, expanded)
     }
 
-    // Each obstacle forbids a rectangle in the target's origin space. The orthogonal intervals
-    // active at a column are constant between entries and exits of these forbidden rectangles.
-    private inner class Sweep(
-        val state: PropagationState,
-        private val factorId: Int,
-        val xAxis: Boolean,
-        private val expanded: Boolean,
-    ) {
-        private val primary = if (xAxis) x else y
-        private val orthogonal = if (xAxis) y else x
-        private val pos = primary.origins
-        private val opos = orthogonal.origins
-        private val entries = LongArrayList()
-        private val ends = LongArrayList()
-        private val orthogonalStarts = LongArrayList()
-        private val orthogonalEnds = LongArrayList()
-        private val yCoords = LongArrayList()
-        private val eventX = LongArrayList()
-        private val eventCode = IntArrayList()
-        private var yLeft = emptyIntArray()
-        private var yRight = emptyIntArray()
-        private var segAdd = emptyIntArray()
-        private var segMin = emptyIntArray()
-        private var sweepHasFeasible = false
-        private var sweepFirst = 0L
-        private var sweepLast = 0L
-        private var compulsoryIds: IntArrayList? = null
-        private var inCompulsory: BooleanArray? = null
-
-        private fun now() = Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
-
-        private fun failStuck(i: Int): Boolean {
-            state.propagatorFailures[this@DiffnPropagator] = now().apply { stuck(i) }.literals()
-            return false
-        }
-
-        // An origin move, recorded for `explain`; it rests on the compulsory parts that blocked the skipped columns.
-        private fun movedReason(i: Int, lower: Boolean, bound: Long): IntArray? {
-            if (state.currentLevel == 0) return null
-            if (!state.undoLogging) return now().apply { moved(i, lower, bound) }.literals()
-            val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
-            val payload = intArrayOf(flags, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
-            return state.lazyReason(payload)
-        }
-
-        private fun failMove(i: Int, lower: Boolean, bound: Long): Boolean {
-            state.propagatorFailures[this@DiffnPropagator] = now().apply {
-                moved(i, lower, bound)
-                ownDomain(pos[i])
-            }.literals()
-            return false
-        }
-
-        private fun hasCompulsoryPart(j: Int): Boolean {
-            val w = primary.minimum(state, j)
-            val h = orthogonal.minimum(state, j)
-            if (w <= 0L || h <= 0L) return false
-            val pc = state.intDomains[pos[j]]
-            if (pc.max > endCell(primary, j, pc.min, w)) return false
-            val oc = state.intDomains[opos[j]]
-            return oc.max <= endCell(orthogonal, j, oc.min, h)
-        }
-
-        fun run(): Boolean {
-            if (!expanded) {
-                val ids = IntArrayList()
-                val marks = if (uniqueOrigins) BooleanArray(n) else null
-                for (j in 0 until n) {
-                    state.finiteWork.check()
-                    if (hasCompulsoryPart(j)) {
-                        ids.add(j)
-                        if (marks != null) marks[j] = true
-                    }
-                }
-                if (ids.isEmpty()) return true
-                if (uniqueOrigins) {
-                    compulsoryIds = ids
-                    inCompulsory = marks
-                }
-            }
-            for (i in 0 until n) {
-                state.finiteWork.check()
-                val width = primary.minimum(state, i)
-                val height = orthogonal.minimum(state, i)
-                if (width <= 0L || height <= 0L) continue
-                if (!filter(i, width, height)) return false
-            }
-            return true
-        }
-
-        @Suppress("ReturnCount")
-        private fun filter(i: Int, width: Long, height: Long): Boolean {
-            val p = state.intDomains[pos[i]]
-            val o = state.intDomains[opos[i]]
-            val pMin = p.min
-            val pMax = p.max
-            collect(i, width, height)
-            val m = entries.size
-            if (m == 0) return true
-            if (pMin == pMax) {
-                val order = state.schedulingSort(m).sort(m) { a, b ->
-                    orthogonalStarts[a].compareTo(orthogonalStarts[b])
-                }
-                return feasibleColumn(pMin, o.min, o.max, order) || failStuck(i)
-            }
-            var touchesMin = false
-            var touchesMax = false
-            for (r in 0 until m) {
-                if (entries[r] <= pMin) touchesMin = true
-                if (ends[r] >= pMax) touchesMax = true
-                if (touchesMin && touchesMax) break
-            }
-            if (!touchesMin && !touchesMax) return true
-            val order = state.schedulingSort(m).sort(m) { a, b ->
-                orthogonalStarts[a].compareTo(orthogonalStarts[b])
-            }
-            val minBlocked = touchesMin && !feasibleColumn(pMin, o.min, o.max, order)
-            val maxBlocked = touchesMax && !feasibleColumn(pMax, o.min, o.max, order)
-            if (!minBlocked && !maxBlocked) return true
-
-            sweepFeasibleRange(pMin, pMax, o.min, o.max, m)
-            if (!sweepHasFeasible) return failStuck(i)
-            val newMin = sweepFirst
-            val newMax = sweepLast
-
-            if (expanded && (newMin > pMin || newMax < pMax)) {
-                sharedOrderConflict(state, factorId, xAxis, i, newMin > pMin, newMax < pMax)?.let {
-                    state.propagatorFailures[this@DiffnPropagator] = it
-                    return false
-                }
-            }
-
-            // Compute both ends before publishing a move: the origin may also be another box's dimension.
-            if (newMin > pMin && !state.tightenIntMin(pos[i], newMin, movedReason(i, true, newMin))) {
-                return failMove(i, true, newMin)
-            }
-            if (newMax < pMax && !state.tightenIntMax(pos[i], newMax, movedReason(i, false, newMax))) {
-                return failMove(i, false, newMax)
-            }
-            val marks = inCompulsory
-            if (marks != null && !marks[i] && (newMin > pMin || newMax < pMax) && hasCompulsoryPart(i)) {
-                marks[i] = true
-                compulsoryIds?.add(i)
-            }
-            return true
-        }
-
-        // O(m log m) sweep-line with a min-cover segment tree over compressed orthogonal intervals,
-        // finding the earliest and latest column in `[pMin, pMax]` that leaves an uncovered orthogonal coordinate.
-        private fun sweepFeasibleRange(pMin: Long, pMax: Long, oMin: Long, oMax: Long, m: Int) {
-            val yCount = compressOrthogonalCoords(oMin, oMax, m)
-            val evCount = buildSweepEvents(pMin, pMax, oMin, oMax, m, yCount)
-            val evOrder = state.schedulingSort(evCount).sort(evCount) { a, b ->
-                eventX[a].compareTo(eventX[b])
-            }
-            val treeSize = maxOf(4, 4 * yCount)
-            if (segAdd.size < treeSize) {
-                segAdd = IntArray(treeSize)
-                segMin = IntArray(treeSize)
-            } else {
-                segAdd.fill(0, 0, treeSize)
-                segMin.fill(0, 0, treeSize)
-            }
-            var prevX = pMin
-            var hasFeasible = false
-            var firstFeasible = pMin
-            var lastFeasible = pMax
-            var idx = 0
-            while (idx < evCount) {
-                state.finiteWork.check()
-                val ex = eventX[evOrder[idx]]
-                if (ex > prevX && segMin[1] == 0) {
-                    if (!hasFeasible) {
-                        hasFeasible = true
-                        firstFeasible = prevX
-                    }
-                    lastFeasible = ex - 1L
-                }
-                while (idx < evCount && eventX[evOrder[idx]] == ex) {
-                    val code = eventCode[evOrder[idx++]]
-                    val r = if (code >= 0) code else code.inv()
-                    val delta = if (code >= 0) 1 else -1
-                    segUpdate(1, 0, yCount - 1, yLeft[r], yRight[r], delta)
-                }
-                prevX = ex
-            }
-            if (segMin[1] == 0) {
-                if (!hasFeasible) {
-                    hasFeasible = true
-                    firstFeasible = prevX
-                }
-                lastFeasible = pMax
-            }
-            sweepHasFeasible = hasFeasible
-            sweepFirst = firstFeasible
-            sweepLast = lastFeasible
-        }
-
-        private fun compressOrthogonalCoords(oMin: Long, oMax: Long, m: Int): Int {
-            yCoords.clear()
-            yCoords.add(oMin)
-            for (r in 0 until m) {
-                val yLo = maxOf(orthogonalStarts[r], oMin)
-                val yHi = minOf(orthogonalEnds[r], oMax)
-                yCoords.add(yLo)
-                if (yHi < oMax) yCoords.add(yHi + 1L)
-            }
-            yCoords.sort()
-            var yCount = 0
-            for (k in 0 until yCoords.size) {
-                val v = yCoords[k]
-                if (yCount == 0 || yCoords[yCount - 1] != v) yCoords[yCount++] = v
-            }
-            return yCount
-        }
-
-        @Suppress("LongParameterList")
-        private fun buildSweepEvents(
-            pMin: Long,
-            pMax: Long,
-            oMin: Long,
-            oMax: Long,
-            m: Int,
-            yCount: Int,
-        ): Int {
-            if (yLeft.size < m) {
-                yLeft = IntArray(m)
-                yRight = IntArray(m)
-            }
-            eventX.clear()
-            eventCode.clear()
-            for (r in 0 until m) {
-                val yLo = maxOf(orthogonalStarts[r], oMin)
-                val yHi = minOf(orthogonalEnds[r], oMax)
-                yLeft[r] = partitionPoint(0, yCount) { yCoords[it] < yLo }
-                yRight[r] = if (yHi >= oMax) {
-                    yCount - 1
-                } else {
-                    partitionPoint(0, yCount) { yCoords[it] < yHi + 1L } - 1
-                }
-                val xLo = maxOf(entries[r], pMin)
-                val xHi = minOf(ends[r], pMax)
-                eventX.add(xLo)
-                eventCode.add(r)
-                if (xHi < pMax) {
-                    eventX.add(xHi + 1L)
-                    eventCode.add(r.inv())
-                }
-            }
-            return eventX.size
-        }
-
-        private fun segUpdate(node: Int, nl: Int, nr: Int, ql: Int, qr: Int, delta: Int) {
-            if (ql <= nl && nr <= qr) {
-                segAdd[node] += delta
-            } else {
-                val mid = (nl + nr) ushr 1
-                if (ql <= mid) segUpdate(node shl 1, nl, mid, ql, qr, delta)
-                if (qr > mid) segUpdate((node shl 1) or 1, mid + 1, nr, ql, qr, delta)
-            }
-            segMin[node] = if (nl == nr) {
-                segAdd[node]
-            } else {
-                segAdd[node] + minOf(segMin[node shl 1], segMin[(node shl 1) or 1])
-            }
-        }
-
-        private fun collect(i: Int, width: Long, height: Long) {
-            entries.clear()
-            ends.clear()
-            orthogonalStarts.clear()
-            orthogonalEnds.clear()
-            val p = state.intDomains[pos[i]]
-            val o = state.intDomains[opos[i]]
-            val movingPrimary = if (expanded) liveAffineEnd(primary, i) else null
-            val movingOrthogonal = if (expanded) liveAffineEnd(orthogonal, i) else null
-            val movingPEnd = movingPrimary?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
-            val movingOEnd = movingOrthogonal?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
-            val ids = compulsoryIds
-            if (ids != null) {
-                for (k in 0 until ids.size) {
-                    addObstacle(
-                        i, ids[k], width, height, p, o,
-                        movingPrimary, movingOrthogonal, movingPEnd, movingOEnd,
-                    )
-                }
-            } else {
-                for (j in 0 until n) {
-                    addObstacle(
-                        i, j, width, height, p, o,
-                        movingPrimary, movingOrthogonal, movingPEnd, movingOEnd,
-                    )
-                }
-            }
-        }
-
-        @Suppress("LongParameterList")
-        private fun addObstacle(
-            i: Int,
-            j: Int,
-            width: Long,
-            height: Long,
-            p: IntDomain,
-            o: IntDomain,
-            movingPrimary: DiffnEnd?,
-            movingOrthogonal: DiffnEnd?,
-            movingPEnd: Long,
-            movingOEnd: Long,
-        ) {
+    private fun snapshotBoxes(state: PropagationState, scratch: DiffnScratch, includePairStats: Boolean) {
+        var maxXPos = 0L
+        var maxYPos = 0L
+        var maxXPair = Long.MIN_VALUE
+        var maxYPair = Long.MIN_VALUE
+        var hasNegPair = false
+        val xMin = scratch.xMin
+        val xMax = scratch.xMax
+        val xSize = scratch.xSize
+        val xEnd = scratch.xEnd
+        val yMin = scratch.yMin
+        val yMax = scratch.yMax
+        val ySize = scratch.ySize
+        val yEnd = scratch.yEnd
+        val canVanish = scratch.canVanish
+        for (j in 0 until n) {
             state.finiteWork.check()
-            if (j == i) return
-            val w = primary.minimum(state, j)
-            val h = orthogonal.minimum(state, j)
-            if (w <= 0L || h <= 0L) return
-            val pc = state.intDomains[pos[j]]
-            val pEnd = endCell(primary, j, pc.min, w)
-            if (pEnd < p.min || (!expanded && pc.max > pEnd)) return
-            val pEntry = if (movingPrimary != null && movingPEnd >= pc.max) Long.MIN_VALUE
-            else firstBlockedOrigin(pc.max, width)
-            if (pEntry > minOf(p.max, pEnd)) return
-            val oc = state.intDomains[opos[j]]
-            val oEnd = endCell(orthogonal, j, oc.min, h)
-            if (oEnd < o.min || (!expanded && oc.max > oEnd)) return
-            val oEntry = if (movingOrthogonal != null && movingOEnd >= oc.max) Long.MIN_VALUE
-            else firstBlockedOrigin(oc.max, height)
-            if (oEntry > minOf(o.max, oEnd)) return
-
-            entries.add(pEntry)
-            ends.add(pEnd)
-            orthogonalStarts.add(oEntry)
-            orthogonalEnds.add(oEnd)
-        }
-
-        private fun endCell(axis: Axis, i: Int, origin: Long, size: Long): Long {
-            val bySize = lastCell(origin, size)
-            val link = liveAffineEnd(axis, i) ?: return bySize
-            return maxOf(bySize, linkedEndCell(link))
-        }
-
-        private fun linkedEndCell(link: DiffnEnd): Long =
-            link.cell { state.intDomains[it].min }
-
-        private fun liveAffineEnd(axis: Axis, i: Int): DiffnEnd? =
-            axis.affineEnd(i) { state.intDomains[it].min }
-
-        private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
-            var cursor = oMin
-            for (position in 0 until entries.size) {
-                val idx = order[position]
-                state.finiteWork.check()
-                if (column < entries[idx] || column > ends[idx] || orthogonalEnds[idx] < cursor) continue
-                if (orthogonalStarts[idx] > cursor) return true
-                if (orthogonalEnds[idx] >= oMax) return false
-                cursor = orthogonalEnds[idx] + 1L
+            val xd = state.intDomains[x.origins[j]]
+            val yd = state.intDomains[y.origins[j]]
+            val w = x.minimum(state, j)
+            val h = y.minimum(state, j)
+            xMin[j] = xd.min
+            xMax[j] = xd.max
+            xSize[j] = w
+            yMin[j] = yd.min
+            yMax[j] = yd.max
+            ySize[j] = h
+            if (includePairStats) {
+                val vanish = nonStrict && (x.canVanish(state, j, w) || y.canVanish(state, j, h))
+                canVanish[j] = vanish
+                if (!vanish) {
+                    if (w > maxXPair) maxXPair = w
+                    if (h > maxYPair) maxYPair = h
+                    if (w < 0L || h < 0L) hasNegPair = true
+                }
             }
-            return true
+            if (w > 0L && h > 0L) {
+                xEnd[j] = endCell(state, x, j, xd.min, w)
+                yEnd[j] = endCell(state, y, j, yd.min, h)
+                if (w > maxXPos) maxXPos = w
+                if (h > maxYPos) maxYPos = h
+            }
         }
+        scratch.maxXPos = maxXPos
+        scratch.maxYPos = maxYPos
+        scratch.maxXPair = maxXPair
+        scratch.maxYPair = maxYPair
+        scratch.hasNegativePairSize = hasNegPair
+    }
+
+    private fun buildObstacleCandidates(scratch: DiffnScratch, expanded: Boolean) {
+        if (scratch.maxXPos <= 0L || scratch.maxYPos <= 0L) {
+            scratch.candCount = 0
+            return
+        }
+        val inCand = scratch.inCandidates
+        val cands = scratch.candidates
+        var count = 0
+        for (j in 0 until n) {
+            val ok = isCandidateObstacle(scratch, j, expanded)
+            inCand[j] = ok
+            if (ok) cands[count++] = j
+        }
+        scratch.candCount = count
+    }
+
+    // Without affine end links on an axis, a box can block another only if its span fits under the widest
+    // possible target box on that axis; without expansion it must have its own compulsory part on both axes.
+    private fun isCandidateObstacle(scratch: DiffnScratch, j: Int, expanded: Boolean): Boolean {
+        if (scratch.xSize[j] <= 0L || scratch.ySize[j] <= 0L) return false
+        if (!expanded) {
+            return scratch.xMax[j] <= scratch.xEnd[j] && scratch.yMax[j] <= scratch.yEnd[j]
+        }
+        if (!x.hasEndBounds && saturatedAdd(scratch.xMax[j], 1L - scratch.maxXPos) > scratch.xEnd[j]) return false
+        if (!y.hasEndBounds && saturatedAdd(scratch.yMax[j], 1L - scratch.maxYPos) > scratch.yEnd[j]) return false
+        return true
+    }
+
+    private fun runSweep(
+        state: PropagationState,
+        factorId: Int,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+    ): Boolean {
+        val xSize = scratch.xSize
+        val ySize = scratch.ySize
+        for (i in 0 until n) {
+            state.finiteWork.check()
+            if (xSize[i] <= 0L || ySize[i] <= 0L) continue
+            if (!filterBox(state, factorId, scratch, xAxis, expanded, i)) return false
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun filterBox(
+        state: PropagationState,
+        factorId: Int,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+    ): Boolean {
+        val pMin = scratch.min(xAxis)[i]
+        val pMax = scratch.max(xAxis)[i]
+        val oMin = scratch.min(!xAxis)[i]
+        val oMax = scratch.max(!xAxis)[i]
+        if (pMin == pMax && oMin == oMax) {
+            return !isFixedBoxBlocked(state, scratch, xAxis, expanded, i) || failStuck(state, xAxis, expanded, i)
+        }
+        collectObstacles(state, scratch, xAxis, expanded, i)
+        val m = scratch.obstacleCount
+        if (m == 0) return true
+        if (m == 1) {
+            if (scratch.orthogonalStarts[0] > oMin || scratch.orthogonalEnds[0] < oMax) return true
+            val e0 = scratch.entries[0]
+            val end0 = scratch.ends[0]
+            if (e0 <= pMin && end0 >= pMax) return failStuck(state, xAxis, expanded, i)
+            val newMin = if (e0 <= pMin) end0 + 1L else pMin
+            val newMax = if (end0 >= pMax) e0 - 1L else pMax
+            if (newMin <= pMin && newMax >= pMax) return true
+            return publishMove(state, factorId, scratch, xAxis, expanded, i, newMin, newMax)
+        }
+        return filterMultipleObstacles(state, factorId, scratch, xAxis, expanded, i)
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun filterMultipleObstacles(
+        state: PropagationState,
+        factorId: Int,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+    ): Boolean {
+        val pMin = scratch.min(xAxis)[i]
+        val pMax = scratch.max(xAxis)[i]
+        val oMin = scratch.min(!xAxis)[i]
+        val oMax = scratch.max(!xAxis)[i]
+        val m = scratch.obstacleCount
+        val oStarts = scratch.orthogonalStarts
+        if (pMin == pMax) {
+            val order = state.schedulingSort(m).sort(m) { a, b -> oStarts[a].compareTo(oStarts[b]) }
+            return scratch.feasibleColumn(state, m, pMin, oMin, oMax, order) ||
+                failStuck(state, xAxis, expanded, i)
+        }
+        if (!scratch.touchesMin && !scratch.touchesMax) return true
+        val order = state.schedulingSort(m).sort(m) { a, b -> oStarts[a].compareTo(oStarts[b]) }
+        val minBlocked = scratch.touchesMin && !scratch.feasibleColumn(state, m, pMin, oMin, oMax, order)
+        val maxBlocked = scratch.touchesMax && !scratch.feasibleColumn(state, m, pMax, oMin, oMax, order)
+        if (!minBlocked && !maxBlocked) return true
+        scratch.sweepFeasibleRange(state, pMin, pMax, oMin, oMax, m, needLast = maxBlocked)
+        if (!scratch.sweepHasFeasible) return failStuck(state, xAxis, expanded, i)
+        val newMin = scratch.sweepFirst
+        val newMax = scratch.sweepLast
+        if (newMin <= pMin && newMax >= pMax) return true
+        return publishMove(state, factorId, scratch, xAxis, expanded, i, newMin, newMax)
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun publishMove(
+        state: PropagationState,
+        factorId: Int,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+        newMin: Long,
+        newMax: Long,
+    ): Boolean {
+        val primary = if (xAxis) x else y
+        val pMinArr = scratch.min(xAxis)
+        val pMaxArr = scratch.max(xAxis)
+        val pEndArr = scratch.end(xAxis)
+        val pSizeArr = scratch.size(xAxis)
+        val movedLower = newMin > pMinArr[i]
+        val movedUpper = newMax < pMaxArr[i]
+        if (expanded && hasAnyExternalDiffn(state, factorId)) {
+            sharedOrderConflict(state, factorId, xAxis, i, movedLower, movedUpper)?.let {
+                state.propagatorFailures[this] = it
+                return false
+            }
+        }
+        val originVar = primary.origins[i]
+        // Compute both ends before publishing a move: the origin may also be another box's dimension.
+        if (movedLower) {
+            val reason = movedReason(state, xAxis, expanded, i, true, newMin)
+            if (!state.tightenIntMin(originVar, newMin, reason)) {
+                return failMove(state, xAxis, expanded, i, true, newMin)
+            }
+        }
+        if (movedUpper) {
+            val reason = movedReason(state, xAxis, expanded, i, false, newMax)
+            if (!state.tightenIntMax(originVar, newMax, reason)) {
+                return failMove(state, xAxis, expanded, i, false, newMax)
+            }
+        }
+        if (disjointOrigins) {
+            val updated = state.intDomains[originVar]
+            pMinArr[i] = updated.min
+            pMaxArr[i] = updated.max
+            pEndArr[i] = endCell(state, primary, i, updated.min, pSizeArr[i])
+            if (!scratch.inCandidates[i] && isCandidateObstacle(scratch, i, expanded)) {
+                scratch.inCandidates[i] = true
+                scratch.candidates[scratch.candCount++] = i
+            }
+        } else {
+            snapshotBoxes(state, scratch, includePairStats = false)
+            buildObstacleCandidates(scratch, expanded)
+        }
+        return true
+    }
+
+    // When both coordinates of `i` are fixed, the first obstacle covering `(pMin, oMin)` proves `i` stuck.
+    private fun isFixedBoxBlocked(
+        state: PropagationState,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+    ): Boolean {
+        val primary = if (xAxis) x else y
+        val orthogonal = if (xAxis) y else x
+        val pMaxArr = scratch.max(xAxis)
+        val pEndArr = scratch.end(xAxis)
+        val oMaxArr = scratch.max(!xAxis)
+        val oEndArr = scratch.end(!xAxis)
+        val pPoint = pMaxArr[i]
+        val oPoint = oMaxArr[i]
+        val oneMinusW = 1L - scratch.size(xAxis)[i]
+        val oneMinusH = 1L - scratch.size(!xAxis)[i]
+        val movingPrimary = if (expanded && primary.hasEndBounds) liveAffineEnd(state, primary, i) else null
+        val movingOrthogonal = if (expanded && orthogonal.hasEndBounds) liveAffineEnd(state, orthogonal, i) else null
+        val movingPEnd = movingPrimary?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
+        val movingOEnd = movingOrthogonal?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
+        val cands = scratch.candidates
+        val candCount = scratch.candCount
+        for (k in 0 until candCount) {
+            state.finiteWork.check()
+            val j = cands[k]
+            if (j == i) continue
+            val pEndJ = pEndArr[j]
+            if (pEndJ < pPoint) continue
+            val pMaxJ = pMaxArr[j]
+            val pEntry = if (movingPrimary != null && movingPEnd >= pMaxJ) {
+                Long.MIN_VALUE
+            } else {
+                saturatedAdd(pMaxJ, oneMinusW)
+            }
+            if (pEntry > pPoint || pEntry > pEndJ) continue
+            val oEndJ = oEndArr[j]
+            if (oEndJ < oPoint) continue
+            val oMaxJ = oMaxArr[j]
+            val oEntry = if (movingOrthogonal != null && movingOEnd >= oMaxJ) {
+                Long.MIN_VALUE
+            } else {
+                saturatedAdd(oMaxJ, oneMinusH)
+            }
+            if (oEntry <= oPoint && oEntry <= oEndJ) return true
+        }
+        return false
+    }
+
+    private fun collectObstacles(
+        state: PropagationState,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+    ) {
+        val primary = if (xAxis) x else y
+        val orthogonal = if (xAxis) y else x
+        val pMaxArr = scratch.max(xAxis)
+        val pEndArr = scratch.end(xAxis)
+        val oMaxArr = scratch.max(!xAxis)
+        val oEndArr = scratch.end(!xAxis)
+        val pMinI = scratch.min(xAxis)[i]
+        val pMaxI = pMaxArr[i]
+        val oMinI = scratch.min(!xAxis)[i]
+        val oMaxI = oMaxArr[i]
+        val oneMinusW = 1L - scratch.size(xAxis)[i]
+        val oneMinusH = 1L - scratch.size(!xAxis)[i]
+        val movingPrimary = if (expanded && primary.hasEndBounds) liveAffineEnd(state, primary, i) else null
+        val movingOrthogonal = if (expanded && orthogonal.hasEndBounds) liveAffineEnd(state, orthogonal, i) else null
+        val movingPEnd = movingPrimary?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
+        val movingOEnd = movingOrthogonal?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
+        val cands = scratch.candidates
+        val candCount = scratch.candCount
+        val entries = scratch.entries
+        val ends = scratch.ends
+        val oStarts = scratch.orthogonalStarts
+        val oEnds = scratch.orthogonalEnds
+        var m = 0
+        var touchesMin = false
+        var touchesMax = false
+        for (k in 0 until candCount) {
+            state.finiteWork.check()
+            val j = cands[k]
+            if (j == i) continue
+            val pEndJ = pEndArr[j]
+            if (pEndJ < pMinI) continue
+            val pMaxJ = pMaxArr[j]
+            val pEntry = if (movingPrimary != null && movingPEnd >= pMaxJ) {
+                Long.MIN_VALUE
+            } else {
+                saturatedAdd(pMaxJ, oneMinusW)
+            }
+            if (pEntry > pMaxI || pEntry > pEndJ) continue
+            val oEndJ = oEndArr[j]
+            if (oEndJ < oMinI) continue
+            val oMaxJ = oMaxArr[j]
+            val oEntry = if (movingOrthogonal != null && movingOEnd >= oMaxJ) {
+                Long.MIN_VALUE
+            } else {
+                saturatedAdd(oMaxJ, oneMinusH)
+            }
+            if (oEntry > oMaxI || oEntry > oEndJ) continue
+            entries[m] = pEntry
+            ends[m] = pEndJ
+            oStarts[m] = oEntry
+            oEnds[m] = oEndJ
+            m++
+            if (pEntry <= pMinI) touchesMin = true
+            if (pEndJ >= pMaxI) touchesMax = true
+        }
+        scratch.obstacleCount = m
+        scratch.touchesMin = touchesMin
+        scratch.touchesMax = touchesMax
+    }
+
+    private fun failStuck(state: PropagationState, xAxis: Boolean, expanded: Boolean, i: Int): Boolean {
+        state.propagatorFailures[this] =
+            Region(state, state.undo.size, state.currentLevel, xAxis, expanded).apply { stuck(i) }.literals()
+        return false
+    }
+
+    // An origin move, recorded for `explain`; it rests on the compulsory parts that blocked the skipped columns.
+    @Suppress("LongParameterList")
+    private fun movedReason(
+        state: PropagationState,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+        lower: Boolean,
+        bound: Long,
+    ): IntArray? {
+        if (state.currentLevel == 0) return null
+        if (!state.undoLogging) {
+            return Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
+                .apply { moved(i, lower, bound) }.literals()
+        }
+        val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
+        val payload = intArrayOf(flags, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
+        return state.lazyReason(payload)
+    }
+
+    @Suppress("LongParameterList")
+    private fun failMove(
+        state: PropagationState,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+        lower: Boolean,
+        bound: Long,
+    ): Boolean {
+        val primary = if (xAxis) x else y
+        state.propagatorFailures[this] = Region(state, state.undo.size, state.currentLevel, xAxis, expanded).apply {
+            moved(i, lower, bound)
+            ownDomain(primary.origins[i])
+        }.literals()
+        return false
+    }
+
+    private fun endCell(state: PropagationState, axis: Axis, i: Int, origin: Long, size: Long): Long {
+        val bySize = lastCell(origin, size)
+        if (!axis.hasEndBounds) return bySize
+        val link = liveAffineEnd(state, axis, i) ?: return bySize
+        return maxOf(bySize, linkedEndCell(state, link))
+    }
+
+    private fun linkedEndCell(state: PropagationState, link: DiffnEnd): Long =
+        link.cell { state.intDomains[it].min }
+
+    private fun liveAffineEnd(state: PropagationState, axis: Axis, i: Int): DiffnEnd? =
+        axis.affineEnd(i) { state.intDomains[it].min }
+
+    private fun hasAnyExternalDiffn(state: PropagationState, factorId: Int): Boolean {
+        if (factorId in state.refPayload.indices) {
+            val cached = state.refPayload[factorId] as? Boolean
+            if (cached != null) return cached
+        }
+        val shared = hasExternalAxisOrigin(state, factorId, x) || hasExternalAxisOrigin(state, factorId, y)
+        if (factorId in state.refPayload.indices) state.refPayload[factorId] = shared
+        return shared
+    }
+
+    private fun hasExternalAxisOrigin(state: PropagationState, factorId: Int, axis: Axis): Boolean {
+        for (origin in axis.origins) {
+            if (hasExternalOrigin(state, factorId, origin)) return true
+        }
+        return false
     }
 
     // Follow a strict order when it would tighten a bound from another Diffn bound. The next
@@ -848,29 +902,51 @@ internal class DiffnPropagator(
     }
 
     private fun pairConflictReason(state: PropagationState): IntArray? {
+        val scratch = state.schedulingBuffers().diffn(n)
+        snapshotBoxes(state, scratch, includePairStats = true)
+        return pairConflictReason(state, scratch)
+    }
+
+    // Two boxes can have a forced overlap only if each box's origin span on both axes fits under its own size plus
+    // the largest peer size; filtering wide boxes in O(n) avoids scanning O(n^2) unplaced pairs.
+    private fun pairConflictReason(state: PropagationState, scratch: DiffnScratch): IntArray? {
+        val xMin = scratch.xMin
+        val xMax = scratch.xMax
+        val xSize = scratch.xSize
+        val yMin = scratch.yMin
+        val yMax = scratch.yMax
+        val ySize = scratch.ySize
+        val canVanish = scratch.canVanish
+        val maxX = scratch.maxXPair
+        val maxY = scratch.maxYPair
+        val filterBySpan = !scratch.hasNegativePairSize && maxX >= 0L && maxY >= 0L
+        val cands = scratch.candidates
+        var pairCount = 0
         for (i in 0 until n) {
-            state.finiteWork.check()
-            val wI = x.minimum(state, i)
-            val hI = y.minimum(state, i)
-            if (nonStrict && (x.canVanish(state, i, wI) || y.canVanish(state, i, hI))) continue
-            for (j in i + 1 until n) {
+            if (nonStrict && canVanish[i]) continue
+            if (filterBySpan) {
+                val xLim = saturatedAdd(saturatedAdd(xMin[i], xSize[i]), maxX)
+                if (xLim < Long.MAX_VALUE && xMax[i] >= xLim) continue
+                val yLim = saturatedAdd(saturatedAdd(yMin[i], ySize[i]), maxY)
+                if (yLim < Long.MAX_VALUE && yMax[i] >= yLim) continue
+            }
+            cands[pairCount++] = i
+        }
+        if (pairCount < 2) return null
+        for (a in 0 until pairCount) {
+            val i = cands[a]
+            for (b in a + 1 until pairCount) {
                 state.finiteWork.check()
-                val wJ = x.minimum(state, j)
-                val hJ = y.minimum(state, j)
-                if (nonStrict && (x.canVanish(state, j, wJ) || y.canVanish(state, j, hJ))) continue
-                if (!forcedOverlap(state, x, i, j, wI, wJ) || !forcedOverlap(state, y, i, j, hI, hJ)) continue
+                val j = cands[b]
+                val xOverlap = beforeDiffnEnd(xMax[i], xMin[j], xSize[j]) && beforeDiffnEnd(xMax[j], xMin[i], xSize[i])
+                if (!xOverlap) continue
+                val yOverlap = beforeDiffnEnd(yMax[i], yMin[j], ySize[j]) && beforeDiffnEnd(yMax[j], yMin[i], ySize[i])
+                if (!yOverlap) continue
                 return Region(state, state.undo.size, state.currentLevel, xAxis = true)
                     .apply { pair(i, j) }.literals()
             }
         }
         return null
-    }
-
-    @Suppress("LongParameterList")
-    private fun forcedOverlap(state: PropagationState, axis: Axis, i: Int, j: Int, sizeI: Long, sizeJ: Long): Boolean {
-        val a = state.intDomains[axis.origins[i]]
-        val b = state.intDomains[axis.origins[j]]
-        return beforeDiffnEnd(a.max, b.min, sizeJ) && beforeDiffnEnd(b.max, a.min, sizeI)
     }
 
     private fun lastCell(origin: Long, size: Long): Long = saturatedAdd(origin, size - 1L)
