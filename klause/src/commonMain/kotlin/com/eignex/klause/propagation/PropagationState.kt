@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.global.AffineMatchingScratch
 import com.eignex.klause.factor.global.internals.HallReasonScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
@@ -811,7 +810,7 @@ class PropagationState private constructor(
         fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPresolveClausePropagator
 
     internal fun basePbManagedAt(fid: Int): Boolean = basePbRows != null &&
-        fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPseudoBooleanPropagator
+        fid in 0 until baseFactorCount && isBasePbManaged(baseFactors[fid])
 
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
@@ -916,6 +915,7 @@ class PropagationState private constructor(
 
     // The int-event subscriptions are prebuilt into the CSR at `IntEventMachinery` construction.
     private inline fun registerFactor(fid: Int, propagator: Propagator, visit: () -> Unit = {}) {
+        if (basePbManagedAt(fid)) return
         if (propagator === IndexedPresolveClausePropagator) {
             val literals = IndexedPresolveClausePropagator.literalsAt(this, fid)
             installLitWatch(literals[0], fid, if (literals.size == 1) NO_BLOCKER else literals[1], preparation = true)

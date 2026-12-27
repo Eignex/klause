@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
@@ -11,6 +13,9 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+
+internal fun isBasePbManaged(propagator: Propagator): Boolean =
+    propagator === IndexedPseudoBooleanPropagator || propagator is CardinalityPropagator
 
 // Immutable normalized base pseudo-Boolean rows and flat per-literal CSR postings, shared across sessions on a
 // projection. Every row is in canonical `Σ weights(k)·literals(k) ≥ totalWeight − limit` form over distinct variables
@@ -31,8 +36,9 @@ internal class BasePbCatalog(
             if (problem.numBoolVars == 0 || !hasIndexedPb(propagators)) return null
             val builder = Builder(problem)
             for (fid in propagators.indices) {
-                if (propagators[fid] === IndexedPseudoBooleanPropagator) {
-                    builder.addFactor(fid, problem.factors[fid] as PseudoBoolean)
+                when (propagators[fid]) {
+                    IndexedPseudoBooleanPropagator -> builder.addFactor(fid, problem.factors[fid] as PseudoBoolean)
+                    is CardinalityPropagator -> builder.addCardinality(fid, problem.factors[fid] as Cardinality)
                 }
             }
             return builder.finish()
@@ -46,7 +52,7 @@ internal class BasePbCatalog(
             var hasIndexed = false
             var visits = 0
             for (prop in propagators) {
-                if (prop === IndexedPseudoBooleanPropagator) {
+                if (isBasePbManaged(prop)) {
                     hasIndexed = true
                     break
                 }
@@ -62,10 +68,10 @@ internal class BasePbCatalog(
             val builder = Builder(problem)
             yield(null)
             for (fid in propagators.indices) {
-                visits += if (propagators[fid] === IndexedPseudoBooleanPropagator) {
-                    builder.addFactor(fid, problem.factors[fid] as PseudoBoolean)
-                } else {
-                    1
+                visits += when (propagators[fid]) {
+                    IndexedPseudoBooleanPropagator -> builder.addFactor(fid, problem.factors[fid] as PseudoBoolean)
+                    is CardinalityPropagator -> builder.addCardinality(fid, problem.factors[fid] as Cardinality)
+                    else -> 1
                 }
                 if (visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
                     visits = 0
@@ -110,7 +116,7 @@ internal class BasePbCatalog(
 
         private fun hasIndexedPb(propagators: Array<out Propagator>): Boolean {
             for (prop in propagators) {
-                if (prop === IndexedPseudoBooleanPropagator) return true
+                if (isBasePbManaged(prop)) return true
             }
             return false
         }
@@ -147,8 +153,68 @@ internal class BasePbCatalog(
                     }
                     return source.literals.size + 1
                 }
-                emitCanonicalRows(fid, op, bound, constShift, nonZero)
+                emitCanonicalBounds(
+                    fid,
+                    checkGe = op != PbOp.LE,
+                    geBound = bound,
+                    checkLe = op != PbOp.GE,
+                    leBound = bound,
+                    constShift = constShift,
+                    nonZero = nonZero,
+                )
                 return source.literals.size + nonZero * 2 + 1
+            }
+
+            fun addCardinality(fid: Int, source: Cardinality): Int {
+                val srcLits = source.literals
+                if (source.min > source.max) {
+                    addRootInfeasible(fid)
+                    return srcLits.size + 1
+                }
+                val constShift = collapseUnitTerms(fid + 1, srcLits)
+                val nonZero = countNonZeroTerms()
+                if (nonZero == 0) {
+                    if (constShift < source.min.toLong() || constShift > source.max.toLong()) {
+                        addRootInfeasible(fid)
+                    }
+                    return srcLits.size + 1
+                }
+                emitCanonicalBounds(
+                    fid,
+                    checkGe = source.min > 0,
+                    geBound = source.min.toLong(),
+                    checkLe = source.max < srcLits.size,
+                    leBound = source.max.toLong(),
+                    constShift = constShift,
+                    nonZero = nonZero,
+                )
+                return srcLits.size + nonZero * 2 + 1
+            }
+
+            private fun collapseUnitTerms(stamp: Int, srcLits: IntArray): Long {
+                termVars.clear()
+                termCoeffs.clear()
+                var constShift = 0L
+                for (k in srcLits.indices) {
+                    val lit = srcLits[k]
+                    val v = Lit.variable(lit)
+                    val signed = if (Lit.isPositive(lit)) {
+                        1L
+                    } else {
+                        constShift += 1L
+                        -1L
+                    }
+                    if (seenStamp[v] != stamp) {
+                        seenStamp[v] = stamp
+                        varSlot[v] = termVars.size
+                        termVars.add(v)
+                        termCoeffs.add(signed)
+                    } else {
+                        val slot = varSlot[v]
+                        termCoeffs[slot] = termCoeffs[slot] + signed
+                    }
+                }
+                return constShift
             }
 
             private fun collapseTerms(
@@ -191,7 +257,16 @@ internal class BasePbCatalog(
                 return nonZero
             }
 
-            private fun emitCanonicalRows(fid: Int, op: PbOp, bound: Long, constShift: Long, nonZero: Int) {
+            @Suppress("LongParameterList")
+            private fun emitCanonicalBounds(
+                fid: Int,
+                checkGe: Boolean,
+                geBound: Long,
+                checkLe: Boolean,
+                leBound: Long,
+                constShift: Long,
+                nonZero: Int,
+            ) {
                 val rawWeights = LongArray(nonZero)
                 val rawGeLits = IntArray(nonZero)
                 var maxSum = constShift
@@ -216,10 +291,10 @@ internal class BasePbCatalog(
                     }
                     out++
                 }
-                val limitGe = if (op != PbOp.LE) maxSum - bound else Long.MAX_VALUE
-                val limitLe = if (op != PbOp.GE) bound - minSum else Long.MAX_VALUE
-                val needGe = op != PbOp.LE && limitGe < totalWeight
-                val needLe = op != PbOp.GE && limitLe < totalWeight
+                val limitGe = if (checkGe) maxSum - geBound else Long.MAX_VALUE
+                val limitLe = if (checkLe) leBound - minSum else Long.MAX_VALUE
+                val needGe = checkGe && limitGe < totalWeight
+                val needLe = checkLe && limitLe < totalWeight
                 if (!needGe && !needLe) return
                 if ((needGe && limitGe < 0L) || (needLe && limitLe < 0L)) {
                     addRootInfeasible(fid)

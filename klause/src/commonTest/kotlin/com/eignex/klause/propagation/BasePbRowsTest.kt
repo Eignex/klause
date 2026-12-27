@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
@@ -261,5 +262,41 @@ class BasePbRowsTest {
         }
         assertTrue(pauses > 0, "expected pause polling during staged root propagation")
         for (v in 0 until n) assertEquals(true, session.boolValue(v), "x$v should be forced true")
+    }
+
+    @Test
+    fun `base PB rows should manage cardinality bounds duplicate literals and infeasible bounds`() {
+        val problem = boolProblem(
+            5,
+            Cardinality(pos(0, 1, 2, 3), min = 2, max = 3),
+            Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, false), Lit.make(4, true)), min = 1, max = 2),
+        )
+        val session = PropagationSession(problem, nativeSat = false)
+        assertNotNull(session.explanationState.basePbRows)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(3))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(2, true))
+        assertEquals(false, session.boolValue(3))
+        assertEquals(false, session.boolValue(4))
+
+        val infeasible = boolProblem(
+            1,
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(0, false)), min = 2, max = 2),
+        )
+        assertTrue(PropagationSession(infeasible, nativeSat = false).isUnsatAtRoot)
+
+        val dupes = boolProblem(
+            2,
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(0, false)), min = 2, max = 2),
+        )
+        val dupSession = PropagationSession(dupes, nativeSat = false)
+        assertEquals(false, dupSession.boolValue(0))
     }
 }
