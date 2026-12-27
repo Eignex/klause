@@ -11,6 +11,7 @@ import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntTerm
 import com.eignex.klause.model.NominalEq
+import com.eignex.util.numbers.BigFraction
 
 /** DSL handle for a declared Boolean variable; usable directly as a [BoolTerm]. */
 class BoolHandle(
@@ -73,49 +74,70 @@ class FloatHandle(
     /** Inclusive upper real bound. */
     val max: Double,
 ) : FloatTerm {
-    override fun toFloatExpr(): FloatExpr = FloatExpr(this, coeff = 1.0, offset = 0.0)
+    override fun toFloatExpr(): FloatExpr = FloatExpr(this, coeff = BigFraction.ONE, offset = BigFraction.ZERO)
 }
 
 /**
- * Linear expression `Σ c_i · h_i + offset` over [FloatHandle]s in real (Double) space. Build it with
+ * Linear expression `Σ c_i · h_i + offset` over [FloatHandle]s in exact rational space. Build it with
  * the [FloatTerm] operators; comparisons lower to a [FloatLinearConstraint] AST node.
  */
-class FloatExpr internal constructor(internal val terms: Map<FloatHandle, Double>, internal val offset: Double) :
-    FloatTerm {
+class FloatExpr internal constructor(
+    internal val terms: Map<FloatHandle, BigFraction>,
+    internal val offset: BigFraction,
+) : FloatTerm {
 
-    internal constructor(handle: FloatHandle, coeff: Double, offset: Double) :
-        this(if (coeff == 0.0) emptyMap() else mapOf(handle to coeff), offset)
+    internal constructor(handle: FloatHandle, coeff: BigFraction, offset: BigFraction) :
+        this(if (coeff.isZero) emptyMap() else mapOf(handle to coeff), offset)
 
     override fun toFloatExpr(): FloatExpr = this
 
-    internal fun shifted(d: Double): FloatExpr = FloatExpr(terms, offset + d)
+    internal fun shifted(d: Double): FloatExpr = FloatExpr(terms, offset + exactDouble(d, "float offset"))
 
-    internal fun scaled(c: Double): FloatExpr {
-        if (c == 0.0) return FloatExpr(emptyMap(), 0.0)
-        return FloatExpr(terms.mapValues { it.value * c }, offset * c)
+    internal fun scaled(c: Double): FloatExpr = scaled(exactDouble(c, "float coefficient"))
+
+    internal fun scaled(factor: BigFraction): FloatExpr {
+        if (factor.isZero) return FloatExpr(emptyMap(), BigFraction.ZERO)
+        return FloatExpr(terms.mapValues { it.value * factor }, offset * factor)
     }
 
     internal fun mergedWith(other: FloatExpr): FloatExpr {
-        val merged = LinkedHashMap<FloatHandle, Double>(terms)
+        val merged = LinkedHashMap<FloatHandle, BigFraction>(terms)
         for ((h, c) in other.terms) {
-            val sum = (merged[h] ?: 0.0) + c
-            if (sum == 0.0) merged.remove(h) else merged[h] = sum
+            val sum = (merged[h] ?: BigFraction.ZERO) + c
+            if (sum.isZero) merged.remove(h) else merged[h] = sum
         }
         return FloatExpr(merged, offset + other.offset)
     }
 
     internal fun compareWith(threshold: Double, op: IntCmpOp): BoolExpr {
-        if (terms.isEmpty()) return constantBool(evalConstant(op, threshold))
+        val bound = exactDouble(threshold, "float threshold")
+        if (terms.isEmpty()) return constantBool(evalConstant(op, bound))
+        val exactCoeffs = ArrayList<BigFraction>(terms.size)
         val coeffs = DoubleArray(terms.size)
         val names = ArrayList<String>(terms.size)
+        var needsExactCoeffs = false
         for ((i, e) in terms.entries.withIndex()) {
-            coeffs[i] = e.value
+            exactCoeffs.add(e.value)
+            val approx = e.value.toDouble()
+            val exact = approx.isFinite() && BigFraction.ofDouble(approx) == e.value
+            coeffs[i] = if (approx.isFinite()) approx else 0.0
+            if (!exact) needsExactCoeffs = true
             names.add(e.key.name)
         }
-        return FloatLinearConstraint(coeffs, names, op, threshold - offset)
+        val exactRhs = bound - offset
+        val approxRhs = exactRhs.toDouble()
+        val exactBound = approxRhs.isFinite() && BigFraction.ofDouble(approxRhs) == exactRhs
+        return FloatLinearConstraint(
+            coeffs = coeffs,
+            varNames = names,
+            op = op,
+            bound = if (approxRhs.isFinite()) approxRhs else 0.0,
+            exactCoeffs = if (needsExactCoeffs) exactCoeffs else null,
+            exactBound = if (exactBound) null else exactRhs,
+        )
     }
 
-    private fun evalConstant(op: IntCmpOp, threshold: Double): Boolean = when (op) {
+    private fun evalConstant(op: IntCmpOp, threshold: BigFraction): Boolean = when (op) {
         IntCmpOp.LE -> offset <= threshold
         IntCmpOp.LT -> offset < threshold
         IntCmpOp.GE -> offset >= threshold
@@ -131,6 +153,9 @@ class FloatExpr internal constructor(internal val terms: Map<FloatHandle, Double
         IntCompare(IntLit(0), IntCmpOp.NE, IntLit(0))
     }
 }
+
+private fun exactDouble(value: Double, role: String): BigFraction =
+    requireNotNull(BigFraction.ofDouble(value)) { "$role must be finite, got $value" }
 
 /** `this + other`. */
 operator fun FloatTerm.plus(other: FloatTerm): FloatExpr = toFloatExpr().mergedWith(other.toFloatExpr())
@@ -154,16 +179,16 @@ operator fun Double.minus(t: FloatTerm): FloatExpr = (-t) + this
 operator fun FloatTerm.times(c: Double): FloatExpr = toFloatExpr().scaled(c)
 
 /** `c · this`. */
-operator fun FloatTerm.times(c: Int): FloatExpr = this * c.toDouble()
+operator fun FloatTerm.times(c: Int): FloatExpr = toFloatExpr().scaled(BigFraction.ofLong(c.toLong()))
 
 /** `c · this`. */
 operator fun Double.times(t: FloatTerm): FloatExpr = t * this
 
 /** `c · this`. */
-operator fun Int.times(t: FloatTerm): FloatExpr = t * this.toDouble()
+operator fun Int.times(t: FloatTerm): FloatExpr = t * this
 
 /** `-this`. */
-operator fun FloatTerm.unaryMinus(): FloatExpr = this * -1.0
+operator fun FloatTerm.unaryMinus(): FloatExpr = toFloatExpr().scaled(BigFraction.MINUS_ONE)
 
 /** `this ≤ threshold`. */
 infix fun FloatTerm.le(threshold: Double): BoolExpr = toFloatExpr().compareWith(threshold, IntCmpOp.LE)

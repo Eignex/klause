@@ -6,6 +6,7 @@ import com.eignex.skema.SchemaDef
 import com.eignex.skema.SchemaJson
 import com.eignex.skema.serialization.JsonNodeShape
 import com.eignex.skema.serialization.toJsonSchema
+import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -162,6 +163,16 @@ class ModelJsonTest {
             BoolExpr.serializer(),
             FloatLinearConstraint(doubleArrayOf(1.5), listOf("f"), IntCmpOp.GE, 0.5) to
                 """{"floatLinear":{"coeffs":[1.5],"varNames":["f"],"op":"GE","bound":0.5}}""",
+            FloatLinearConstraint(
+                doubleArrayOf(1.0),
+                listOf("f"),
+                IntCmpOp.EQ,
+                0.5,
+                exactCoeffs = listOf(BigFraction.of(1L, 3L)),
+                exactBound = BigFraction.of(2L, 3L),
+            ) to
+                """{"floatLinear":{"coeffs":[1.0],"varNames":["f"],"op":"EQ","bound":0.5,""" +
+                """"exactCoeffs":["1/3"],"exactBound":"2/3"}}""",
             ContinuousRealEquality(f, ContinuousRealExpr.Affine(emptyMap(), 2.0)) to
                 """{"realEq":[{"affine":{"coefficients":{"f":2.0},"constant":1.5}},""" +
                 """{"affine":{"coefficients":{},"constant":2.0}}]}""",
