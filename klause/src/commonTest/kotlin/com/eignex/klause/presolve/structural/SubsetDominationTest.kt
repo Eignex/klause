@@ -401,7 +401,7 @@ class SubsetDominationTest {
 
         sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(tighter), origin = tighter, foldSingleVar = false)
         assertTrue(sweeps.removeDominated())
-        assertEquals(n + 1, sweeps.matrix.liveSlotCount)
+        assertEquals(1, sweeps.matrix.liveSlotCount)
         assertTrue(sweeps.budget.invocations.last().work < coldWork)
     }
 }
