@@ -76,9 +76,11 @@ the domain of `y` is still enforced and each constraint that mentions `y` can st
 substitution exactly. A linear row adjusts its coefficients and a lookup table can translate
 its entries. A scheduling constraint has no such form, and its variables are kept. Under a
 positive feasibility tolerance, numerical presolve also eliminates free, implied-free, slack,
-and doubleton real columns in floating point while rejecting substitutions that would widen
-any row's tolerance scale. Substitution can also fill the matrix, so equations and variables
-are chosen to keep the number of new entries low (Markowitz, 1957).
+doubleton, and bounded multi-aggregated real columns in floating point (replacing a bounded
+column's defining equality with the equivalent ranged inequality and rewriting mixed-column
+objectives when exact), while rejecting substitutions that would widen any row's tolerance
+scale. Substitution can also fill the matrix, so equations and variables are chosen to keep
+the number of new entries low (Markowitz, 1957).
 
 **Fix by dominance.** Suppose a variable costs money and every constraint is at least as
 easy to satisfy when it is small. Then its lower bound is a safe choice. This is known as
@@ -97,12 +99,14 @@ that the constraints and the objective are unchanged by them, and adds an orderi
 leaves one representative. It does not do this when the model says it already has its own
 symmetry breaking, because two orderings can contradict each other.
 
-**Probe.** Assume that a Boolean is true and propagate. A contradiction proves it false.
-Whatever follows from both values holds regardless. Probing finds facts that no single
-constraint shows, but it costs one propagation per guess. Pure clausal models run bounded
-probing at the default level; on mixed models general Boolean probing belongs to the
-aggressive level. By default a limited number of integer bounds is probed when there is no
-objective, and Booleans are probed when the model has reals or open integers.
+**Probe.** Assume that a binary variable is true and propagate. A contradiction proves it
+false. Whatever follows from both values holds regardless, and single-branch implications can
+be lifted into implied binary conflict constraints and variable-bound rows that tighten the
+linear relaxation and feed clique extraction. Probing finds facts that no single constraint
+shows, but it costs one propagation per guess. Pure clausal models run bounded probing at the
+default level; on mixed models general Boolean probing belongs to the aggressive level. By
+default a limited number of integer bounds is probed when there is no objective, and binary
+variables are probed when the model has reals or open integers.
 
 **Recover structure.** Some models arrive with their structure already flattened. A
 complete set of pairwise disequalities is recognized as an "all different", and an integer

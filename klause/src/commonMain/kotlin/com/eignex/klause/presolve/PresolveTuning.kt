@@ -86,6 +86,13 @@ internal data class PresolveTuning(
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
+    // Implied binary conflict and variable-bound lifting during probing: caps rows/clauses emitted per probed
+    // binary candidate and total lifted rows per pass as a share of live slots (`maxOf(64, slots * ratio)`),
+    // plus integer big-M coefficient ceiling; exceeding skips further redundant lifted rows while continuing
+    // probing for root fixings and common-bound tightenings.
+    val probeMaxImpliedPerCandidate: Int = 16,
+    val probeMaxImpliedRowsRatio: Double = 0.25,
+    val probeMaxImpliedIntCoeff: Long = 1_000_000_000L,
     // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
     // per-row fold depth within one pass.
     val affineWideFillIn: Int = 64,
@@ -130,6 +137,11 @@ internal data class PresolveTuning(
         require(integerProbeCreditPerRefutation >= 0) { "integerProbeCreditPerRefutation must be non-negative" }
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
         require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
+        require(probeMaxImpliedPerCandidate >= 0) { "probeMaxImpliedPerCandidate must be non-negative" }
+        require(probeMaxImpliedRowsRatio.isFinite() && probeMaxImpliedRowsRatio >= 0.0) {
+            "probeMaxImpliedRowsRatio must be non-negative"
+        }
+        require(probeMaxImpliedIntCoeff >= 1L) { "probeMaxImpliedIntCoeff must be positive" }
         require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
         require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }
         require(subSumMaxScale > 0L) { "subSumMaxScale must be positive" }

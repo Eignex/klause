@@ -23,20 +23,27 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.subExact
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // Pure binary64 LP presolve reductions over real columns under a positive feasibility tolerance:
 // - column-singleton equalities (free, implied-free, and slack-column conversion to inequality),
 // - doubleton equalities with pivot ratio <= 1 and bound transfer,
-// - implied-free real column substitution with fill-in and conditioning caps,
+// - implied-free and bounded real column multi-aggregation with fill-in and conditioning caps,
+// - mixed real/integer/Boolean objective rewriting (exact Long updates on discrete columns),
 // - singleton-column projection for one-sided inequalities.
 // Every rewritten row preserves equilibrated tolerance strictness (no coefficient-norm inflation)
 // and records a RebuildStep.RealAffineValue for witness reconstruction. Zero BigInt/BigFraction.
@@ -66,14 +73,20 @@ internal object RealLinearElimination {
         return PresolveScan(control).use { scan ->
             val numReals = matrix.numRealVars
             val activeObjective = matrix.objective ?: objective
-            val objCoeffs = DoubleArray(numReals) { r ->
-                activeObjective?.realCoefficientValues?.getOrElse(r) { 0.0 }
-                    ?: objectiveRealCoeffs?.getOrElse(r) { 0.0 }
-                    ?: 0.0
-            }
-            val canRewriteObjective = allowObjectiveRewrite && activeObjective != null
-            var objChanged = false
-            var offsetErrAcc = 0.0
+            val objState = ObjectiveState(
+                real = DoubleArray(numReals) { r ->
+                    activeObjective?.realCoefficientValues?.getOrElse(r) { 0.0 }
+                        ?: objectiveRealCoeffs?.getOrElse(r) { 0.0 }
+                        ?: 0.0
+                },
+                ints = LongArray(matrix.numIntVars) { v ->
+                    activeObjective?.intCoefficientValues?.getOrElse(v) { 0L } ?: 0L
+                },
+                bools = LongArray(matrix.numBoolVars) { b ->
+                    activeObjective?.boolWeightValues?.getOrElse(b) { 0L } ?: 0L
+                },
+                canRewrite = allowObjectiveRewrite && activeObjective != null,
+            )
 
             val occ = matrix.occurrences
             val eliminated = Bits(numReals)
@@ -146,15 +159,14 @@ internal object RealLinearElimination {
                     if (liveSlots.size != 1 || liveSlots[0] != slot) continue
                     val a = coeffs[k]
                     if (abs(a) < minSingletonPivot || !hasFiniteQuotients(rhs, coeffs, k, a)) continue
-                    val c = objCoeffs[r]
+                    val c = objState.real[r]
                     val loR = columns.realLower(r)
                     val hiR = columns.realUpper(r)
                     if (!isImpliedFreeReal(r, k, row.refs, coeffs, rhs, columns)) continue
-                    if (c != 0.0 && (!canRewriteObjective || row.realCount != n)) continue
+                    if (c != 0.0 && !objState.canRewrite) continue
                     val objUpdate = if (c != 0.0) {
                         computeObjectiveUpdate(
-                            r, k, row.refs, coeffs, rhs, a, c, objCoeffs, columns,
-                            matrix.objectiveOffset, offsetErrAcc,
+                            r, k, row.refs, coeffs, rhs, a, c, objState, columns, matrix.objectiveOffset,
                         ) ?: continue
                     } else {
                         null
@@ -162,10 +174,7 @@ internal object RealLinearElimination {
                     val (restRefs, negRestCoeffs) = extractComplementTerms(row.refs, coeffs, k)
                     matrix.tombstone(slot, scan)
                     if (objUpdate != null) {
-                        applyObjectiveUpdate(r, objCoeffs, objUpdate)
-                        if (objUpdate.constDelta != 0.0) matrix.addObjectiveOffset(objUpdate.constDelta)
-                        offsetErrAcc += objUpdate.offsetErr
-                        objChanged = true
+                        objState.apply(r, objUpdate, matrix)
                     }
                     steps.add(
                         RebuildStep.RealAffineValue(
@@ -187,59 +196,58 @@ internal object RealLinearElimination {
 
                 // Pass 2: doubleton equality (zero fill-in; drops row and column with bound transfer).
                 if (n == 2) {
-                    val outcome = trySubstituteDoubleton(
+                    val done = trySubstituteDoubleton(
                         matrix = matrix,
                         slot = slot,
                         refs = row.refs,
                         coeffs = coeffs,
                         rhs = rhs,
-                        objCoeffs = objCoeffs,
-                        canRewriteObjective = canRewriteObjective,
-                        offsetErrAcc = offsetErrAcc,
+                        objState = objState,
                         eliminated = eliminated,
                         steps = steps,
                         scan = scan,
                         enqueueSlot = ::enqueueIfEquality,
                     )
-                    if (outcome != null) {
-                        if (outcome.objChanged) {
-                            if (outcome.constDelta != 0.0) matrix.addObjectiveOffset(outcome.constDelta)
-                            offsetErrAcc += outcome.offsetErr
-                            objChanged = true
-                        }
-                        continue
-                    }
+                    if (done) continue
                 }
 
                 // Pass 3: general implied-free real column substitution (drops row and column within fill-in cap).
                 if (n in 3..REAL_ELIM_MAX_ROW_LEN) {
-                    val outcome = trySubstituteImpliedFree(
+                    val done = trySubstituteImpliedFree(
                         matrix = matrix,
                         slot = slot,
                         refs = row.refs,
                         coeffs = coeffs,
                         rhs = rhs,
                         rowMaxAbs = rowMaxAbs,
-                        allReal = row.realCount == n,
-                        objCoeffs = objCoeffs,
-                        canRewriteObjective = canRewriteObjective,
-                        offsetErrAcc = offsetErrAcc,
+                        objState = objState,
                         eliminated = eliminated,
                         steps = steps,
                         scan = scan,
                         enqueueSlot = ::enqueueIfEquality,
                     )
-                    if (outcome != null) {
-                        if (outcome.objChanged) {
-                            if (outcome.constDelta != 0.0) matrix.addObjectiveOffset(outcome.constDelta)
-                            offsetErrAcc += outcome.offsetErr
-                            objChanged = true
-                        }
-                        continue
-                    }
+                    if (done) continue
                 }
 
-                // Pass 4: slack-column elimination (c == 0, bounded singleton real in equality -> ranged inequality).
+                // Pass 4: bounded real multi-aggregation (replaces equality with ranged inequality within fill-in cap).
+                if (columns.relTolerance == 0.0 && n in 3..REAL_ELIM_MAX_ROW_LEN) {
+                    val done = trySubstituteBoundedMultiAgg(
+                        matrix = matrix,
+                        slot = slot,
+                        refs = row.refs,
+                        coeffs = coeffs,
+                        rhs = rhs,
+                        rowMaxAbs = rowMaxAbs,
+                        objState = objState,
+                        eliminated = eliminated,
+                        steps = steps,
+                        scan = scan,
+                        enqueueSlot = ::enqueueIfEquality,
+                    )
+                    if (done) continue
+                }
+
+                // Pass 5: slack-column elimination (bounded singleton real in equality -> ranged inequality).
                 if (columns.relTolerance == 0.0) {
                     tryEliminateSlackColumn(
                         matrix = matrix,
@@ -247,7 +255,7 @@ internal object RealLinearElimination {
                         refs = row.refs,
                         coeffs = coeffs,
                         rhs = rhs,
-                        objCoeffs = objCoeffs,
+                        objState = objState,
                         eliminated = eliminated,
                         steps = steps,
                         scan = scan,
@@ -257,8 +265,22 @@ internal object RealLinearElimination {
 
             if (steps.isNotEmpty()) {
                 matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
-                if (objChanged && activeObjective != null) {
-                    matrix.setObjective(activeObjective.copy(realCoefficients = objCoeffs))
+                if (objState.changed && activeObjective != null) {
+                    matrix.setObjective(
+                        activeObjective.copy(
+                            boolWeights = if (objState.boolChanged) {
+                                objState.bools
+                            } else {
+                                activeObjective.boolWeightValues
+                            },
+                            intCoefficients = if (objState.intChanged) {
+                                objState.ints
+                            } else {
+                                activeObjective.intCoefficientValues
+                            },
+                            realCoefficients = objState.real,
+                        ),
+                    )
                 }
             }
             val interrupted = scan.stopped
@@ -370,17 +392,48 @@ internal object RealLinearElimination {
         }
     }
 
-    private class SubstitutionOutcome(
-        val objChanged: Boolean,
-        val constDelta: Double,
-        val offsetErr: Double = 0.0,
-    )
+    private class ObjectiveState(
+        val real: DoubleArray,
+        val ints: LongArray,
+        val bools: LongArray,
+        val canRewrite: Boolean,
+    ) {
+        var changed: Boolean = false
+        var intChanged: Boolean = false
+        var boolChanged: Boolean = false
+        var offsetErrAcc: Double = 0.0
+
+        fun apply(r: Int, update: ObjectiveUpdate, matrix: PresolveMatrix) {
+            real[r] = 0.0
+            for (k in update.realVars.indices) real[update.realVars[k]] = update.realVals[k]
+            for (k in update.intVars.indices) {
+                ints[update.intVars[k]] = update.intVals[k]
+                intChanged = true
+            }
+            for (k in update.boolVars.indices) {
+                bools[update.boolVars[k]] = update.boolVals[k]
+                boolChanged = true
+            }
+            if (update.constDelta != 0.0) matrix.addObjectiveOffset(update.constDelta)
+            offsetErrAcc += update.offsetErr
+            changed = true
+        }
+    }
 
     private class ObjectiveUpdate(
-        val otherRealVars: IntArray,
-        val newCoeffs: DoubleArray,
+        val realVars: IntArray,
+        val realVals: DoubleArray,
+        val intVars: IntArray,
+        val intVals: LongArray,
+        val boolVars: IntArray,
+        val boolVals: LongArray,
         val constDelta: Double,
         val offsetErr: Double,
+    )
+
+    private class RangedBounds(
+        val lower: Double,
+        val upper: Double,
     )
 
     private class RewrittenTarget(
@@ -513,13 +566,68 @@ internal object RealLinearElimination {
         return loCovered && hiCovered
     }
 
+    private fun computeSlackRangedBounds(
+        rhs: Double,
+        a: Double,
+        loR: Double,
+        hiR: Double,
+        absTolerance: Double,
+    ): RangedBounds? {
+        val newLo: Double
+        val newHi: Double
+        var maxProdMag = abs(rhs)
+        if (a > 0.0) {
+            if (hiR.isFinite()) {
+                val p = a * hiR
+                if (!p.isFinite()) return null
+                newLo = MatrixColumns.normalizeZero(rhs - p)
+                maxProdMag = maxOf(maxProdMag, abs(p))
+            } else {
+                newLo = Double.NEGATIVE_INFINITY
+            }
+            if (loR.isFinite()) {
+                val p = a * loR
+                if (!p.isFinite()) return null
+                newHi = MatrixColumns.normalizeZero(rhs - p)
+                maxProdMag = maxOf(maxProdMag, abs(p))
+            } else {
+                newHi = Double.POSITIVE_INFINITY
+            }
+        } else {
+            if (loR.isFinite()) {
+                val p = a * loR
+                if (!p.isFinite()) return null
+                newLo = MatrixColumns.normalizeZero(rhs - p)
+                maxProdMag = maxOf(maxProdMag, abs(p))
+            } else {
+                newLo = Double.NEGATIVE_INFINITY
+            }
+            if (hiR.isFinite()) {
+                val p = a * hiR
+                if (!p.isFinite()) return null
+                newHi = MatrixColumns.normalizeZero(rhs - p)
+                maxProdMag = maxOf(maxProdMag, abs(p))
+            } else {
+                newHi = Double.POSITIVE_INFINITY
+            }
+        }
+        if ((newLo != Double.NEGATIVE_INFINITY && !newLo.isFinite()) ||
+            (newHi != Double.POSITIVE_INFINITY && !newHi.isFinite())
+        ) {
+            return null
+        }
+        val shiftErr = 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
+        if (shiftErr > absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION) return null
+        return RangedBounds(newLo, newHi)
+    }
+
     private fun tryEliminateSlackColumn(
         matrix: PresolveMatrix,
         slot: Int,
         refs: IntArray,
         coeffs: DoubleArray,
         rhs: Double,
-        objCoeffs: DoubleArray,
+        objState: ObjectiveState,
         eliminated: Bits,
         steps: ArrayList<RebuildStep>,
         scan: PresolveScan,
@@ -532,10 +640,12 @@ internal object RealLinearElimination {
             if (!Term.isReal(ref)) continue
             val r = Term.realVar(ref)
             if (eliminated[r] || columns.isRealEliminated(r) || columns.isRealFixed(r) ||
-                occ.realDegree(r) != 1 || objCoeffs[r] != 0.0
+                occ.realDegree(r) != 1
             ) {
                 continue
             }
+            val cR = objState.real[r]
+            if (cR != 0.0 && !objState.canRewrite) continue
             val liveSlots = matrix.liveRealSlots(r, scan)
             if (liveSlots.size != 1 || liveSlots[0] != slot) continue
             val loR = columns.realLower(r)
@@ -550,55 +660,19 @@ internal object RealLinearElimination {
             }
             val rowMaxAbs = maxOf(abs(a), maxAbsRest)
             if (abs(a) < maxOf(REAL_ELIM_PIVOT_RATIO * rowMaxAbs, REAL_ELIM_MIN_PIVOT_ABS) ||
-                abs(a) > maxOf(1.0, maxAbsRest) || !hasFiniteQuotients(rhs, coeffs, k, a)
+                abs(a) > maxOf(1.0, maxAbsRest) ||
+                targetRowEquilLower(maxAbsRest) < sourceRowEquilScale(rowMaxAbs) ||
+                !hasFiniteQuotients(rhs, coeffs, k, a)
             ) {
                 continue
             }
-            val newLo: Double
-            val newHi: Double
-            var maxProdMag = abs(rhs)
-            if (a > 0.0) {
-                if (hiR.isFinite()) {
-                    val p = a * hiR
-                    if (!p.isFinite()) continue
-                    newLo = MatrixColumns.normalizeZero(rhs - p)
-                    maxProdMag = maxOf(maxProdMag, abs(p))
-                } else {
-                    newLo = Double.NEGATIVE_INFINITY
-                }
-                if (loR.isFinite()) {
-                    val p = a * loR
-                    if (!p.isFinite()) continue
-                    newHi = MatrixColumns.normalizeZero(rhs - p)
-                    maxProdMag = maxOf(maxProdMag, abs(p))
-                } else {
-                    newHi = Double.POSITIVE_INFINITY
-                }
+            val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
+            val objUpdate = if (cR != 0.0) {
+                computeObjectiveUpdate(r, k, refs, coeffs, rhs, a, cR, objState, columns, matrix.objectiveOffset)
+                    ?: continue
             } else {
-                if (loR.isFinite()) {
-                    val p = a * loR
-                    if (!p.isFinite()) continue
-                    newLo = MatrixColumns.normalizeZero(rhs - p)
-                    maxProdMag = maxOf(maxProdMag, abs(p))
-                } else {
-                    newLo = Double.NEGATIVE_INFINITY
-                }
-                if (hiR.isFinite()) {
-                    val p = a * hiR
-                    if (!p.isFinite()) continue
-                    newHi = MatrixColumns.normalizeZero(rhs - p)
-                    maxProdMag = maxOf(maxProdMag, abs(p))
-                } else {
-                    newHi = Double.POSITIVE_INFINITY
-                }
+                null
             }
-            if ((newLo != Double.NEGATIVE_INFINITY && !newLo.isFinite()) ||
-                (newHi != Double.POSITIVE_INFINITY && !newHi.isFinite())
-            ) {
-                continue
-            }
-            val shiftErr = 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
-            if (shiftErr > columns.absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION) continue
             val restRefs = IntArray(n - 1)
             val restCoeffs = DoubleArray(n - 1)
             val negRestCoeffs = DoubleArray(n - 1)
@@ -610,8 +684,9 @@ internal object RealLinearElimination {
                 negRestCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[j])
                 w++
             }
-            val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = newLo, upper = newHi)
+            val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = ranged.lower, upper = ranged.upper)
             matrix.replaceRow(slot, replacement, foldSingleVar = false, control = scan)
+            if (objUpdate != null) objState.apply(r, objUpdate, matrix)
             steps.add(
                 RebuildStep.RealAffineValue(
                     variable = r,
@@ -629,20 +704,119 @@ internal object RealLinearElimination {
         return false
     }
 
+    private fun trySubstituteBoundedMultiAgg(
+        matrix: PresolveMatrix,
+        slot: Int,
+        refs: IntArray,
+        coeffs: DoubleArray,
+        rhs: Double,
+        rowMaxAbs: Double,
+        objState: ObjectiveState,
+        eliminated: Bits,
+        steps: ArrayList<RebuildStep>,
+        scan: PresolveScan,
+        enqueueSlot: (Int) -> Unit,
+    ): Boolean {
+        val columns = matrix.columns
+        val occ = matrix.occurrences
+        val n = refs.size
+        val minPivot = maxOf(REAL_ELIM_PIVOT_RATIO * rowMaxAbs, REAL_ELIM_MIN_PIVOT_ABS)
+        val rowEquil = sourceRowEquilScale(rowMaxAbs)
+        var bestK = -1
+        var bestDeg = Int.MAX_VALUE
+        var bestRanged: RangedBounds? = null
+        for (k in 0 until n) {
+            val ref = refs[k]
+            if (!Term.isReal(ref)) continue
+            val r = Term.realVar(ref)
+            if (eliminated[r] || columns.isRealEliminated(r) || columns.isRealFixed(r)) continue
+            val deg = occ.realDegree(r)
+            if (deg <= 1 || deg >= bestDeg) continue
+            // Replacing the equality by an (n - 1)-term ranged row and eliminating r from (deg - 1) other rows
+            // incurs net fill-in (n - 2) * (deg - 1) - 1 = (n - 1) * (deg - 1) - deg.
+            val fillIn = (n - 1).toLong() * (deg - 1).toLong() - deg.toLong()
+            if (fillIn > REAL_ELIM_MAX_FILL_IN) continue
+            val loR = columns.realLower(r)
+            val hiR = columns.realUpper(r)
+            if (loR >= hiR || (!loR.isFinite() && !hiR.isFinite())) continue
+            val a = coeffs[k]
+            var maxAbsRest = 0.0
+            for (j in 0 until n) {
+                if (j == k) continue
+                val ac = abs(coeffs[j])
+                if (ac > maxAbsRest) maxAbsRest = ac
+            }
+            if (abs(a) < minPivot || abs(a) > maxOf(1.0, maxAbsRest) ||
+                targetRowEquilLower(maxAbsRest) < rowEquil ||
+                !hasFiniteQuotients(rhs, coeffs, k, a)
+            ) {
+                continue
+            }
+            val cR = objState.real[r]
+            if (cR != 0.0 && !objState.canRewrite) continue
+            val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
+            bestK = k
+            bestDeg = deg
+            bestRanged = ranged
+        }
+        if (bestK < 0) return false
+        val r = Term.realVar(refs[bestK])
+        val aR = coeffs[bestK]
+        val cR = objState.real[r]
+        val objUpdate = if (cR != 0.0) {
+            computeObjectiveUpdate(r, bestK, refs, coeffs, rhs, aR, cR, objState, columns, matrix.objectiveOffset)
+                ?: return false
+        } else {
+            null
+        }
+        val targets = prepareTargets(matrix, slot, r, bestK, refs, coeffs, rhs, aR, scan) ?: return false
+        if (scan.stopped) return false
+
+        commitTargets(matrix, targets, scan, enqueueSlot)
+        if (matrix.infeasible) return true
+        val restRefs = IntArray(n - 1)
+        val restCoeffs = DoubleArray(n - 1)
+        val negRestCoeffs = DoubleArray(n - 1)
+        var w = 0
+        for (j in 0 until n) {
+            if (j == bestK) continue
+            restRefs[w] = refs[j]
+            restCoeffs[w] = coeffs[j]
+            negRestCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[j])
+            w++
+        }
+        val ranged = checkNotNull(bestRanged)
+        val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = ranged.lower, upper = ranged.upper)
+        matrix.replaceRow(slot, replacement, foldSingleVar = false, control = scan)
+        if (objUpdate != null) objState.apply(r, objUpdate, matrix)
+        steps.add(
+            RebuildStep.RealAffineValue(
+                variable = r,
+                constTerm = rhs,
+                termRefs = restRefs,
+                termCoeffs = negRestCoeffs,
+                divisor = aR,
+                clampLower = columns.realLower(r),
+                clampUpper = columns.realUpper(r),
+            ),
+        )
+        eliminated.set(r)
+        enqueueNeighborEqualities(restRefs, matrix, scan, enqueueSlot)
+        return true
+    }
+
     private fun trySubstituteDoubleton(
         matrix: PresolveMatrix,
         slot: Int,
         refs: IntArray,
         coeffs: DoubleArray,
         rhs: Double,
-        objCoeffs: DoubleArray,
-        canRewriteObjective: Boolean,
-        offsetErrAcc: Double,
+        objState: ObjectiveState,
         eliminated: Bits,
         steps: ArrayList<RebuildStep>,
         scan: PresolveScan,
         enqueueSlot: (Int) -> Unit,
-    ): SubstitutionOutcome? {
+    ): Boolean {
         val columns = matrix.columns
         // Prefer larger |a_r| so |a_s / a_r| <= 1.0 (zero tolerance amplification and zero coefficient growth).
         val firstOrder = if (abs(coeffs[0]) >= abs(coeffs[1])) intArrayOf(0, 1) else intArrayOf(1, 0)
@@ -665,13 +839,11 @@ internal object RealLinearElimination {
                 continue
             }
             if (impliedFree && abs(aR) < REAL_ELIM_PIVOT_RATIO * maxOf(abs(aR), abs(aS))) continue
-            val cR = objCoeffs[r]
-            if (cR != 0.0 && (!canRewriteObjective || !Term.isReal(sRef))) continue
+            val cR = objState.real[r]
+            if (cR != 0.0 && !objState.canRewrite) continue
             val objUpdate = if (cR != 0.0) {
-                computeObjectiveUpdate(
-                    r, p, refs, coeffs, rhs, aR, cR, objCoeffs, columns,
-                    matrix.objectiveOffset, offsetErrAcc,
-                ) ?: continue
+                computeObjectiveUpdate(r, p, refs, coeffs, rhs, aR, cR, objState, columns, matrix.objectiveOffset)
+                    ?: continue
             } else {
                 null
             }
@@ -715,18 +887,18 @@ internal object RealLinearElimination {
                 }
             }
             val targets = prepareTargets(matrix, slot, r, p, refs, coeffs, rhs, aR, scan) ?: continue
-            if (scan.stopped) return null
+            if (scan.stopped) return false
 
             if (!impliedFree) {
                 val s = Term.realVar(sRef)
                 if (transferLo.isFinite()) matrix.tightenRealLower(s, transferLo, scan)
                 if (!matrix.infeasible && transferHi.isFinite()) matrix.tightenRealUpper(s, transferHi, scan)
-                if (matrix.infeasible) return SubstitutionOutcome(objChanged = false, constDelta = 0.0)
+                if (matrix.infeasible) return true
             }
             commitTargets(matrix, targets, scan, enqueueSlot)
-            if (matrix.infeasible) return SubstitutionOutcome(objChanged = false, constDelta = 0.0)
+            if (matrix.infeasible) return true
             matrix.tombstone(slot, scan)
-            if (objUpdate != null) applyObjectiveUpdate(r, objCoeffs, objUpdate)
+            if (objUpdate != null) objState.apply(r, objUpdate, matrix)
             steps.add(
                 RebuildStep.RealAffineValue(
                     variable = r,
@@ -742,13 +914,9 @@ internal object RealLinearElimination {
             if (Term.isReal(sRef)) {
                 enqueueNeighborEqualities(intArrayOf(sRef), matrix, scan, enqueueSlot)
             }
-            return SubstitutionOutcome(
-                objChanged = objUpdate != null,
-                constDelta = objUpdate?.constDelta ?: 0.0,
-                offsetErr = objUpdate?.offsetErr ?: 0.0,
-            )
+            return true
         }
-        return null
+        return false
     }
 
     private fun trySubstituteImpliedFree(
@@ -758,15 +926,12 @@ internal object RealLinearElimination {
         coeffs: DoubleArray,
         rhs: Double,
         rowMaxAbs: Double,
-        allReal: Boolean,
-        objCoeffs: DoubleArray,
-        canRewriteObjective: Boolean,
-        offsetErrAcc: Double,
+        objState: ObjectiveState,
         eliminated: Bits,
         steps: ArrayList<RebuildStep>,
         scan: PresolveScan,
         enqueueSlot: (Int) -> Unit,
-    ): SubstitutionOutcome? {
+    ): Boolean {
         val columns = matrix.columns
         val occ = matrix.occurrences
         val n = refs.size
@@ -784,32 +949,30 @@ internal object RealLinearElimination {
             if (deg <= 1 || deg >= bestDeg) continue
             val fillIn = (n - 1).toLong() * (deg - 1).toLong() - (n.toLong() + deg.toLong() - 1L)
             if (fillIn > REAL_ELIM_MAX_FILL_IN) continue
-            val cR = objCoeffs[r]
-            if (cR != 0.0 && (!canRewriteObjective || !allReal)) continue
+            val cR = objState.real[r]
+            if (cR != 0.0 && !objState.canRewrite) continue
             if (!isImpliedFreeReal(r, k, refs, coeffs, rhs, columns)) continue
             bestK = k
             bestDeg = deg
         }
-        if (bestK < 0) return null
+        if (bestK < 0) return false
 
         val r = Term.realVar(refs[bestK])
         val aR = coeffs[bestK]
-        val cR = objCoeffs[r]
+        val cR = objState.real[r]
         val objUpdate = if (cR != 0.0) {
-            computeObjectiveUpdate(
-                r, bestK, refs, coeffs, rhs, aR, cR, objCoeffs, columns,
-                matrix.objectiveOffset, offsetErrAcc,
-            ) ?: return null
+            computeObjectiveUpdate(r, bestK, refs, coeffs, rhs, aR, cR, objState, columns, matrix.objectiveOffset)
+                ?: return false
         } else {
             null
         }
-        val targets = prepareTargets(matrix, slot, r, bestK, refs, coeffs, rhs, aR, scan) ?: return null
-        if (scan.stopped) return null
+        val targets = prepareTargets(matrix, slot, r, bestK, refs, coeffs, rhs, aR, scan) ?: return false
+        if (scan.stopped) return false
 
         commitTargets(matrix, targets, scan, enqueueSlot)
-        if (matrix.infeasible) return SubstitutionOutcome(objChanged = false, constDelta = 0.0)
+        if (matrix.infeasible) return true
         matrix.tombstone(slot, scan)
-        if (objUpdate != null) applyObjectiveUpdate(r, objCoeffs, objUpdate)
+        if (objUpdate != null) objState.apply(r, objUpdate, matrix)
         val (restRefs, negRestCoeffs) = extractComplementTerms(refs, coeffs, bestK)
         steps.add(
             RebuildStep.RealAffineValue(
@@ -824,11 +987,7 @@ internal object RealLinearElimination {
         )
         eliminated.set(r)
         enqueueNeighborEqualities(restRefs, matrix, scan, enqueueSlot)
-        return SubstitutionOutcome(
-            objChanged = objUpdate != null,
-            constDelta = objUpdate?.constDelta ?: 0.0,
-            offsetErr = objUpdate?.offsetErr ?: 0.0,
-        )
+        return true
     }
 
     private fun prepareTargets(
@@ -1147,10 +1306,9 @@ internal object RealLinearElimination {
         rhs: Double,
         aR: Double,
         cR: Double,
-        objCoeffs: DoubleArray,
+        objState: ObjectiveState,
         columns: MatrixColumns,
         currentOffset: Double,
-        offsetErrAcc: Double,
     ): ObjectiveUpdate? {
         val ratio = cR / aR
         if (!ratio.isFinite()) return null
@@ -1171,44 +1329,84 @@ internal object RealLinearElimination {
             HIGHAM_U * (abs(currentOffset) + abs(constDelta) + abs(nextOffset)) + RELAXED_ROUNDING_ERROR_FLOOR
         }
         val stepOffsetErr = constErr + accumErr
-        var totalErr = offsetErrAcc + stepOffsetErr
+        var totalErr = objState.offsetErrAcc + stepOffsetErr
         if (!totalErr.isFinite() || totalErr > objErrBudget) return null
-        val others = IntArray(refs.size - 1)
-        val newVals = DoubleArray(refs.size - 1)
-        var w = 0
+        val realVars = IntArrayList()
+        val realVals = ArrayList<Double>()
+        val intVars = IntArrayList()
+        val intVals = LongArrayList()
+        val boolVars = IntArrayList()
+        val boolVals = LongArrayList()
         for (k in refs.indices) {
             if (k == pivotIdx) continue
             val ref = refs[k]
-            if (!Term.isReal(ref)) return null
-            val j = Term.realVar(ref)
-            if (j == r) return null
             val prod = ratio * coeffs[k]
             if (!prod.isFinite()) return null
-            val next = objCoeffs[j] - prod
-            if (!next.isFinite()) return null
-            val termExact = ratioExact &&
-                isExactProduct(ratio, coeffs[k], prod) &&
-                isExactDiff(objCoeffs[j], prod, next)
-            if (!termExact) {
-                val vBound = maxAbsColumnBound(ref, columns)
-                if (!vBound.isFinite()) return null
-                val termErr = 4.0 * HIGHAM_U * (abs(objCoeffs[j]) + abs(prod)) + RELAXED_ROUNDING_ERROR_FLOOR
-                val actErr = termErr * vBound
-                if (!actErr.isFinite() || totalErr + actErr > objErrBudget) return null
-                totalErr += actErr
+            when {
+                Term.isReal(ref) -> {
+                    val j = Term.realVar(ref)
+                    if (j == r) return null
+                    val oldC = objState.real[j]
+                    val next = oldC - prod
+                    if (!next.isFinite()) return null
+                    val termExact = ratioExact &&
+                        isExactProduct(ratio, coeffs[k], prod) &&
+                        isExactDiff(oldC, prod, next)
+                    if (!termExact) {
+                        val vBound = maxAbsColumnBound(ref, columns)
+                        if (!vBound.isFinite()) return null
+                        val termErr = 4.0 * HIGHAM_U * (abs(oldC) + abs(prod)) + RELAXED_ROUNDING_ERROR_FLOOR
+                        val actErr = termErr * vBound
+                        if (!actErr.isFinite() || totalErr + actErr > objErrBudget) return null
+                        totalErr += actErr
+                    }
+                    realVars.add(j)
+                    realVals.add(MatrixColumns.normalizeZero(next))
+                }
+                Term.isInt(ref) -> {
+                    val v = Term.intVar(ref)
+                    if (v !in objState.ints.indices) return null
+                    val delta = exactLongDelta(ratioExact, ratio, coeffs[k], prod) ?: return null
+                    val next = try {
+                        subExact(objState.ints[v], delta)
+                    } catch (_: CheckedLongOverflowException) {
+                        return null
+                    }
+                    intVars.add(v)
+                    intVals.add(next)
+                }
+                else -> {
+                    val lit = Term.lit(ref)
+                    if (!Lit.isPositive(lit)) return null
+                    val b = Lit.variable(lit)
+                    if (b !in objState.bools.indices) return null
+                    val delta = exactLongDelta(ratioExact, ratio, coeffs[k], prod) ?: return null
+                    val next = try {
+                        subExact(objState.bools[b], delta)
+                    } catch (_: CheckedLongOverflowException) {
+                        return null
+                    }
+                    boolVars.add(b)
+                    boolVals.add(next)
+                }
             }
-            others[w] = j
-            newVals[w] = MatrixColumns.normalizeZero(next)
-            w++
         }
-        return ObjectiveUpdate(others, newVals, constDelta, stepOffsetErr)
+        return ObjectiveUpdate(
+            realVars = realVars.toIntArray(),
+            realVals = DoubleArray(realVals.size) { realVals[it] },
+            intVars = intVars.toIntArray(),
+            intVals = intVals.toLongArray(),
+            boolVars = boolVars.toIntArray(),
+            boolVals = boolVals.toLongArray(),
+            constDelta = constDelta,
+            offsetErr = stepOffsetErr,
+        )
     }
 
-    private fun applyObjectiveUpdate(r: Int, objCoeffs: DoubleArray, update: ObjectiveUpdate) {
-        objCoeffs[r] = 0.0
-        for (k in update.otherRealVars.indices) {
-            objCoeffs[update.otherRealVars[k]] = update.newCoeffs[k]
-        }
+    private fun exactLongDelta(ratioExact: Boolean, ratio: Double, coeff: Double, prod: Double): Long? {
+        if (!ratioExact || !isExactProduct(ratio, coeff, prod)) return null
+        if (prod != floor(prod) || abs(prod) > MAX_EXACT_INTEGER.toDouble()) return null
+        return prod.toLong()
     }
 
     private fun extractComplementTerms(
