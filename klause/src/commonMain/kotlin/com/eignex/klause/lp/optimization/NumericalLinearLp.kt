@@ -27,6 +27,8 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.adaptedTo
@@ -285,13 +287,33 @@ internal class NumericalLinearLp(
         duals: DoubleArray,
         cancellation: ExecutionControl,
     ): Pair<LpModel, FloatDeductionCertificate>? {
-        if (cancellation()) return null
-        val retained = region?.takeIf { it.rows === rows } ?: return null
-        val working = retained.solver.state.ownerWorkingModel() ?: return null
-        val cert = FloatDeductionCertificate.of(
-            working, duals, feasibilityTolerance = budget.context.feasibilityTolerance,
-        ) ?: return null
-        return working to cert
+        val retained = if (cancellation()) null else region?.takeIf { it.rows === rows }
+        if (retained == null) return null
+        val funding = budget.funding
+        val meter = LpProjectionMeter(
+            workLimit = funding?.availableWork ?: Long.MAX_VALUE,
+            allocationLimit = funding?.remainingAllocation ?: Long.MAX_VALUE,
+            cancellation = cancellation,
+        )
+        return try {
+            val working = retained.solver.state.ownerWorkingModel(meter)
+            if (working == null) {
+                null
+            } else {
+                val entries = (working.doubleView?.colPtr ?: working.csc.colPtr)[working.n].toLong()
+                val work = 12L * entries + 20L * working.numVars.toLong() + 20L * working.m.toLong() + 64L
+                val allocation = 24L * entries + 112L * working.numVars.toLong() + 96L * working.m.toLong() + 256L
+                meter.reserve(work, allocation, matrix = false)
+                FloatDeductionCertificate.of(
+                    working, duals, feasibilityTolerance = budget.context.feasibilityTolerance,
+                )?.let { working to it }
+            }
+        } catch (_: LpProjectionStop) {
+            null
+        } finally {
+            funding?.charge(0L, meter.allocation)
+            budget.observe(floatWork = meter.work)
+        }
     }
 
     /**
@@ -303,17 +325,26 @@ internal class NumericalLinearLp(
         bounds: List<LpBoundAssertion>,
         cancellation: ExecutionControl,
     ): LpBoundBatchResult? {
-        if (bounds.isEmpty() || cancellation()) return null
-        val retained = region?.takeIf { it.rows === rows } ?: return null
-        val owner = retained.solver
-        if (owner.state.depth != 1) return null
+        val owner = if (bounds.isEmpty() || cancellation()) {
+            null
+        } else {
+            region?.takeIf { it.rows === rows }?.solver?.takeIf { it.state.depth == 1 }
+        }
+        if (owner == null) return null
+        val preparation = owner.metrics
         val stamped = bounds.map { it.copy(witness = nextCutRowId++, depth = 1) }
-        return when (val res = owner.assertBounds(stamped, cancellation)) {
-            is LpBoundBatchResult.Applied -> {
-                val conflict = owner.state.conflict
-                if (conflict != null) LpBoundBatchResult.Conflict(res.count, conflict) else res
+        return try {
+            when (val res = owner.assertBounds(stamped, cancellation)) {
+                is LpBoundBatchResult.Applied -> {
+                    val conflict = owner.state.conflict
+                    if (conflict != null) LpBoundBatchResult.Conflict(res.count, conflict) else res
+                }
+                else -> res
             }
-            else -> res
+        } finally {
+            val total = owner.metrics
+            budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+            budget.observe(preparation = total.preparationWork - preparation.preparationWork)
         }
     }
 
