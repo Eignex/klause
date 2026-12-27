@@ -348,8 +348,10 @@ internal class BnbEngine(
         }
         if (lpResult !is BnbNodeLpResult.Indeterminate || !lpResult.paused) {
             stats.nodeLpSolves++
+            if (node.depth > 0) stats.nonRootLpSolves++
         }
         stats.totalLpIterations += lpResult.iterations
+        if (node.depth > 0) stats.nonRootLpIterations += lpResult.iterations
 
         // 3. Root cut separation through lp/cut under default config.
         if (node.depth == 0 && config.rootCutRounds && lpResult is BnbNodeLpResult.Optimal &&
@@ -490,6 +492,7 @@ internal class BnbEngine(
                     val separated = adapter.separateNodeCuts(node, activeLp, sliceStop)
                     if (separated !== activeLp) {
                         stats.totalLpIterations += separated.iterations
+                        if (node.depth > 0) stats.nonRootLpIterations += separated.iterations
                         when (separated) {
                             is BnbNodeLpResult.Infeasible -> {
                                 noteCutoffDependency()
