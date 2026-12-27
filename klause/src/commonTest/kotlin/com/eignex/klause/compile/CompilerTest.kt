@@ -3,6 +3,7 @@ package com.eignex.klause.compile
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -32,6 +33,7 @@ import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.CampaignSchema
+import com.eignex.klause.schema.NominalHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.allDifferentExcept
@@ -364,6 +366,61 @@ class CompilerTest {
             ).assignment
 
             assertEquals(expected, sample.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
+        }
+    }
+
+    @Test
+    fun `duplicate nominal labels should allocate one indicator per distinct label`() {
+        val compiled = JsonSchema.parse("""{"entries":{"x":{"nominal":["a","a","b"]}}}""").compile()
+        val solver = BacktrackSolver(compiled.problem.bake())
+        val handle = NominalHandle("x", listOf("a", "b"))
+
+        val count = solver.exactCount().last()
+        val labels = solver.enumerate(BacktrackParams(randomSeed = 0L)).map { compiled.decode(handle, it) }.toList()
+
+        assertEquals(2L, count.estimate)
+        assertEquals(2, labels.size)
+        assertEquals(setOf("a", "b"), labels.toSet())
+    }
+
+    @Test
+    fun `equality against Int min value should compile and solve in both operand orders`() {
+        val min = Int.MIN_VALUE
+        val schemas = listOf(
+            """{"entries":{"x":{"int":[$min,$min]},"r":{"constraint":{"eq":[{"ref":"x"},$min]}}}}""",
+            """{"entries":{"x":{"int":[$min,$min]},"r":{"constraint":{"eq":[$min,{"ref":"x"}]}}}}""",
+        )
+
+        for (json in schemas) {
+            val compiled = JsonSchema.parse(json).compile()
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            val sample = assertIs<SolveResult.Sat>(result).assignment
+            assertEquals(min.toLong(), sample.intValue(compiled.intVarIdByName.getValue("x")))
+        }
+    }
+
+    @Test
+    fun `reified equality against Int min value should compile in both operand orders`() {
+        val min = Int.MIN_VALUE
+        val comparisons = listOf(
+            IntCompare(IntRef("x"), IntCmpOp.EQ, IntLit(min)),
+            IntCompare(IntLit(min), IntCmpOp.EQ, IntRef("x")),
+        )
+
+        for (comparison in comparisons) {
+            val compiled = SchemaDef<SchemaEntry>(
+                mapOf(
+                    "x" to IntSpec(min, min),
+                    "flag" to BoolSpec,
+                    "c" to NamedConstraint(Iff(BoolRef("flag"), comparison)),
+                ),
+            ).compile()
+
+            val sample = assertIs<SolveResult.Sat>(
+                BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+            ).assignment
+            assertTrue(sample.boolValue(compiled.boolVarIdByName.getValue("flag")))
         }
     }
 }

@@ -7,13 +7,20 @@ import com.eignex.skema.serialization.JsonNodeShape.Literal
 import com.eignex.skema.serialization.JsonNodeShape.Operand
 import com.eignex.skema.serialization.JsonNodeShape.Operands
 import com.eignex.skema.serialization.jsonNode
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.CompositeEncoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
@@ -51,34 +58,74 @@ private fun resolveMul(candidates: List<JsonNode>, payload: JsonElement): JsonNo
     return candidates.singleOrNull { it.type == type } ?: throw SerializationException("ambiguous operator 'mul'")
 }
 
-private fun <T> List<T>.nestedLeft(node: (List<T>) -> T): T =
-    drop(2).fold(node(take(2))) { left, right -> node(listOf(left, right)) }
+private val chainListDescriptor: SerialDescriptor = ListSerializer(JsonElement.serializer()).descriptor
 
-private fun IntExpr.binaryChain(): IntExpr = when {
-    this is IntSum && children.size > 2 -> children.nestedLeft(::IntSum)
-    this is IntMin && children.size > 2 -> children.nestedLeft(::IntMin)
-    this is IntMax && children.size > 2 -> children.nestedLeft(::IntMax)
-    else -> this
+private fun chainNodeDescriptor(operator: String): SerialDescriptor =
+    buildClassSerialDescriptor("com.eignex.klause.model.Chain.$operator") {
+        element(operator, chainListDescriptor)
+    }
+
+private val addChainDescriptor = chainNodeDescriptor("add")
+private val minChainDescriptor = chainNodeDescriptor("min")
+private val maxChainDescriptor = chainNodeDescriptor("max")
+private val andChainDescriptor = chainNodeDescriptor("and")
+private val orChainDescriptor = chainNodeDescriptor("or")
+
+// Encodes an n-ary operator as left-nested binary pairs using an explicit heap stack so flat chains never overflow.
+private fun <T> JsonEncoder.encodeLeftChain(
+    operatorDescriptor: SerialDescriptor,
+    children: List<T>,
+    serializer: KSerializer<T>,
+) {
+    val pairCount = children.size - 1
+    val objects = arrayOfNulls<CompositeEncoder>(pairCount)
+    val arrays = arrayOfNulls<CompositeEncoder>(pairCount)
+    var current: Encoder = this
+    for (i in 0 until pairCount) {
+        val obj = current.beginStructure(operatorDescriptor)
+        objects[i] = obj
+        val arr = obj.encodeInlineElement(operatorDescriptor, 0).beginCollection(chainListDescriptor, 2)
+        arrays[i] = arr
+        if (i < pairCount - 1) {
+            current = arr.encodeInlineElement(chainListDescriptor, 0)
+        }
+    }
+    val innermost = checkNotNull(arrays[pairCount - 1])
+    innermost.encodeSerializableElement(chainListDescriptor, 0, serializer, children[0])
+    innermost.encodeSerializableElement(chainListDescriptor, 1, serializer, children[1])
+    innermost.endStructure(chainListDescriptor)
+    checkNotNull(objects[pairCount - 1]).endStructure(operatorDescriptor)
+    for (i in pairCount - 2 downTo 0) {
+        val arr = checkNotNull(arrays[i])
+        arr.encodeSerializableElement(chainListDescriptor, 1, serializer, children[pairCount - i])
+        arr.endStructure(chainListDescriptor)
+        checkNotNull(objects[i]).endStructure(operatorDescriptor)
+    }
 }
 
-// Merging mirrors the DSL, which flattens `+`, `and` and `or` but nests chained `min` and `max`.
-// Children decode first, so a chain nested in the first operand is already merged.
-private fun IntExpr.mergedChain(): IntExpr {
-    if (this !is IntSum) return this
-    val first = children.first() as? IntSum ?: return this
-    return IntSum(first.children + children.drop(1))
+// Peels left-nested chains iteratively so decoding mirrors the DSL without recursing per pair.
+private fun peelLeftChain(element: JsonElement, operator: String): List<JsonElement>? {
+    val firstItems = chainArrayOrNull(element, operator) ?: return null
+    if (firstItems.isEmpty() || chainArrayOrNull(firstItems[0], operator) == null) return null
+    val reversed = ArrayList<JsonElement>()
+    var current: JsonElement = element
+    while (true) {
+        val items = chainArrayOrNull(current, operator)
+        if (items == null || items.isEmpty()) {
+            reversed.add(current)
+            break
+        }
+        for (i in items.lastIndex downTo 1) reversed.add(items[i])
+        current = items[0]
+    }
+    reversed.reverse()
+    return reversed
 }
 
-private fun BoolExpr.binaryChain(): BoolExpr = when {
-    this is And && children.size > 2 -> children.nestedLeft(::And)
-    this is Or && children.size > 2 -> children.nestedLeft(::Or)
-    else -> this
-}
-
-private fun BoolExpr.mergedChain(): BoolExpr = when (this) {
-    is And -> (children.first() as? And)?.let { And(it.children + children.drop(1)) } ?: this
-    is Or -> (children.first() as? Or)?.let { Or(it.children + children.drop(1)) } ?: this
-    else -> this
+private fun chainArrayOrNull(element: JsonElement, operator: String): JsonArray? {
+    val obj = element as? JsonObject ?: return null
+    if (obj.size != 1) return null
+    return obj[operator] as? JsonArray
 }
 
 private fun varSpecNodes(): List<JsonNode> = listOf(
@@ -140,13 +187,38 @@ object IntExprSerializer : CompactSerializer<IntExpr>(
         )
     },
 ) {
+    private val rawDecoder = object : DeserializationStrategy<IntExpr> {
+        override val descriptor: SerialDescriptor get() = this@IntExprSerializer.descriptor
+        override fun deserialize(decoder: Decoder): IntExpr = super@IntExprSerializer.deserialize(decoder)
+    }
+
     override fun serialize(encoder: Encoder, value: IntExpr) {
-        super.serialize(encoder, if (encoder is JsonEncoder) value.binaryChain() else value)
+        if (encoder is JsonEncoder) {
+            when {
+                value is IntSum && value.children.size > 2 -> {
+                    encoder.encodeLeftChain(addChainDescriptor, value.children, this)
+                    return
+                }
+                value is IntMin && value.children.size > 2 -> {
+                    encoder.encodeLeftChain(minChainDescriptor, value.children, this)
+                    return
+                }
+                value is IntMax && value.children.size > 2 -> {
+                    encoder.encodeLeftChain(maxChainDescriptor, value.children, this)
+                    return
+                }
+            }
+        }
+        super.serialize(encoder, value)
     }
 
     override fun deserialize(decoder: Decoder): IntExpr {
-        val value = super.deserialize(decoder)
-        return if (decoder is JsonDecoder) value.mergedChain() else value
+        if (decoder !is JsonDecoder) return super.deserialize(decoder)
+        val element = decoder.decodeJsonElement()
+        peelLeftChain(element, "add")?.let { items ->
+            return IntSum(items.map { decoder.json.decodeFromJsonElement(this, it) })
+        }
+        return decoder.json.decodeFromJsonElement(rawDecoder, element)
     }
 }
 
@@ -213,13 +285,37 @@ object BoolExprSerializer : CompactSerializer<BoolExpr>(
         )
     },
 ) {
+    private val rawDecoder = object : DeserializationStrategy<BoolExpr> {
+        override val descriptor: SerialDescriptor get() = this@BoolExprSerializer.descriptor
+        override fun deserialize(decoder: Decoder): BoolExpr = super@BoolExprSerializer.deserialize(decoder)
+    }
+
     override fun serialize(encoder: Encoder, value: BoolExpr) {
-        super.serialize(encoder, if (encoder is JsonEncoder) value.binaryChain() else value)
+        if (encoder is JsonEncoder) {
+            when {
+                value is And && value.children.size > 2 -> {
+                    encoder.encodeLeftChain(andChainDescriptor, value.children, this)
+                    return
+                }
+                value is Or && value.children.size > 2 -> {
+                    encoder.encodeLeftChain(orChainDescriptor, value.children, this)
+                    return
+                }
+            }
+        }
+        super.serialize(encoder, value)
     }
 
     override fun deserialize(decoder: Decoder): BoolExpr {
-        val value = super.deserialize(decoder)
-        return if (decoder is JsonDecoder) value.mergedChain() else value
+        if (decoder !is JsonDecoder) return super.deserialize(decoder)
+        val element = decoder.decodeJsonElement()
+        peelLeftChain(element, "and")?.let { items ->
+            return And(items.map { decoder.json.decodeFromJsonElement(this, it) })
+        }
+        peelLeftChain(element, "or")?.let { items ->
+            return Or(items.map { decoder.json.decodeFromJsonElement(this, it) })
+        }
+        return decoder.json.decodeFromJsonElement(rawDecoder, element)
     }
 }
 

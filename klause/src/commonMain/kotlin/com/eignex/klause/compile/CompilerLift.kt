@@ -214,13 +214,29 @@ internal fun Lowering.subtract(left: Affine, right: Affine): Affine {
     )
 }
 
-internal fun coeffsToArrays(coeffs: Map<Int, Int>): Pair<IntArray, LongArray> {
+internal data class LinearDifference(val coeffs: Map<Int, Long>, val constant: Long)
+
+// Comparisons lower into Long bounds and coefficients, so keep the difference in Long to avoid
+// Int.MIN_VALUE negation overflow.
+internal fun subtractForComparison(left: Affine, right: Affine): LinearDifference {
+    val coeffs = HashMap<Int, Long>(left.coeffs.size + right.coeffs.size)
+    for ((k, v) in left.coeffs) {
+        if (v != 0) coeffs[k] = v.toLong()
+    }
+    for ((k, v) in right.coeffs) {
+        val updated = (coeffs[k] ?: 0L) - v.toLong()
+        if (updated == 0L) coeffs.remove(k) else coeffs[k] = updated
+    }
+    return LinearDifference(coeffs, left.constant.toLong() - right.constant.toLong())
+}
+
+internal fun coeffsToArrays(coeffs: Map<Int, Long>): Pair<IntArray, LongArray> {
     val varIds = IntArray(coeffs.size)
     val coeffArr = LongArray(coeffs.size)
     var i = 0
     for ((id, c) in coeffs) {
         varIds[i] = id
-        coeffArr[i] = c.toLong()
+        coeffArr[i] = c
         i++
     }
     return varIds to coeffArr
