@@ -10,6 +10,8 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MAX
+import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MIN
 import com.eignex.klause.presolve.REAL_ELIM_DOUBLETON_MAX_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_MAX_MULTIPLIER
 import com.eignex.klause.presolve.REAL_ELIM_MAX_TOL_FACTOR
@@ -23,6 +25,7 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
+import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BIG_ONE
@@ -38,10 +41,6 @@ import kotlin.math.nextUp
 // Every rewritten row preserves equilibrated tolerance strictness (no coefficient-norm inflation)
 // and records a RebuildStep.RealAffineValue for witness reconstruction. Zero BigInt/BigFraction.
 internal object RealLinearElimination {
-    // IEEE 754 binary64 Dekker splitting factor (2^27 + 1) and overflow-safe operand range for exact-product checks.
-    private const val DEKKER_SPLIT = 134217729.0
-    private const val DEKKER_MIN = 1e-130
-    private const val DEKKER_MAX = 1e140
 
     fun eliminateOnMatrix(
         matrix: PresolveMatrix,
@@ -846,6 +845,7 @@ internal object RealLinearElimination {
             if (!aQR.isFinite() || aQR == 0.0) return null
             val mult = aQR / aR
             if (!mult.isFinite() || abs(mult) > REAL_ELIM_MAX_MULTIPLIER) return null
+            val multExact = isExactProduct(mult, aR, aQR)
 
             var oldMaxAbs = 0.0
             for (k in qCoeffs.indices) {
@@ -908,6 +908,18 @@ internal object RealLinearElimination {
                         val v = oldC - subC
                         if (!v.isFinite()) return null
                         val mag = maxOf(abs(oldC), abs(subC))
+                        val termExact = multExact &&
+                            isExactProduct(mult, defCoeffs[ip], subC) &&
+                            isExactDiff(oldC, subC, v)
+                        if (!termExact) {
+                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val roundErr = 4.0 * HIGHAM_U * mag + RELAXED_ROUNDING_ERROR_FLOOR
+                            val actErr = roundErr * vBound
+                            if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
+                                return null
+                            }
+                            droppedActivity += actErr
+                        }
                         val canDrop = if (v == 0.0) {
                             true
                         } else if (abs(v) <= REAL_ELIM_ZERO_CANCEL_REL * mag) {
@@ -946,6 +958,16 @@ internal object RealLinearElimination {
                     else -> {
                         val v = -mult * defCoeffs[ip]
                         if (!v.isFinite()) return null
+                        val termExact = multExact && isExactProduct(mult, defCoeffs[ip], -v)
+                        if (!termExact) {
+                            val vBound = maxAbsColumnBound(defRefs[ip], columns)
+                            val roundErr = 3.0 * HIGHAM_U * abs(v) + RELAXED_ROUNDING_ERROR_FLOOR
+                            val actErr = roundErr * vBound
+                            if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
+                                return null
+                            }
+                            droppedActivity += actErr
+                        }
                         if (v != 0.0) {
                             val av = abs(v)
                             if (av > scaleLimit) return null
@@ -1041,11 +1063,15 @@ internal object RealLinearElimination {
         if (!prod.isFinite()) return false
         val aa = abs(a)
         val ab = abs(b)
-        if (aa !in DEKKER_MIN..DEKKER_MAX || ab !in DEKKER_MIN..DEKKER_MAX) return false
-        val ca = DEKKER_SPLIT * a
+        if (aa !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX ||
+            ab !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX
+        ) {
+            return false
+        }
+        val ca = VELTKAMP_SPLIT * a
         val ah = ca - (ca - a)
         val al = a - ah
-        val cb = DEKKER_SPLIT * b
+        val cb = VELTKAMP_SPLIT * b
         val bh = cb - (cb - b)
         val bl = b - bh
         val err = ((ah * bh - prod) + ah * bl + al * bh) + al * bl

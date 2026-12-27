@@ -54,3 +54,8 @@ internal const val REAL_ELIM_ZERO_CANCEL_REL: Double = 1e-13
 // Share of `absTolerance` a real equality substitution may spend on binary64 RHS shift and cancellation error;
 // matches RELAXED_SUBSTITUTION_ERROR_FRACTION so rewritten rows preserve feasibility tolerances.
 internal const val REAL_ELIM_SHIFT_ERROR_FRACTION: Double = RELAXED_SUBSTITUTION_ERROR_FRACTION
+
+// Safe binary64 operand magnitude window for Dekker exact-product checks in real elimination: stays far
+// above subnormal underflow (`~2.2e-308`) and below `VELTKAMP_SPLIT` overflow (`~1.3e8 * 1e140 << 1.8e308`).
+internal const val REAL_ELIM_DEKKER_MIN: Double = 1e-130
+internal const val REAL_ELIM_DEKKER_MAX: Double = 1e140

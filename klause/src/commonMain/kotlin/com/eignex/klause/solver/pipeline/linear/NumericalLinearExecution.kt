@@ -291,7 +291,7 @@ private fun numericalLinearSearch(
             OpenTheoryExecution.Optimize(optimum, OpenEvidence(
                 publication = publication.latest,
                 recessionDirection = recession?.direction?.let { rawDir ->
-                    val liftedDir = liftDirection(recession.witness.sample, rawDir)
+                    val liftedDir = liftDirection(rawDir)
                     when {
                         liftedDir == null -> null
                         linear != null -> originalDirection(liftedDir)

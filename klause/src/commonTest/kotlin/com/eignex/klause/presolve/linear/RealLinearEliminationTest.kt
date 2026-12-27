@@ -314,6 +314,25 @@ class RealLinearEliminationTest {
     }
 
     @Test
+    fun `real equality substitution declines inexact division that rounds a coefficient to zero on unbounded domain`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 0.3333333333333333), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(2, prepared.problem.factors.size)
+    }
+
+    @Test
     fun `doubleton real equality declines bound transfer with large cancellation error`() {
         val problem = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 13510798882111486.0),
