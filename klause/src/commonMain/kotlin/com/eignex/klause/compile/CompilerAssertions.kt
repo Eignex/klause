@@ -62,8 +62,13 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
+import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.Table
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.klause.factor.circuit.Circuit as CircuitFactor
 import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
 import com.eignex.klause.factor.global.GlobalCardinality as GccFactor
@@ -83,8 +88,10 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
         is Implies -> assertExpr(Or(listOf(negate(expr.left), expr.right)))
 
         is Iff -> {
-            assertExpr(Implies(expr.left, expr.right))
-            assertExpr(Implies(expr.right, expr.left))
+            val left = lowerToLit(expr.left)
+            val right = lowerToLit(expr.right)
+            factors += Clause(intArrayOf(Lit.negate(left), right))
+            factors += Clause(intArrayOf(Lit.negate(right), left))
         }
 
         is Or -> {
@@ -173,7 +180,7 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
 
         is SetEq -> assertSetEq(expr)
 
-        is TableConstraint -> assertExpr(expandTable(expr))
+        is TableConstraint -> assertTable(expr)
 
         is PseudoBooleanExpr -> {
             val lits = lowerAllBool(expr.lits)
@@ -190,6 +197,83 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
             factors += Xor(lits, targetParity = 1)
         }
     }
+}
+
+internal fun Lowering.assertTable(t: TableConstraint) {
+    val arity = t.terms.size
+    if (arity == 0) {
+        if (t.negative == t.tuples.isNotEmpty()) factors.postContradiction(newBoolVar())
+        return
+    }
+    if (t.tuples.isEmpty()) {
+        if (!t.negative) factors.postContradiction(newBoolVar())
+        return
+    }
+    val lifted = t.terms.map { lift(it) }
+    val constPos = IntArrayList()
+    val constVal = IntArrayList()
+    val varPos = IntArrayList()
+    for (i in 0 until arity) {
+        val term = lifted[i]
+        if (term is IntLit) {
+            constPos.add(i)
+            constVal.add(term.value)
+        } else {
+            varPos.add(i)
+        }
+    }
+    if (varPos.isEmpty()) {
+        val matched = t.tuples.any { row ->
+            (0 until constPos.size).all { k -> row[constPos[k]] == constVal[k] }
+        }
+        if (matched == t.negative) factors.postContradiction(newBoolVar())
+        return
+    }
+    val rawXs = IntArray(varPos.size) { materializeIntVar(lifted[varPos[it]]) }
+    // Deduplicate repeated variables in the scope so every kept tuple agrees across repeated columns.
+    val firstOccurrence = MutableIntIntMap()
+    val uniqueXs = IntArrayList(rawXs.size)
+    val uniqueSourcePos = IntArrayList(rawXs.size)
+    val duplicatePairs = IntArrayList()
+    for (i in rawXs.indices) {
+        val v = rawXs[i]
+        val prev = firstOccurrence.getOrDefault(v, -1)
+        if (prev < 0) {
+            firstOccurrence.put(v, varPos[i])
+            uniqueXs.add(v)
+            uniqueSourcePos.add(varPos[i])
+        } else {
+            duplicatePairs.add(prev)
+            duplicatePairs.add(varPos[i])
+        }
+    }
+    val xs = uniqueXs.toIntArray()
+    val flat = LongArrayList(t.tuples.size * xs.size)
+    for (row in t.tuples) {
+        var matches = true
+        for (k in 0 until constPos.size) {
+            if (row[constPos[k]] != constVal[k]) {
+                matches = false
+                break
+            }
+        }
+        if (!matches) continue
+        var p = 0
+        while (p < duplicatePairs.size) {
+            if (row[duplicatePairs[p]] != row[duplicatePairs[p + 1]]) {
+                matches = false
+                break
+            }
+            p += 2
+        }
+        if (!matches) continue
+        for (k in 0 until uniqueSourcePos.size) flat.add(row[uniqueSourcePos[k]].toLong())
+    }
+    if (flat.isEmpty()) {
+        if (!t.negative) factors.postContradiction(newBoolVar())
+        return
+    }
+    factors += if (t.negative) ConflictTable(xs, flat.toLongArray()) else Table(xs, flat.toLongArray())
 }
 
 internal fun Lowering.expandTable(t: TableConstraint): BoolExpr {

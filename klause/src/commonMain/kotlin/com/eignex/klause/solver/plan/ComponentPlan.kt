@@ -33,6 +33,7 @@ import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.IntArrayList
 
 /** Ownership of an integer column selected once before a search begins. */
 enum class IntVariableOwner {
@@ -426,22 +427,37 @@ internal fun Problem.buildComponentPlan(
     var initialResourceDecline = false
     var fullLinearDecline: EncoderDecline? = null
     var fullDifferenceDecline: EncoderDecline? = null
-    val allFactors = factors.indices.toList()
-    val linear = install(EncodingTarget.LINEAR, allFactors) {
-        fullLinearDecline = it
-        if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
+    var preparationStopped = false
+    val canEncodeLinear = BooleanArray(factors.size)
+    var allLinearEligible = true
+    for (index in factors.indices) {
+        if (stop.stoppedAfter()) {
+            preparationStopped = true
+            break
+        }
+        val eligible = projections.encoderForRequest(index, EncodingTarget.LINEAR)?.enforcesSource == true ||
+            projections.conditionedLinearSupported(index, stop)
+        canEncodeLinear[index] = eligible
+        if (!eligible) allLinearEligible = false
     }
-    val customDifference = numRealVars == 0 &&
-        projections.providers.encoder !== BuiltInEncoderProvider
-    val difference = if (!customDifference || linear.exactLinearRoute() != null) null
+    val hasOpenInt = intOwners.any { it == IntVariableOwner.THEORY }
+    val customDifference = numRealVars == 0 && projections.providers.encoder !== BuiltInEncoderProvider
+    val mayBeJointFinite = !preparationStopped && numRealVars == 0 && !hasOpenInt
+    val allFactors = if (mayBeJointFinite && (allLinearEligible || customDifference)) factors.indices.toList() else null
+    // Full-model LINEAR encoding is needed only for the pure-finite joint-theory route and only when every factor is
+    // eligible; open/real models encode the connected fragment once after BFS.
+    val linear = if (allFactors != null && allLinearEligible) {
+        install(EncodingTarget.LINEAR, allFactors) {
+            fullLinearDecline = it
+            if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
+        }
+    } else null
+    val difference = if (allFactors == null || !customDifference || linear.exactLinearRoute() != null) null
     else install(EncodingTarget.DIFFERENCE, allFactors) {
         fullDifferenceDecline = it
         if (it == EncoderDecline.RESOURCE) initialResourceDecline = true
     }
     val completeTheory = linear.exactLinearRoute() ?: difference.exactLinearRoute()
-    fun enforcesSource(index: Int): Boolean =
-        projections.encoderForRequest(index, EncodingTarget.LINEAR)?.enforcesSource == true ||
-            projections.conditionedLinearSupported(index, stop)
     val factorOwners = Array(factors.size) { index ->
         val factor = factors[index]
         when {
@@ -449,34 +465,76 @@ internal fun Problem.buildComponentPlan(
             factor.variables.reals.isEmpty() && factor.intVars.all { intOwners[it] == IntVariableOwner.CP } &&
                 projections.capabilities(index).propagation != PropagationCapability.UNSUPPORTED ->
                 FactorOwner.CP
-            enforcesSource(index) -> FactorOwner.THEORY
+            canEncodeLinear[index] -> FactorOwner.THEORY
             else -> FactorOwner.CP
         }
     }
     val relevantIntegers = BooleanArray(numIntVars) { intOwners[it] == IntVariableOwner.THEORY }
-    val relevantReals = BooleanArray(numRealVars) { true }
     val encoded = BooleanArray(factors.size) { factorOwners[it] == FactorOwner.THEORY }
-    val jointFinite = numRealVars == 0 && relevantIntegers.none { it } && completeTheory != null
-    if (jointFinite) relevantIntegers.fill(true)
-    var changed = true
-    while (changed) {
-        changed = false
-        for ((index, factor) in factors.withIndex()) {
-            if (!enforcesSource(index) ||
-                (!encoded[index] && factor.intVars.none { relevantIntegers[it] } &&
-                    factor.variables.reals.none { relevantReals[it] })
-            ) continue
-            encoded[index] = true
-            for (variable in factor.intVars) {
-                if (!relevantIntegers[variable]) {
-                    relevantIntegers[variable] = true
-                    changed = true
+    val jointFinite = mayBeJointFinite && completeTheory != null
+    if (!preparationStopped) {
+        if (jointFinite) {
+            relevantIntegers.fill(true)
+            for (index in factors.indices) {
+                if (stop.stoppedAfter()) {
+                    preparationStopped = true
+                    break
+                }
+                if (canEncodeLinear[index] && factors[index].intVars.isNotEmpty()) encoded[index] = true
+            }
+        } else {
+            val intQueue = IntArrayList()
+            for (v in 0 until numIntVars) {
+                if (relevantIntegers[v]) intQueue.add(v)
+            }
+            for (index in factors.indices) {
+                if (stop.stoppedAfter()) {
+                    preparationStopped = true
+                    break
+                }
+                if (!canEncodeLinear[index]) continue
+                val factor = factors[index]
+                if (!encoded[index] && factor.variables.reals.isEmpty()) continue
+                encoded[index] = true
+                for (variable in factor.intVars) {
+                    if (!relevantIntegers[variable]) {
+                        relevantIntegers[variable] = true
+                        intQueue.add(variable)
+                    }
                 }
             }
-            for (variable in factor.variables.reals) {
-                if (!relevantReals[variable]) {
-                    relevantReals[variable] = true
-                    changed = true
+            if (!preparationStopped && intQueue.size > 0) {
+                val intVarToFactors = arrayOfNulls<IntArrayList>(numIntVars)
+                for (index in factors.indices) {
+                    if (stop.stoppedAfter()) {
+                        preparationStopped = true
+                        break
+                    }
+                    if (!canEncodeLinear[index] || encoded[index]) continue
+                    for (variable in factors[index].intVars) {
+                        val list = intVarToFactors[variable] ?: IntArrayList().also { intVarToFactors[variable] = it }
+                        list.add(index)
+                    }
+                }
+                var head = 0
+                while (!preparationStopped && head < intQueue.size) {
+                    val variable = intQueue[head++]
+                    val incident = intVarToFactors[variable] ?: continue
+                    if (stop.stoppedAfter(incident.size.toLong() + 1L)) {
+                        preparationStopped = true
+                        break
+                    }
+                    for (k in 0 until incident.size) {
+                        val factorIndex = incident[k]
+                        if (encoded[factorIndex]) continue
+                        encoded[factorIndex] = true
+                        for (nextVar in factors[factorIndex].intVars) {
+                            if (!relevantIntegers[nextVar]) {
+                                relevantIntegers[nextVar] = true
+                                intQueue.add(nextVar)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -488,13 +546,22 @@ internal fun Problem.buildComponentPlan(
     val unownedRealFactor = factors.indices.any { index ->
         factorOwners[index] == FactorOwner.CP && factors[index].variables.reals.isNotEmpty()
     }
-    val kept = factors.indices.filter { encoded[it] || factorOwners[it] == FactorOwner.SHARED }
-    val differenceKept = kept.filter { factorOwners[it] != FactorOwner.SHARED }
+    val needsArithmetic = hasOpenInt || encoded.any { it } || numRealVars != 0
+    val kept = if (!preparationStopped && needsArithmetic) {
+        factors.indices.filter { encoded[it] || factorOwners[it] == FactorOwner.SHARED }
+    } else emptyList()
+    val differenceKept = if (!preparationStopped && needsArithmetic) {
+        kept.filter { factorOwners[it] != FactorOwner.SHARED }
+    } else emptyList()
     var linearDecline: EncoderDecline? = null
     var differenceDecline: EncoderDecline? = null
-    var preparationStopped = false
     // These lists are ordered subsets of the original indices; equal size retains the complete scope.
     val fragment = when {
+        preparationStopped -> {
+            linearDecline = EncoderDecline.RESOURCE
+            null
+        }
+        !needsArithmetic -> null
         !initialResourceDecline && linear != null && kept.size == factors.size -> {
             if (stop.stoppedAfter()) {
                 preparationStopped = true
@@ -509,7 +576,7 @@ internal fun Problem.buildComponentPlan(
             differenceDecline = EncoderDecline.RESOURCE
             null
         }
-        !customDifference || fragment.exactLinearRoute() != null -> null
+        !needsArithmetic || !customDifference || fragment.exactLinearRoute() != null -> null
         !initialResourceDecline && difference != null && kept.size == factors.size -> {
             if (stop.stoppedAfter()) {
                 preparationStopped = true
@@ -519,7 +586,6 @@ internal fun Problem.buildComponentPlan(
         }
         else -> install(EncodingTarget.DIFFERENCE, differenceKept) { differenceDecline = it }
     }
-    val needsArithmetic = intOwners.any { it == IntVariableOwner.THEORY } || encoded.any { it } || numRealVars != 0
     val installed = fragment?.takeIf { it.exactLinearRoute() != null }
         ?: differenceFragment?.takeIf { it.exactLinearRoute() != null }
     val route = when {

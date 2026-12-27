@@ -6,8 +6,10 @@ import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
 import kotlin.math.*
 
 internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint, reified: Boolean) {
@@ -81,7 +83,7 @@ internal sealed interface FloatRef {
 internal fun FlatZincCompiler.resolveFloatElement(e: FznExpr): FloatCoordinate =
     when (val ref = resolveFloatVarOrConst(e)) {
         is FloatRef.Var -> ref.bk
-        is FloatRef.Const -> newFloat(ref.value)
+        is FloatRef.Const -> constFloat(ref.value)
     }
 
 internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp, strict: Boolean, reified: Boolean) {
@@ -192,6 +194,10 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])
     val cRef = resolveFloatVarOrConst(c.args[2])
+    if (aRef is FloatRef.Const && bRef is FloatRef.Const) {
+        emitConstFloatTimes(aRef.value, bRef.value, cRef)
+        return
+    }
     if ((aRef is FloatRef.Const) != (bRef is FloatRef.Const)) {
         val k = (aRef as? FloatRef.Const)?.value ?: (bRef as FloatRef.Const).value
         val xArg = if (aRef is FloatRef.Const) c.args[1] else c.args[0]
@@ -217,9 +223,52 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     }
     fun coordinate(ref: FloatRef): FloatCoordinate = when (ref) {
         is FloatRef.Var -> ref.bk
-        is FloatRef.Const -> resolveFloatElement(FznExpr.FloatLit(ref.value))
+        is FloatRef.Const -> constFloat(ref.value)
     }
     factors.add(Product.real(coordinate(aRef).varId, coordinate(bRef).varId, coordinate(cRef).varId))
+}
+
+// Constant-folds `a * b = c` into a linear row (or contradiction/tautology) instead of a nonlinear Product.real.
+private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: FloatRef) {
+    if (!sourceSemantics.relaxesFeasibility) {
+        val exactProduct = checkNotNull(BigFraction.ofDouble(a)) * checkNotNull(BigFraction.ofDouble(b))
+        when (cRef) {
+            is FloatRef.Const -> if (exactProduct != checkNotNull(BigFraction.ofDouble(cRef.value))) postFalseFactor()
+            is FloatRef.Var -> {
+                val projected = exactProduct.toDouble()
+                if (BigFraction.ofDouble(projected) == exactProduct) {
+                    postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(cRef.bk.varId), LinearOp.EQ, projected)
+                } else {
+                    factors.add(
+                        Linear.exact(
+                            intArrayOf(Term.ofRealVar(cRef.bk.varId)),
+                            listOf(BigFraction.ONE),
+                            LinearOp.EQ,
+                            exactProduct,
+                        ),
+                    )
+                }
+            }
+        }
+        return
+    }
+    val product = a * b
+    if (!product.isFinite()) {
+        val aCoord = constFloat(a)
+        val bCoord = constFloat(b)
+        val cCoord = when (cRef) {
+            is FloatRef.Var -> cRef.bk
+            is FloatRef.Const -> constFloat(cRef.value)
+        }
+        factors.add(Product.real(aCoord.varId, bCoord.varId, cCoord.varId))
+        return
+    }
+    when (cRef) {
+        is FloatRef.Var -> postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(cRef.bk.varId), LinearOp.EQ, product)
+        is FloatRef.Const -> if (product != cRef.value) {
+            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(constFloat(cRef.value).varId), LinearOp.EQ, product)
+        }
+    }
 }
 
 internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {

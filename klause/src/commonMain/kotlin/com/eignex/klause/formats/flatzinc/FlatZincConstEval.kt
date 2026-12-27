@@ -246,10 +246,7 @@ internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray = when (e) {
         }
 
         // A par array in a var-array position becomes fixed singleton vars so the global sees uniform ids.
-        is FlatZincArray.IntParam -> IntArray(arr.values.size) {
-            val v = arr.values[it]
-            newInt(v, v)
-        }
+        is FlatZincArray.IntParam -> IntArray(arr.values.size) { constInt(arr.values[it]) }
 
         else -> failHere("`${e.name}` is not an int var array")
     }
@@ -260,12 +257,12 @@ internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray = when (e) {
 internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
     is FznExpr.Ident -> {
         val id = boolVars[e.name]
-            ?: (params[e.name] as? ParamValue.Bool)?.let { p -> newBool(p.value) }
+            ?: (params[e.name] as? ParamValue.Bool)?.let { p -> constBool(p.value) }
             ?: failHere("undefined bool var `${e.name}`")
         Lit.make(id, true)
     }
 
-    is FznExpr.BoolLit -> Lit.make(newBool(e.value), true)
+    is FznExpr.BoolLit -> Lit.make(constBool(e.value), true)
 
     is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
         is FlatZincArray.Vars -> {
@@ -277,7 +274,7 @@ internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
 
         is FlatZincArray.BoolParam -> {
             val v = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-            Lit.make(newBool(v), true)
+            Lit.make(constBool(v), true)
         }
 
         else -> failHere("`${e.name}` is not a bool array")
@@ -288,16 +285,16 @@ internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
 
 internal fun FlatZincCompiler.resolveIntVar(e: FznExpr): Int = when (e) {
     is FznExpr.Ident -> intVars[e.name] ?: (params[e.name] as? ParamValue.Int)?.let { p ->
-        newInt(p.value, p.value)
+        constInt(p.value)
     } ?: failHere("undefined int var `${e.name}`")
 
-    is FznExpr.IntLit -> newInt(e.value, e.value)
+    is FznExpr.IntLit -> constInt(e.value)
 
     is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
         is FlatZincArray.Vars -> arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)]
         is FlatZincArray.IntParam -> {
             val v = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-            newInt(v, v)
+            constInt(v)
         }
         else -> failHere("`${e.name}` is not an int array")
     }

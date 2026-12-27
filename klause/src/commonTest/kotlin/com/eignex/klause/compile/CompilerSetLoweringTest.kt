@@ -2,12 +2,17 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntLit
+import com.eignex.klause.model.IntRef
+import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.MultipleSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
@@ -143,6 +148,101 @@ class CompilerSetLoweringTest {
             val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
 
             assertIs<SolveResult.Unsat>(result, label)
+        }
+    }
+
+    @Test
+    fun `top-level set membership should emit compact Element and Table factors`() {
+        val contiguous = SchemaDef<SchemaEntry>(
+            mapOf(
+                "s" to SetSpec(listOf(1, 2, 3)),
+                "x" to IntSpec(0, 4),
+                "inS" to NamedConstraint(SetIn(IntRef("x"), SetRef("s"))),
+                "card" to NamedConstraint(IntCompare(SetCard(SetRef("s")), IntCmpOp.EQ, IntLit(1))),
+            ),
+        ).compile()
+        assertEquals(1, contiguous.problem.factors.filterIsInstance<Element>().size)
+        assertEquals(0, contiguous.problem.factors.filterIsInstance<Table>().size)
+        // 1 declared x + 3 shared 0/1 indicator channels + 1 const(1) + 1 card aux = 6 int vars.
+        assertEquals(6, contiguous.problem.numIntVars)
+        val contiguousSamples = BacktrackSolver(contiguous.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        assertEquals(
+            setOf(1L to setOf(1), 2L to setOf(2), 3L to setOf(3)),
+            contiguousSamples.map {
+                it.intValue(contiguous.intVarIdByName.getValue("x")) to
+                    contiguous.decode(IntSetHandle("s", listOf(1, 2, 3)), it)
+            }.toSet(),
+        )
+
+        val sparse = SchemaDef<SchemaEntry>(
+            mapOf(
+                "s" to SetSpec(listOf(10, 30)),
+                "x" to IntSpec(0, 40),
+                "inS" to NamedConstraint(SetIn(IntRef("x"), SetRef("s"))),
+                "card" to NamedConstraint(IntCompare(SetCard(SetRef("s")), IntCmpOp.EQ, IntLit(1))),
+            ),
+        ).compile()
+        assertEquals(1, sparse.problem.factors.filterIsInstance<Element>().size)
+        assertEquals(1, sparse.problem.factors.filterIsInstance<Table>().size)
+        val sparseSamples = BacktrackSolver(sparse.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        assertEquals(
+            setOf(10L to setOf(10), 30L to setOf(30)),
+            sparseSamples.map {
+                it.intValue(sparse.intVarIdByName.getValue("x")) to
+                    sparse.decode(IntSetHandle("s", listOf(10, 30)), it)
+            }.toSet(),
+        )
+
+        val literalSparse = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, 5),
+                "inLit" to NamedConstraint(SetIn(IntRef("x"), SetLiteral(listOf(1, 4)))),
+            ),
+        ).compile()
+        assertIs<Table>(literalSparse.problem.factors.single())
+        val litSamples = BacktrackSolver(literalSparse.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        assertEquals(setOf(1L, 4L), litSamples.map { it.intValue(0) }.toSet())
+    }
+
+    @Test
+    fun `reified set membership should stay exact inside and outside the set universe`() {
+        val outside = SchemaDef<SchemaEntry>(
+            mapOf(
+                "s" to SetSpec(listOf(1, 2)),
+                "x" to IntSpec(0, 3),
+                "notInS" to NamedConstraint(Not(SetIn(IntRef("x"), SetRef("s")))),
+            ),
+        ).compile()
+        val xId = outside.intVarIdByName.getValue("x")
+        val handle = IntSetHandle("s", listOf(1, 2))
+        val outsideSamples = BacktrackSolver(outside.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        val pairs = outsideSamples.map { it.intValue(xId) to outside.decode(handle, it) }.toSet()
+        // 4 sets * 2 outside values (0, 3) + 2 sets without 1 + 2 sets without 2 = 12 valid (x, S) pairs.
+        assertEquals(12, pairs.size)
+        assertEquals(pairs.size, outsideSamples.size)
+        for ((xVal, sVal) in pairs) assertEquals(false, xVal.toInt() in sVal)
+
+        val covered = SchemaDef<SchemaEntry>(
+            mapOf(
+                "s" to SetSpec(listOf(1, 2)),
+                "x" to IntSpec(1, 2),
+                "b" to BoolSpec,
+                "rel" to NamedConstraint(Iff(BoolRef("b"), SetIn(IntRef("x"), SetRef("s")))),
+            ),
+        ).compile()
+        assertEquals(1, covered.problem.factors.filterIsInstance<Element>().size)
+        val coveredSamples = BacktrackSolver(covered.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        assertEquals(8, coveredSamples.size)
+        val bId = covered.boolVarIdByName.getValue("b")
+        val cxId = covered.intVarIdByName.getValue("x")
+        for (sample in coveredSamples) {
+            val sVal = covered.decode(handle, sample)
+            assertEquals(sample.intValue(cxId).toInt() in sVal, sample.boolValue(bId))
         }
     }
 }

@@ -20,6 +20,7 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.io.CharReader
 import com.eignex.util.io.CharSource
@@ -47,6 +48,10 @@ internal class FlatZincCompiler(
     internal val unboundedIntHi = integerSemantics.upper ?: Long.MAX_VALUE
     private val builder = ProblemBuilder(settings, sourceSemantics)
     private val elementBooleanViews = MutableIntIntMap()
+    private val constIntVars = MutableLongIntMap()
+    private val constFloatVars = HashMap<Long, FloatCoordinate>()
+    private var constBoolTrue: Int = -1
+    private var constBoolFalse: Int = -1
     private val implied = ImpliedFactors()
     private var compilingImpliedConstraint = false
 
@@ -211,6 +216,17 @@ internal class FlatZincCompiler(
     }
 
     private fun resolveFloatAlias(rhs: FznExpr, type: FznType): FloatCoordinate {
+        if (type is FznType.FloatRange) {
+            val ref = resolveFloatVarOrConst(rhs)
+            if (ref is FloatRef.Const) {
+                if (ref.value >= type.lo && ref.value <= type.hi) return constFloat(ref.value)
+                // Out-of-range alias posts disjoint tolerance rows; keep a dedicated column off the constant cache.
+                val fresh = newFloat(ref.value)
+                postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(fresh.varId), LinearOp.GE, type.lo)
+                postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(fresh.varId), LinearOp.LE, type.hi)
+                return fresh
+            }
+        }
         val coordinate = resolveFloatElement(rhs)
         if (type !is FznType.FloatRange) return coordinate
         val id = coordinate.varId
@@ -369,7 +385,26 @@ internal class FlatZincCompiler(
         factors.add(Clause(intArrayOf(Lit.make(it, value))))
     }
 
+    internal fun constBool(value: Boolean): Int {
+        val start = factors.size
+        val existing = if (value) constBoolTrue else constBoolFalse
+        val id = if (existing >= 0) existing else {
+            newBool(value).also { created ->
+                if (value) constBoolTrue = created else constBoolFalse = created
+            }
+        }
+        // Negative keys stay disjoint from int var ids so constant pins promote out of implied constraints.
+        implied.define(if (value) -1 else -2, start, factors.size, compilingImpliedConstraint)
+        return id
+    }
+
     internal fun newInt(lo: Long, hi: Long): Int = builder.newInt(IntDomain(lo, hi, settings.storage))
+
+    internal fun constInt(value: Long): Int {
+        val existing = constIntVars.getOrDefault(value, -1)
+        if (existing >= 0) return existing
+        return newInt(value, value).also { constIntVars.put(value, it) }
+    }
 
     internal fun allocInt(name: String, lo: Long, hi: Long): Int {
         if (lo > hi) {
@@ -501,6 +536,9 @@ internal class FlatZincCompiler(
     internal fun newFloat(value: Double): FloatCoordinate =
         FloatCoordinate(builder.newReal(value, value), value, value)
 
+    internal fun constFloat(value: Double): FloatCoordinate =
+        constFloatVars.getOrPut(value.toRawBits()) { newFloat(value) }
+
     internal sealed interface ParamValue {
         data class Bool(val value: Boolean) : ParamValue
         data class Int(val value: Long) : ParamValue
@@ -524,9 +562,9 @@ internal class FlatZincCompiler(
     }
 
     private fun resolveObjective(e: FznExpr): Pair<Int, SolveDirective.ObjKind> = when (e) {
-        is FznExpr.IntLit -> newInt(e.value, e.value) to SolveDirective.ObjKind.Int
+        is FznExpr.IntLit -> constInt(e.value) to SolveDirective.ObjKind.Int
 
-        is FznExpr.BoolLit -> newBool(e.value) to SolveDirective.ObjKind.Bool
+        is FznExpr.BoolLit -> constBool(e.value) to SolveDirective.ObjKind.Bool
 
         is FznExpr.Ident -> resolveNamedObjective(e.name)
 
@@ -535,8 +573,8 @@ internal class FlatZincCompiler(
 
     private fun resolveNamedObjective(name: String): Pair<Int, SolveDirective.ObjKind> {
         when (val parameter = params[name]) {
-            is ParamValue.Int -> return newInt(parameter.value, parameter.value) to SolveDirective.ObjKind.Int
-            is ParamValue.Bool -> return newBool(parameter.value) to SolveDirective.ObjKind.Bool
+            is ParamValue.Int -> return constInt(parameter.value) to SolveDirective.ObjKind.Int
+            is ParamValue.Bool -> return constBool(parameter.value) to SolveDirective.ObjKind.Bool
             else -> Unit
         }
         boolVars[name]?.let { return it to SolveDirective.ObjKind.Bool }

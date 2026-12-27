@@ -2,18 +2,23 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.lowering.tseitinAnd
+import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntColumn
-import com.eignex.klause.model.IntCompare
+import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
@@ -30,6 +35,8 @@ import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
 import com.eignex.klause.model.SetSubsetOf
 import com.eignex.klause.model.SetUnion
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 
 private enum class SetSort {
     INT,
@@ -152,26 +159,6 @@ private fun Lowering.layoutsOfOneSort(left: SetExpr, right: SetExpr): Pair<SetLa
     return l.layout to r.layout
 }
 
-// x ∈ S  ≡  ∨_{e ∈ universe(S)} (x = e ∧ S(e)), null over an empty universe.
-private fun Lowering.membership(expr: SetIn): BoolExpr? {
-    val set = materializeSet(expr.set)
-    require(set.sort == SetSort.INT) {
-        "integer membership requires an integer set; use `label inSet ...` for nominal sets"
-    }
-    val layout = set.layout
-    if (layout.size == 0) return null
-    return orOf(
-        layout.universe.indices.map { i ->
-            And(
-                listOf(
-                    IntCompare(expr.elem, IntCmpOp.EQ, IntLit(layout.universe[i])),
-                    indicatorBoolExpr(layout.indicatorBoolIds[i]),
-                ),
-            )
-        },
-    )
-}
-
 // The indicator of the label, or null when a computed set cannot hold it.
 private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
     val set = materializeSet(expr.set)
@@ -188,8 +175,100 @@ private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
     return null
 }
 
+private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
+    val sorted = set.elements.distinct().sorted()
+    if (elem is IntLit) {
+        if (elem.value !in sorted) factors.postContradiction(newBoolVar())
+        return
+    }
+    if (sorted.isEmpty()) {
+        factors.postContradiction(newBoolVar())
+        return
+    }
+    val x = varIdOfLifted(elem)
+    val dom = intDomains[x]
+    val live = LongArrayList()
+    for (v in sorted) {
+        val lv = v.toLong()
+        if (lv in dom) live.add(lv)
+    }
+    if (live.isEmpty()) {
+        factors.postContradiction(newBoolVar())
+        return
+    }
+    val lo = live[0]
+    val hi = live[live.size - 1]
+    if (live.size == 1) {
+        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, lo)
+        return
+    }
+    if (hi - lo == (live.size - 1).toLong()) {
+        if (dom.min < lo) factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.GE, lo)
+        if (dom.max > hi) factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.LE, hi)
+        return
+    }
+    factors += Table(intArrayOf(x), live.toLongArray())
+}
+
+// Emits `x ∈ S` via native Element (plus a dense Table for non-contiguous universes) instead of
+// exploding into one reified equality and conjunction per universe element.
 internal fun Lowering.assertSetIn(expr: SetIn) {
-    membership(expr)?.let { assertExpr(it) } ?: factors.postContradiction(newBoolVar())
+    if (expr.set is SetLiteral) {
+        assertSetInLiteral(expr.elem, expr.set)
+        return
+    }
+    val set = materializeSet(expr.set)
+    require(set.sort == SetSort.INT) {
+        "integer membership requires an integer set; use `label inSet ...` for nominal sets"
+    }
+    val layout = set.layout
+    if (layout.size == 0) {
+        factors.postContradiction(newBoolVar())
+        return
+    }
+    if (expr.elem is IntLit) {
+        val idx = layout.indexOf(expr.elem.value)
+        if (idx < 0) factors.postContradiction(newBoolVar())
+        else factors += Clause(intArrayOf(Lit.make(layout.indicatorBoolIds[idx], positive = true)))
+        return
+    }
+    val x = varIdOfLifted(expr.elem)
+    val dom = intDomains[x]
+    val liveValues = LongArrayList()
+    val liveBoolIds = IntArrayList()
+    for (i in layout.universe.indices) {
+        val v = layout.universe[i].toLong()
+        if (v in dom) {
+            liveValues.add(v)
+            liveBoolIds.add(layout.indicatorBoolIds[i])
+        }
+    }
+    val k = liveValues.size
+    if (k == 0) {
+        factors.postContradiction(newBoolVar())
+        return
+    }
+    if (k == 1) {
+        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, liveValues[0])
+        factors += Clause(intArrayOf(Lit.make(liveBoolIds[0], positive = true)))
+        return
+    }
+    val arr = LongArray(k) { setIndicatorIntVar(liveBoolIds[it]).toLong() }
+    val one = constIntVar(1L)
+    val first = liveValues[0]
+    val last = liveValues[k - 1]
+    if (last - first == (k - 1).toLong()) {
+        factors += Element(idx = x, result = one, arr = arr, arrIsVars = true, indexOffset = first.toInt())
+        return
+    }
+    val pos = newIntVar(IntDomain(0L, (k - 1).toLong()))
+    val tuples = LongArray(k * 2)
+    for (i in 0 until k) {
+        tuples[i * 2] = liveValues[i]
+        tuples[i * 2 + 1] = i.toLong()
+    }
+    factors += Table(intArrayOf(x, pos), tuples)
+    factors += Element(idx = pos, result = one, arr = arr, arrIsVars = true, indexOffset = 0)
 }
 
 internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
@@ -236,7 +315,94 @@ internal fun Lowering.assertSetDisjoint(expr: SetDisjoint) = disjointPieces(expr
 
 internal fun Lowering.assertSetEq(expr: SetEq) = equalityPieces(expr).forEach { assertExpr(it) }
 
-internal fun Lowering.reifySetIn(expr: SetIn): Int = membership(expr)?.let { lowerToLit(it) } ?: falseLit()
+private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
+    val sorted = set.elements.distinct().sorted()
+    if (elem is IntLit) return if (elem.value in sorted) trueLit() else falseLit()
+    if (sorted.isEmpty()) return falseLit()
+    val x = varIdOfLifted(elem)
+    val dom = intDomains[x]
+    val live = LongArrayList()
+    for (v in sorted) {
+        val lv = v.toLong()
+        if (lv in dom) live.add(lv)
+    }
+    if (live.isEmpty()) return falseLit()
+    val runLits = ArrayList<Int>()
+    var i = 0
+    while (i < live.size) {
+        val lo = live[i]
+        var hi = lo
+        while (i + 1 < live.size && live[i + 1] == hi + 1L) {
+            i++
+            hi = live[i]
+        }
+        val runLit = when {
+            dom.min >= lo && dom.max <= hi -> return trueLit()
+            lo == hi -> reifySingleVar(x, 1, IntCmpOp.EQ, lo)
+            dom.min >= lo -> reifySingleVar(x, 1, IntCmpOp.LE, hi)
+            dom.max <= hi -> reifySingleVar(x, 1, IntCmpOp.GE, lo)
+            else -> tseitinAnd(
+                listOf(reifySingleVar(x, 1, IntCmpOp.GE, lo), reifySingleVar(x, 1, IntCmpOp.LE, hi)),
+            )
+        }
+        runLits.add(runLit)
+        i++
+    }
+    return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
+}
+
+internal fun Lowering.reifySetIn(expr: SetIn): Int {
+    if (expr.set is SetLiteral) return reifySetInLiteral(expr.elem, expr.set)
+    val set = materializeSet(expr.set)
+    require(set.sort == SetSort.INT) {
+        "integer membership requires an integer set; use `label inSet ...` for nominal sets"
+    }
+    val layout = set.layout
+    if (layout.size == 0) return falseLit()
+    if (expr.elem is IntLit) {
+        val idx = layout.indexOf(expr.elem.value)
+        return if (idx < 0) falseLit() else Lit.make(layout.indicatorBoolIds[idx], positive = true)
+    }
+    val x = varIdOfLifted(expr.elem)
+    val dom = intDomains[x]
+    val liveValues = LongArrayList()
+    val liveBoolIds = IntArrayList()
+    for (i in layout.universe.indices) {
+        val v = layout.universe[i].toLong()
+        if (v in dom) {
+            liveValues.add(v)
+            liveBoolIds.add(layout.indicatorBoolIds[i])
+        }
+    }
+    val k = liveValues.size
+    if (k == 0) return falseLit()
+    if (k == 1) {
+        val v = liveValues[0]
+        val indLit = Lit.make(liveBoolIds[0], positive = true)
+        if (dom.min == v && dom.max == v) return indLit
+        return tseitinAnd(listOf(reifySingleVar(x, 1, IntCmpOp.EQ, v), indLit))
+    }
+    val first = liveValues[0]
+    val last = liveValues[k - 1]
+    // Element requires `idx` inside the array range, so use it only when `x`'s domain is already covered.
+    if (last - first == (k - 1).toLong() && dom.min >= first && dom.max <= last) {
+        val arr = LongArray(k) { setIndicatorIntVar(liveBoolIds[it]).toLong() }
+        val resultVar = newIntVar(IntDomain(0L, 1L))
+        val resultBool = newBoolVar()
+        channelBoolTo01(factors, resultBool, resultVar, whenTrue = true)
+        factors += Element(idx = x, result = resultVar, arr = arr, arrIsVars = true, indexOffset = first.toInt())
+        return Lit.make(resultBool, positive = true)
+    }
+    val branchLits = List(k) { i ->
+        tseitinAnd(
+            listOf(
+                reifySingleVar(x, 1, IntCmpOp.EQ, liveValues[i]),
+                Lit.make(liveBoolIds[i], positive = true),
+            ),
+        )
+    }
+    return tseitinOr(branchLits)
+}
 
 internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int = nominalMembership(expr) ?: falseLit()
 
@@ -251,23 +417,7 @@ internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
     val n = layout.size
     val aux = newIntVar(IntDomain(0, n.toLong()))
     // A PB factor cannot equate to an int var, so each indicator is channeled to a 0/1 int first.
-    val indicatorIntVars = IntArray(n) { i ->
-        val id = newIntVar(IntDomain(0, 1))
-        val boolId = layout.indicatorBoolIds[i]
-        val auxBool = newBoolVar()
-        factors += Linear.reified(
-            Lit.make(auxBool, true),
-            intArrayOf(1),
-            intArrayOf(id),
-            LinearOp.EQ,
-            1,
-        )
-        val auxLit = Lit.make(auxBool, positive = true)
-        val indLit = Lit.make(boolId, positive = true)
-        factors += Clause(intArrayOf(Lit.negate(auxLit), indLit))
-        factors += Clause(intArrayOf(Lit.negate(indLit), auxLit))
-        id
-    }
+    val indicatorIntVars = IntArray(n) { i -> setIndicatorIntVar(layout.indicatorBoolIds[i]) }
     val coeffs = IntArray(n + 1) { if (it < n) 1 else -1 }
     val vars = IntArray(n + 1) { if (it < n) indicatorIntVars[it] else aux }
     factors += Linear(coeffs, vars, LinearOp.EQ, 0)
@@ -281,5 +431,3 @@ private fun Lowering.reifyAll(pieces: List<BoolExpr>): Int = when (pieces.size) 
     1 -> lowerToLit(pieces[0])
     else -> lowerToLit(And(pieces))
 }
-
-private fun orOf(pieces: List<BoolExpr>): BoolExpr = if (pieces.size == 1) pieces[0] else Or(pieces)
