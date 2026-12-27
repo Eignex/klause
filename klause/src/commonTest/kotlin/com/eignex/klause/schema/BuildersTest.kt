@@ -86,7 +86,7 @@ class BuildersTest {
             val x by intVar(Int.MIN_VALUE + 1, Int.MIN_VALUE + 1)
             val a by boolVar()
             val b by boolVar()
-            val forceB by constraint { b }
+            val forceB by constraint { b.toExpr() }
             val link by constraint { channel(x - 1, listOf(a, b), Int.MAX_VALUE) }
         }
 

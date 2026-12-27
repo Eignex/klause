@@ -3,7 +3,9 @@ package com.eignex.klause.schema
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
-import com.eignex.klause.result.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.linear.toSample
+import com.eignex.klause.solver.pipeline.source
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -33,8 +35,9 @@ class HandlesTest {
         val result = assertIs<OpenTheoryResult.Sat>(
             BacktrackSolver.source(compiled).solve(BacktrackParams(randomSeed = 0L)),
         )
+        val sample = result.assignment.toSample(compiled.problem)
 
-        assertFalse(result.assignment.boolValue(compiled.boolVarIdByName.getValue("flag")))
+        assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("flag")))
     }
 
     @Test
