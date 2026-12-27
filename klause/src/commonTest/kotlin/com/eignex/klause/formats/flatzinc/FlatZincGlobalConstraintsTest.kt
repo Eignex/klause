@@ -2,17 +2,20 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FlatZincGlobalConstraintsTest {
     @Test
@@ -221,6 +224,164 @@ class FlatZincGlobalConstraintsTest {
                     solve satisfy;
                 """.trimIndent())
             }
+        }
+    }
+
+    @Test
+    fun `an empty nvalue array should constrain the count against zero`() {
+        val cases = listOf(
+            "fzn_nvalue(n, [])" to setOf(0L),
+            "atleast_nvalues(n, [])" to setOf(-1L, 0L),
+            "atmost_nvalues(n, [])" to setOf(0L, 1L),
+        )
+        for ((constraint, expected) in cases) {
+            val program = parseFlatZinc("var -1..1: n; constraint $constraint; solve satisfy;", exactFloats = true)
+            val nVar = program.intVarsByName.getValue("n")
+
+            val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.ints[nVar] }
+                .toSet()
+
+            assertEquals(expected, actual, constraint)
+        }
+    }
+
+    @Test
+    fun `regular on the empty word should accept iff the start state is accepting`() {
+        assertIs<SolveResult.Sat>(
+            solveFlatZinc("constraint klause_regular([], 1, 1, [1], 1, {1}); solve satisfy;", exactFloats = true),
+        )
+        for (finalSet in listOf("{2}", "{}")) {
+            assertIs<SolveResult.Unsat>(
+                solveFlatZinc(
+                    "constraint klause_regular([], 2, 1, [1, 2], 1, $finalSet); solve satisfy;",
+                    exactFloats = true,
+                ),
+                finalSet,
+            )
+        }
+    }
+
+    @Test
+    fun `regular should resolve named final state sets`() {
+        assertIs<SolveResult.Sat>(
+            solveFlatZinc(
+                "set of int: F = {1}; constraint klause_regular([1], 1, 1, [1], 1, F); solve satisfy;",
+                exactFloats = true,
+            ),
+        )
+        assertIs<SolveResult.Unsat>(
+            solveFlatZinc(
+                "set of int: F = {2}; constraint klause_regular([1], 2, 1, [1, 2], 1, F); solve satisfy;",
+                exactFloats = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `an empty allowed table should lower to a contradiction`() {
+        val cases = listOf(
+            "var 0..1: x; constraint klause_table_int([x], []); solve satisfy;",
+            "var bool: b; constraint table_bool([b], []); solve satisfy;",
+        )
+        for (source in cases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source, exactFloats = true), source)
+        }
+    }
+
+    @Test
+    fun `vacuous sort and symmetric all different should be satisfiable`() {
+        for (constraint in listOf("klause_sort([], [])", "klause_symmetric_all_different([])")) {
+            assertIs<SolveResult.Sat>(solveFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true))
+        }
+    }
+
+    @Test
+    fun `sliding sum should preserve exact window solutions across block boundaries`() {
+        val cases = listOf(
+            Triple(5, 3, -1L..1L),
+            Triple(6, 3, 0L..0L),
+            Triple(4, 3, 0L..1L),
+            Triple(5, 2, -1L..0L),
+            Triple(3, 4, 1L..2L),
+        )
+        for ((n, seq, bounds) in cases) {
+            val decls = (0 until n).joinToString(" ") { "var -1..1: x$it;" }
+            val list = (0 until n).joinToString(",") { "x$it" }
+            val program = parseFlatZinc(
+                "$decls constraint sliding_sum(${bounds.first}, ${bounds.last}, $seq, [$list]); solve satisfy;",
+                exactFloats = true,
+            )
+            val ids = IntArray(n) { program.intVarsByName.getValue("x$it") }
+
+            val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { sample -> List(n) { sample.ints[ids[it]] } }
+                .toSet()
+
+            assertEquals(expectedSlidingSumSolutions(n, seq, bounds), actual, "n=$n seq=$seq bounds=$bounds")
+        }
+    }
+
+    private fun expectedSlidingSumSolutions(n: Int, seq: Int, bounds: LongRange): Set<List<Long>> {
+        val out = LinkedHashSet<List<Long>>()
+        val current = LongArray(n)
+        fun visit(index: Int) {
+            if (index == n) {
+                if (allWindowsWithin(current, seq, bounds)) out.add(current.toList())
+                return
+            }
+            for (v in -1L..1L) {
+                current[index] = v
+                visit(index + 1)
+            }
+        }
+        visit(0)
+        return out
+    }
+
+    private fun allWindowsWithin(values: LongArray, seq: Int, bounds: LongRange): Boolean =
+        (0..values.size - seq).all { w ->
+            var sum = 0L
+            for (k in 0 until seq) sum += values[w + k]
+            sum in bounds
+        }
+
+    @Test
+    fun `sliding sum should keep linear term count for wide overlapping windows`() {
+        val n = 1000
+        val seq = 500
+        val source = buildString {
+            append("array[1..$n] of var 0..1: xs; ")
+            append("constraint sliding_sum(0, $seq, $seq, xs); ")
+            append("solve satisfy;")
+        }
+
+        val program = parseFlatZinc(source, exactFloats = true)
+        val totalTerms = program.problem.factors.sumOf { (it as? Linear)?.size ?: 0 }
+
+        assertTrue(totalTerms < n * 20, "expected linear term count, got $totalTerms")
+    }
+
+    @Test
+    fun `global cardinality with an empty cover should succeed when open and refute when closed`() {
+        for (constraint in listOf(
+            "global_cardinality([1], [], [])",
+            "global_cardinality_low_up([1], [], [], [])",
+            "distribute([], [], [1])",
+        )) {
+            assertIs<SolveResult.Sat>(
+                solveFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true),
+                constraint,
+            )
+        }
+        for (constraint in listOf(
+            "global_cardinality_closed([1], [], [])",
+            "global_cardinality_low_up_closed([1], [], [], [])",
+        )) {
+            assertIs<SolveResult.Unsat>(
+                solveFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true),
+                constraint,
+            )
         }
     }
 }
