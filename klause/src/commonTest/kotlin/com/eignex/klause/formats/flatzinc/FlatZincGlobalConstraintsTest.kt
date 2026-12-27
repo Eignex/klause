@@ -269,7 +269,8 @@ class FlatZincGlobalConstraintsTest {
     @Test
     fun `regular should resolve named final state sets`() {
         val program = parseFlatZinc(
-            "var 1..2: x; set of int: F = {2}; constraint klause_regular([x], 2, 2, [1, 2, 1, 2], 1, F); solve satisfy;",
+            "var 1..2: x; set of int: F = {2}; " +
+                "constraint klause_regular([x], 2, 2, [1, 2, 1, 2], 1, F); solve satisfy;",
             exactFloats = true,
         )
 
