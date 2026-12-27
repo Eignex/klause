@@ -887,18 +887,19 @@ internal class NumericalLinearSearch(
         return when (val result = lp.margin(rows, box.sides, stop)) {
             is NumericalLinearLpResult.Stopped -> stopped(result)
             NumericalLinearLpResult.Infeasible -> NumericalLinearStep.Closed
-            is NumericalLinearLpResult.Optimal -> {
-                if (result.bound >= 0.0) return NumericalLinearStep.Closed
+            is NumericalLinearLpResult.Optimal -> if (result.bound >= 0.0) {
+                NumericalLinearStep.Closed
+            } else {
                 val point = offer(result.point, condition, box, rows, stop)
-                if (satisfactionComplete) return NumericalLinearStep.Closed
-                if (point != null && solved is NumericalLinearLpResult.Unbounded &&
-                    confirmRay(point, solved.direction, stop)
-                ) return NumericalLinearStep.Closed
-                if (best?.let { closes(bound, it.second) } == true) return retire(bound)
-                split(result.point, box)?.let { return it }
-                null
+                when {
+                    satisfactionComplete -> NumericalLinearStep.Closed
+                    point != null && solved is NumericalLinearLpResult.Unbounded &&
+                        confirmRay(point, solved.direction, stop) -> NumericalLinearStep.Closed
+                    best?.let { closes(bound, it.second) } == true -> retire(bound)
+                    else -> split(result.point, box)
+                }
             }
-            NumericalLinearLpResult.Paused -> null
+            NumericalLinearLpResult.Paused, is NumericalLinearLpResult.Unbounded -> null
         }
     }
 
