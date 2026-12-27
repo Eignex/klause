@@ -168,12 +168,8 @@ internal class PolynomialSourceRepresentationDeclined(message: String) : Runtime
 
 internal fun ExecutionControl.polynomialSourceCheckpoint(units: Long = 0) {
     if (pollStop()) throw PolynomialSourceInterrupted()
-    if (units > 0) {
-        charge(units)
-        if (admission?.exhausted == true || pollStop()) throw PolynomialSourceInterrupted()
-    } else if (admission?.exhausted == true) {
-        throw PolynomialSourceInterrupted()
-    }
+    if (units > 0) charge(units)
+    if (admission?.exhausted == true || (units > 0 && pollStop())) throw PolynomialSourceInterrupted()
 }
 
 internal fun constantRationalPower(

@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -18,6 +19,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 class RoutingPreparationScopeTest {
     @Test
@@ -113,15 +118,30 @@ class RoutingPreparationScopeTest {
             "(declare-const x (_ BitVec 12)) (declare-const y (_ BitVec 12)) " +
                 "(assert (= (bvmul x y) (_ bv35 12))) (check-sat)",
         )
+        val clock = TestTimeSource()
         var polls = 0
-        val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation {
-            polls++
-            false
-        })
+        val countingSource = object : TimeSource.WithComparableMarks {
+            override fun markNow(): ComparableTimeMark = wrap(clock.markNow())
+
+            private fun wrap(mark: ComparableTimeMark): ComparableTimeMark = object : ComparableTimeMark {
+                override fun elapsedNow(): Duration {
+                    polls++
+                    return mark.elapsedNow()
+                }
+                override fun plus(duration: Duration): ComparableTimeMark = wrap(mark + duration)
+                override fun minus(other: ComparableTimeMark): Duration = mark - unwrap(other)
+                override fun compareTo(other: ComparableTimeMark): Int = mark.compareTo(unwrap(other))
+                override fun equals(other: Any?): Boolean = other is ComparableTimeMark && compareTo(other) == 0
+                override fun hashCode(): Int = mark.hashCode()
+                private fun unwrap(other: ComparableTimeMark): ComparableTimeMark =
+                    if (other === this) mark else clock.markNow()
+            }
+        }
+        val context = RunContext(CliOptions(engine = "cp", timeLimitMs = 10_000L), clock = RunClock(countingSource))
 
         val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
 
         assertNotNull(loaded.sourceInvocation)
-        assertTrue(polls < 100, "expected bounded polling during SMT routing, observed $polls polls")
+        assertTrue(polls in 1 until 100, "expected bounded polling during SMT routing, observed $polls polls")
     }
 }

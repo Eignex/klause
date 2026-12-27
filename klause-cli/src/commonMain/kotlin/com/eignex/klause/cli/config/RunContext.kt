@@ -83,6 +83,8 @@ internal class RunContext(
     var loadElapsedMs: Long? = null
     var frontendRouting: CliRoutingStats? = null
 
+    private val usesWallClockDeadline: Boolean = deadline == null && options.timeLimitMs != null
+
     val invocationDeadline: Cancellation = deadline
         ?: options.timeLimitMs?.let(clock::deadline)
         ?: Cancellation.Never
@@ -143,9 +145,10 @@ internal class RunContext(
     fun routingCancellation(): ExecutionControl = routingToken
 
     // Required admission observes the containing stop while retaining the shared routing work ledger.
-    // Non-reproducible runs bind bounded polling so tight lowering loops amortize wall-clock checks.
+    // Wall-clock runs bind bounded polling so tight lowering loops amortize clock reads; explicit test
+    // deadlines keep every poll live.
     fun routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
-        if (reproducible) invocationStop else invocationStop.withBoundedPolling(),
+        if (!reproducible && usesWallClockDeadline) invocationStop.withBoundedPolling() else invocationStop,
         routingToken.accounting,
     )
 

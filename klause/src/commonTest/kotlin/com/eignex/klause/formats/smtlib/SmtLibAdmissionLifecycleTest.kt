@@ -25,8 +25,6 @@ import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +33,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SmtLibAdmissionLifecycleTest {
     @Test

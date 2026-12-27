@@ -166,7 +166,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 else -> negated[value] ?: if (head(value) == "not") {
                     (value as SExpr.SList).items[1]
                 } else {
-                    gate1(atomNot, value).also { result -> negated[result] = value }
+                    gate1(atomNot, value).also { result ->
+                        if (negated.size < MAX_BV_GATE_CACHE_ENTRIES) negated[result] = value
+                    }
                 }
             }
         }
@@ -975,29 +977,29 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private fun gate1(operator: SExpr.Atom, arg0: SExpr): SExpr {
         val key = GateKey(operator.text, exprKey(arg0))
-        return gateCache.getOrPut(key) {
-            val result = freshBool()
-            output.add(form1(atomAssert, form2(atomEq, result, form1(operator, arg0))))
-            result
-        }
+        gateCache[key]?.let { return it }
+        val result = freshBool()
+        output.add(form1(atomAssert, form2(atomEq, result, form1(operator, arg0))))
+        if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
+        return result
     }
 
     private fun gate2(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr): SExpr {
         val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1))
-        return gateCache.getOrPut(key) {
-            val result = freshBool()
-            output.add(form1(atomAssert, form2(atomEq, result, form2(operator, arg0, arg1))))
-            result
-        }
+        gateCache[key]?.let { return it }
+        val result = freshBool()
+        output.add(form1(atomAssert, form2(atomEq, result, form2(operator, arg0, arg1))))
+        if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
+        return result
     }
 
     private fun gate3(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr, arg2: SExpr): SExpr {
         val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1), exprKey(arg2))
-        return gateCache.getOrPut(key) {
-            val result = freshBool()
-            output.add(form1(atomAssert, form2(atomEq, result, form3(operator, arg0, arg1, arg2))))
-            result
-        }
+        gateCache[key]?.let { return it }
+        val result = freshBool()
+        output.add(form1(atomAssert, form2(atomEq, result, form3(operator, arg0, arg1, arg2))))
+        if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
+        return result
     }
 
     private fun chargeEncodingWork(units: Long) {
@@ -1161,12 +1163,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private fun atom(text: String): SExpr.Atom = SExpr.Atom(text)
 
-    private fun form1(operator: SExpr, a: SExpr): SExpr.SList = SExpr.SList(listOf(operator, a))
+    private fun form1(operator: SExpr, a: SExpr): SExpr.SList = SExpr.SList(Form2(operator, a))
 
-    private fun form2(operator: SExpr, a: SExpr, b: SExpr): SExpr.SList = SExpr.SList(listOf(operator, a, b))
+    private fun form2(operator: SExpr, a: SExpr, b: SExpr): SExpr.SList = SExpr.SList(Form3(operator, a, b))
 
     private fun form3(operator: SExpr, a: SExpr, b: SExpr, c: SExpr): SExpr.SList =
-        SExpr.SList(listOf(operator, a, b, c))
+        SExpr.SList(Form4(operator, a, b, c))
 
     private fun form(operator: String, vararg arguments: SExpr): SExpr.SList =
         SExpr.SList(listOf(atom(operator)) + arguments)
@@ -1178,5 +1180,47 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",
             "bvadd", "bvmul", "bvcomp", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo",
         )
+    }
+}
+
+private class Form2(private val first: SExpr, private val second: SExpr) : AbstractList<SExpr>() {
+    override val size: Int get() = 2
+
+    override fun get(index: Int): SExpr = when (index) {
+        0 -> first
+        1 -> second
+        else -> throw IndexOutOfBoundsException("index $index out of bounds for length 2")
+    }
+}
+
+private class Form3(
+    private val first: SExpr,
+    private val second: SExpr,
+    private val third: SExpr,
+) : AbstractList<SExpr>() {
+    override val size: Int get() = 3
+
+    override fun get(index: Int): SExpr = when (index) {
+        0 -> first
+        1 -> second
+        2 -> third
+        else -> throw IndexOutOfBoundsException("index $index out of bounds for length 3")
+    }
+}
+
+private class Form4(
+    private val first: SExpr,
+    private val second: SExpr,
+    private val third: SExpr,
+    private val fourth: SExpr,
+) : AbstractList<SExpr>() {
+    override val size: Int get() = 4
+
+    override fun get(index: Int): SExpr = when (index) {
+        0 -> first
+        1 -> second
+        2 -> third
+        3 -> fourth
+        else -> throw IndexOutOfBoundsException("index $index out of bounds for length 4")
     }
 }
