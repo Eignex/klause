@@ -57,6 +57,7 @@ internal class SmtLibIncrementalBackend(
         class Eval(val expr: SExpr, val expectedSort: SmtTermSort?) : LowerWork
         class Coerce(val expectedSort: SmtTermSort?) : LowerWork
         class CacheNullary(val definition: FunDefinition) : LowerWork
+        class CacheApplication(val definition: FunDefinition, val args: List<SmtTerm>) : LowerWork
         class RestoreScope(val saved: HashMap<String, ArrayDeque<SmtTerm>>) : LowerWork
         class EnterLetBody(
             val names: List<String>,
@@ -128,6 +129,7 @@ internal class SmtLibIncrementalBackend(
         val resultSort: SmtSort,
         val body: SExpr,
         var cachedNullary: SmtTerm? = null,
+        var cachedApplications: HashMap<List<SmtTerm>, SmtTerm>? = null,
     )
 
     private data class DeclaredConstant(
@@ -974,6 +976,12 @@ internal class SmtLibIncrementalBackend(
                     step.definition.cachedNullary = results.last()
                 }
 
+                is LowerWork.CacheApplication -> {
+                    val cache = step.definition.cachedApplications
+                        ?: HashMap<List<SmtTerm>, SmtTerm>().also { step.definition.cachedApplications = it }
+                    cache[step.args] = results.last()
+                }
+
                 is LowerWork.RestoreScope -> {
                     currentLocals = step.saved
                 }
@@ -991,13 +999,19 @@ internal class SmtLibIncrementalBackend(
 
                 is LowerWork.EnterDefBody -> {
                     val args = popArgs(step.definition.params.size)
-                    if (step.expectedSort != null) work.addLast(LowerWork.Coerce(step.expectedSort))
-                    work.addLast(LowerWork.RestoreScope(currentLocals))
-                    currentLocals = HashMap(step.definition.params.size)
-                    for (i in step.definition.params.indices) {
-                        pushLocal(step.definition.params[i], args[i])
+                    val cached = step.definition.cachedApplications?.get(args)
+                    if (cached != null) {
+                        results.addLast(coerceIfNeeded(cached, step.expectedSort))
+                    } else {
+                        if (step.expectedSort != null) work.addLast(LowerWork.Coerce(step.expectedSort))
+                        work.addLast(LowerWork.CacheApplication(step.definition, args))
+                        work.addLast(LowerWork.RestoreScope(currentLocals))
+                        currentLocals = HashMap(step.definition.params.size)
+                        for (i in step.definition.params.indices) {
+                            pushLocal(step.definition.params[i], args[i])
+                        }
+                        work.addLast(LowerWork.Eval(step.definition.body, step.resultSort))
                     }
-                    work.addLast(LowerWork.Eval(step.definition.body, step.resultSort))
                 }
 
                 is LowerWork.FinishTester -> {
@@ -1147,9 +1161,15 @@ internal class SmtLibIncrementalBackend(
                         popArgs(step.arity),
                         forceReal = step.expectedSort == SmtTermSort.Real,
                     )
-                    var acc = aligned[0]
-                    for (i in 1 until aligned.size) acc = termSession.sub(acc, aligned[i])
-                    results.addLast(acc)
+                    val term = if (aligned.size == 2) {
+                        termSession.sub(aligned[0], aligned[1])
+                    } else {
+                        val terms = ArrayList<SmtTerm>(aligned.size)
+                        terms.add(aligned[0])
+                        for (i in 1 until aligned.size) terms.add(termSession.neg(aligned[i]))
+                        termSession.add(terms)
+                    }
+                    results.addLast(term)
                 }
 
                 is LowerWork.FinishMul -> {

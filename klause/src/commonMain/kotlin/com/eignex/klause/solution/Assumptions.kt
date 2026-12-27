@@ -7,6 +7,10 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 
 /**
  * Call-scoped pins of variables to values, accepted by the entry points on [com.eignex.klause.engine.Solver] and
@@ -213,6 +217,63 @@ class Assumptions internal constructor(
             val iKeys = ints.keys.toIntArray().also { it.sort() }
             val iVals = LongArray(iKeys.size) { ints.getValue(iKeys[it]) }
             return Assumptions(bKeys, bVals, iKeys, iVals)
+        }
+
+        // Single-pass merge preserving last-write semantics across all scopes without quadratic intermediate copies.
+        internal fun mergeAll(scopes: Iterable<Assumptions>): Assumptions {
+            var single: Assumptions? = null
+            var nonEmptyCount = 0
+            var anyDeductions = false
+            for (scope in scopes) {
+                val hasDeductions = !scope.deductions.isEmpty
+                if (scope.isEmpty && !hasDeductions) continue
+                nonEmptyCount++
+                if (nonEmptyCount == 1) single = scope
+                if (hasDeductions) anyDeductions = true
+            }
+            if (nonEmptyCount == 0) return None
+            if (nonEmptyCount == 1) return checkNotNull(single)
+
+            val boolMap = MutableIntObjectMap<Boolean>()
+            val intMap = MutableIntLongMap()
+            for (scope in scopes) {
+                scope.forEachBool { id, value -> boolMap.put(id, value) }
+                scope.forEachInt { id, value -> intMap.put(id, value) }
+            }
+            val boolKeys = boolMap.sortedKeys()
+            val boolValues = BooleanArray(boolKeys.size) { boolMap.getValue(boolKeys[it]) }
+            val intKeys = intMap.sortedKeys()
+            val intValues = LongArray(intKeys.size) { intMap.getOrDefault(intKeys[it], 0L) }
+            val mergedDeductions = if (anyDeductions) mergeDeductions(scopes, intMap) else DeducedRestrictions.None
+            return Assumptions(boolKeys, boolValues, intKeys, intValues, mergedDeductions)
+        }
+
+        private fun mergeDeductions(scopes: Iterable<Assumptions>, pinnedInts: MutableIntLongMap): DeducedRestrictions {
+            val minMap = MutableIntLongMap()
+            val maxMap = MutableIntLongMap()
+            val holeMap = MutableIntObjectMap<LongHashSet>()
+            val setMap = MutableIntObjectMap<LongArray>()
+            for (scope in scopes) {
+                val restrictions = scope.deductions
+                if (restrictions.isEmpty) continue
+                restrictions.forEachIntMin { id, value ->
+                    if (!pinnedInts.containsKey(id)) {
+                        minMap.put(id, maxOf(minMap.getOrDefault(id, Long.MIN_VALUE), value))
+                    }
+                }
+                restrictions.forEachIntMax { id, value ->
+                    if (!pinnedInts.containsKey(id)) {
+                        maxMap.put(id, minOf(maxMap.getOrDefault(id, Long.MAX_VALUE), value))
+                    }
+                }
+                restrictions.forEachIntHole { id, value ->
+                    if (!pinnedInts.containsKey(id)) holeMap.getOrPut(id) { LongHashSet() }.add(value)
+                }
+                restrictions.forEachIntSet { id, survivors ->
+                    if (!pinnedInts.containsKey(id)) setMap.put(id, survivors)
+                }
+            }
+            return DeducedRestrictions.build(minMap, maxMap, holeMap, setMap)
         }
     }
 }

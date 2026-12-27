@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DimacsModeTest {
@@ -62,5 +63,15 @@ class DimacsModeTest {
         val byExt = captureStdout { main(arrayOf(path)) }
         val byFormat = captureStdout { main(arrayOf("--format", "dimacs", path)) }
         assertTrue("s SATISFIABLE" in byExt && "s SATISFIABLE" in byFormat, "$byExt\n---\n$byFormat")
+    }
+
+    @Test
+    fun `all-solutions dimacs output prints every enumerated model`() {
+        val out = acceptedCli("-a", cnf("p cnf 3 1\n1 2 0\n"))
+        val models = out.lines().filter { it.startsWith("v ") }
+
+        assertTrue("s SATISFIABLE" in out.lines(), out)
+        assertEquals(6, models.size, out)
+        assertEquals(6, models.toSet().size, out)
     }
 }

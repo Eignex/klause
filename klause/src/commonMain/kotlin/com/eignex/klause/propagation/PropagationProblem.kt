@@ -201,7 +201,7 @@ class PropagationProblem private constructor(
                 val prop = enginePropagators[fid]
                 if (prop.initialBoolWatchers != null ||
                     prop === IndexedPresolveClausePropagator ||
-                    prop === IndexedPseudoBooleanPropagator
+                    isBasePbManaged(prop)
                 ) {
                     watcherFid[fid] = true
                     any = true

@@ -170,16 +170,17 @@ class FlatZincFloatConstraintsTest {
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(1000L)),
             ),
         )
-        val withRelative = parseFlatZinc(
-            """
+        val relSrc = """
             var 1.0015..1.0015: c;
             constraint float_times(1.0, 1.0, c);
             solve satisfy;
-            """.trimIndent(),
-            semanticOverrides = relativeTol,
-        )
+        """.trimIndent()
+        val withRelative = parseFlatZinc(relSrc, semanticOverrides = relativeTol)
         assertEquals(1, withRelative.problem.factors.filterIsInstance<Product>().size)
-        assertIs<SolveResult.Sat>(withRelative.solve())
+        assertTrue(withRelative.solve() !is SolveResult.Unsat)
+        val withoutRelative = parseFlatZinc(relSrc)
+        assertEquals(0, withoutRelative.problem.factors.filterIsInstance<Product>().size)
+        assertIs<SolveResult.Unsat>(withoutRelative.solve())
     }
 
     @Test

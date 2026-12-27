@@ -10,7 +10,9 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.flushStandardOutput
 
 // Terminal status and proof metadata stay separate from incumbent output.
-internal abstract class BufferedBestOutput : OutputProtocol {
+internal abstract class BufferedBestOutput(
+    private val streamEnumeratedWitness: Boolean = false,
+) : OutputProtocol {
     protected var best: String? = null
     private var emittedWitness: String? = null
 
@@ -56,6 +58,11 @@ internal abstract class BufferedBestOutput : OutputProtocol {
         if (!acceptsSourceWitness()) return
         best = rendered
         onSolutionObjective(objective)
+        val hasObjective = objective != null || continuousObjective != null
+        if (!hasObjective && streamEnumeratedWitness) {
+            emitWitness(rendered)
+            return
+        }
         if (!streamObjective) return
         // A continuous contribution has no exact integer form, so it supersedes the discrete value.
         if (continuousObjective != null) {
@@ -63,7 +70,7 @@ internal abstract class BufferedBestOutput : OutputProtocol {
         } else if (objective != null) {
             println("$objectivePrefix${formatObjective(objective)}")
         }
-        if (streamFiniteWitness && (objective != null || continuousObjective != null)) emitWitness(rendered)
+        if (streamFiniteWitness && hasObjective) emitWitness(rendered)
     }
 
     final override fun onExactSolution(rendered: String, objective: BigFraction) {
@@ -119,7 +126,9 @@ internal abstract class BufferedBestOutput : OutputProtocol {
     }
 }
 
-internal abstract class BufferedArithmeticOutput : BufferedBestOutput(), ArithmeticOutput {
+internal abstract class BufferedArithmeticOutput(
+    streamEnumeratedWitness: Boolean = false,
+) : BufferedBestOutput(streamEnumeratedWitness), ArithmeticOutput {
     protected open fun formatArithmeticObjective(objective: SourceValue): String = arithmeticObjectiveText(objective)
 
     final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {

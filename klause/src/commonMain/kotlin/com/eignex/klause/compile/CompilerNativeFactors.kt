@@ -5,10 +5,11 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
-import com.eignex.klause.model.And
-import com.eignex.klause.model.BoolExpr
+import com.eignex.klause.lowering.tseitinAnd
+import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.FactorConstraint
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
@@ -17,7 +18,6 @@ import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.NValueExpr
-import com.eignex.klause.model.Or
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.util.collections.LongArrayList
 
@@ -54,15 +54,32 @@ internal fun Lowering.assertLex(expr: LexExpr) {
     factors += LexLess(xs, ys, expr.strict)
 }
 
-// `lex(x, y) ⟺ x(0) < y(0) ∨ (x(0) = y(0) ∧ lex(x(1..), y(1..)))`, built from the last index inward. A
-// reified order has no native factor, so it lowers through these comparisons.
-internal fun lexDecomposition(expr: LexExpr): BoolExpr {
+// `lex(x, y) ⟺ x(0) < y(0) ∨ (x(0) = y(0) ∧ lex(x(1..), y(1..)))`, lowered iteratively from the last
+// index inward so long lists do not recurse through nested Boolean expressions.
+internal fun Lowering.reifyLex(expr: LexExpr): Int {
     val last = expr.xs.lastIndex
-    var result: BoolExpr = IntCompare(expr.xs[last], if (expr.strict) IntCmpOp.LT else IntCmpOp.LE, expr.ys[last])
+    var result = reifyIntCompare(
+        IntCompare(expr.xs[last], if (expr.strict) IntCmpOp.LT else IntCmpOp.LE, expr.ys[last]),
+    )
     for (i in last - 1 downTo 0) {
-        val less = IntCompare(expr.xs[i], IntCmpOp.LT, expr.ys[i])
-        val equal = IntCompare(expr.xs[i], IntCmpOp.EQ, expr.ys[i])
-        result = Or(listOf(less, And(listOf(equal, result))))
+        val left = lift(expr.xs[i])
+        val right = lift(expr.ys[i])
+        val less = reifyIntCompare(IntCompare(left, IntCmpOp.LT, right))
+        val equal = reifyIntCompare(IntCompare(left, IntCmpOp.EQ, right))
+        val trueLit = trueLitCache
+        val falseLit = if (trueLit >= 0) Lit.negate(trueLit) else -1
+        val tail = when {
+            equal == falseLit || result == falseLit -> falseLit
+            equal == trueLit -> result
+            result == trueLit -> equal
+            else -> tseitinAnd(listOf(equal, result))
+        }
+        result = when {
+            less == trueLit || tail == trueLit -> trueLit
+            less == falseLit -> tail
+            tail == falseLit -> less
+            else -> tseitinOr(listOf(less, tail))
+        }
     }
     return result
 }

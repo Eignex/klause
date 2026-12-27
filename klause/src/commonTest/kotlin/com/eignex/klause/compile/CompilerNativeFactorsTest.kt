@@ -35,8 +35,10 @@ import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.IntSum
+import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.MddExpr
 import com.eignex.klause.model.NamedConstraint
+import com.eignex.klause.model.Not
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.propagation.bake
@@ -335,7 +337,7 @@ class CompilerNativeFactorsTest {
         ).compile()
         assertEquals(ProblemPipeline.EXACT_LIRA, openNeg.problem.componentPlan().theoryPipeline)
         val openSat = assertIs<SolveResult.Sat>(
-            BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
+            BacktrackSolver.source(openNeg.problem).solveSample(BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(openSat.assignment.intValue(0) != 1L)
 
@@ -620,6 +622,18 @@ class CompilerNativeFactorsTest {
         )
         assertEquals(1L, costSat.assignment.intValue(0) + costSat.assignment.intValue(1))
         assertEquals(5L, costSat.assignment.intValue(2) + costSat.assignment.intValue(3))
+    }
+
+    @Test
+    fun `reifying a long lexicographic comparison should not overflow the stack`() {
+        val xs = List(5000) { IntRef("x") }
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf("x" to IntSpec(0, 1), "c" to NamedConstraint(Not(LexExpr(xs, xs)))),
+        ).compile()
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Unsat>(result)
     }
 }
 

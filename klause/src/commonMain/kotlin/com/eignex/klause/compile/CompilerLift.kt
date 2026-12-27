@@ -97,10 +97,10 @@ internal fun Lowering.materializeIntVar(expr: IntExpr): Int = when (expr) {
 
     else -> {
         val d = domainOf(expr)
-        val aff = affine(expr)
-        val coefficients = HashMap<Int, Long>(aff.coeffs.size)
-        for ((id, coefficient) in aff.coeffs) coefficients[id] = coefficient.toLong()
-        val expression = IntComb.Narrow(LinComb(coefficients, aff.constant.toLong()))
+        val negative = subtract(Affine(emptyMap(), 0), affine(expr))
+        val coefficients = HashMap<Int, Long>(negative.coeffs.size)
+        for ((id, coefficient) in negative.coeffs) coefficients[id] = -coefficient.toLong()
+        val expression = IntComb.Narrow(LinComb(coefficients, -negative.constant.toLong()))
         problemBuilder.newIntExpression(expression, d, freshInt = { newIntVar(it) })
     }
 }

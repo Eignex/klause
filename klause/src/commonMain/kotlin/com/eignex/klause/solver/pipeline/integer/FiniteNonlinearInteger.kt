@@ -35,6 +35,7 @@ import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
+import com.eignex.klause.theory.qfnia.NonlinearIntegerSharedState
 import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchBounds
@@ -190,8 +191,14 @@ private class FiniteNonlinearIntegerComponent(
     private val arithmetic = QfNraParams(stop, polynomialLimits = PolynomialLimits(
         params.polynomial.maximumDenseCoefficients, params.polynomial.maximumMatrixCells,
     ), bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning)
+    private val sharedState = NonlinearIntegerSharedState()
     private val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
-        .invocation(arithmetic)
+        .invocation(
+            arithmetic,
+            sharedSubresultantCache = sharedState.subresultantCache,
+            preparedRoot = sharedState.preparedRoot,
+            onPreparedRoot = { sharedState.preparedRoot = it },
+        )
     private val bounds = PolynomialSearchBounds(source.boolCount, invocation, shared, fixed, checkFeasibility = true)
     private var witness: Sample? = null
 
@@ -230,8 +237,11 @@ private class FiniteNonlinearIntegerComponent(
             NonlinearIntegerStrategy.SEARCH,
             params.polynomial.strategy.backtrack.randomSeed ?: 1L,
         )
-        val completed = NonlinearIntegerCursor(source, cursorParams, condition, openColumns,
-            relaxWithoutCandidates = true).use {
+        val completed = NonlinearIntegerCursor(
+            source, cursorParams, condition, openColumns,
+            relaxWithoutCandidates = true,
+            sharedState = sharedState,
+        ).use {
             requireNotNull(it.runSlice())
         }
         scope.observe(completed.stats.polynomial)
@@ -268,6 +278,7 @@ private class FiniteNonlinearIntegerComponent(
     override fun close() {
         scope.observe(invocation.stats)
         invocation.close()
+        sharedState.close()
     }
 }
 

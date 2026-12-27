@@ -10,6 +10,9 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpAutoConfig
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpSolution
 import com.eignex.klause.lp.engine.solveLp
@@ -17,6 +20,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CpToLpRelaxationHullTest {
@@ -184,6 +188,25 @@ class CpToLpRelaxationHullTest {
         assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
     }
 
+    @Test
+    fun `table hull should retain tuples containing Long MIN_VALUE`() {
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(Long.MIN_VALUE, 1L), IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(
+                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(Long.MIN_VALUE, 0L, 1L, 1L)),
+            ),
+        )
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(0L, 1L)), tableHull = true)
+            .build(PropagationSession(p))
+        val sol = solveLp(r.model)
+
+        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+        assertEquals(0.0, sol.objectiveValue, eps)
+        assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
+    }
+
     private fun solveElement(p: Problem, obj: LinearObjective): Pair<LpSolution, LpRelaxation> {
         val r = CpToLpRelaxation(p, obj, elementHull = true).build(PropagationSession(p))
         return solveLp(r.model) to r
@@ -310,6 +333,31 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
+    fun `regular flow hull should scale storage with reachable states rather than total DFA states`() {
+        val numStates = 2_000_000
+        val len = 150
+        val transitions = LongArray(numStates).apply { this[0] = 1L }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = len,
+            intDomains = Array(len) { IntDomain(0L, 2L) },
+            factors = arrayOf<Factor>(
+                Regular(IntArray(len) { it }, numStates, 1, transitions, q0 = 1, accepting = intArrayOf(1)),
+            ),
+        )
+
+        val relaxation = CpToLpRelaxation(
+            problem,
+            LinearObjective(intCoefficients = LongArray(len) { 1L }),
+            regularHull = true,
+        ).build(PropagationSession(problem))
+        val sol = solveLp(relaxation.model)
+
+        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+        assertEquals(len.toDouble(), sol.objectiveValue, eps)
+    }
+
+    @Test
     fun `cost mdd flow hull should give the exact minimum path cost`() {
         val p = mddProblem()
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(0, 0, 1)), mddHull = true)
@@ -317,5 +365,44 @@ class CpToLpRelaxationHullTest {
         val sol = solveLp(r.model)
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(2.0, sol.objectiveValue, eps)
+    }
+
+    @Test
+    fun `wide NValue and GlobalCardinality domains should decline LP hulls without throwing`() {
+        val wideDomain = IntDomain(0L, 3_000_000_000L)
+        val nValueProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(wideDomain, IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(NValue(n = 1, xs = intArrayOf(0), mode = NValue.Mode.Eq)),
+        )
+        val gccProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(wideDomain, IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(0L), countVars = intArrayOf(1)),
+            ),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
+
+        val nValueAdmission = LpAutoConfig.admission(nValueProblem, LpConfig.AUTO, LpPlan())
+        val gccAdmission = LpAutoConfig.admission(gccProblem, LpConfig.AUTO, LpPlan())
+        assertFalse(nValueAdmission.plan.nValue)
+        assertFalse(gccAdmission.plan.gccCount)
+
+        val nValueHull = CpToLpRelaxation(nValueProblem, objective, nValueHull = true)
+            .build(PropagationSession(nValueProblem))
+        val nValueBare = CpToLpRelaxation(nValueProblem, objective, nValueHull = false)
+            .build(PropagationSession(nValueProblem))
+        assertEquals(nValueBare.model.n, nValueHull.model.n)
+        assertEquals(nValueBare.model.m, nValueHull.model.m)
+
+        val gccHull = CpToLpRelaxation(gccProblem, objective, gccCountHull = true)
+            .build(PropagationSession(gccProblem))
+        val gccBare = CpToLpRelaxation(gccProblem, objective, gccCountHull = false)
+            .build(PropagationSession(gccProblem))
+        assertEquals(gccBare.model.n, gccHull.model.n)
+        assertEquals(gccBare.model.m, gccHull.model.m)
     }
 }

@@ -27,7 +27,7 @@ internal object DimacsMode : CliMode {
             return booleanSourceSolvable(path, document, size, context) { renderDimacsModel(document.numBoolVars, it) }
         }
 
-        override fun output(context: RunContext): OutputProtocol = DimacsOutput()
+        override fun output(context: RunContext): OutputProtocol = DimacsOutput(enumerate = context.options.enumerate)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseDimacsWitness(rendered)
     }
@@ -39,7 +39,7 @@ private fun renderDimacsModel(numVars: Int, boolValue: (Int) -> Boolean): String
     append(" 0")
 }
 
-internal class DimacsOutput : BufferedBestOutput() {
+internal class DimacsOutput(enumerate: Boolean = false) : BufferedBestOutput(streamEnumeratedWitness = enumerate) {
     override val commentPrefix: String = "c"
 
     override fun statusLine(verdict: Verdict): String = when (verdict) {

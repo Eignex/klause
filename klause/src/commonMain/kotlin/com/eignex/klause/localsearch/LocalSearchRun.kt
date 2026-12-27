@@ -3,6 +3,8 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.InstructionSliced
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -54,9 +56,50 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         lpWork = { 0L },
         propagationWork = { pricedInspections },
     )
+    private var sliceGlobal: ExecutionControl = ExecutionControl.Never
     var hasSliceAllowance: Boolean = true
         private set
     val cancellation: ExecutionControl = followStopControl { token }
+    val pinsControl: ExecutionControl = object : ExecutionControl() {
+        private val meter = object : RootWorkMeter {
+            override fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean {
+                val outer = outerAccounting() as? RootWorkMeter ?: return true
+                return outer.admitsNativeConstruction(problem, token)
+            }
+
+            override fun construction(entries: Long) {
+                this@LocalSearchRunControl.charge(entries)
+                when (val outer = outerAccounting()) {
+                    is RootWorkMeter -> outer.construction(entries)
+                    null -> Unit
+                    else -> if (outer !== this@LocalSearchRunControl) outer.charge(entries)
+                }
+            }
+
+            override fun propagation(units: Long) {
+                this@LocalSearchRunControl.charge(units)
+                when (val outer = outerAccounting()) {
+                    is RootWorkMeter -> outer.propagation(units)
+                    null -> Unit
+                    else -> if (outer !== this@LocalSearchRunControl) outer.charge(units)
+                }
+            }
+
+            override fun charge(units: Long) {
+                this@LocalSearchRunControl.charge(units)
+                val outer = outerAccounting()
+                if (outer != null && outer !== this@LocalSearchRunControl) outer.charge(units)
+            }
+        }
+
+        private fun outerAccounting(): WorkMeter? = sliceGlobal.accounting ?: lifetime.accounting
+
+        override fun isCancelled(): Boolean = token()
+        override fun deadline() = token.deadline()
+        override val accounting: WorkMeter get() = meter
+        override val workScheduled: Boolean get() = token.workScheduled
+        override val stopPolling get() = token.stopPolling
+    }
     val work: Long get() = slice.spent()
     override val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
     override val inspectionBudgetExhausted: Boolean get() = slice.remainingNodes() == 0L
@@ -78,6 +121,7 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         slice.noteOverspend()
         this.instructionsPerWork = instructionsPerWork
         hasSliceAllowance = slice.begin(millis, sliceNodes)
+        sliceGlobal = global
         val base = lifetime.lifetimeCancellation() or global
         token = (if (millis == Long.MAX_VALUE) {
             if (global.workScheduled && slice.workBounded && available > 0L) {

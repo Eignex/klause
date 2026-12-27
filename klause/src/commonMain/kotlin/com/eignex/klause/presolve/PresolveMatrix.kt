@@ -637,14 +637,18 @@ internal class PresolveMatrix internal constructor(
         val pinned = columns.boolValueOrNull(Lit.variable(lit)) ?: return false
         val wasImplied = isImplied(slot)
         val sourceId = sourceFactorId(slot)
-        tombstone(slot, control)
         if (pinned == Lit.isPositive(lit)) {
+            val exactRow = !columns.semantics.relaxesRows(factor.realVars.size)
+            val row = PresolveMatrixCodec.rowFromLinearUnconditionalOrNull(factor, exact = exactRow) ?: return false
+            tombstone(slot, control)
             addRow(
-                PresolveMatrixCodec.rowFromLinearUnconditional(factor),
+                row,
                 implied = wasImplied,
                 control = control,
                 sourceFactorId = sourceId,
             )
+        } else {
+            tombstone(slot, control)
         }
         return true
     }

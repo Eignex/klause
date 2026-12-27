@@ -84,11 +84,15 @@ internal object DuplicateColumns {
         val n = matrix.numIntVars
         val columns = matrix.columns
         val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = true, scan, workWeight, control)
-        val maxClassSize = classes.values.maxOfOrNull {
+        var hasMulti = false
+        for (members in classes.values) {
             visit(scan, workWeight)
-            it.size
-        } ?: 0
-        if (maxClassSize < 2) return DuplicateColumnsResult(changed = false, interrupted = false)
+            if (members.size >= 2) {
+                hasMulti = true
+                break
+            }
+        }
+        if (!hasMulti) return DuplicateColumnsResult(changed = false, interrupted = false)
 
         val keepOf = IntArray(n) {
             visit(scan, workWeight)
@@ -102,37 +106,40 @@ internal object DuplicateColumns {
             visit(scan, workWeight)
             if (columns.hasIntUpper(it)) columns.intUpper(it) else 0L
         }
-        val batches = ArrayList<List<ColumnMerge>>()
+        val batches = ArrayList<ArrayList<ColumnMerge>>()
         val mergedDrops = IntArrayList()
-        for (k in 1 until maxClassSize) {
-            val merges = ArrayList<ColumnMerge>()
-            for (members in classes.values) {
+        val mergedReps = IntArrayList()
+        for (members in classes.values) {
+            visit(scan, workWeight)
+            if (members.size < 2) continue
+            val rep = members[0]
+            var batchIndex = 0
+            for (k in 1 until members.size) {
                 visit(scan, workWeight)
-                if (members.size <= k) continue
-                val rep = members[0]
                 val drop = members[k]
                 val lo = addExactOrNull(runningLo[rep], runningLo[drop]) ?: continue
                 val hi = addExactOrNull(runningHi[rep], runningHi[drop]) ?: continue
                 val keepDom = IntDomain(runningLo[rep], runningHi[rep])
                 val dropDom = IntDomain(runningLo[drop], runningHi[drop])
-                merges.add(ColumnMerge(keep = rep, drop = drop, keepDomain = keepDom, dropDomain = dropDom))
+                if (batchIndex == batches.size) batches.add(ArrayList())
+                batches[batchIndex++].add(
+                    ColumnMerge(keep = rep, drop = drop, keepDomain = keepDom, dropDomain = dropDom),
+                )
                 keepOf[drop] = rep
                 mergedDrops.add(drop)
                 runningLo[rep] = lo
                 runningHi[rep] = hi
             }
-            if (merges.isNotEmpty()) batches.add(merges)
+            if (batchIndex > 0) mergedReps.add(rep)
         }
         if (batches.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
 
         // Commit column domain widenings and row term drops atomically in a matrix transaction.
         val committed = matrix.runTransaction(control) {
-            for (batch in batches) {
-                for (merge in batch) {
-                    visit(scan, workWeight)
-                    val rep = merge.keep
-                    matrix.widenIntColumn(rep, runningLo[rep], runningHi[rep], control)
-                }
+            for (i in 0 until mergedReps.size) {
+                visit(scan, workWeight)
+                val rep = mergedReps[i]
+                matrix.widenIntColumn(rep, runningLo[rep], runningHi[rep], control)
             }
             rewriteMergedRows(matrix, keepOf, mergedDrops, scan, workWeight, control)
             if (!scan.check()) throw Interrupted()
@@ -356,22 +363,24 @@ internal object DuplicateColumns {
 
 internal class ColumnMerge(val keep: Int, val drop: Int, val keepDomain: IntDomain, val dropDomain: IntDomain)
 
+private fun splitColumnMerge(ints: LongArray, m: ColumnMerge) {
+    val z = bigIntOf(ints[m.keep])
+    val lower = maxOf(bigIntOf(m.keepDomain.min), z - bigIntOf(m.dropDomain.max))
+    val upper = minOf(bigIntOf(m.keepDomain.max), z - bigIntOf(m.dropDomain.min))
+    check(lower <= upper) { "Aggregate has no feasible duplicate-column split" }
+    val x = lower.toLongExact()
+    val y = (z - lower).toLongExact()
+    check(y in m.dropDomain.min..m.dropDomain.max) { "Duplicate-column split is outside its domain" }
+    ints[m.keep] = x
+    ints[m.drop] = y
+}
+
 // One batch of duplicate-column aggregations holding the data to split each aggregate back into its two originals.
 internal class DuplicateColumnMerge(private val merges: List<ColumnMerge>) {
     fun reconstruct(sample: Sample): Sample {
         if (merges.isEmpty()) return sample
         val ints = sample.ints
-        for (m in merges) {
-            val z = bigIntOf(ints[m.keep])
-            val lower = maxOf(bigIntOf(m.keepDomain.min), z - bigIntOf(m.dropDomain.max))
-            val upper = minOf(bigIntOf(m.keepDomain.max), z - bigIntOf(m.dropDomain.min))
-            check(lower <= upper) { "Aggregate has no feasible duplicate-column split" }
-            val x = lower.toLongExact()
-            val y = (z - lower).toLongExact()
-            check(y in m.dropDomain.min..m.dropDomain.max) { "Duplicate-column split is outside its domain" }
-            ints[m.keep] = x
-            ints[m.drop] = y
-        }
+        for (m in merges) splitColumnMerge(ints, m)
         return sample.copy(ints = ints)
     }
 }
@@ -379,8 +388,11 @@ internal class DuplicateColumnMerge(private val merges: List<ColumnMerge>) {
 // Each batch builds on the previous batch's widened representative domain, so splits undo in reverse order.
 internal class DuplicateColumnMerges(private val batches: List<List<ColumnMerge>>) {
     fun reconstruct(sample: Sample): Sample {
-        var s = sample
-        for (batch in batches.asReversed()) s = DuplicateColumnMerge(batch).reconstruct(s)
-        return s
+        if (batches.all { it.isEmpty() }) return sample
+        val ints = sample.ints
+        for (i in batches.lastIndex downTo 0) {
+            for (m in batches[i]) splitColumnMerge(ints, m)
+        }
+        return sample.copy(ints = ints)
     }
 }

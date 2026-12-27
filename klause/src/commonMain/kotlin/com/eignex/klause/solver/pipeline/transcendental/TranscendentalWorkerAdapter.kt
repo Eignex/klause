@@ -39,6 +39,7 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -172,6 +173,7 @@ internal class TranscendentalWorkerAdapter(
         closed = true
         closedWork = nativeWork
         closedDecline = representationDeclined
+        nativeService?.clearCaches()
         nativeService = null
     }
 
@@ -244,8 +246,12 @@ internal class TranscendentalWorkerAdapter(
                 component = TranscendentalSearchComponent(
                     source, service, condition, depth, rootUnknown, precision = precision,
                 )
-                session = SearchSession(listOf(requireNotNull(component)),
-                    cancellation = lifetime, branchers = listOf(requireNotNull(component)))
+                session = SearchSession(
+                    listOf(requireNotNull(component)),
+                    cancellation = lifetime,
+                    branchers = listOf(requireNotNull(component)),
+                    atoms = SearchAtomRegistry(source.boolCount),
+                )
                 run = requireNotNull(session).openRun(
                     source.boolCount,
                     SearchSolveParams(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE)),

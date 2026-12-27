@@ -246,7 +246,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     }
 
     private fun collectFixings() {
-        val premises = ArrayList<SExpr>()
+        val work = ArrayDeque<SExpr>()
         for (expression in input.commands) {
             step()
             val command = expression as? SExpr.SList ?: continue
@@ -256,48 +256,70 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                     val spelling = (command.items[1] as SExpr.Atom).text
                     if (sort in setOf("Int", "Real", "Bool")) scalarNames[polynomialSymbol(spelling)] = spelling to sort
                 }
-                "assert" -> premises += command.items[1]
+                "assert" -> work.addLast(command.items[1])
             }
         }
-        var changed: Boolean
-        do {
-            val previous = fixings.size
-            val work = ArrayDeque<SExpr>()
-            premises.forEach(work::addLast)
-            while (work.isNotEmpty()) {
-                step()
-                val premise = work.removeLast()
-                if (premise is SExpr.Atom) bind(premise, SExpr.Atom("true"))
-                else {
-                    premise as SExpr.SList
-                    when ((premise.items.firstOrNull() as? SExpr.Atom)?.text) {
-                        "and" -> premise.items.drop(1).forEach(work::addLast)
-                        "not" -> if (premise.items.size == 2) bind(premise.items[1], SExpr.Atom("false"))
-                        "=" -> for (index in 1 until premise.items.lastIndex) {
-                            bind(premise.items[index], premise.items[index + 1])
-                            bind(premise.items[index + 1], premise.items[index])
+        val adjacency = HashMap<String, MutableList<String>>()
+        val fixedQueue = ArrayDeque<String>()
+        while (work.isNotEmpty()) {
+            step()
+            val premise = work.removeLast()
+            if (premise is SExpr.Atom) {
+                bind(premise, SExpr.Atom("true"), fixedQueue)
+            } else {
+                premise as SExpr.SList
+                when ((premise.items.firstOrNull() as? SExpr.Atom)?.text) {
+                    "and" -> premise.items.drop(1).forEach(work::addLast)
+                    "not" -> if (premise.items.size == 2) bind(premise.items[1], SExpr.Atom("false"), fixedQueue)
+                    "=" -> for (index in 1 until premise.items.lastIndex) {
+                        val left = premise.items[index]
+                        val right = premise.items[index + 1]
+                        bind(left, right, fixedQueue)
+                        bind(right, left, fixedQueue)
+                        val leftSym = fixingSymbol(left)?.takeIf { it in scalarNames }
+                        val rightSym = fixingSymbol(right)?.takeIf { it in scalarNames }
+                        if (leftSym != null && rightSym != null && leftSym != rightSym) {
+                            adjacency.getOrPut(leftSym) { ArrayList() }.add(rightSym)
+                            adjacency.getOrPut(rightSym) { ArrayList() }.add(leftSym)
                         }
                     }
                 }
             }
-            changed = previous != fixings.size
-        } while (changed)
+        }
+        while (fixedQueue.isNotEmpty()) {
+            step()
+            val fixed = fixedQueue.removeFirst()
+            val fixedValue = fixings.getValue(fixed)
+            val neighbors = adjacency[fixed] ?: continue
+            for (neighbor in neighbors) {
+                step()
+                bindSymbol(neighbor, fixedValue, fixedQueue)
+            }
+        }
         for ((name, value) in fixings) {
             obligations += form("=", SExpr.Atom(scalarNames.getValue(name).first), value)
         }
     }
 
-    private fun bind(expression: SExpr, candidate: SExpr) {
+    private fun bind(expression: SExpr, candidate: SExpr, fixedQueue: ArrayDeque<String>) {
         val symbol = fixingSymbol(expression) ?: return
+        val value = fixingSymbol(candidate)?.let(fixings::get) ?: candidate
+        bindSymbol(symbol, value, fixedQueue)
+    }
+
+    private fun bindSymbol(symbol: String, value: SExpr, fixedQueue: ArrayDeque<String>) {
         if (symbol in fixings) return
         val declaration = scalarNames[symbol] ?: return
-        val value = fixingSymbol(candidate)?.let(fixings::get) ?: candidate
         if (declaration.second == "Bool") {
-            if ((value as? SExpr.Atom)?.text in setOf("true", "false")) fixings[symbol] = value
+            if ((value as? SExpr.Atom)?.text in setOf("true", "false")) {
+                fixings[symbol] = value
+                fixedQueue.addLast(symbol)
+            }
         } else {
             val number = constants.knownRational(value) ?: return
             if (declaration.second == "Int" && !number.isInteger) return
             fixings[symbol] = constants.literal(number)
+            fixedQueue.addLast(symbol)
         }
     }
 
@@ -332,21 +354,24 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     private fun divide(a: SExpr, b: SExpr, remainder: Boolean): SExpr {
         val q = fresh("Int")
         val r = fresh("Int")
-        val nonzero = form("distinct", b, zero)
-        oblige(form("=>", nonzero, form("and", form("=", a, form("+", form("*", b, q), r)),
-            form("<=", zero, r), form("<", r, absolute(b)))))
+        val canDivideByZero = constants.knownRational(b)?.isZero != false
+        val euclidean = form("and", form("=", a, form("+", form("*", b, q), r)),
+            form("<=", zero, r), form("<", r, absolute(b)))
+        oblige(if (canDivideByZero) form("=>", form("distinct", b, zero), euclidean) else euclidean)
         val operands = listOf(retain(a, "Int"), retain(b, "Int"), q, r)
         val names = operands.map(::name)
         check(SmtArithmeticCheck(SmtArithmeticOperation.DIV_MOD, names))
-        integerChecks += SmtArithmeticApplication(names, active)
-        val division = Division(a, b, q, r, active)
-        for (other in integerDivisions) {
-            step()
-            congruence(other, form("=>", form("and", form("=", a, other.numerator),
-                form("=", b, other.denominator)), form("and", form("=", q, other.quotient),
-                form("=", r, requireNotNull(other.remainder)))))
+        if (canDivideByZero) {
+            integerChecks += SmtArithmeticApplication(names, active)
+            val division = Division(a, b, q, r, active)
+            for (other in integerDivisions) {
+                step()
+                congruence(other, form("=>", form("and", form("=", a, other.numerator),
+                    form("=", b, other.denominator)), form("and", form("=", q, other.quotient),
+                    form("=", r, requireNotNull(other.remainder)))))
+            }
+            integerDivisions += division
         }
-        integerDivisions += division
         return if (remainder) r else q
     }
 
@@ -355,14 +380,18 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         val q = fresh("Real")
         val names = listOf(retain(a, "Real"), retain(b, "Real"), q).map(::name)
         check(SmtArithmeticCheck(SmtArithmeticOperation.REAL_DIV, names))
-        realChecks += SmtArithmeticApplication(names, active)
-        oblige(form("=>", form("distinct", b, zero), form("=", form("*", b, q), a)))
-        for (other in realDivisions) {
-            step()
-            congruence(other, form("=>", form("and", form("=", a, other.numerator),
-                form("=", b, other.denominator)), form("=", q, other.quotient)))
+        val canDivideByZero = constants.knownRational(b)?.isZero != false
+        val equation = form("=", form("*", b, q), a)
+        oblige(if (canDivideByZero) form("=>", form("distinct", b, zero), equation) else equation)
+        if (canDivideByZero) {
+            realChecks += SmtArithmeticApplication(names, active)
+            for (other in realDivisions) {
+                step()
+                congruence(other, form("=>", form("and", form("=", a, other.numerator),
+                    form("=", b, other.denominator)), form("=", q, other.quotient)))
+            }
+            realDivisions += Division(a, b, q, null, active)
         }
-        realDivisions += Division(a, b, q, null, active)
         return q
     }
 

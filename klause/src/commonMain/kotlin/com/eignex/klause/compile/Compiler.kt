@@ -283,7 +283,7 @@ internal class Lowering(
 
         is GccExprOpt -> reifyGccOpt(expr)
 
-        is LexExpr -> lowerToLit(lexDecomposition(expr))
+        is LexExpr -> reifyLex(expr)
 
         is VariableCumulativeExpr -> error("cumulativeVars: reified context not supported (use at top-level)")
 
@@ -329,9 +329,17 @@ internal class Lowering(
 
     fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int {
         val lits = lowerAllBool(children)
-        val aux = newBoolVar()
-        factors += ReifiedCardinality(aux, lits, min, max)
-        return Lit.make(aux, positive = true)
+        val lo = maxOf(0, min)
+        val hi = minOf(lits.size, max)
+        return when {
+            lo > hi -> falseLit()
+            lo == 0 && hi == lits.size -> trueLit()
+            else -> {
+                val aux = newBoolVar()
+                factors += ReifiedCardinality(aux, lits, lo, hi)
+                Lit.make(aux, positive = true)
+            }
+        }
     }
 
     fun reifyIntCompare(expr: IntCompare): Int {

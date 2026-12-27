@@ -419,6 +419,10 @@ fun costMdd(
 /** One-hot channel: `bools(i) ⇔ intVar = offset + i` for every index `i`. */
 fun channel(intVar: IntTerm, bools: List<BoolTerm>, offset: Int = 0): BoolExpr {
     require(bools.isNotEmpty()) { "channel(): need at least one indicator" }
+    val lastValue = offset.toLong() + bools.lastIndex.toLong()
+    require(lastValue <= Int.MAX_VALUE.toLong()) {
+        "channel(): offset ($offset) + last index (${bools.lastIndex}) overflows Int ($lastValue)"
+    }
     val intExpr = intVar.toIntExpr()
     val pieces = bools.mapIndexed { i, b ->
         Iff(b.toExpr(), IntCompare(intExpr, IntCmpOp.EQ, IntLit(offset + i)))

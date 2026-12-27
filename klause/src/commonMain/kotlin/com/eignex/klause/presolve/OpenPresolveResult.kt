@@ -293,11 +293,15 @@ private fun Problem.openPresolveRows(
             if (f is Clause) continue
             when {
                 f is Linear && f.isImplied &&
-                    cols.boolValueOrNull(Lit.variable(f.activatorLit)) == Lit.isPositive(f.activatorLit) ->
-                    emitRow(PresolveMatrixCodec.rowFromLinearUnconditional(f))
+                    cols.boolValueOrNull(Lit.variable(f.activatorLit)) == Lit.isPositive(f.activatorLit) -> {
+                    val exactRow = !cols.semantics.relaxesRows(f.realVars.size)
+                    PresolveMatrixCodec.rowFromLinearUnconditionalOrNull(f, exact = exactRow)?.let(::emitRow)
+                }
 
                 else -> for (implied in f.impliedLinearRows) {
-                    emitRow(PresolveMatrixCodec.rowFromLinearRow(implied))
+                    val realCount = (0 until implied.size).count { Term.isReal(implied.ref(it)) }
+                    val exactRow = !cols.semantics.relaxesRows(realCount)
+                    PresolveMatrixCodec.rowFromLinearRowExactOrNull(implied, exact = exactRow)?.let(::emitRow)
                 }
             }
         }

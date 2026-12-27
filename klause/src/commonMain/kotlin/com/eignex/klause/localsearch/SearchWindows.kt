@@ -11,8 +11,8 @@ private const val WINDOW_RADIUS: Long = (1L shl 30) - 1
 internal fun searchWindow(domain: IntDomain): IntDomain {
     if (isNarrow(domain)) return domain
     val anchor = domain.clamp(0L)
-    val lo = if (anchor - domain.min > WINDOW_RADIUS) anchor - WINDOW_RADIUS else domain.min
-    val hi = if (domain.max - anchor > WINDOW_RADIUS) anchor + WINDOW_RADIUS else domain.max
+    val lo = if ((anchor - domain.min).toULong() > WINDOW_RADIUS.toULong()) anchor - WINDOW_RADIUS else domain.min
+    val hi = if ((domain.max - anchor).toULong() > WINDOW_RADIUS.toULong()) anchor + WINDOW_RADIUS else domain.max
     return domain.withMinAtLeast(lo).withMaxAtMost(hi)
 }
 

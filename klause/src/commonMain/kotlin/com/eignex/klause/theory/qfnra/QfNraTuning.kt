@@ -46,3 +46,7 @@ internal const val QFNRA_CELL_SEARCH_YIELD_WORK: Long = 4_096L
 // Maximum integer span inside an isolated root interval scanned for an exact integer root before keeping the
 // algebraic interval; exceeding retains the exact algebraic representation without loss of soundness.
 internal const val QFNRA_ROOT_SNAP_INTEGER_SPAN: Long = 8L
+
+// Maximum integer-gap cell exclusions learned per single-cell CAD region before relaxing that region back to real
+// sampling so the caller's branch-and-bound can split unbounded strips without stalling on a single region.
+internal const val QFNRA_INTEGER_GAP_CONFLICTS_PER_REGION: Int = 64

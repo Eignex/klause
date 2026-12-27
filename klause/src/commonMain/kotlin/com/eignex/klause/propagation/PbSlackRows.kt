@@ -20,7 +20,8 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     protected val watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
     protected val watchHasRetired = BooleanArray(literalCount)
 
-    // Rows admitted above level 0 whose `baseTrailPos` exceeds 0 and may need a slack resync on retraction.
+    // Rows admitted above level 0 whose `baseTrailPos` exceeds 0, kept sorted ascending by `baseTrailPos` so
+    // non-root retractions inspect only the affected suffix instead of rescanning every learned row.
     protected val unsyncedBaseRows = IntArrayList()
 
     // Rows needing an immediate check on the next pass, such as after a retraction resync.
@@ -51,7 +52,16 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         }
         activePostings += literals.size.toLong()
         activeIds.add(rowId)
-        if (row.baseTrailPos > 0) unsyncedBaseRows.add(rowId)
+        if (row.baseTrailPos > 0) {
+            val pos = row.baseTrailPos
+            var idx = unsyncedBaseRows.size
+            unsyncedBaseRows.add(rowId)
+            while (idx > 0 && rows[unsyncedBaseRows[idx - 1]].baseTrailPos > pos) {
+                unsyncedBaseRows[idx] = unsyncedBaseRows[idx - 1]
+                idx--
+            }
+            unsyncedBaseRows[idx] = rowId
+        }
     }
 
     // When `head` is short of the trail's end, only the pins strictly below it have already fired.
@@ -349,21 +359,36 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         return levels.toIntArray()
     }
 
-    // `resync` recomputes a row whose slack counted pins past the new trail end.
+    // `resync` recomputes only the rows whose `baseTrailPos` exceeds the new trail end. Because
+    // `unsyncedBaseRows` stays sorted ascending by `baseTrailPos`, non-root backtracks walk only the affected suffix.
     protected inline fun retractRows(newTrailSize: Int, newLevel: Int, resync: (Int, R) -> Unit) {
         dropRetiredChecks()
-        var kept = 0
-        for (i in 0 until unsyncedBaseRows.size) {
+        val count = unsyncedBaseRows.size
+        if (count == 0) return
+        if (newLevel == 0) {
+            for (i in 0 until count) {
+                val rowId = unsyncedBaseRows[i]
+                val row = rows[rowId]
+                if (row.retired) continue
+                if (row.baseTrailPos > newTrailSize) resync(rowId, row)
+                row.baseTrailPos = 0
+            }
+            unsyncedBaseRows.clear()
+            return
+        }
+        var split = count
+        while (split > 0 && rows[unsyncedBaseRows[split - 1]].baseTrailPos > newTrailSize) split--
+        if (split == count) return
+        var write = split
+        for (i in split until count) {
             val rowId = unsyncedBaseRows[i]
             val row = rows[rowId]
             if (row.retired) continue
-            if (row.baseTrailPos > newTrailSize) {
-                resync(rowId, row)
-                row.baseTrailPos = if (newLevel == 0) 0 else newTrailSize
-            }
-            if (row.baseTrailPos > 0) unsyncedBaseRows[kept++] = rowId
+            resync(rowId, row)
+            row.baseTrailPos = newTrailSize
+            unsyncedBaseRows[write++] = rowId
         }
-        unsyncedBaseRows.truncateTo(kept)
+        unsyncedBaseRows.truncateTo(write)
     }
 
     protected fun dropRetiredChecks() {

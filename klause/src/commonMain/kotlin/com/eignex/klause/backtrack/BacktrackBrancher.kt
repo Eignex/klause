@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
+import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
@@ -99,6 +101,9 @@ internal class BacktrackBrancher(
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
         else baseline
         branching.onBranch(variable)
+        if (variable is VarRef.Bool && branching === BacktrackBranching.Selectors && hint == null) {
+            fastBoolAlternatives(variable.varId)?.let { return it }
+        }
         val preferred = branching.orderValues(
             variable,
             phase.applyPhase(variable, values.values(session, variable, rng), rng),
@@ -122,6 +127,19 @@ internal class BacktrackBrancher(
             context.requestCancellationPoll()
         }
         return if (replayed == null) branching.orderAlternatives(variable, alternatives) else alternatives
+    }
+
+    private fun fastBoolAlternatives(varId: Int): List<SearchDecision>? {
+        if (values !== IndomainMax && values !== IndomainMin && values !== IndomainRandom) return null
+        val first = phase.preferredBool(varId, rng) ?: when (values) {
+            IndomainMax -> true
+            IndomainMin -> false
+            else -> rng.nextBoolean()
+        }
+        return listOf(
+            SearchDecision.Bool(Lit.make(varId, first)),
+            SearchDecision.Bool(Lit.make(varId, !first)),
+        )
     }
 
     private fun isOpen(variable: VarRef): Boolean = when (variable) {

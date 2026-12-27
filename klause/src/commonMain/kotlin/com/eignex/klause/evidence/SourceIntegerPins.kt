@@ -47,24 +47,31 @@ internal fun SourceProofContext.integerPinBounds(
         val previous = bounds[id]
         if (previous == null || if (isUpper) rounded < previous else rounded > previous) bounds[id] = rounded
     }
-    for ((isUpper, bounds) in listOf(false to condition.lower, true to condition.upper)) {
-        for ((id, value) in bounds) {
-            if (cancellation.stoppedAfter(scalarWork(value, BigFraction.ONE))) return null
-            bound(id, value, isUpper)
-        }
+    condition.forEachNumericBound { id, value, isUpper ->
+        if (cancellation.stoppedAfter(scalarWork(value, BigFraction.ONE))) return null
+        bound(id, value, isUpper)
     }
     // Conditional rows cannot establish their own pins or activate each other circularly.
-    for (premise in premises.values) {
-        if (cancellation.stoppedAfter()) return null
-        if (premise.integerPins.isNotEmpty() ||
-            premise.guards.any { (id, value) -> condition.bools[id] != value }) continue
-        val row = premise.inequality
-        if (row.coefficients.size != 1) continue
-        val (id, coefficient) = row.coefficients.entries.single()
-        if (id.kind == SourceCoordinate.Kind.Integer && !coefficient.isZero) {
-            if (cancellation.stoppedAfter(scalarWork(row.rhs, coefficient))) return null
-            bound(id, row.rhs * coefficient.reciprocal(), coefficient > BigFraction.ZERO, row.strict)
+    var cancelled = false
+    allPremises { _, premise ->
+        if (cancellation.stoppedAfter(1L + premise.guardCount)) {
+            cancelled = true
+            return@allPremises false
         }
+        if (premise.integerPinCount != 0 || !premise.guardsHold(condition)) return@allPremises true
+        val row = premise.inequality
+        if (row.supportSize != 1) return@allPremises true
+        row.forEachCoefficient { id, coefficient ->
+            if (id.kind == SourceCoordinate.Kind.Integer && !coefficient.isZero) {
+                if (cancellation.stoppedAfter(scalarWork(row.rhs, coefficient))) {
+                    cancelled = true
+                    return@forEachCoefficient false
+                }
+                bound(id, row.rhs * coefficient.reciprocal(), coefficient > BigFraction.ZERO, row.strict)
+            }
+            true
+        }
+        !cancelled
     }
-    return if (cancellation.stoppedAfter()) null else SourceIntegerBounds(lower, upper)
+    return if (cancelled || cancellation.stoppedAfter()) null else SourceIntegerBounds(lower, upper)
 }

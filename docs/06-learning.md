@@ -195,7 +195,9 @@ ones to drop.
 
 A good predictor is the number of different decision levels a clause touches when it is
 learned (Audemard and Simon 2009). A clause that spans two levels links decisions tightly
-and will fire often. One that spans thirty needs thirty separate things to go wrong. The
+and will fire often. One that spans thirty needs thirty separate things to go wrong. When a
+learned clause participates in a later conflict, its current level count is recomputed and
+lowered whenever it tightens, allowing useful clauses to climb into a stronger group. The
 clause-learning engines — both the finite search and the shared theory core — sort clauses
 into three groups:
 

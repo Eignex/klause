@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 // Resumable clause sequence retained across interrupted BCE rounds on one PresolveMatrix.
 internal class BceResumeState {
@@ -86,6 +85,7 @@ internal object BlockedClauseElimination {
             wrap = false
         }
         val removed = ArrayList<Blocked>()
+        val scratch = ClauseMarkScratch(2 * matrix.numBoolVars)
         val work = AttemptWork(control, DEFAULT_PASS_WORK_WEIGHT)
         var stoppedIdx = -1
 
@@ -98,7 +98,9 @@ internal object BlockedClauseElimination {
                 val slot = slots[i]
                 if (!matrix.isLive(slot)) continue
                 val clause = matrix.factorOrNull(slot) as? Clause ?: continue
-                val blocking = blockingLiteralOnMatrix(matrix, slot, clause.literals, scope.eligible, work, control)
+                val blocking = blockingLiteralOnMatrix(
+                    matrix, slot, clause.literals, scope.eligible, scratch, work, control,
+                )
                 if (work.stopped) {
                     stoppedIdx = i
                     return false
@@ -141,6 +143,7 @@ internal object BlockedClauseElimination {
         selfSlot: Int,
         c: IntArray,
         eligible: BooleanArray,
+        scratch: ClauseMarkScratch,
         work: AttemptWork,
         control: ExecutionControl,
     ): Int? {
@@ -165,7 +168,7 @@ internal object BlockedClauseElimination {
         for (idx in order) {
             if (!work.visit()) return null
             val l = eligibleLits[idx]
-            if (blockedOnMatrix(matrix, selfSlot, c, l, work, control)) return l
+            if (blockedOnMatrix(matrix, selfSlot, c, l, scratch, work, control)) return l
             if (work.stopped) return null
         }
         return null
@@ -176,6 +179,7 @@ internal object BlockedClauseElimination {
         selfSlot: Int,
         c: IntArray,
         l: Int,
+        scratch: ClauseMarkScratch,
         work: AttemptWork,
         control: ExecutionControl,
     ): Boolean {
@@ -198,25 +202,48 @@ internal object BlockedClauseElimination {
             if (hasNeg) opposite.add(lits)
         }
         if (opposite.isEmpty()) return true
-        val cLits = IntHashSet()
+        val mark = scratch.litMark
+        val epoch = scratch.nextEpoch()
         for (k in c) {
             if (!work.visit()) return false
-            if (Lit.variable(k) != v) cLits.add(k)
+            if (Lit.variable(k) != v && k < mark.size) mark[k] = epoch
         }
         for (i in opposite.indices) {
             if (!work.visit()) return false
-            if (!clashesElsewhere(cLits, opposite[i], v, work)) return false
+            if (!clashesElsewhere(mark, epoch, opposite[i], v, work)) return false
         }
         return true
     }
 
-    private fun clashesElsewhere(cLits: IntHashSet, d: IntArray, v: Int, work: AttemptWork): Boolean {
+    private fun clashesElsewhere(
+        mark: IntArray,
+        epoch: Int,
+        d: IntArray,
+        v: Int,
+        work: AttemptWork,
+    ): Boolean {
         for (dl in d) {
             if (!work.visit()) return false
             if (Lit.variable(dl) == v) continue
-            if (Lit.negate(dl) in cLits) return true
+            val neg = Lit.negate(dl)
+            if (neg < mark.size && mark[neg] == epoch) return true
         }
         return false
+    }
+
+    private class ClauseMarkScratch(litCount: Int) {
+        val litMark = IntArray(litCount)
+        private var epoch = 0
+
+        fun nextEpoch(): Int {
+            val next = ++epoch
+            if (next == 0) {
+                litMark.fill(0)
+                epoch = 1
+                return 1
+            }
+            return next
+        }
     }
 
     private class AttemptWork(

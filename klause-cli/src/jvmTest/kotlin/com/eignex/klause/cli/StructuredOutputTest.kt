@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.config.OutputFormat
+import com.eignex.klause.cli.output.StructuredOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.WitnessValue
 import com.eignex.klause.cli.output.parseDimacsWitness
 import com.eignex.klause.cli.output.parseFlatZincWitness
@@ -148,5 +151,61 @@ class StructuredOutputTest {
         val smt = sourceFile(".smt2", "(declare-const b Bool)(assert b)(check-sat)")
         val smtErr = refusedCli("-o", "json", smt.absolutePath)
         assertTrue("SMT-LIB" in smtErr, smtErr)
+    }
+
+    @Test
+    fun `status output does not retain rendered solutions while enumerating`() {
+        var emitted: String? = null
+        val output = StructuredOutput(
+            formatName = "dimacs",
+            outputFormat = OutputFormat.STATUS,
+            parseWitness = ::parseDimacsWitness,
+            enumerate = true,
+            expectStatistics = false,
+            emit = { emitted = it },
+        )
+
+        repeat(10) { index -> output.onSolution("v ${index + 1} 0", null) }
+        output.onComplete(Verdict.SATISFIABLE)
+
+        assertEquals(0, output.retainedSolutionCount)
+        assertEquals("status: satisfiable", emitted)
+    }
+
+    @Test
+    fun `structured output preserves equals signs in mps column names`() {
+        assertEquals(
+            listOf(
+                "X=Y" to WitnessValue.IntVal(2L),
+                "A=B=C" to WitnessValue.Number("1.5"),
+                "=Z" to WitnessValue.IntVal(3L),
+            ),
+            parseKeyValueWitness("v X=Y=2 A=B=C=1.5 =Z=3").assignments,
+        )
+
+        val mps = sourceFile(
+            ".mps",
+            """
+            |NAME          EQCOL
+            |ROWS
+            | N  OBJ
+            | L  C1
+            |COLUMNS
+            |    X=Y       OBJ                 -1
+            |    X=Y       C1                   1
+            |RHS
+            |    RHS1      C1                   2
+            |BOUNDS
+            | LO BND       X=Y                  0
+            |ENDATA
+            """.trimMargin() + "\n",
+        )
+        val json = acceptedCli("--output", "json", mps.absolutePath).trim()
+        assertMentions(json, """"status": "optimal"""", """"objective": -2""", """"X=Y": 2""")
+        assertFalse(""""X": "Y=2"""" in json, json)
+
+        val human = acceptedCli("--output", "human", mps.absolutePath).trim()
+        assertMentions(human, "status: optimal", "objective: -2", "X=Y = 2")
+        assertFalse("X = Y=2" in human, human)
     }
 }

@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 // Resumable candidate sequence retained across interrupted BVE rounds on one PresolveMatrix.
 internal class BveResumeState {
@@ -94,6 +93,7 @@ internal object BoundedVariableElimination {
         }
 
         val eliminations = ArrayList<VarElim>()
+        val scratch = ResolveScratch(2 * matrix.numBoolVars)
         var stoppedIdx = -1
 
         fun scanRange(from: Int, to: Int): Int {
@@ -104,7 +104,7 @@ internal object BoundedVariableElimination {
                 }
                 val v = order[i]
                 if (v >= scope.eligible.size || !scope.eligible[v]) continue
-                val outcome = eliminateVarOnMatrix(v, matrix, eliminations, control)
+                val outcome = eliminateVarOnMatrix(v, matrix, eliminations, scratch, control)
                 if (outcome == -1) return -1
                 if (outcome == 1) {
                     changed = true
@@ -201,6 +201,7 @@ internal object BoundedVariableElimination {
         v: Int,
         matrix: PresolveMatrix,
         eliminations: ArrayList<VarElim>,
+        scratch: ResolveScratch,
         control: ExecutionControl,
     ): Int {
         val work = PivotWork(control, DEFAULT_PASS_WORK_WEIGHT)
@@ -243,15 +244,16 @@ internal object BoundedVariableElimination {
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
-            val seen = HashSet<List<Int>>()
+            val seen = HashSet<ClauseKey>()
             for (a in posLits.indices) {
                 for (b in negLits.indices) {
                     if (!work.visit()) return -2
-                    val r = resolve(posLits[a], negLits[b], v, work)
+                    val r = resolve(posLits[a], negLits[b], v, scratch, work)
                     if (work.stopped) return -2
                     if (r == null) continue
                     if (r.isEmpty()) return -1
-                    if (seen.add(r.sorted())) {
+                    r.sort()
+                    if (seen.add(ClauseKey(r))) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
                         out.add(r)
@@ -279,19 +281,52 @@ internal object BoundedVariableElimination {
     }
 
     // Null for a tautology.
-    private fun resolve(c1: IntArray, c2: IntArray, v: Int, work: PivotWork): IntArray? {
-        val lits = IntHashSet()
+    private fun resolve(
+        c1: IntArray,
+        c2: IntArray,
+        v: Int,
+        scratch: ResolveScratch,
+        work: PivotWork,
+    ): IntArray? {
+        val mark = scratch.litMark
+        val epoch = scratch.nextEpoch()
+        val buf = scratch.buf
+        buf.clear()
         for (l in c1) {
             if (!work.visit()) return null
-            if (Lit.variable(l) != v) lits.add(l)
+            if (Lit.variable(l) == v) continue
+            if (mark[Lit.negate(l)] == epoch) return null
+            if (mark[l] != epoch) {
+                mark[l] = epoch
+                buf.add(l)
+            }
         }
         for (l in c2) {
             if (!work.visit()) return null
             if (Lit.variable(l) == v) continue
-            if (Lit.negate(l) in lits) return null
-            lits.add(l)
+            if (mark[Lit.negate(l)] == epoch) return null
+            if (mark[l] != epoch) {
+                mark[l] = epoch
+                buf.add(l)
+            }
         }
-        return lits.toIntArray()
+        return buf.toIntArray()
+    }
+
+    private class ResolveScratch(litCount: Int) {
+        val litMark = IntArray(litCount)
+        val buf = IntArrayList()
+        private var epoch = 0
+
+        fun nextEpoch(): Int {
+            val next = ++epoch
+            if (next == 0) {
+                litMark.fill(0)
+                epoch = 1
+                return 1
+            }
+            return next
+        }
     }
 
     private class PivotWork(
@@ -309,6 +344,12 @@ internal object BoundedVariableElimination {
             if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && cancellation()) stopped = true
             return !stopped
         }
+    }
+
+    private class ClauseKey(val literals: IntArray) {
+        private val hash = literals.contentHashCode()
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean = other is ClauseKey && literals.contentEquals(other.literals)
     }
 
     private class VarElim(val v: Int, val clauses: List<IntArray>)

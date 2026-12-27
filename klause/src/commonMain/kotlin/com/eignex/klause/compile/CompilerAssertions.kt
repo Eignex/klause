@@ -10,8 +10,10 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.lowering.reifyExactRealLinear
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
@@ -72,6 +74,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -107,20 +110,11 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
             if (lits.isEmpty()) factors.postContradiction(newBoolVar()) else factors += Clause(lits)
         }
 
-        is AtMost -> {
-            val lits = lowerAllBool(expr.children)
-            factors += Cardinality(lits, 0, expr.k)
-        }
+        is AtMost -> assertCardinality(expr.children, 0, expr.k)
 
-        is AtLeast -> {
-            val lits = lowerAllBool(expr.children)
-            factors += Cardinality(lits, expr.k, lits.size)
-        }
+        is AtLeast -> assertCardinality(expr.children, expr.k, expr.children.size)
 
-        is CardinalityExpr -> {
-            val lits = lowerAllBool(expr.children)
-            factors += Cardinality(lits, expr.min, expr.max)
-        }
+        is CardinalityExpr -> assertCardinality(expr.children, expr.min, expr.max)
 
         is Not, is BoolRef, is BoolLiteral, is NominalEq -> {
             factors += Clause(intArrayOf(lowerToLit(expr)))
@@ -316,7 +310,10 @@ private val INT_MAX_BIG = bigIntOf(Int.MAX_VALUE.toLong())
 
 internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     if (expr is IntColumn) return !problemBuilder.isOpen(expr.id)
-    return exactAffineRange(expr) != null && affineFormFitsInt(expr) != null
+    if (exactAffineRange(expr) == null) return false
+    val aff = affineFormFitsInt(expr) ?: return false
+    // `materializeIntVar` negates the canonical form in 32-bit Int via `subtract(0, aff)`.
+    return aff.constant != Int.MIN_VALUE && aff.coeffs.values.all { it != Int.MIN_VALUE }
 }
 
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
@@ -391,9 +388,38 @@ private fun affineFormFitsInt(expr: IntExpr): Affine? {
     }
 }
 
+internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) {
+    val lits = lowerAllBool(children)
+    val lo = maxOf(0, min)
+    val hi = minOf(lits.size, max)
+    if (lo > hi) {
+        factors.postContradiction(newBoolVar())
+        return
+    }
+    if (lo == 0 && hi == lits.size) return
+    factors += Cardinality(lits, lo, hi)
+}
+
 internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
     val (operation, strict) = floatComparison(constraint.op)
+    if (constraint.exactCoeffs != null || constraint.exactBound != null) {
+        val exactCoeffs = exactFloatCoeffs(constraint)
+        val exactBound = exactFloatBound(constraint)
+        if (variables.isEmpty() || exactCoeffs.all { it.isZero }) {
+            val holds = when (operation) {
+                LinearOp.LE -> if (strict) BigFraction.ZERO < exactBound else BigFraction.ZERO <= exactBound
+                LinearOp.GE -> if (strict) BigFraction.ZERO > exactBound else BigFraction.ZERO >= exactBound
+                LinearOp.EQ -> BigFraction.ZERO == exactBound
+                LinearOp.NE -> BigFraction.ZERO != exactBound
+            }
+            if (!holds) factors.postContradiction(newBoolVar())
+            return
+        }
+        val refs = IntArray(variables.size) { Term.ofRealVar(variables[it]) }
+        factors += Linear.exact(refs, exactCoeffs, operation, exactBound, strict)
+        return
+    }
     factors += Linear(emptyIntArray(), emptyDoubleArray(), variables, constraint.coeffs.copyOf(),
         operation, constraint.bound, strict)
 }
@@ -401,8 +427,23 @@ internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
 internal fun Lowering.reifyFloatLinear(constraint: FloatLinearConstraint): Int {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
     val (operation, strict) = floatComparison(constraint.op)
+    if (constraint.exactCoeffs != null || constraint.exactBound != null) {
+        return reifyExactRealLinear(
+            exactFloatCoeffs(constraint), variables, operation, exactFloatBound(constraint), strict,
+        )
+    }
     return reifyRealLinear(constraint.coeffs.copyOf(), variables, operation, constraint.bound, strict)
 }
+
+private fun exactFloatCoeffs(constraint: FloatLinearConstraint): List<BigFraction> =
+    constraint.exactCoeffs ?: constraint.coeffs.map {
+        requireNotNull(BigFraction.ofDouble(it)) { "real linear coefficient must be finite, got $it" }
+    }
+
+private fun exactFloatBound(constraint: FloatLinearConstraint): BigFraction =
+    constraint.exactBound ?: requireNotNull(BigFraction.ofDouble(constraint.bound)) {
+        "real linear bound must be finite, got ${constraint.bound}"
+    }
 
 private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when (operation) {
     IntCmpOp.LE -> LinearOp.LE to false
@@ -528,11 +569,10 @@ internal fun Lowering.assertDisjunctiveOpt(expr: DisjunctiveExprOpt) {
 }
 
 internal fun Lowering.assertNValueOpt(expr: NValueExprOpt) {
-    val xsIds = liftToColumns(expr.xs, "nvalueOpt", term = "xs")
-    val nLifted = lift(expr.n)
-    require(nLifted is IntColumn) { "nvalueOpt: n must be a bare variable reference." }
+    val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
+    val nId = varIdOfLifted(expr.n)
     factors += NValueFactor(
-        n = nLifted.id,
+        n = nId,
         xs = xsIds,
         mode = expr.mode.toFactorMode(),
         presents = lowerAllBool(expr.presents),

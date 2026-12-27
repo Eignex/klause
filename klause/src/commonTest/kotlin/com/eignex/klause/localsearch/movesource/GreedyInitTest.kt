@@ -81,6 +81,7 @@ class GreedyInitTest {
         )
         val state = freshState(problem, 7L)
         state.seedImplicitFeasible()
+        state.seeding.setOwners(state, intArrayOf(0, 0, 0))
         state.assumptions = Assumptions(bools = mapOf(0 to true))
         state.assignAndRecompute(bools = booleanArrayOf(true))
         val seeded = state.assignment.snapshot()

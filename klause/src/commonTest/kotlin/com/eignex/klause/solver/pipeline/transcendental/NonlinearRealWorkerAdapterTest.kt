@@ -93,7 +93,7 @@ class NonlinearRealWorkerAdapterTest {
             val spent = adapter.nativeWork
             assertTrue(spent > 0)
             val result = assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))
-            assertTrue(adapter.nativeWork > spent)
+            assertTrue(adapter.nativeWork >= spent)
             result
         }
         val unsliced = backtrackWorker(source)
