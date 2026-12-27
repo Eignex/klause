@@ -241,7 +241,7 @@ internal fun Lowering.assertTable(t: TableConstraint) {
     // Keep the comparison decomposition when any term reads an open integer (Table/ConflictTable have no
     // enforcing theory encoder) or is an affine expression whose materialized bounds exceed 32-bit Int.
     for (k in 0 until varPos.size) {
-        if (!canLowerNativeTableTerm(lifted[varPos[k]])) {
+        if (!canMaterializeFiniteIntTerm(lifted[varPos[k]])) {
             assertExpr(expandTableLifted(lifted, t.tuples, t.negative))
             return
         }
@@ -314,7 +314,7 @@ private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>,
 private val INT_MIN_BIG = bigIntOf(Int.MIN_VALUE.toLong())
 private val INT_MAX_BIG = bigIntOf(Int.MAX_VALUE.toLong())
 
-private fun Lowering.canLowerNativeTableTerm(expr: IntExpr): Boolean {
+internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     if (expr is IntColumn) return !problemBuilder.isOpen(expr.id)
     val (lo, hi) = exactAffineRange(expr) ?: return false
     return lo >= INT_MIN_BIG && hi <= INT_MAX_BIG

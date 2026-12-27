@@ -18,6 +18,7 @@ import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntColumn
+import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.Not
@@ -175,17 +176,23 @@ private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
     return null
 }
 
+@Suppress("ReturnCount")
 private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
     val sorted = set.elements.distinct().sorted()
-    if (elem is IntLit) {
-        if (elem.value !in sorted) factors.postContradiction(newBoolVar())
+    val lifted = lift(elem)
+    if (lifted is IntLit) {
+        if (lifted.value !in sorted) factors.postContradiction(newBoolVar())
         return
     }
     if (sorted.isEmpty()) {
         factors.postContradiction(newBoolVar())
         return
     }
-    val x = varIdOfLifted(elem)
+    if (!canMaterializeFiniteIntTerm(lifted)) {
+        assertExpr(orOf(sorted.map { IntCompare(lifted, IntCmpOp.EQ, IntLit(it)) }))
+        return
+    }
+    val x = materializeIntVar(lifted)
     val dom = intDomains[x]
     val live = LongArrayList()
     for (v in sorted) {
@@ -212,6 +219,7 @@ private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
 
 // Emits `x ∈ S` via native Element (plus a dense Table for non-contiguous universes) instead of
 // exploding into one reified equality and conjunction per universe element.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.assertSetIn(expr: SetIn) {
     if (expr.set is SetLiteral) {
         assertSetInLiteral(expr.elem, expr.set)
@@ -226,13 +234,18 @@ internal fun Lowering.assertSetIn(expr: SetIn) {
         factors.postContradiction(newBoolVar())
         return
     }
-    if (expr.elem is IntLit) {
-        val idx = layout.indexOf(expr.elem.value)
+    val lifted = lift(expr.elem)
+    if (lifted is IntLit) {
+        val idx = layout.indexOf(lifted.value)
         if (idx < 0) factors.postContradiction(newBoolVar())
         else factors += Clause(intArrayOf(Lit.make(layout.indicatorBoolIds[idx], positive = true)))
         return
     }
-    val x = varIdOfLifted(expr.elem)
+    if (!canMaterializeFiniteIntTerm(lifted)) {
+        assertExpr(membershipDisjunction(lifted, layout))
+        return
+    }
+    val x = materializeIntVar(lifted)
     val dom = intDomains[x]
     val liveValues = LongArrayList()
     val liveBoolIds = IntArrayList()
@@ -315,11 +328,16 @@ internal fun Lowering.assertSetDisjoint(expr: SetDisjoint) = disjointPieces(expr
 
 internal fun Lowering.assertSetEq(expr: SetEq) = equalityPieces(expr).forEach { assertExpr(it) }
 
+@Suppress("ReturnCount")
 private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     val sorted = set.elements.distinct().sorted()
-    if (elem is IntLit) return if (elem.value in sorted) trueLit() else falseLit()
+    val lifted = lift(elem)
+    if (lifted is IntLit) return if (lifted.value in sorted) trueLit() else falseLit()
     if (sorted.isEmpty()) return falseLit()
-    val x = varIdOfLifted(elem)
+    if (!canMaterializeFiniteIntTerm(lifted)) {
+        return lowerToLit(orOf(sorted.map { IntCompare(lifted, IntCmpOp.EQ, IntLit(it)) }))
+    }
+    val x = materializeIntVar(lifted)
     val dom = intDomains[x]
     val live = LongArrayList()
     for (v in sorted) {
@@ -351,6 +369,7 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.reifySetIn(expr: SetIn): Int {
     if (expr.set is SetLiteral) return reifySetInLiteral(expr.elem, expr.set)
     val set = materializeSet(expr.set)
@@ -359,11 +378,13 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
     }
     val layout = set.layout
     if (layout.size == 0) return falseLit()
-    if (expr.elem is IntLit) {
-        val idx = layout.indexOf(expr.elem.value)
+    val lifted = lift(expr.elem)
+    if (lifted is IntLit) {
+        val idx = layout.indexOf(lifted.value)
         return if (idx < 0) falseLit() else Lit.make(layout.indicatorBoolIds[idx], positive = true)
     }
-    val x = varIdOfLifted(expr.elem)
+    if (!canMaterializeFiniteIntTerm(lifted)) return lowerToLit(membershipDisjunction(lifted, layout))
+    val x = materializeIntVar(lifted)
     val dom = intDomains[x]
     val liveValues = LongArrayList()
     val liveBoolIds = IntArrayList()
@@ -431,3 +452,16 @@ private fun Lowering.reifyAll(pieces: List<BoolExpr>): Int = when (pieces.size) 
     1 -> lowerToLit(pieces[0])
     else -> lowerToLit(And(pieces))
 }
+
+private fun membershipDisjunction(elem: IntExpr, layout: SetLayout): BoolExpr = orOf(
+    layout.universe.indices.map { i ->
+        And(
+            listOf(
+                IntCompare(elem, IntCmpOp.EQ, IntLit(layout.universe[i])),
+                indicatorBoolExpr(layout.indicatorBoolIds[i]),
+            ),
+        )
+    },
+)
+
+private fun orOf(pieces: List<BoolExpr>): BoolExpr = if (pieces.size == 1) pieces[0] else Or(pieces)

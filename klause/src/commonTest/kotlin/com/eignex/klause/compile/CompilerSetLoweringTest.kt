@@ -13,6 +13,7 @@ import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntSpec
+import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.MultipleSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
@@ -244,5 +245,36 @@ class CompilerSetLoweringTest {
             val sVal = covered.decode(handle, sample)
             assertEquals(sample.intValue(cxId).toInt() in sVal, sample.boolValue(bId))
         }
+    }
+
+    @Test
+    fun `set membership over wide affine expressions should preserve comparison lowering`() {
+        val sum = IntSum(listOf(IntRef("x"), IntRef("y")))
+        val literal = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, Int.MAX_VALUE),
+                "y" to IntSpec(0, Int.MAX_VALUE),
+                "inLit" to NamedConstraint(SetIn(sum, SetLiteral(listOf(1)))),
+            ),
+        ).compile()
+        val litSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(literal.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, litSat.assignment.intValue(0) + litSat.assignment.intValue(1))
+
+        val setVar = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, Int.MAX_VALUE),
+                "y" to IntSpec(0, Int.MAX_VALUE),
+                "s" to SetSpec(listOf(1, 2)),
+                "inS" to NamedConstraint(SetIn(sum, SetRef("s"))),
+                "notLit" to NamedConstraint(Not(SetIn(sum, SetLiteral(listOf(2))))),
+            ),
+        ).compile()
+        val setSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(setVar.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, setSat.assignment.intValue(0) + setSat.assignment.intValue(1))
+        assertEquals(true, 1 in setVar.decode(IntSetHandle("s", listOf(1, 2)), setSat.assignment))
     }
 }
