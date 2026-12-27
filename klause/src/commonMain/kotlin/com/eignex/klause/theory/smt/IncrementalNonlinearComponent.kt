@@ -22,6 +22,7 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 
 /**
  * Incremental linearization component for exact binary products `p = x * y` over integer and real
