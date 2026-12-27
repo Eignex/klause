@@ -132,6 +132,10 @@ class AllDifferentInvariantTest {
 
         state.apply(IntSet(0, 0L))
         assertEquals(1L, state.cost)
+        val sink = MoveSink()
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+        assertTrue(sink.list.isNotEmpty())
+        assertTrue(sink.list.all { state.netDelta(it) == -1L })
         assertEquals(-1L, state.netDelta(IntSet(0, 50L)))
 
         state.apply(IntSet(0, 50L))
