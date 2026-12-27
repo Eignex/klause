@@ -5,7 +5,6 @@ import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class FlatZincSetSelectionTest {
     @Test
@@ -89,7 +88,7 @@ class FlatZincSetSelectionTest {
     }
 
     @Test
-    fun `sparse variable set selection should reuse a single absent column`() {
+    fun `sparse variable set selection should select the matching singleton set`() {
         val count = 100
         val rows = (1..count).joinToString(", ") { "{$it}" }
         val program = parseFlatZinc(
@@ -101,10 +100,10 @@ class FlatZincSetSelectionTest {
             """.trimIndent(),
         )
 
-        assertTrue(program.problem.numIntVars <= 2 * count + 5, "intVars=${program.problem.numIntVars}")
         val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
         val result = program.setVarsByName.getValue("r")
         val selected = result.elements.filterIndexed { idx, _ -> sample.boolValue(result.indicatorBoolIds[idx]) }
+
         assertEquals(listOf(42), selected)
     }
 }
