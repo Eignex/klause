@@ -486,7 +486,7 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
-    fun `cad work cutoff should fall back to exact boolean and integer partition splits`() {
+    fun `cad work cutoff should refute unsat models through exact boolean and integer partition splits`() {
         val unsatWithBool = integerModel(
             "(declare-const b Bool) (declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) " +
@@ -496,7 +496,10 @@ class NonlinearIntegerTheoryRequestTest {
         branchAndBound(unsatWithBool, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
             assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
         }
+    }
 
+    @Test
+    fun `cad work cutoff should preserve sat witnesses across fallback partition splits`() {
         val satUnbounded = integerModel(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (= (* x y) 6) (= (+ x y) 5)))",

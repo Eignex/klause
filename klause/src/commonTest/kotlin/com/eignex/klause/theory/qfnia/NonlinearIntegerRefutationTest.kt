@@ -14,93 +14,116 @@ import kotlin.test.assertTrue
 
 class NonlinearIntegerRefutationTest {
     @Test
-    fun `univariate power equations should refute non powers and tighten exact roots`() {
-        val impossible = listOf(
+    fun `univariate power equations should refute non powers and out of range roots`() {
+        val cases = listOf(
             "(declare-const x Int) (assert (= (* x x) 2))",
             "(declare-const x Int) (assert (= (* x x x) 2))",
             "(declare-const x Int) (assert (= (* x x) (- 1)))",
             "(declare-const x Int) (assert (and (>= x 0) (= (* x x) 9) (<= x 2)))",
         )
-        for (smt in impossible) {
-            assertTrue(refute(smt).infeasible, smt)
-        }
 
-        val squareRoot = refute("(declare-const x Int) (assert (and (>= x 0) (= (* x x) 9)))")
-        assertFalse(squareRoot.infeasible)
-        assertEquals(bigIntOf(3), squareRoot.lower[0])
-        assertEquals(bigIntOf(3), squareRoot.upper[0])
+        val unrefuted = cases.filterNot { refute(it).infeasible }
 
-        val cubeRoot = refute("(declare-const x Int) (assert (= (* x x x) (- 8)))")
-        assertFalse(cubeRoot.infeasible)
-        assertEquals(bigIntOf(-2), cubeRoot.lower[0])
-        assertEquals(bigIntOf(-2), cubeRoot.upper[0])
+        assertEquals(emptyList(), unrefuted)
     }
 
     @Test
-    fun `factor divisibility should bound and refute impossible integer factor equations`() {
-        val impossible = listOf(
+    fun `univariate even power equations should tighten positive square root bounds`() {
+        val result = refute("(declare-const x Int) (assert (and (>= x 0) (= (* x x) 9)))")
+
+        assertFalse(result.infeasible)
+        assertEquals(bigIntOf(3), result.lower[0])
+        assertEquals(bigIntOf(3), result.upper[0])
+    }
+
+    @Test
+    fun `univariate odd power equations should tighten negative cube root bounds`() {
+        val result = refute("(declare-const x Int) (assert (= (* x x x) (- 8)))")
+
+        assertFalse(result.infeasible)
+        assertEquals(bigIntOf(-2), result.lower[0])
+        assertEquals(bigIntOf(-2), result.upper[0])
+    }
+
+    @Test
+    fun `factor divisibility should refute impossible integer factor equations`() {
+        val cases = listOf(
             "(declare-const x Int) (declare-const y Int) (assert (and (>= x 2) (<= x 6) (= (* x y) 7)))",
             "(declare-const x Int) (declare-const y Int) (assert (and (>= x 2) (= (- (* x y) (* 2 x)) 1)))",
             "(declare-const x Int) (declare-const y Int) (assert (and (= x 0) (= (* x y) 5)))",
         )
-        for (smt in impossible) {
-            assertTrue(refute(smt).infeasible, smt)
-        }
 
-        val bounded = refute("(declare-const x Int) (declare-const y Int) (assert (= (* x y) 6))")
-        assertFalse(bounded.infeasible)
-        assertEquals(bigIntOf(-6), bounded.lower[0])
-        assertEquals(bigIntOf(6), bounded.upper[0])
-        assertEquals(bigIntOf(-6), bounded.lower[1])
-        assertEquals(bigIntOf(6), bounded.upper[1])
+        val unrefuted = cases.filterNot { refute(it).infeasible }
+
+        assertEquals(emptyList(), unrefuted)
     }
 
     @Test
-    fun `interval propagation should tighten nonlinear bounds and refute empty integer boxes`() {
-        val impossible = listOf(
+    fun `factor divisibility should bound factors of nonzero constant equations`() {
+        val result = refute("(declare-const x Int) (declare-const y Int) (assert (= (* x y) 6))")
+
+        assertFalse(result.infeasible)
+        assertEquals(bigIntOf(-6), result.lower[0])
+        assertEquals(bigIntOf(6), result.upper[0])
+        assertEquals(bigIntOf(-6), result.lower[1])
+        assertEquals(bigIntOf(6), result.upper[1])
+    }
+
+    @Test
+    fun `interval propagation should refute empty integer boxes`() {
+        val cases = listOf(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
             "(declare-const x Int) (assert (and (> (* 2 x) 0) (< x 1)))",
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 2) (>= y 2) (<= (* x y) 3)))",
         )
-        for (smt in impossible) {
-            assertTrue(refute(smt).infeasible, smt)
-        }
 
-        val regionProblem = integerProblem(
+        val unrefuted = cases.filterNot { refute(it).infeasible }
+
+        assertEquals(emptyList(), unrefuted)
+    }
+
+    @Test
+    fun `region refutation should combine integer tightening with congruence checks`() {
+        val problem = integerProblem(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (> (+ (* 2 x) (* 2 y)) 0) (< (+ (* 2 x) (* 2 y)) 2)))",
         )
-        val regionArith = PolynomialArithmetic()
-        val regionFormula = PolynomialFormula.normalize(regionProblem.formula, regionArith)
-        val regionAtoms = requireNotNull(regionFormula.forcedAtoms(regionArith))
-        assertTrue(
-            refuteFastNonlinearIntegerRegion(
-                regionAtoms, regionProblem.integerCoordinates.toSet(), PolynomialCondition(), regionArith,
-            ),
+        val arithmetic = PolynomialArithmetic()
+        val atoms = requireNotNull(PolynomialFormula.normalize(problem.formula, arithmetic).forcedAtoms(arithmetic))
+
+        val refuted = refuteFastNonlinearIntegerRegion(
+            atoms, problem.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
         )
 
-        val sumSquares = refute("(declare-const x Int) (declare-const y Int) (assert (<= (+ (* x x) (* y y)) 3))")
-        assertFalse(sumSquares.infeasible)
-        assertEquals(bigIntOf(-1), sumSquares.lower[0])
-        assertEquals(bigIntOf(1), sumSquares.upper[0])
-        assertEquals(bigIntOf(-1), sumSquares.lower[1])
-        assertEquals(bigIntOf(1), sumSquares.upper[1])
+        assertTrue(refuted)
+    }
+
+    @Test
+    fun `interval propagation should tighten sum of squares bounds`() {
+        val result = refute("(declare-const x Int) (declare-const y Int) (assert (<= (+ (* x x) (* y y)) 3))")
+
+        assertFalse(result.infeasible)
+        assertEquals(bigIntOf(-1), result.lower[0])
+        assertEquals(bigIntOf(1), result.upper[0])
+        assertEquals(bigIntOf(-1), result.lower[1])
+        assertEquals(bigIntOf(1), result.upper[1])
     }
 
     @Test
     fun `satisfiable integer and mixed systems should never be refuted`() {
-        val satisfiable = listOf(
+        val cases = listOf(
             "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 6))",
             "(declare-const x Int) (declare-const y Int) (assert (and (>= x 1) (<= x 5) (= (* x y) 6)))",
             "(declare-const x Int) (declare-const y Int) (assert (and (= (* x x) 9) (<= x 0)))",
             "(declare-const x Int) (declare-const r Real) (assert (= (* x r) 1))",
             "(declare-const x Int) (declare-const y Int) (assert (and (> x y) (> y (- x 2))))",
         )
-        for (smt in satisfiable) {
-            assertFalse(refute(smt).infeasible, smt)
-        }
+
+        val refuted = cases.filter { refute(it).infeasible }
+
+        assertEquals(emptyList(), refuted)
     }
 
     @Test
@@ -140,6 +163,7 @@ class NonlinearIntegerRefutationTest {
             verdict = refuter.step()
             steps++
         }
+
         assertTrue(steps > 256)
         assertTrue(verdict)
     }
