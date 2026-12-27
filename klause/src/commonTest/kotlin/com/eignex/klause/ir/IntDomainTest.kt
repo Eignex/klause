@@ -293,13 +293,14 @@ class IntDomainTest {
     @Test
     fun `wide randomValue should sample across the declared range without clamping out-of-range draws`() {
         fun scriptedRandom(first: Long): Random = object : Random() {
+            private val fallback = Random(0)
             private var consumed = false
-            override fun nextBits(bitCount: Int): Int = if (bitCount == 0) 0 else 1
+            override fun nextBits(bitCount: Int): Int = fallback.nextBits(bitCount)
             override fun nextLong(): Long = if (!consumed) {
                 consumed = true
                 first
             } else {
-                123_456_789L
+                fallback.nextLong()
             }
         }
 
