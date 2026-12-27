@@ -535,6 +535,57 @@ class CompilerNativeFactorsTest {
             LocalSearchSolver(deepCompiled.problem.bake()).solve(LocalSearchParams(maxFlips = 20, randomSeed = 0L)),
         )
     }
+
+    @Test
+    fun `mdd and weighted mdd should support wide affine sequence and cost expressions`() {
+        val sum = IntSum(listOf(IntRef("x"), IntRef("y")))
+        val mdd = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, Int.MAX_VALUE),
+                "y" to IntSpec(0, Int.MAX_VALUE),
+                "m" to NamedConstraint(
+                    MddExpr(
+                        seq = listOf(sum),
+                        numStatesPerLayer = listOf(1, 1),
+                        layerStarts = listOf(0, 3),
+                        transitions = listOf(0, 1, 0),
+                        initial = 0,
+                        accepting = listOf(0),
+                    ),
+                ),
+            ),
+        ).compile()
+        val mddSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(mdd.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, mddSat.assignment.intValue(0) + mddSat.assignment.intValue(1))
+
+        val costSum = IntSum(listOf(IntRef("a"), IntRef("b")))
+        val costMdd = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, Int.MAX_VALUE),
+                "y" to IntSpec(0, Int.MAX_VALUE),
+                "a" to IntSpec(0, Int.MAX_VALUE),
+                "b" to IntSpec(0, Int.MAX_VALUE),
+                "m" to NamedConstraint(
+                    CostMddExpr(
+                        seq = listOf(sum),
+                        numStatesPerLayer = listOf(1, 1),
+                        layerStarts = listOf(0, 4),
+                        transitions = listOf(0, 1, 0, 5),
+                        initial = 0,
+                        accepting = listOf(0),
+                        cost = costSum,
+                    ),
+                ),
+            ),
+        ).compile()
+        val costSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(costMdd.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, costSat.assignment.intValue(0) + costSat.assignment.intValue(1))
+        assertEquals(5L, costSat.assignment.intValue(2) + costSat.assignment.intValue(3))
+    }
 }
 
 private class Marker(val x: Int) : Factor {

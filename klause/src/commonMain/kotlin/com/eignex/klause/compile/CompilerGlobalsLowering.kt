@@ -1,15 +1,21 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.table.Mdd
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.IntCmpOp
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.MddExpr
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.toLongExact
 
 /*
  * Layered-automaton globals (MDD, cost_mdd, cost_regular) lower directly to the native [Mdd] factor,
@@ -19,6 +25,15 @@ import com.eignex.util.collections.LongArrayList
 
 private fun Lowering.assertFalse() = factors.postContradiction(newBoolVar())
 
+private fun Lowering.materializeBoundedMddTerm(expr: IntExpr, minBound: Long, maxBound: Long): Int {
+    val lifted = lift(expr)
+    if (canMaterializeFiniteIntTerm(lifted)) return materializeIntVar(lifted)
+    val aux = newIntVar(IntDomain(minBound, maxBound))
+    assertExpr(IntCompare(IntColumn(aux), IntCmpOp.EQ, lifted))
+    return aux
+}
+
+@Suppress("CyclomaticComplexMethod", "LongParameterList")
 private fun Lowering.postNativeMdd(
     seqExpr: List<IntExpr>,
     numStatesPerLayer: IntArray,
@@ -27,9 +42,42 @@ private fun Lowering.postNativeMdd(
     initial: Int,
     accepting: IntArray,
     recordStride: Int,
-    costId: Int = -1,
+    costExpr: IntExpr? = null,
 ) {
-    val seqIds = IntArray(seqExpr.size) { varIdOfLifted(seqExpr[it]) }
+    val seqIds = IntArray(seqExpr.size) { layer ->
+        var minSym = Long.MAX_VALUE
+        var maxSym = Long.MIN_VALUE
+        var p = layerStarts[layer]
+        val end = layerStarts[layer + 1]
+        while (p < end) {
+            val sym = transitions[p + 1]
+            if (sym < minSym) minSym = sym
+            if (sym > maxSym) maxSym = sym
+            p += recordStride
+        }
+        materializeBoundedMddTerm(seqExpr[layer], minSym, maxSym)
+    }
+    val costId = if (costExpr == null) {
+        -1
+    } else {
+        var minTotal = BIG_ZERO
+        var maxTotal = BIG_ZERO
+        for (layer in seqExpr.indices) {
+            var layerMin = Long.MAX_VALUE
+            var layerMax = Long.MIN_VALUE
+            var p = layerStarts[layer]
+            val end = layerStarts[layer + 1]
+            while (p < end) {
+                val w = transitions[p + 3]
+                if (w < layerMin) layerMin = w
+                if (w > layerMax) layerMax = w
+                p += recordStride
+            }
+            minTotal += bigIntOf(layerMin)
+            maxTotal += bigIntOf(layerMax)
+        }
+        materializeBoundedMddTerm(costExpr, minTotal.toLongExact(), maxTotal.toLongExact())
+    }
     factors += Mdd(
         seq = seqIds,
         numStatesPerLayer = numStatesPerLayer,
@@ -84,7 +132,7 @@ internal fun Lowering.assertCostMdd(expr: CostMddExpr) {
         initial = expr.initial,
         accepting = expr.accepting.toIntArray(),
         recordStride = 4,
-        costId = varIdOfLifted(expr.cost),
+        costExpr = expr.cost,
     )
 }
 
@@ -123,6 +171,6 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         initial = expr.initial,
         accepting = expr.accepting.toIntArray(),
         recordStride = 4,
-        costId = varIdOfLifted(expr.cost),
+        costExpr = expr.cost,
     )
 }
