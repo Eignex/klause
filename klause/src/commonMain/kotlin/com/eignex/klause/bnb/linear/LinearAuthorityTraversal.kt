@@ -469,13 +469,31 @@ internal class LinearAuthorityTraversal(
         return authority.probeFloatDirectional(payload.branch, useCuts, coord, floorValue, iterationLimit, stop)
     }
 
+    override fun applyReducedCostFixing(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        cutoff: Double,
+        stop: ExecutionControl,
+    ): BnbPropagationOutcome {
+        val search = numerical ?: return BnbPropagationOutcome.Consistent()
+        val outcome = search.applyReducedCostFixingForBnb(activeCondition, result, cutoff, stop)
+        if (outcome.infeasible) {
+            if (pending > 0L) pending--
+            observe("numericalClosedLeaves")
+            return BnbPropagationOutcome.Infeasible()
+        }
+        if (outcome.boundChanges.isEmpty()) return BnbPropagationOutcome.Consistent()
+        outcome.condition?.let { activeCondition = it }
+        return BnbPropagationOutcome.Consistent(boundChanges = outcome.boundChanges, dualBoundCap = cutoff)
+    }
+
     override fun checkPrimalPoint(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
         numerical?.let { search ->
-            return search.checkPrimalForBnb(conditionOf(node), result, stop)
+            return search.checkPrimalForBnb(node.depth, activeCondition, result, stop)
         }
         val payload = result.exactEvidence as? ExactNodePayload
             ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
@@ -616,7 +634,8 @@ internal class LinearAuthorityTraversal(
             retained += 2
             peakPending = maxOf(peakPending, pending)
             return integerChildren(
-                condition.bound(coord, threshold, upper = true), condition.bound(coord, next, upper = false),
+                activeCondition.bound(coord, threshold, upper = true),
+                activeCondition.bound(coord, next, upper = false),
             )
         }
 
@@ -675,7 +694,7 @@ internal class LinearAuthorityTraversal(
 
     override fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? {
         val search = numerical ?: return null
-        var condition = conditionOf(node)
+        var condition = activeCondition
         for (change in boundChanges) {
             val coord = search.coordinateForColumn(change.column)
             condition = condition.bound(coord, change.bound.value, upper = change.upper)

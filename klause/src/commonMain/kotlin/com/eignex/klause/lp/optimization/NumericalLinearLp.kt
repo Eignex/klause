@@ -16,19 +16,52 @@ import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+
+internal interface NumericalPrimalLpScope {
+    fun assertBoundsAndSolve(
+        bounds: List<LpBoundAssertion>,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
+
+    fun appendRowAndSolve(
+        row: LpScopedRow,
+        bounds: List<LpBoundAssertion>,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
+
+    fun solveDistanceObjective(
+        columnCosts: List<BigFraction>,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): FloatLpResult?
+
+    fun takeWitnessId(): Long
+    fun takeRowId(): Long
+    val scopeDepth: Int
+}
 
 internal sealed interface NumericalLinearLpResult {
     data object Infeasible : NumericalLinearLpResult
@@ -243,6 +276,223 @@ internal class NumericalLinearLp(
                     )
                 }
             else -> null
+        }
+    }
+
+    /**
+     * Pure-float reduced-cost certificate on the currently loaded working model (zero exact fallback).
+     */
+    fun floatReducedCostCertificate(
+        rows: List<ExactRationalInequality>,
+        duals: DoubleArray,
+        cancellation: ExecutionControl,
+    ): Pair<LpModel, FloatDeductionCertificate>? {
+        val retained = if (cancellation()) null else region?.takeIf { it.rows === rows }
+        if (retained == null) return null
+        val funding = budget.funding
+        val meter = LpProjectionMeter(
+            workLimit = funding?.availableWork ?: Long.MAX_VALUE,
+            allocationLimit = funding?.remainingAllocation ?: Long.MAX_VALUE,
+            cancellation = cancellation,
+        )
+        return try {
+            val working = retained.solver.state.ownerWorkingModel(meter)
+            if (working == null) {
+                null
+            } else {
+                val entries = (working.doubleView?.colPtr ?: working.csc.colPtr)[working.n].toLong()
+                val work = 12L * entries + 20L * working.numVars.toLong() + 20L * working.m.toLong() + 64L
+                val allocation = 24L * entries + 112L * working.numVars.toLong() + 96L * working.m.toLong() + 256L
+                meter.reserve(work, allocation, matrix = false)
+                FloatDeductionCertificate.of(
+                    working, duals, feasibilityTolerance = budget.context.feasibilityTolerance,
+                )?.let { working to it }
+            }
+        } catch (_: LpProjectionStop) {
+            null
+        } finally {
+            funding?.charge(0L, meter.allocation)
+            budget.observe(floatWork = meter.work)
+        }
+    }
+
+    /**
+     * Assert additional tightened bounds at the current node's depth-1 scope so subsequent probes
+     * on the same node see reduced-cost fixings. Returns `null` when skipped or declined.
+     */
+    fun assertNodeBounds(
+        rows: List<ExactRationalInequality>,
+        bounds: List<LpBoundAssertion>,
+        cancellation: ExecutionControl,
+    ): LpBoundBatchResult? {
+        val owner = if (bounds.isEmpty() || cancellation()) {
+            null
+        } else {
+            region?.takeIf { it.rows === rows }?.solver?.takeIf { it.state.depth == 1 }
+        }
+        if (owner == null) return null
+        val preparation = owner.metrics
+        val stamped = bounds.map { it.copy(witness = nextCutRowId++, depth = 1) }
+        return try {
+            when (val res = owner.assertBounds(stamped, cancellation)) {
+                is LpBoundBatchResult.Applied -> {
+                    val conflict = owner.state.conflict
+                    if (conflict != null) LpBoundBatchResult.Conflict(res.count, conflict) else res
+                }
+                else -> res
+            }
+        } finally {
+            val total = owner.metrics
+            budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+            budget.observe(preparation = total.preparationWork - preparation.preparationWork)
+        }
+    }
+
+    /**
+     * Run a float-only primal heuristic inside a pushed scope of the retained `LpScopedSolver`,
+     * restoring depth, objective, and compacting any temporary local row in `finally`.
+     */
+    fun <T> withPrimalScope(
+        rows: List<ExactRationalInequality>,
+        parentBasis: Basis?,
+        cancellation: ExecutionControl,
+        block: (NumericalPrimalLpScope) -> T?,
+    ): T? {
+        if (cancellation()) return null
+        val retained = region?.takeIf { it.rows === rows } ?: return null
+        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+            currentStop = active
+            val owner = retained.solver
+            if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse null
+            val savedDepth = owner.state.depth
+            val savedObjective = owner.state.model.objective
+            val preparation = owner.metrics
+            if (!owner.push(active)) {
+                val total = owner.metrics
+                budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+                budget.observe(preparation = total.preparationWork - preparation.preparationWork)
+                return@resumeSparse null
+            }
+            var appendedRow = false
+            var replacedObjective = false
+            var liveFactors = true
+            fun sideWork(): Long? {
+                val available = budget.funding?.availableWork
+                if (available != null && available <= 0L) return null
+                val defaultWork = policy.floating?.work ?: 0L
+                return if (available != null && defaultWork > 0L) {
+                    minOf(available, defaultWork)
+                } else {
+                    available ?: defaultWork
+                }
+            }
+            val scope = object : NumericalPrimalLpScope {
+                override val scopeDepth: Int get() = owner.state.depth
+                override fun takeWitnessId(): Long = nextCutRowId++
+                override fun takeRowId(): Long = nextCutRowId++
+
+                override fun assertBoundsAndSolve(
+                    bounds: List<LpBoundAssertion>,
+                    iterationLimit: Int,
+                    stepStop: ExecutionControl,
+                ): LpDiveStep {
+                    if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
+                    if (bounds.isNotEmpty()) {
+                        val depth = owner.state.depth
+                        val stamped = bounds.map { it.copy(depth = depth) }
+                        when (owner.assertBounds(stamped, stepStop)) {
+                            is LpBoundBatchResult.Declined -> return LpDiveStep.Stopped
+                            is LpBoundBatchResult.Conflict -> return LpDiveStep.Infeasible
+                            is LpBoundBatchResult.Applied -> if (owner.state.conflict != null) {
+                                return LpDiveStep.Infeasible
+                            }
+                        }
+                    }
+                    val work = sideWork() ?: return LpDiveStep.Stopped
+                    val warm = if (liveFactors) null else parentBasis?.adaptedTo(owner.state.model)
+                    liveFactors = false
+                    val attempt = owner.solveRefinementFloat(warm, stepStop, LpFloatAllowance(work, iterationLimit))
+                    budget.observe(floatWork = owner.lastMetrics.workOps)
+                    val term = owner.lastFloatTermination
+                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+                        term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                    return when (term) {
+                        LpFloatTermination.OPTIMAL_CANDIDATE ->
+                            attempt?.second?.takeIf { it.optimal && it.objective.isFinite() }
+                                ?.let(LpDiveStep::Optimal) ?: LpDiveStep.Stopped
+                        LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
+                        else -> LpDiveStep.Stopped
+                    }
+                }
+
+                override fun appendRowAndSolve(
+                    row: LpScopedRow,
+                    bounds: List<LpBoundAssertion>,
+                    iterationLimit: Int,
+                    stepStop: ExecutionControl,
+                ): LpDiveStep {
+                    if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
+                    val stampedRow = if (row.id > owner.state.rows.lastId) {
+                        row
+                    } else {
+                        LpScopedRow(
+                            id = maxOf(owner.state.rows.lastId + 1L, nextCutRowId++),
+                            terms = row.terms,
+                            rhs = row.rhs,
+                            logical = row.logical,
+                            metadata = row.metadata,
+                            cost = row.cost,
+                        )
+                    }
+                    if (!owner.append(emptyList(), listOf(stampedRow), scoped = true, token = stepStop)) {
+                        return LpDiveStep.Stopped
+                    }
+                    appendedRow = true
+                    liveFactors = false
+                    return assertBoundsAndSolve(bounds, iterationLimit, stepStop)
+                }
+
+                override fun solveDistanceObjective(
+                    columnCosts: List<BigFraction>,
+                    iterationLimit: Int,
+                    stepStop: ExecutionControl,
+                ): FloatLpResult? {
+                    if (stepStop() || iterationLimit <= 0) return null
+                    val totalVars = owner.state.model.numVars
+                    val fullCosts = List(totalVars) { idx ->
+                        if (idx < columnCosts.size) ExactLpNumber.of(columnCosts[idx]) else ExactLpNumber.of(0L)
+                    }
+                    val obj = ExactLpObjective(fullCosts)
+                    if (!owner.replaceObjective(obj, stepStop)) return null
+                    replacedObjective = true
+                    liveFactors = false
+                    val work = sideWork() ?: return null
+                    val attempt = owner.solveRefinementFloat(null, stepStop, LpFloatAllowance(work, iterationLimit))
+                    budget.observe(floatWork = owner.lastMetrics.workOps)
+                    return if (owner.lastFloatTermination == LpFloatTermination.OPTIMAL_CANDIDATE) {
+                        attempt?.second?.takeIf { it.optimal && it.objective.isFinite() }
+                    } else {
+                        null
+                    }
+                }
+            }
+            try {
+                block(scope)
+            } finally {
+                owner.pop(savedDepth, ExecutionControl.Never)
+                if (replacedObjective) {
+                    val restoredCosts = List(owner.state.model.numVars) { idx ->
+                        if (idx < savedObjective.size) savedObjective.cost(idx) else ExactLpNumber.of(0L)
+                    }
+                    owner.replaceObjective(ExactLpObjective(restoredCosts), ExecutionControl.Never)
+                }
+                if (appendedRow && owner.state.rows.retiredCount > 0) {
+                    owner.compact(ExecutionControl.Never)
+                }
+                val total = owner.metrics
+                budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+                budget.observe(preparation = total.preparationWork - preparation.preparationWork)
+            }
         }
     }
 
@@ -494,7 +744,7 @@ internal class NumericalLinearLp(
                     ).also { query.allowance = it }
                 }
                 val effectiveWarm = if (quantum == null) warm?.adaptedTo(owner.state.model) else null
-                val solved = if (quantum == null) {
+                var solved = if (quantum == null) {
                     if (effectiveWarm != null) {
                         owner.solveRefinementFloat(effectiveWarm, active, allowance ?: LpFloatAllowance(0L, 0))
                     } else {
@@ -506,9 +756,19 @@ internal class NumericalLinearLp(
                     token = active,
                 )
                 floatWork = owner.lastMetrics.workOps
+                var pivots = owner.lastMetrics.pivots
+                if (quantum == null && effectiveWarm != null && shouldRetryCold(owner, active)) {
+                    val rem = funding?.availableWork?.minus(prepared + floatWork)?.coerceAtLeast(0L)
+                        ?: policy.floating?.work
+                    if (rem == null || rem > 0L) {
+                        val retryAllowance = if (funding == null) policy.floating else policy.funded(checkNotNull(rem))
+                        solved = owner.solveFloat(warm = null, token = active, allowance = retryAllowance)
+                        floatWork += owner.lastMetrics.workOps
+                        pivots += owner.lastMetrics.pivots
+                    }
+                }
                 if (owner.floatPaused) return@resumeSparse NumericalLinearLpResult.Paused
                 val termination = owner.lastFloatTermination
-                val pivots = owner.lastMetrics.pivots
                 when (termination) {
                     LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
                     LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
@@ -529,6 +789,18 @@ internal class NumericalLinearLp(
             }
         } ?: NumericalLinearLpResult.Stopped(null)
     }
+
+    private fun shouldRetryCold(owner: LpScopedSolver, active: ExecutionControl): Boolean =
+        !active() && !owner.floatPaused && when (owner.lastFloatTermination) {
+            LpFloatTermination.OPTIMAL_CANDIDATE,
+            LpFloatTermination.INFEASIBLE_CANDIDATE,
+            LpFloatTermination.UNBOUNDED_CANDIDATE,
+            LpFloatTermination.CANCELLED,
+            LpFloatTermination.WORK,
+            LpFloatTermination.PIVOTS,
+            -> false
+            else -> true
+        }
 
     private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean {
         if (!owner.pop(0, token)) return false

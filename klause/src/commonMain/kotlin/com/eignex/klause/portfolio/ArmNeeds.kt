@@ -4,6 +4,7 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
@@ -46,6 +47,7 @@ internal class ProblemFacts(
     val binaryIntegers: Boolean = false,
     val continuousObjective: Boolean = false,
     val integerLinear: Boolean = false,
+    val mixedIntegerLinear: Boolean = false,
     val booleanObjective: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
@@ -145,6 +147,16 @@ internal class ProblemFacts(
                         row.isLongUnconditional && (row.isIntegerOnly || binaryView)
                     }
                 },
+                mixedIntegerLinear = (problem.numBoolVars > 0 || problem.numIntVars > 0) &&
+                    problem.numRealVars > 0 &&
+                    problem.factors.any { it !is SymmetryHandling } &&
+                    problem.factors.all {
+                        if (it is SymmetryHandling) return@all true
+                        val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
+                        form.rows.isNotEmpty() && form.rows.all { row ->
+                            row.activator == LinearRow.ALWAYS && !row.strict
+                        }
+                    },
                 booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }

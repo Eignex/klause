@@ -37,6 +37,14 @@ internal interface BnbPrimalLpScope {
         iterationLimit: Int,
         stepStop: ExecutionControl,
     ): LpDiveStep
+
+    fun appendRowAndSolve(
+        row: LpScopedRow,
+        bounds: List<BnbBoundChange>,
+        workLimit: Long,
+        iterationLimit: Int,
+        stepStop: ExecutionControl,
+    ): LpDiveStep
 }
 
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
@@ -337,6 +345,7 @@ internal class BnbNodeLpDriver(
         if (!solver.push(stop)) return null
         pendingFloatNode = null
         var liveFactors = lastSolvedNode != null
+        var appendedRow = false
         val scope = object : BnbPrimalLpScope {
             override fun assertBoundsAndSolve(
                 bounds: List<BnbBoundChange>,
@@ -367,11 +376,33 @@ internal class BnbNodeLpDriver(
                     else -> LpDiveStep.Stopped
                 }
             }
+            override fun appendRowAndSolve(
+                row: LpScopedRow,
+                bounds: List<BnbBoundChange>,
+                workLimit: Long,
+                iterationLimit: Int,
+                stepStop: ExecutionControl,
+            ): LpDiveStep {
+                if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
+                val stamped = stampRows(listOf(BnbLocalRow(row)))
+                if (!solver.append(emptyList(), stamped, scoped = true, token = stepStop)) {
+                    return LpDiveStep.Stopped
+                }
+                appendedRow = true
+                liveFactors = false
+                return assertBoundsAndSolve(bounds, workLimit, iterationLimit, stepStop)
+            }
         }
         return try {
             block(scope)
         } finally {
             solver.pop(savedDepth, ExecutionControl.Never)
+            val retired = solver.state.rows.retiredCount
+            val shouldCompact = retired > 0 &&
+                (appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+            if (shouldCompact && solver.compact(ExecutionControl.Never)) {
+                liveFactors = false
+            }
             if (!liveFactors) lastSolvedNode = null
         }
     }

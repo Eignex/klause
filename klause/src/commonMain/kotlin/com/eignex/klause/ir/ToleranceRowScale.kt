@@ -35,6 +35,29 @@ internal class ToleranceRowScale private constructor(
     // `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
     fun absoluteSlack(absolute: BigFraction, exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
 
+    // Slices this source's equilibrated row exponents onto a projected subset of factor groups,
+    // preserving the parent source's exact feasibility allowance per row across block decomposition.
+    fun projectGroups(indices: IntArray): ToleranceRowScale {
+        val outStart = IntArray(indices.size + 1)
+        for (i in indices.indices) {
+            val g = indices[i]
+            val len = if (g in 0 until groupStart.size - 1) groupStart[g + 1] - groupStart[g] else 0
+            outStart[i + 1] = outStart[i] + len
+        }
+        val outExponents = IntArray(outStart[indices.size])
+        for (i in indices.indices) {
+            val g = indices[i]
+            if (g !in 0 until groupStart.size - 1) continue
+            val srcStart = groupStart[g]
+            val len = groupStart[g + 1] - srcStart
+            exponents.copyInto(outExponents, outStart[i], srcStart, srcStart + len)
+        }
+        return ToleranceRowScale(outStart, outExponents)
+    }
+
+    fun sameExponents(other: ToleranceRowScale): Boolean =
+        groupStart.contentEquals(other.groupStart) && exponents.contentEquals(other.exponents)
+
     companion object {
         // Equilibrates the rows `forEachEntry` lists over `columns` columns. A non-finite coefficient leaves the
         // whole matrix unscaled, as does one whose nonzero magnitudes all lie inside the no-scaling window. Every

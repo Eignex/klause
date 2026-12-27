@@ -487,6 +487,17 @@ class PortfolioCompositionTest {
     }
 
     @Test
+    fun `a mixed integer linear model seats two LP arms`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
+        val facts = ProblemFacts(profile, continuousObjective = true, mixedIntegerLinear = true) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertEquals(listOf("lp-default", "lp-aggressive"), plan.arms.map { it.label }.filter { it.startsWith("lp-") })
+    }
+
+    @Test
     fun `an annotated model should seat its source order for selector diversity`() {
         val annotation = BacktrackParams(
             randomSeed = 0L,

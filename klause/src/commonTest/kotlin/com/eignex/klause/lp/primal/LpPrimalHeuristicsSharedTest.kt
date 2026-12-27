@@ -365,4 +365,112 @@ class LpPrimalHeuristicsSharedTest {
             session.releaseRetainedState()
         }
     }
+
+    @Test
+    fun `runLpRens fixes integral columns and dives on fractional neighborhood`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 2),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 5L, 2L, 4L))
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val primal = DoubleArray(relaxation.model.n)
+            primal[relaxation.intColOf[0]] = 1.0
+            primal[relaxation.intColOf[1]] = 0.0
+            primal[relaxation.intColOf[2]] = 0.5
+            primal[relaxation.intColOf[3]] = 0.5
+            val resolved = DoubleArray(relaxation.model.n)
+            resolved[relaxation.intColOf[0]] = 1.0
+            resolved[relaxation.intColOf[1]] = 0.0
+            resolved[relaxation.intColOf[2]] = 1.0
+            resolved[relaxation.intColOf[3]] = 0.0
+            val basis = Basis(IntArray(0), emptyArray())
+
+            val saved = session.decisionLevel
+            val witness = session.withProbeInvocation(ExecutionControl.Never) {
+                runLpRens(
+                    problem = problem,
+                    session = session,
+                    relaxation = relaxation,
+                    primal = primal,
+                    guide = null,
+                    cutoff = 5.0,
+                    objectiveConstant = 0.0,
+                    objectiveClosureTolerance = 1e-6,
+                    integralityTolerance = 1e-6,
+                    tuning = LpPrimalTuning.DEFAULT,
+                    stop = ExecutionControl.Never,
+                    resolveLp = { _, _ ->
+                        assertEquals(1L, session.intDomain(0).min)
+                        assertEquals(1L, session.intDomain(0).max)
+                        assertEquals(0L, session.intDomain(1).min)
+                        assertEquals(0L, session.intDomain(1).max)
+                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), resolved, optimal = true))
+                    },
+                    completeLeaf = { snapshotDiscreteAssignment(session) },
+                )
+            }
+            session.popToLevel(saved)
+
+            assertEquals(listOf(1L, 0L, 1L, 0L), assertNotNull(witness).ints.toList())
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
+
+    @Test
+    fun `runLocalBranching appends Hamming neighborhood row around guide and improves incumbent`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 2),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 5L, 2L, 4L))
+        val session = PropagationSession(problem)
+        try {
+            val relaxation = CpToLpRelaxation(problem, objective).build(session)
+            val guide = Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L))
+            val improved = DoubleArray(relaxation.model.n)
+            improved[relaxation.intColOf[0]] = 1.0
+            improved[relaxation.intColOf[1]] = 0.0
+            improved[relaxation.intColOf[2]] = 1.0
+            improved[relaxation.intColOf[3]] = 0.0
+            val basis = Basis(IntArray(0), emptyArray())
+            val tuning = LpPrimalTuning.DEFAULT.copy(localBranchingMinBinaryCount = 4, localBranchingRadius = 2)
+            var capturedRhs: Long? = null
+
+            val saved = session.decisionLevel
+            val witness = session.withProbeInvocation(ExecutionControl.Never) {
+                runLocalBranching(
+                    problem = problem,
+                    session = session,
+                    relaxation = relaxation,
+                    guide = guide,
+                    cutoff = 5.0,
+                    objectiveConstant = 0.0,
+                    objectiveClosureTolerance = 1e-6,
+                    integralityTolerance = 1e-6,
+                    tuning = tuning,
+                    rowId = 99L,
+                    stop = ExecutionControl.Never,
+                    resolveWithRow = { row, _, _ ->
+                        capturedRhs = row.rhs.exactLong()
+                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improved, optimal = true))
+                    },
+                    resolveLp = { _, _ ->
+                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improved, optimal = true))
+                    },
+                    completeLeaf = { snapshotDiscreteAssignment(session) },
+                )
+            }
+            session.popToLevel(saved)
+
+            // Guide has two 1-entries (vars 0, 3) and radius is 2 -> Hamming row rhs is radius - onesCount = 0.
+            assertEquals(0L, capturedRhs)
+            assertEquals(listOf(1L, 0L, 1L, 0L), assertNotNull(witness).ints.toList())
+        } finally {
+            session.releaseRetainedState()
+        }
+    }
 }

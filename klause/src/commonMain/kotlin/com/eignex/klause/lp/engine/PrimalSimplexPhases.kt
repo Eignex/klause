@@ -42,6 +42,7 @@ internal class PrimalSimplexPhases(
         progress: SolveProgress,
         phaseOneLongSteps: Boolean,
         phaseOneIncrementalValues: Boolean,
+        canRetryUnscaled: Boolean = false,
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
@@ -52,6 +53,8 @@ internal class PrimalSimplexPhases(
         }
         val gamma = phaseOneGradient
         val pi = phaseOneDuals
+        val blandStall = (2L * (m + numVars) + tuning.blandStallBase).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        var phaseOneDegenerate = 0
         var valueUpdates = 0
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
@@ -63,6 +66,12 @@ internal class PrimalSimplexPhases(
             if (control.workExhausted()) {
                 observations.termination = LpFloatTermination.WORK
                 return PrimalPhaseResult.FAILED
+            }
+            val bland = phaseOneDegenerate >= blandStall
+            if (canRetryUnscaled &&
+                phaseOneDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
+            ) {
+                return PrimalPhaseResult.NUMERICAL_FAILURE
             }
             var w = phaseOneViolation(model, numerical, beta, gamma)
             if (w <= feasibilityTolerance && valueUpdates > 0) {
@@ -108,7 +117,13 @@ internal class PrimalSimplexPhases(
                     val pj = products[j]
                     val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && pj > 0.0)
                     val gain = if (atLower) pj else -pj
-                    if (gain > best) {
+                    if (bland) {
+                        if (gain > tolerance) {
+                            q = j
+                            qAtLower = atLower
+                            break
+                        }
+                    } else if (gain > best) {
                         best = gain
                         q = j
                         qAtLower = atLower
@@ -139,8 +154,9 @@ internal class PrimalSimplexPhases(
             var tMax = range
             var leaving = -1
             var leavingToUpper = false
+            var leavingVar = Int.MAX_VALUE
             var longStepChosen = false
-            if (phaseOneLongSteps) {
+            if (phaseOneLongSteps && !bland) {
                 val ratio = phaseOneRatio ?: PrimalPhaseOneRatio(m).also { phaseOneRatio = it }
                 val step = ratio.choose(
                     model, numerical, basicVar, beta, spike, dir, range, tolerance, work,
@@ -185,14 +201,17 @@ internal class PrimalSimplexPhases(
                         }
                     }
                     if (!t.isFinite()) return@forEachStored
-                    if (t < tMax - tolerance || (leaving != -1 && t <= tMax + tolerance && i < leaving)) {
+                    val tieBreak = if (bland) v < leavingVar else i < leaving
+                    if (t < tMax - tolerance || (leaving != -1 && t <= tMax + tolerance && tieBreak)) {
                         if (t < tMax) tMax = t
                         leaving = i
                         leavingToUpper = toUpper
+                        leavingVar = v
                     }
                 }
             }
             if (!canFlip && !tMax.isFinite()) return PrimalPhaseResult.FAILED // no blocker
+            if (tMax <= tolerance) phaseOneDegenerate++ else phaseOneDegenerate = 0
             progressTrace?.step(SimplexPhase.PRIMAL_FEASIBILITY, tMax, tolerance, flip = leaving == -1)
             if (leaving == -1) {
                 if (phaseOneIncrementalValues && tMax.isFinite()) advancePhaseOneValues(spike, beta, dir * tMax)
@@ -299,6 +318,7 @@ internal class PrimalSimplexPhases(
         rowPtr: IntArray,
         rowCols: IntArray,
         rowVals: DoubleArray,
+        canRetryUnscaled: Boolean = false,
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
@@ -332,6 +352,11 @@ internal class PrimalSimplexPhases(
             if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
             // Floating Bland ordering is a bounded anti-cycling heuristic, not a termination proof.
             val bland = progress.primalDegenerate >= blandStall
+            if (canRetryUnscaled &&
+                progress.primalDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
+            ) {
+                return PrimalPhaseResult.NUMERICAL_FAILURE
+            }
             if (bland && !progress.primalBlandActive) observations.numericalMetrics.primalBlandEntries++
             progress.primalBlandActive = bland
             val pricedFresh = duals == null

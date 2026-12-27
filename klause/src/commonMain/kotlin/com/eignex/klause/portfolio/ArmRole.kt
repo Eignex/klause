@@ -47,8 +47,9 @@ internal enum class ArmRole(
                     add(LpBounding)
                 }
                 if (annotated) add(SelectorDiversity)
-                if (kind == Kind.COP && facts.linearObjective && !facts.continuousObjective &&
-                    (facts.integerLinear || facts.binaryEqualityObjective)
+                if (kind == Kind.COP && facts.linearObjective &&
+                    ((!facts.continuousObjective && (facts.integerLinear || facts.binaryEqualityObjective)) ||
+                        facts.mixedIntegerLinear)
                 ) {
                     add(LpBounding)
                 }

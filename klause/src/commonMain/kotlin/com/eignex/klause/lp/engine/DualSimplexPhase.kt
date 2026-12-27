@@ -105,6 +105,7 @@ internal class DualSimplexPhase(
         var haveBeta = false
         iterations@ while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
+            progress.dualEpochSteps++
             val iteration = progress.dualIterations++
             // Cooperative deadline, phased off the first iteration so a spent budget never starts.
             if (iteration % SIMPLEX_CANCEL_POLL == 0 && cancellation()) {
@@ -218,15 +219,22 @@ internal class DualSimplexPhase(
             }
 
             val dualStallThreshold = maxOf(tuning.dualStallThreshold, 2 * model.m)
+            val dualEpochLimit = tuning.dualStallEpochFactor.toLong() * dualStallThreshold.toLong()
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
-                progress.dualStallPressure >= dualStallThreshold
+                (progress.dualStallPressure >= dualStallThreshold || progress.dualEpochSteps >= dualEpochLimit)
             ) {
                 progress.dualStallPressure = 0
-                if (costPerturbation.install(model, numerical, operations, work)) {
+                progress.dualEpochSteps = 0L
+                progress.dualEscalations++
+                if (progress.dualEscalations <= tuning.perturbationMaxRounds &&
+                    costPerturbation.install(model, numerical, operations, work)
+                ) {
                     reducedPricing.clear()
                     monitor.checkpoint(progress)
                     if (cancellation()) return stop(LpFloatTermination.CANCELLED, false)
                     if (control.workExhausted()) return stop(LpFloatTermination.WORK, false)
+                } else if (tuning.perturbationMaxRounds > 0) {
+                    return DualPhaseResult.STALLED_PRIMAL_HANDOFF
                 }
             }
             if (!feasibilityOnly) reducedPricing.prepare(carryPricing)
@@ -375,7 +383,7 @@ internal class DualSimplexPhase(
             val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 dualStep, tolerance)
-            if (dualStep <= tolerance) {
+            if (dualStep <= tolerance || choice.ministep) {
                 progress.dualStallPressure++
             } else {
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - tuning.dualStallRelief)
@@ -959,6 +967,7 @@ internal enum class DualPhaseResult {
     OPTIMAL,
     RESTART,
     PRIMAL_HANDOFF,
+    STALLED_PRIMAL_HANDOFF,
     STOPPED,
     INFEASIBLE,
     NUMERICAL_FAILURE,
