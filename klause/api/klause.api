@@ -17257,6 +17257,7 @@ public final class com/eignex/klause/theory/smt/SmtTermCheckResult$Unsatisfiable
 
 public final class com/eignex/klause/theory/smt/SmtTermModel {
 	public final fun areEqual (Lcom/eignex/klause/theory/smt/SmtTerm;Lcom/eignex/klause/theory/smt/SmtTerm;)Z
+	public final fun bitVectorValue (Lcom/eignex/klause/theory/smt/SmtTerm;)Ljava/lang/String;
 	public final fun boolValue (Lcom/eignex/klause/theory/smt/SmtTerm;)Z
 	public final fun datatypeValue (Lcom/eignex/klause/theory/smt/SmtTerm;)Lcom/eignex/klause/theory/smt/SmtTermValue$Datatype;
 	public final fun functionApplications (Lcom/eignex/klause/theory/smt/SmtFunctionSymbol;)Ljava/util/List;
@@ -17279,6 +17280,9 @@ public final class com/eignex/klause/theory/smt/SmtTermSession : java/lang/AutoC
 	public final fun assertFormula (Lcom/eignex/klause/theory/smt/SmtTerm;Ljava/lang/String;)V
 	public static synthetic fun assertFormula$default (Lcom/eignex/klause/theory/smt/SmtTermSession;Lcom/eignex/klause/theory/smt/SmtTerm;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun boolConst (Z)Lcom/eignex/klause/theory/smt/SmtTerm;
+	public final fun bvBits (Lcom/eignex/klause/theory/smt/SmtTerm;)Ljava/util/List;
+	public final fun bvConst (Ljava/lang/String;)Lcom/eignex/klause/theory/smt/SmtTerm;
+	public final fun bvFromBits (Ljava/util/List;)Lcom/eignex/klause/theory/smt/SmtTerm;
 	public final fun checkSat (Ljava/util/List;Lcom/eignex/klause/util/ExecutionControl;JJZLcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/theory/smt/SmtTermCheckResult;
 	public static synthetic fun checkSat$default (Lcom/eignex/klause/theory/smt/SmtTermSession;Ljava/util/List;Lcom/eignex/klause/util/ExecutionControl;JJZLcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/theory/smt/SmtTermCheckResult;
 	public fun close ()V
@@ -17333,6 +17337,17 @@ public final class com/eignex/klause/theory/smt/SmtTermSort$Array : com/eignex/k
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getElement ()Lcom/eignex/klause/theory/smt/SmtTermSort;
 	public final fun getIndex ()Lcom/eignex/klause/theory/smt/SmtTermSort;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/smt/SmtTermSort$BitVector : com/eignex/klause/theory/smt/SmtTermSort {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/eignex/klause/theory/smt/SmtTermSort$BitVector;
+	public static synthetic fun copy$default (Lcom/eignex/klause/theory/smt/SmtTermSort$BitVector;IILjava/lang/Object;)Lcom/eignex/klause/theory/smt/SmtTermSort$BitVector;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getWidth ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -17398,6 +17413,18 @@ public final class com/eignex/klause/theory/smt/SmtTermValue$Array : com/eignex/
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getRepresentative ()I
 	public final fun getSort ()Lcom/eignex/klause/theory/smt/SmtTermSort$Array;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/smt/SmtTermValue$BitVector : com/eignex/klause/theory/smt/SmtTermValue {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/theory/smt/SmtTermValue$BitVector;
+	public static synthetic fun copy$default (Lcom/eignex/klause/theory/smt/SmtTermValue$BitVector;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/theory/smt/SmtTermValue$BitVector;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBits ()Ljava/lang/String;
+	public final fun getWidth ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
