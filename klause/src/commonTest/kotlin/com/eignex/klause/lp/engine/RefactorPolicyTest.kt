@@ -152,4 +152,119 @@ class RefactorPolicyTest {
             policy.chooseAtSafePoint(64, 10, backendRequested = true, backendSingular = true),
         )
     }
+
+    @Test
+    fun `fresh factorization near residual threshold should back off tolerance and sample interval`() {
+        val policy = RefactorPolicy()
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        repeat(8) { policy.recordBasisSolve(10L) }
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = near))
+
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordBasisSolve(10L)
+        assertTrue(policy.shouldSample(cancelled = false, updateCount = 0))
+        policy.recordFreshResidual(near)
+
+        assertFalse(policy.shouldSample(cancelled = false, updateCount = 0))
+        assertEquals(16, policy.effectiveResidualSampleInterval)
+        assertTrue(policy.effectiveResidualTolerance >= 3e-7)
+        policy.recordAcceptedUpdate(10L)
+        repeat(7) { policy.recordBasisSolve(10L) }
+        assertFalse(policy.shouldSample(cancelled = false, updateCount = 1))
+        repeat(8) { policy.recordBasisSolve(10L) }
+        assertTrue(policy.shouldSample(cancelled = false, updateCount = 1))
+        assertNull(policy.chooseAtSafePoint(1, 20, quality = near))
+        assertEquals(1L, policy.metrics.residualBackoffs)
+    }
+
+    @Test
+    fun `consecutive early residual triggers should back off after a clean fresh probe`() {
+        val policy = RefactorPolicy()
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        repeat(8) { policy.recordBasisSolve(10L) }
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = near))
+
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordBasisSolve(10L)
+        policy.recordFreshResidual(BasisSolveQuality(1e-12, 1e-12))
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+
+        repeat(4) { policy.recordAcceptedUpdate(10L) }
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(4, 20, quality = near))
+        assertEquals(16, policy.effectiveResidualSampleInterval)
+        assertTrue(policy.effectiveResidualTolerance >= 3e-7)
+
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+        assertNull(policy.chooseAtSafePoint(1, 20, quality = near))
+    }
+
+    @Test
+    fun `residual backoff should hold while residuals stay elevated and decay after a clean cap cycle`() {
+        val policy = RefactorPolicy()
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = near))
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordFreshResidual(near)
+        assertEquals(16, policy.effectiveResidualSampleInterval)
+
+        // Elevated samples during a routine cap cycle keep the backed-off level without oscillating.
+        repeat(64) { policy.recordAcceptedUpdate(10L) }
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(64, 20, quality = near))
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        assertEquals(16, policy.effectiveResidualSampleInterval)
+
+        // A clean routine cap cycle restores base sensitivity.
+        repeat(64) { policy.recordAcceptedUpdate(10L) }
+        assertEquals(
+            EngineRefactorTrigger.HARD_UPDATE_CAP,
+            policy.chooseAtSafePoint(64, 20, quality = BasisSolveQuality(1e-13, 1e-13)),
+        )
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+        assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
+    }
+
+    @Test
+    fun `severe and nonfinite residuals should still trigger recovery without backing off`() {
+        val policy = RefactorPolicy()
+        val severe = BasisSolveQuality(1e-4, 1e-4)
+        val nonFinite = BasisSolveQuality(Double.NaN, Double.NaN)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = severe))
+
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordFreshResidual(severe)
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+        assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
+
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = nonFinite))
+        assertEquals(0L, policy.metrics.residualBackoffs)
+    }
+
+    @Test
+    fun `pivotal row residual check should honor backed off tolerance across warm starts`() {
+        val policy = RefactorPolicy()
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+        assertFalse(policy.checkPivotalRowResidual(near, updateCount = 1))
+
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordFreshResidual(near)
+        // Warm-start factorization without a policy trigger retains learned conditioning backoff.
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+
+        assertTrue(policy.checkPivotalRowResidual(near, updateCount = 1))
+        assertFalse(policy.checkPivotalRowResidual(BasisSolveQuality(1e-4, 1e-4), updateCount = 1))
+    }
 }

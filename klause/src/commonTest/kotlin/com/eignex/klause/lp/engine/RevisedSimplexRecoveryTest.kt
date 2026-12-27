@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -201,5 +203,30 @@ class RevisedSimplexRecoveryTest {
         assertNull(solver.solvedExactState)
         assertNull(solver.infeasibleRay)
         solver.close()
+    }
+
+    @Test
+    fun `near threshold fresh residuals should back off repeated numerical recovery refactorizations`() {
+        val model = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
+        RevisedSimplex(
+            model,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality = BasisSolveQuality(3e-8, 3e-8)
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solvePrimal())
+
+            assertTrue(result.optimal)
+            assertEquals(1, solver.lastMetrics.numericalRecoveryRefactorizations)
+            assertEquals(1L, solver.lastRefactorPolicyMetrics.residualTriggers)
+            assertEquals(1L, solver.lastRefactorPolicyMetrics.residualBackoffs)
+        }
     }
 }

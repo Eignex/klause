@@ -15,8 +15,12 @@ internal enum class EngineRefactorTrigger {
 
 internal data class RefactorPolicyConfig(
     val hardUpdateCap: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
-    val residualSampleInterval: Int = 8,
+    val residualSampleInterval: Int = REFACTOR_RESIDUAL_SAMPLE_INTERVAL,
     val relativeResidualTolerance: Double = LpEngineTuning.DEFAULT.refactorRelativeResidualTolerance,
+    val maxRelativeResidualTolerance: Double = LpEngineTuning.DEFAULT.refactorMaxRelativeResidualTolerance,
+    val maxResidualBackoffLevel: Int = REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL,
+    val residualBackoffFactor: Double = REFACTOR_RESIDUAL_BACKOFF_FACTOR,
+    val freshResidualNearRatio: Double = REFACTOR_FRESH_RESIDUAL_NEAR_RATIO,
     val fillGrowthFactor: Double = 5.0,
     val solveWorkGrowthFactor: Double = 2.0,
     val minimumUpdatesForAdaptiveTrigger: Int = 8,
@@ -25,6 +29,10 @@ internal data class RefactorPolicyConfig(
     init {
         require(hardUpdateCap > 0 && residualSampleInterval > 0 && minimumUpdatesForAdaptiveTrigger >= 0)
         require(relativeResidualTolerance.isFinite() && relativeResidualTolerance >= 0.0)
+        require(maxRelativeResidualTolerance.isFinite() && maxRelativeResidualTolerance >= relativeResidualTolerance)
+        require(maxResidualBackoffLevel >= 0)
+        require(residualBackoffFactor.isFinite() && residualBackoffFactor >= 1.0)
+        require(freshResidualNearRatio.isFinite() && freshResidualNearRatio > 0.0 && freshResidualNearRatio <= 1.0)
         require(fillGrowthFactor.isFinite() && fillGrowthFactor >= 1.0)
         require(solveWorkGrowthFactor.isFinite() && solveWorkGrowthFactor >= 1.0)
     }
@@ -35,6 +43,7 @@ internal data class RefactorPolicyMetrics(
     val acceptedUpdates: Long = 0,
     val qualitySamples: Long = 0,
     val residualTriggers: Long = 0,
+    val residualBackoffs: Long = 0,
     val boundUpdateFtranWork: Long = 0,
     val knownWork: Long = 0,
     val unknownWorkEvents: Long = 0,
@@ -54,6 +63,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var updatesSinceFactorization = 0
     private var qualitySamples = 0L
     private var residualTriggers = 0L
+    private var residualBackoffs = 0L
     private var boundUpdateFtranWork = 0L
     private var knownWork = 0L
     private var unknownWorkEvents = 0L
@@ -67,7 +77,26 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var adaptiveWorkUsable = true
     private var generation = 0L
     private var consumedGeneration = -1L
+    private var residualBackoffLevel = 0
+    private var freshResidualFloor = 0.0
+    private var pendingTrigger: EngineRefactorTrigger? = null
+    private var lastFactorizationFromResidual = false
+    private var freshResidualProbeArmed = false
+    private var samplesSinceFactorization = 0
+    private var maxSampledResidualSinceFactorization = 0.0
     private val triggers = mutableMapOf<EngineRefactorTrigger, Long>()
+
+    val effectiveResidualSampleInterval: Int
+        get() {
+            val shift = minOf(residualBackoffLevel, MAX_SHIFT_BITS)
+            return minOf(config.residualSampleInterval.toLong() shl shift, Int.MAX_VALUE.toLong()).toInt()
+        }
+
+    val effectiveResidualTolerance: Double
+        get() = minOf(
+            residualToleranceCeiling(),
+            maxOf(levelResidualTolerance(residualBackoffLevel), freshResidualFloor),
+        )
 
     val metrics: RefactorPolicyMetrics
         get() = RefactorPolicyMetrics(
@@ -75,6 +104,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             acceptedUpdates,
             qualitySamples,
             residualTriggers,
+            residualBackoffs,
             boundUpdateFtranWork,
             knownWork,
             unknownWorkEvents,
@@ -89,12 +119,37 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
 
     fun recordFactorization(factorNnz: Int, buildWork: Long?, pivotSpread: Double, basisChanged: Boolean = false) {
         require(factorNnz >= 0 && (buildWork == null || buildWork >= 0L))
+        val previousTrigger = pendingTrigger
+        pendingTrigger = null
+        when (previousTrigger) {
+            EngineRefactorTrigger.RESIDUAL -> {
+                lastFactorizationFromResidual = true
+                freshResidualProbeArmed = true
+            }
+
+            EngineRefactorTrigger.HARD_UPDATE_CAP,
+            EngineRefactorTrigger.FILL_GROWTH,
+            EngineRefactorTrigger.SOLVE_WORK_GROWTH,
+            EngineRefactorTrigger.SYNTHETIC_WORK,
+            -> {
+                decayResidualBackoff()
+                lastFactorizationFromResidual = false
+                freshResidualProbeArmed = false
+            }
+
+            else -> {
+                lastFactorizationFromResidual = false
+                freshResidualProbeArmed = false
+            }
+        }
         freshFactorNnz = factorNnz
         freshBuildWork = buildWork?.takeUnless { it == Long.MAX_VALUE }
         adaptiveWorkUsable = buildWork != Long.MAX_VALUE
         this.pivotSpread = pivotSpread.takeIf { it.isFinite() && it >= 0.0 }
         updatesSinceFactorization = 0
         basisSolvesSinceFactorization = 0L
+        samplesSinceFactorization = 0
+        maxSampledResidualSinceFactorization = 0.0
         accumulatedSolveWork = 0L
         latestSolveWork = 0L
         if (basisChanged) {
@@ -117,11 +172,36 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         accumulatedSolveWork = saturatedAdd(accumulatedSolveWork, recordWork(work))
         generation = saturatedAdd(generation, 1L)
         consumedGeneration = -1L
+        freshResidualProbeArmed = false
+        pendingTrigger = null
     }
 
-    fun shouldSample(cancelled: Boolean, updateCount: Int = updatesSinceFactorization): Boolean =
-        !cancelled && updateCount > 0 && basisSolvesSinceFactorization > 0L &&
-            basisSolvesSinceFactorization % config.residualSampleInterval == 0L
+    fun shouldSample(cancelled: Boolean, updateCount: Int = updatesSinceFactorization): Boolean = when {
+        cancelled || basisSolvesSinceFactorization <= 0L -> false
+        updateCount == 0 -> freshResidualProbeArmed
+        else -> basisSolvesSinceFactorization % effectiveResidualSampleInterval == 0L
+    }
+
+    fun isResidualAcceptable(quality: BasisSolveQuality): Boolean =
+        quality.relativeResidual.isFinite() && quality.relativeResidual <= effectiveResidualTolerance
+
+    fun recordFreshResidual(quality: BasisSolveQuality) {
+        freshResidualProbeArmed = false
+        recordQualitySample(quality)
+        val rel = quality.relativeResidual
+        val ceiling = residualToleranceCeiling()
+        if (rel.isFinite() && rel <= ceiling && rel > effectiveResidualTolerance * config.freshResidualNearRatio) {
+            advanceResidualBackoff(rel)
+        }
+    }
+
+    fun checkPivotalRowResidual(quality: BasisSolveQuality, updateCount: Int = updatesSinceFactorization): Boolean {
+        recordQualitySample(quality)
+        if (isResidualAcceptable(quality)) return true
+        maybeBackoffConsecutiveResidual(quality.relativeResidual, updateCount)
+        pendingTrigger = EngineRefactorTrigger.RESIDUAL
+        return false
+    }
 
     fun chooseAtSafePoint(
         updateCount: Int,
@@ -131,9 +211,8 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         quality: BasisSolveQuality? = null,
     ): EngineRefactorTrigger? {
         require(updateCount >= 0 && factorNnz >= 0)
-        if (quality != null) qualitySamples = saturatedAdd(qualitySamples, 1L)
-        val residualBad = quality != null &&
-            (!quality.relativeResidual.isFinite() || quality.relativeResidual > config.relativeResidualTolerance)
+        if (quality != null) recordQualitySample(quality)
+        val residualBad = quality != null && !isResidualAcceptable(quality)
         val trigger = when {
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
@@ -165,8 +244,65 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         }
         if (cooldownApplies) consumedGeneration = generation
         triggers[trigger] = saturatedAdd(triggers[trigger] ?: 0L, 1L)
-        if (trigger == EngineRefactorTrigger.RESIDUAL) residualTriggers = saturatedAdd(residualTriggers, 1L)
+        if (trigger == EngineRefactorTrigger.RESIDUAL) {
+            residualTriggers = saturatedAdd(residualTriggers, 1L)
+            if (quality != null) maybeBackoffConsecutiveResidual(quality.relativeResidual, updateCount)
+        }
+        pendingTrigger = trigger
         return trigger
+    }
+
+    private fun recordQualitySample(quality: BasisSolveQuality) {
+        qualitySamples = saturatedAdd(qualitySamples, 1L)
+        val rel = quality.relativeResidual
+        if (rel.isFinite()) {
+            if (samplesSinceFactorization < Int.MAX_VALUE) samplesSinceFactorization++
+            if (rel > maxSampledResidualSinceFactorization) maxSampledResidualSinceFactorization = rel
+        }
+    }
+
+    private fun maybeBackoffConsecutiveResidual(rel: Double, updateCount: Int) {
+        val ceiling = residualToleranceCeiling()
+        val earlyLimit = maxOf(
+            config.minimumUpdatesForAdaptiveTrigger,
+            config.hardUpdateCap / REFACTOR_EARLY_RESIDUAL_CAP_DIVISOR,
+        )
+        if (lastFactorizationFromResidual && updateCount <= earlyLimit && rel.isFinite() && rel <= ceiling) {
+            advanceResidualBackoff(rel)
+        }
+    }
+
+    private fun advanceResidualBackoff(observedRelativeResidual: Double) {
+        if (config.maxResidualBackoffLevel == 0) return
+        if (residualBackoffLevel < config.maxResidualBackoffLevel) residualBackoffLevel++
+        val ceiling = residualToleranceCeiling()
+        val proposedFloor = observedRelativeResidual * config.residualBackoffFactor
+        if (proposedFloor.isFinite()) {
+            freshResidualFloor = minOf(ceiling, maxOf(freshResidualFloor, proposedFloor))
+        }
+        residualBackoffs = saturatedAdd(residualBackoffs, 1L)
+    }
+
+    private fun decayResidualBackoff() {
+        val canDecay = (residualBackoffLevel > 0 || freshResidualFloor > 0.0) &&
+            samplesSinceFactorization > 0 && maxSampledResidualSinceFactorization.isFinite()
+        if (!canDecay) return
+        val nextLevel = maxOf(0, residualBackoffLevel - 1)
+        val nextBaseTolerance = levelResidualTolerance(nextLevel)
+        if (maxSampledResidualSinceFactorization <= nextBaseTolerance) {
+            residualBackoffLevel = nextLevel
+            freshResidualFloor = if (nextLevel == 0) 0.0 else minOf(freshResidualFloor, nextBaseTolerance)
+        }
+    }
+
+    private fun residualToleranceCeiling(): Double =
+        maxOf(config.relativeResidualTolerance, config.maxRelativeResidualTolerance)
+
+    private fun levelResidualTolerance(level: Int): Double {
+        var tol = config.relativeResidualTolerance
+        repeat(level) { tol *= config.residualBackoffFactor }
+        val ceiling = residualToleranceCeiling()
+        return if (tol.isFinite()) minOf(ceiling, tol) else ceiling
     }
 
     private fun fillExceeded(factorNnz: Int): Boolean {
@@ -207,5 +343,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         }
         knownWork += work
         return work
+    }
+
+    private companion object {
+        const val MAX_SHIFT_BITS = 30
     }
 }
