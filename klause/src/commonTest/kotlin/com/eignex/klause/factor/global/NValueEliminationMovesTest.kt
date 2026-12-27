@@ -319,6 +319,7 @@ class NValueEliminationMovesTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.seedImplicitFeasible()
+        state.seeding.setOwners(state, IntArray(8) { if (it == 5 || it == 7) 1 else -1 })
         state.assignAndRecompute(2, 0, 0, 1, 1, 2, 0, 0)
         state.moveSink.proposer = 0
 

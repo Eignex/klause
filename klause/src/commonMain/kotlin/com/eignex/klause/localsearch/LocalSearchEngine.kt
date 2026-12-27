@@ -134,11 +134,20 @@ internal class LocalSearchEngine(
                 configuredRestart.onFeasibleStall(state, sample, objective)
 
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                val anchored = isAnchoredRestart(bestSoFar)
                 configuredRestart.restart(state, bestSoFar)
-                prepareAssignment(state)
-                state.recompute()
+                val seeded = !anchored && seedImplicitOnRestart
+                if (seeded) state.seedImplicitFeasible()
+                definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
+                if (seeded || definitionalSweep != null) state.recompute()
             }
         }
+    }
+
+    private fun isAnchoredRestart(bestSoFar: Sample?): Boolean = when (configuredRestart) {
+        is FixedCadenceRestart, is LubyRestart -> false
+        is IteratedLocalSearchRestart -> bestSoFar != null || configuredRestart.incumbents.isNotEmpty()
+        else -> bestSoFar != null
     }
 
     private fun prepareAssignment(state: LocalSearchState) {
