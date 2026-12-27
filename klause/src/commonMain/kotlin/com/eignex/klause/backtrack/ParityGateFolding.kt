@@ -69,7 +69,6 @@ internal class ParityGateFolder(
     private val scratchLimit: Long,
 ) {
     private val maxWidth = tuning.parityMaxClauseWidth
-    private val subtableScratchLimit = scratchLimit / tuning.parityScratchSubtableDivisor
     private val initialClauseCount = buffer.clauseCount
     private val activeVars = buffer.activeVarCount
 
@@ -262,7 +261,7 @@ internal class ParityGateFolder(
         out: ArrayList<GateCandidate>,
         budget: InprocessingBudget,
     ): Boolean {
-        val maxPairs = (subtableScratchLimit / PARITY_PAIR_QUEUE_ENTRY_BYTES)
+        val maxPairs = (scratchLimit / PARITY_PAIR_QUEUE_ENTRY_BYTES)
             .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
         val pairs = PairPriorityQueue(maxPairs)
         val wideCounts = IntArray(activeVars)

@@ -66,19 +66,7 @@ internal class ParityInprocessingPass(
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
         val maxWidth = tuning.parityMaxClauseWidth
-        val subtableScratch = scratchLimit / tuning.parityScratchSubtableDivisor
-        val wideMaxSlots = if (maxWidth >= 4) {
-            parityHighestPowerOfTwo(
-                (subtableScratch / PARITY_WIDE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-            )
-        } else {
-            0
-        }
-        val wideTable = if (wideMaxSlots >= 2) {
-            WideParityCubeTable(minOf(PARITY_INITIAL_TABLE_CAPACITY, wideMaxSlots), wideMaxSlots)
-        } else {
-            null
-        }
+        val wideTable = if (maxWidth >= 4) WideParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY) else null
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)

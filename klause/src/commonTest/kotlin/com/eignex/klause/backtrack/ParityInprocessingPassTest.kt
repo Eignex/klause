@@ -610,7 +610,7 @@ class ParityInprocessingPassTest {
 
     @Test
     fun `bounded secondary gate pair batches should recover gate past first batch`() {
-        // 22 cyclic width-6 clauses on vars 0..21 produce all 231 pairs (> 204-entry batch at parityMaxBytes=16384),
+        // 22 cyclic width-6 clauses on vars 0..21 produce all 231 pairs (> 204-entry batch at parityMaxBytes=4096),
         // pushing the diluted camouflaged gate (25&26) into a subsequent batch.
         val offsets = intArrayOf(0, 1, 2, 4, 8, 13)
         val batchFill = List(22) { i ->
@@ -650,7 +650,7 @@ class ParityInprocessingPassTest {
         val problem = parityProblem(45, batchFill, row2223, row2224, xorClauses(23, 24, rhs = 1), dilution)
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
+        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 4_096L))
             .run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertTrue(session.isUnsatAtRoot)
@@ -704,6 +704,24 @@ class ParityInprocessingPassTest {
             Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, false), Lit.make(484, true))),
         )
         val problem = parityProblem(485, row01, precedingWide, row02, xorClauses(481, 482, rhs = 1))
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
+            .run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `wide xor cube table should grow past tight parityMaxBytes under work budget`() {
+        val cubes = ArrayList<List<Clause>>(38)
+        for (i in 0 until 36) {
+            val base = i * 4
+            cubes.add(xorClauses(base, base + 1, base + 2, base + 3, rhs = 0))
+        }
+        cubes.add(xorClauses(144, 145, 146, 147, rhs = 0))
+        cubes.add(xorClauses(144, 145, 146, 147, rhs = 1))
+        val problem = parityProblem(148, *cubes.toTypedArray())
         val session = PropagationSession(problem, nativeSat = true)
 
         ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))

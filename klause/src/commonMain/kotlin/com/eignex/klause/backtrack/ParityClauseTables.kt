@@ -5,7 +5,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
 internal const val PARITY_CUBE_SLOT_BYTES: Long = 13L
-internal const val PARITY_WIDE_SLOT_BYTES: Long = 40L
 internal const val PARITY_PAIR_QUEUE_ENTRY_BYTES: Long = 20L
 internal const val PARITY_EMPTY_COL: Int = -1
 internal const val PARITY_BINARY_SENTINEL: Int = -2
@@ -179,8 +178,8 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
 }
 
 // Open-addressed truth-table cube accumulator for 4..6-column XOR cubes; each slot stores all 2^width forbidden
-// assignment bits in a single 64-bit Long word.
-internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity: Int) {
+// assignment bits in a single 64-bit Long word and grows dynamically funded from InprocessingBudget.
+internal class WideParityCubeTable(initialCapacity: Int) {
     private var capacity: Int = initialCapacity
     private var offsets: IntArray = IntArray(initialCapacity) { PARITY_EMPTY_COL }
     private var widths: ByteArray = ByteArray(initialCapacity)
@@ -188,24 +187,20 @@ internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity
     private var masks: LongArray = LongArray(initialCapacity)
     private var colPool: IntArray = IntArray(initialCapacity * 4)
     private var poolSize: Int = 0
-    private val maxPoolInts: Int = minOf(Int.MAX_VALUE / 2, maxCapacity * PARITY_MAX_CUBE_WIDTH)
     private var size: Int = 0
     var hasCompleteCube: Boolean = false
         private set
 
     fun record(cols: IntArray, width: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
-        if (size * 2 >= capacity && capacity < maxCapacity) {
-            if (!grow(budget)) return false
-        }
+        if (size * 2 >= capacity && !grow(budget)) return false
         val h = hashCols(cols, width)
         val mask = capacity - 1
         var slot = h and mask
-        var probes = 0
         while (true) {
             if (!budget.visit(1)) return false
             val existingOffset = offsets[slot]
             if (existingOffset == PARITY_EMPTY_COL) {
-                if (size * 2 >= capacity || poolSize + width > maxPoolInts) return true
+                if (poolSize > (Int.MAX_VALUE / 2) - width) return false
                 if (poolSize + width > colPool.size) {
                     if (!growPool(poolSize + width, budget)) return false
                 }
@@ -229,7 +224,6 @@ internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity
                 }
                 return true
             }
-            if (++probes >= capacity) return true
             slot = (slot + 1) and mask
         }
     }
@@ -260,13 +254,14 @@ internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity
     }
 
     private fun growPool(required: Int, budget: InprocessingBudget): Boolean {
-        val next = minOf(maxPoolInts, maxOf(required, colPool.size * 2))
+        val next = minOf(Int.MAX_VALUE / 2, maxOf(required, colPool.size * 2))
         if (!budget.visit(colPool.size)) return false
         colPool = colPool.copyOf(next)
         return true
     }
 
     private fun grow(budget: InprocessingBudget): Boolean {
+        if (capacity >= (1 shl 29)) return false
         val newCapacity = capacity * 2
         if (!budget.visit(capacity)) return false
         val oldOffsets = offsets

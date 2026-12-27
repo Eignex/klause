@@ -49,15 +49,11 @@ internal data class BacktrackTuning(
     // pass or skips attaching further Gaussian XOR components (leaving clauses to normal CDCL/CP). Learned binaries
     // past parityMaxLearnedBinaryScan are omitted from parity cube extraction. Clauses wider than
     // parityMaxClauseWidth (up to 6, matching one 64-bit truth-table word covering plain 4..6-literal XOR cubes and
-    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP. parityScratchSubtableDivisor sizes the wide
-    // cube table and bounded secondary pair-queue batch as a quarter share of parityMaxBytes so they coexist with the
-    // narrow cube table and GF(2) scratch; exceeding the wide-table capacity stops admitting further wide cubes, while
-    // secondary pair batches flush and continue under the work budget.
+    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP.
     val parityWorkCap: Long = 4_194_304L,
     val parityMaxBytes: Long = 4L * 1024L * 1024L,
     val parityMaxLearnedBinaryScan: Int = 256,
     val parityMaxClauseWidth: Int = 6,
-    val parityScratchSubtableDivisor: Long = 4L,
     // Share of the effective root LP work allowance (`rootWorkLimit / lpVerifyWorkDivisor`, 2_000_000 ops at default
     // `rootMaxWork = 200_000_000`) granted to admitting a pooled or previous candidate (pin check, discrete float rows,
     // and real completion). Exceeding drops that initial candidate without adopting it and starts search normally.
@@ -121,7 +117,6 @@ internal data class BacktrackTuning(
         require(parityMaxClauseWidth in 2..PARITY_MAX_CUBE_WIDTH) {
             "parityMaxClauseWidth must be in 2..$PARITY_MAX_CUBE_WIDTH"
         }
-        require(parityScratchSubtableDivisor >= 1L) { "parityScratchSubtableDivisor must be positive" }
         require(lpVerifyWorkDivisor >= 1L) { "lpVerifyWorkDivisor must be positive" }
         require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
         require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }
