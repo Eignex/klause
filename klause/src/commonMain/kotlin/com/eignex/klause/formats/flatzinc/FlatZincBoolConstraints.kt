@@ -172,6 +172,17 @@ internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
     val tuplesBool = evalBoolConstArray(c.args[1])
+    if (xLits.isEmpty()) {
+        if (tuplesBool.isNotEmpty()) failHere("table_bool: tuple table must be empty when variable array is empty")
+        unsupportedHere("table_bool: empty variable array cannot distinguish empty from nonempty row sets")
+    }
+    if (tuplesBool.isEmpty()) {
+        postFalseFactor()
+        return
+    }
+    if (tuplesBool.size % xLits.size != 0) {
+        failHere("table_bool: tuples length ${tuplesBool.size} is not a multiple of arity ${xLits.size}")
+    }
     val xs = channelBoolsToInts(xLits)
     val tuples = LongArray(tuplesBool.size) { if (tuplesBool[it]) 1L else 0L }
     factors.add(Table(xs, tuples))
