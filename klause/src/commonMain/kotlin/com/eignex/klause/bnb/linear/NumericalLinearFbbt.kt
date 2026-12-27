@@ -1,9 +1,11 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.bnb.LINEAR_FBBT_MIN_REAL_IMPROVEMENT
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -12,7 +14,8 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.pow
 
-// Sentinel row exponent marking synthetic/auxiliary rows without a source `ToleranceRowScale` entry.
+// Sentinel row exponent marking synthetic/auxiliary rows or Boolean-folded relative-tolerance rows
+// whose original source tolerance scale/activity is unavailable and must be skipped conservatively.
 internal const val FBBT_SKIP_ROW_EXPONENT: Int = Int.MIN_VALUE
 
 internal sealed interface NumericalFbbtResult {
@@ -24,10 +27,36 @@ internal sealed interface NumericalFbbtResult {
     ) : NumericalFbbtResult
 }
 
+internal class LinearFbbtAdjacency(
+    val colStart: IntArray,
+    val colRows: IntArray,
+) {
+    companion object {
+        fun build(rows: List<ExactRationalInequality>, totalCols: Int): LinearFbbtAdjacency {
+            val counts = IntArray(totalCols + 1)
+            for (row in rows) {
+                for (c in row.columns) {
+                    if (c in 0 until totalCols) counts[c + 1]++
+                }
+            }
+            for (c in 0 until totalCols) counts[c + 1] += counts[c]
+            val next = counts.copyOf()
+            val colRows = IntArray(counts[totalCols])
+            for (r in rows.indices) {
+                for (c in rows[r].columns) {
+                    if (c in 0 until totalCols) colRows[next[c]++] = r
+                }
+            }
+            return LinearFbbtAdjacency(counts, colRows)
+        }
+    }
+}
+
 // Pure binary64 outward-rounded Feasibility-Based Bound Tightening (FBBT) over linear rows
-// `Σ a_k x_{col_k} <= rhs`. Every bound deduction honors the source row's equilibrated power-of-two
-// tolerance scaling (`absTolerance * 2^-rowExponent` plus relative tolerance) and IEEE outward
-// rounding (`nextDown`/`nextUp`) so zero tolerance-feasible points are ever pruned.
+// `Σ a_k x_{col_k} <= rhs`. Uses a column-incidence worklist funded directly from the solve's
+// available work (`workBudget` and `stop`) with no fixed row/pass ceiling, honoring both real
+// declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent` plus
+// relative tolerance) so zero tolerance-feasible points are ever pruned.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 internal fun propagateLinearFbbt(
     rows: List<ExactRationalInequality>,
@@ -39,12 +68,13 @@ internal fun propagateLinearFbbt(
     absTolerance: Double,
     relTolerance: Double = 0.0,
     rowExponents: IntArray? = null,
-    maxPasses: Int,
-    maxWork: Long,
+    adjacency: LinearFbbtAdjacency? = null,
+    workBudget: Long = Long.MAX_VALUE,
+    onWork: (Long) -> Unit = {},
     stop: ExecutionControl,
 ): NumericalFbbtResult {
     val totalCols = numRealVars + numIntVars
-    if (rows.isEmpty() || totalCols == 0 || maxPasses <= 0 || maxWork <= 0L || relTolerance >= 0.5 || stop()) {
+    if (rows.isEmpty() || totalCols == 0 || workBudget <= 0L || relTolerance >= 0.5 || stop()) {
         return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
     }
 
@@ -98,19 +128,34 @@ internal fun propagateLinearFbbt(
         }
     }
 
+    val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols)
+    val inQueue = BooleanArray(rows.size) { true }
+    val queue = IntArrayDeque(rows.size)
+    for (r in rows.indices) queue.addLast(r)
+
+    fun enqueueColumn(col: Int, skipRow: Int) {
+        for (p in adj.colStart[col] until adj.colStart[col + 1]) {
+            val r = adj.colRows[p]
+            if (r != skipRow && !inQueue[r]) {
+                inQueue[r] = true
+                queue.addLast(r)
+            }
+        }
+    }
+
     var work = 0L
     var anyIntTightened = false
-    for (pass in 0 until maxPasses) {
-        if (stop() || work >= maxWork) break
-        var passChanged = false
-        for (rowIdx in rows.indices) {
-            if (stop() || work >= maxWork) break
+    try {
+        while (queue.isNotEmpty() && work < workBudget && !stop()) {
+            val rowIdx = queue.removeFirst()
+            inQueue[rowIdx] = false
             val row = rows[rowIdx]
             val k = row.columns.size
             if (k == 0) continue
             val exp = rowExponents?.getOrElse(rowIdx) { 0 } ?: 0
             if (exp == FBBT_SKIP_ROW_EXPONENT) continue
             work += k.toLong()
+            stop.charge(k.toLong())
             val rhsApprox = row.rhs.toDouble()
             if (!rhsApprox.isFinite()) continue
             val absScale = if (exp == 0) 1.0 else 2.0.pow(-exp)
@@ -202,17 +247,28 @@ internal fun propagateLinearFbbt(
                             intHiCur[id] = intHi
                             hi[c] = intHi
                             anyIntTightened = true
-                            passChanged = true
                             if (intLoCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
                                 return NumericalFbbtResult.Infeasible
                             }
+                            enqueueColumn(c, rowIdx)
                         }
-                    } else if (newHi < hi[c] - maxOf(absTolerance, abs(hi[c]) * absTolerance)) {
-                        hi[c] = newHi
-                        passChanged = true
-                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(hi[c])))
-                        if (lo[c].isFinite() && lo[c] > hi[c] + crossTol) {
+                    } else {
+                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(newHi)))
+                        if (lo[c].isFinite() && lo[c] > newHi + crossTol) {
                             return NumericalFbbtResult.Infeasible
+                        }
+                        val minDelta = maxOf(
+                            absTolerance,
+                            LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(hi[c]),
+                            if (lo[c].isFinite() && hi[c].isFinite()) {
+                                LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c])
+                            } else {
+                                0.0
+                            },
+                        )
+                        if (newHi < hi[c] - minDelta) {
+                            hi[c] = newHi
+                            enqueueColumn(c, rowIdx)
                         }
                     }
                 } else {
@@ -227,23 +283,35 @@ internal fun propagateLinearFbbt(
                             intLoCur[id] = intLo
                             lo[c] = intLo
                             anyIntTightened = true
-                            passChanged = true
                             if (intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
                                 return NumericalFbbtResult.Infeasible
                             }
+                            enqueueColumn(c, rowIdx)
                         }
-                    } else if (newLo > lo[c] + maxOf(absTolerance, abs(lo[c]) * absTolerance)) {
-                        lo[c] = newLo
-                        passChanged = true
-                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(hi[c])))
-                        if (hi[c].isFinite() && lo[c] > hi[c] + crossTol) {
+                    } else {
+                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(newLo), abs(hi[c])))
+                        if (hi[c].isFinite() && newLo > hi[c] + crossTol) {
                             return NumericalFbbtResult.Infeasible
+                        }
+                        val minDelta = maxOf(
+                            absTolerance,
+                            LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(lo[c]),
+                            if (lo[c].isFinite() && hi[c].isFinite()) {
+                                LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c])
+                            } else {
+                                0.0
+                            },
+                        )
+                        if (newLo > lo[c] + minDelta) {
+                            lo[c] = newLo
+                            enqueueColumn(c, rowIdx)
                         }
                     }
                 }
             }
         }
-        if (!passChanged) break
+    } finally {
+        if (work > 0L) onWork(work)
     }
 
     if (!anyIntTightened) return NumericalFbbtResult.Tightened(intLower, intUpper, 0)

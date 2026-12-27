@@ -121,6 +121,7 @@ internal class NumericalLinearSearch(
         val booleans: Map<Int, Boolean>,
         val rows: List<ExactRationalInequality>,
         val rowExponents: IntArray,
+        val adjacency: LinearFbbtAdjacency,
     )
 
     private class RepairFrame(
@@ -218,8 +219,9 @@ internal class NumericalLinearSearch(
             absTolerance = fbbtAbsTol,
             relTolerance = fbbtRelTol,
             rowExponents = activeRegion.rowExponents,
-            maxPasses = bnbTuning.linearFbbtMaxPasses,
-            maxWork = bnbTuning.linearFbbtMaxWork,
+            adjacency = activeRegion.adjacency,
+            workBudget = budget.funding?.availableWork ?: Long.MAX_VALUE,
+            onWork = { units -> budget.observe(floatWork = units) },
             stop = stop,
         )
         val box = when (fbbt) {
@@ -565,7 +567,8 @@ internal class NumericalLinearSearch(
     ): Region? =
         region?.takeIf { it.booleans == condition.bools }
             ?: source.rowsWithExponents(condition, stop)?.let { (r, exp) ->
-                Region(condition.bools, r, exp).also { region = it }
+                val adj = LinearFbbtAdjacency.build(r, source.problem.numRealVars + source.problem.numIntVars)
+                Region(condition.bools, r, exp, adj).also { region = it }
             }
 
     private fun rows(

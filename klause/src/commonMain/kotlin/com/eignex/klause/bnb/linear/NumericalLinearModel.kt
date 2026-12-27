@@ -47,6 +47,9 @@ internal class NumericalLinearModel private constructor(
     private val cardinalities: List<Cardinality>,
     private val columnModel: BooleanColumnModel?,
 ) {
+    private val hasRelativeTolerance: Boolean =
+        problem.semantics.effective.feasibilityTolerance?.relative?.isZero == false
+
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? {
@@ -100,7 +103,12 @@ internal class NumericalLinearModel private constructor(
                 if (stop()) return null
                 val before = rows.size
                 row.emit(booleans, rows)
-                for (i in before until rows.size) exponents.add(row.rowExponent)
+                val exp = if (hasRelativeTolerance && row.form.hasBooleanTerms) {
+                    FBBT_SKIP_ROW_EXPONENT
+                } else {
+                    row.rowExponent
+                }
+                for (i in before until rows.size) exponents.add(exp)
             }
         }
         if (columnModel != null) {
