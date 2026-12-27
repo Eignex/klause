@@ -234,6 +234,12 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("parity-max-bytes", min = 0L) { t, v -> t.copy(parityMaxBytes = v) },
         intTuningField("parity-max-learned-binary-scan", min = 0) { t, v -> t.copy(parityMaxLearnedBinaryScan = v) },
         intTuningField("parity-max-clause-width", min = 2, max = 6) { t, v -> t.copy(parityMaxClauseWidth = v) },
+        longTuningField("parity-scratch-subtable-divisor", min = 1L) { t, v ->
+            t.copy(parityScratchSubtableDivisor = v)
+        },
+        longTuningField("parity-occurrence-index-divisor", min = 1L) { t, v ->
+            t.copy(parityOccurrenceIndexDivisor = v)
+        },
         longTuningField("lp-verify-work-divisor", min = 1L) { t, v -> t.copy(lpVerifyWorkDivisor = v) },
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },

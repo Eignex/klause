@@ -5,6 +5,7 @@ import com.eignex.util.collections.IntArrayList
 
 internal const val PARITY_CUBE_SLOT_BYTES: Long = 13L
 internal const val PARITY_WIDE_SLOT_BYTES: Long = 40L
+internal const val PARITY_PAIR_QUEUE_ENTRY_BYTES: Long = 20L
 internal const val PARITY_EMPTY_COL: Int = -1
 internal const val PARITY_BINARY_SENTINEL: Int = -2
 

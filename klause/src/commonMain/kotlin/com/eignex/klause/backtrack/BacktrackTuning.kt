@@ -49,11 +49,17 @@ internal data class BacktrackTuning(
     // pass or skips attaching further Gaussian XOR components (leaving clauses to normal CDCL/CP). Learned binaries
     // past parityMaxLearnedBinaryScan are omitted from parity cube extraction. Clauses wider than
     // parityMaxClauseWidth (up to 6, matching one 64-bit truth-table word covering plain 4..6-literal XOR cubes and
-    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP.
+    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP. parityScratchSubtableDivisor partitions
+    // parityMaxBytes equally across the four concurrent scratch structures (wide cube table, clause buffer, folded
+    // clause store, and secondary pair-queue batch); exceeding skips wide buffering/folding or flushes pair batches
+    // while keeping peak scratch within parityMaxBytes. parityOccurrenceIndexDivisor caps the transient occurrence
+    // index so it fits alongside the buffered clauses inside parityMaxBytes; exceeding skips gate folding.
     val parityWorkCap: Long = 4_194_304L,
     val parityMaxBytes: Long = 4L * 1024L * 1024L,
     val parityMaxLearnedBinaryScan: Int = 256,
     val parityMaxClauseWidth: Int = 6,
+    val parityScratchSubtableDivisor: Long = 4L,
+    val parityOccurrenceIndexDivisor: Long = 2L,
     // Share of the effective root LP work allowance (`rootWorkLimit / lpVerifyWorkDivisor`, 2_000_000 ops at default
     // `rootMaxWork = 200_000_000`) granted to admitting a pooled or previous candidate (pin check, discrete float rows,
     // and real completion). Exceeding drops that initial candidate without adopting it and starts search normally.
@@ -117,6 +123,8 @@ internal data class BacktrackTuning(
         require(parityMaxClauseWidth in 2..PARITY_MAX_CUBE_WIDTH) {
             "parityMaxClauseWidth must be in 2..$PARITY_MAX_CUBE_WIDTH"
         }
+        require(parityScratchSubtableDivisor >= 1L) { "parityScratchSubtableDivisor must be positive" }
+        require(parityOccurrenceIndexDivisor >= 1L) { "parityOccurrenceIndexDivisor must be positive" }
         require(lpVerifyWorkDivisor >= 1L) { "lpVerifyWorkDivisor must be positive" }
         require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
         require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }

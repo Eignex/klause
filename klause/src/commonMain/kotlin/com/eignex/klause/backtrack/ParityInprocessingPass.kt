@@ -66,9 +66,10 @@ internal class ParityInprocessingPass(
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
         val maxWidth = tuning.parityMaxClauseWidth
+        val subtableScratch = scratchLimit / tuning.parityScratchSubtableDivisor
         val wideMaxSlots = if (maxWidth >= 4) {
             parityHighestPowerOfTwo(
-                ((scratchLimit / 4L) / PARITY_WIDE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                (subtableScratch / PARITY_WIDE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
             )
         } else {
             0
@@ -78,7 +79,7 @@ internal class ParityInprocessingPass(
         } else {
             null
         }
-        val buffer = if (maxWidth >= 4) ParityClauseBuffer(scratchLimit / 4L) else null
+        val buffer = if (maxWidth >= 4) ParityClauseBuffer(subtableScratch) else null
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
@@ -94,7 +95,7 @@ internal class ParityInprocessingPass(
             if (buffer.hasWideClauses) {
                 val gateFolder = ParityGateFolder(
                     buffer = buffer,
-                    maxWidth = maxWidth,
+                    tuning = tuning,
                     scratchLimit = scratchLimit,
                 )
                 if (!gateFolder.foldPriority(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
@@ -113,13 +114,8 @@ internal class ParityInprocessingPass(
             }
         }
 
-        var foldComplete = true
         if (folder != null && folder.hasRemainingWideClauses) {
-            when (folder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) {
-                ParityFoldOutcome.Stopped -> return
-                ParityFoldOutcome.Partial -> foldComplete = false
-                ParityFoldOutcome.Complete -> Unit
-            }
+            if (!folder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
             if (folder.addedRemainingGates) {
                 if (!extractAndEliminate(
                         session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
@@ -131,13 +127,11 @@ internal class ParityInprocessingPass(
             }
         }
 
-        if (foldComplete) {
-            completedOnce = true
-            lastScannedPins = if (hasRowsOrPins || (folder?.addedRemainingGates == true)) {
-                session.explanationState.boolPinOrder.size
-            } else {
-                beforePins
-            }
+        completedOnce = true
+        lastScannedPins = if (hasRowsOrPins || (folder?.addedRemainingGates == true)) {
+            session.explanationState.boolPinOrder.size
+        } else {
+            beforePins
         }
     }
 
@@ -556,14 +550,19 @@ internal class ParityInprocessingPass(
         }
 
         val seedVarCount = plainCount - pinnedPlainCount
-        val estimatedBytes = AffineXorSeed.modeledBytes(seedVarCount, unpinnedPlainRank, plainFreeCount)
+        val plainFreeWords = (plainFreeCount + 63) ushr 6
+        val purePlainComponent = plainCount == cols
+        val expandedXorBytes = estimateGaussianXorPayloadBytes(
+            rows, rowIndices, purePlainComponent, plainCount, pinnedCol, coordinates, dependencies, plainFreeWords,
+        )
+        val estimatedBytes = AffineXorSeed.modeledBytes(seedVarCount, unpinnedPlainRank, plainFreeCount) +
+            expandedXorBytes
         if (estimatedBytes > remainingAttachBytes ||
             AffineXorSeed.initializationWork(seedVarCount, plainFreeCount) > Int.MAX_VALUE
         ) {
             return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
         }
 
-        val plainFreeWords = (plainFreeCount + 63) ushr 6
         val seedVars = IntArray(seedVarCount)
         val seedCoords = IntArray(seedVarCount)
         val seedRhs = IntArray(unpinnedPlainRank)
@@ -588,11 +587,48 @@ internal class ParityInprocessingPass(
         }
 
         val xorConstraints = buildGaussianXors(
-            rows, rowIndices, plainCount == cols, seedVars, seedCoords, seedRhs, seedDeps, freePlainVars, budget,
+            rows, rowIndices, purePlainComponent, seedVars, seedCoords, seedRhs, seedDeps, freePlainVars, budget,
         ) ?: return null
         val seed = AffineXorSeed.compact(seedVars, seedCoords, seedRhs, seedDeps, plainFreeCount)
         val gaussian = GaussianXor(xorConstraints, seed)
-        return ComponentOutcome(unsat = false, gaussian = gaussian, attachedBytes = seed.modeledBytes())
+        return ComponentOutcome(
+            unsat = false,
+            gaussian = gaussian,
+            attachedBytes = seed.modeledBytes() + expandedXorBytes,
+        )
+    }
+
+    // Accounts for the literals and variables IntArrays retained by each materialized Xor constraint.
+    @Suppress("LongParameterList")
+    private fun estimateGaussianXorPayloadBytes(
+        rows: ExtractedRows,
+        rowIndices: IntArray,
+        purePlainComponent: Boolean,
+        plainCount: Int,
+        pinnedCol: BooleanArray,
+        coordinates: IntArray,
+        dependencies: Array<LongArray>,
+        plainFreeWords: Int,
+    ): Long {
+        var totalLiterals = 0L
+        if (purePlainComponent) {
+            for (r in rowIndices.indices) {
+                val src = rowIndices[r]
+                totalLiterals += (rows.offsets[src + 1] - rows.offsets[src]).toLong()
+            }
+        } else {
+            for (col in 0 until plainCount) {
+                if (pinnedCol[col]) continue
+                val coord = coordinates[col]
+                if (coord < 0) continue
+                totalLiterals++
+                val dep = dependencies[coord]
+                for (w in 0 until plainFreeWords) {
+                    totalLiterals += dep[w].countOneBits().toLong()
+                }
+            }
+        }
+        return totalLiterals * 2L * Int.SIZE_BYTES
     }
 
     @Suppress("LongParameterList")

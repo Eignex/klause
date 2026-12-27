@@ -518,7 +518,7 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `non xor and incomplete wide cubes should extract no parity rows and preserve satisfiability`() {
+    fun `non xor and incomplete wide cubes should extract no parity rows`() {
         // Drop one clause from each 4- and 5-literal XOR cube so neither is a valid parity constraint.
         val incomplete4 = xorClauses(0, 1, 2, 3, rhs = 0).drop(1)
         val incomplete4Opp = xorClauses(0, 1, 2, 3, rhs = 1).drop(1)
@@ -534,6 +534,19 @@ class ParityInprocessingPassTest {
 
         assertFalse(session.isUnsatAtRoot)
         assertEquals(null, session.explanationState.attachedParities)
+    }
+
+    @Test
+    fun `non xor and incomplete wide cubes should solve with valid witness`() {
+        val incomplete4 = xorClauses(0, 1, 2, 3, rhs = 0).drop(1)
+        val incomplete4Opp = xorClauses(0, 1, 2, 3, rhs = 1).drop(1)
+        val incomplete5 = xorClauses(0, 1, 2, 3, 4, rhs = 0).drop(1)
+        val widerThanCap = listOf(
+            Clause(IntArray(7) { Lit.make(it, true) }),
+            Clause(IntArray(7) { Lit.make(it, false) }),
+        )
+        val problem = parityProblem(7, incomplete4, incomplete4Opp, incomplete5, widerThanCap)
+
         assertWitness(problem, solve(problem, native = true))
     }
 
@@ -593,5 +606,54 @@ class ParityInprocessingPassTest {
 
         val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
         assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+    }
+
+    @Test
+    fun `bounded secondary gate pair batches should recover gate past first batch`() {
+        // 22 cyclic width-6 clauses on vars 0..21 produce all 231 pairs (> 204-entry batch at parityMaxBytes=16384),
+        // pushing the diluted camouflaged gate (25&26) into a subsequent batch.
+        val offsets = intArrayOf(0, 1, 2, 4, 8, 13)
+        val batchFill = List(22) { i ->
+            val pos = (i and 1) == 0
+            Clause(IntArray(6) { k -> Lit.make((i + offsets[k]) % 22, pos) })
+        }
+        val row2223 = listOf(
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(23, true), Lit.make(25, false), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(23, false), Lit.make(25, false), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(23, false), Lit.make(25, true), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(23, false), Lit.make(25, true), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(23, false), Lit.make(25, false), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(23, true), Lit.make(25, true), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(23, true), Lit.make(25, true), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(23, true), Lit.make(25, false), Lit.make(26, true))),
+        )
+        val row2224 = listOf(
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(24, true), Lit.make(25, false), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(24, false), Lit.make(25, false), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(24, false), Lit.make(25, true), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(24, false), Lit.make(25, true), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, true), Lit.make(24, false), Lit.make(25, false), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(24, true), Lit.make(25, true), Lit.make(26, true))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(24, true), Lit.make(25, true), Lit.make(26, false))),
+            Clause(intArrayOf(Lit.make(22, false), Lit.make(24, true), Lit.make(25, false), Lit.make(26, true))),
+        )
+        val dilution = ArrayList<Clause>()
+        var nextVar = 27
+        for (gateVar in listOf(25, 26)) {
+            for (pos in listOf(true, false)) {
+                repeat(9) {
+                    val u = nextVar++
+                    val v = nextVar++
+                    dilution.add(Clause(intArrayOf(Lit.make(gateVar, pos), Lit.make(u, true), Lit.make(v, true))))
+                }
+            }
+        }
+        val problem = parityProblem(nextVar, batchFill, row2223, row2224, xorClauses(23, 24, rhs = 1), dilution)
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
+            .run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertTrue(session.isUnsatAtRoot)
     }
 }
