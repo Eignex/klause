@@ -37,3 +37,8 @@ internal const val QP_LDL_MIN_DEGREE_THRESHOLD: Int = 32
 // Maximum strict-margin dual-repair passes for open-sided linear columns before trying the elastic
 // flat-ray fallback; exceeding declines dual certification cleanly and lets spatial B&B continue.
 internal const val QP_DUAL_REPAIR_MAX_PASSES: Int = 2
+
+// Maximum count of open-sided variables simultaneously absorbed via dense Neumann-series inversion across
+// singular PSD factors and equality rows; exceeding declines dual certification cleanly and lets spatial
+// B&B continue.
+internal const val QP_DUAL_ABSORB_MAX_DIM: Int = 64

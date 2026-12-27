@@ -86,3 +86,8 @@ internal const val QP_DUAL_REPAIR_IPM_TOL: Double = 1e-9
 internal const val QP_DUAL_REPAIR_ELASTIC_PENALTY: Double = 1e4
 internal const val QP_DUAL_REPAIR_WHOLE_SNAP_TOL: Double = 1e-10
 internal const val QP_DUAL_REPAIR_PROGRESS_RATIO: Double = 0.5
+
+// Maximum Neumann-series operator defect ||I - C R||_inf accepted when certifying exact-real open-residual
+// absorption across singular PSD factors and equality rows; values below 1 prove C invertible in R^s and
+// 0.5 keeps the amplification factor 1 / (1 - rho) <= 2.
+internal const val QP_DUAL_ABSORB_MAX_DEFECT: Double = 0.5

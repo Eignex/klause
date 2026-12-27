@@ -232,7 +232,7 @@ class NumericalConvexQpSolverTest {
     @Test
     fun `dual certification repairs positive reduced cost on open-lower linear column`() {
         // min x0^2 + 2 * x1 s.t. x0 + x1 >= -3, x0 >= 0, x1 <= 0.
-        // Optimum: x0 = 0, x1 = -3 => f* = -6, y* = 2. Perturbed y = 2 - 1e-9 leaves d1 = +1e-9 > 0 on x1 <= 0.
+        // Optimum: x0 = 1, x1 = -4 => f* = -7, y* = 2. Perturbed y = 2 - 1e-9 leaves d1 = +1e-9 > 0 on x1 <= 0.
         val hessian = SparseSymmetricMatrix.fromUpperEntries(
             dimension = 2,
             rows = intArrayOf(0),
@@ -255,12 +255,12 @@ class NumericalConvexQpSolverTest {
             NumericalConvexQpSolver.certifyDualBound(
                 problem = problem,
                 psd = psd,
-                xHat = doubleArrayOf(0.0, -3.0),
+                xHat = doubleArrayOf(1.0, -4.0),
                 rowDuals = doubleArrayOf(2.0 - 1e-9),
             ),
         )
-        assertTrue(bound <= -6.0 + 1e-9)
-        assertTrue(-6.0 - bound <= 1e-7)
+        assertTrue(bound <= -7.0 + 1e-9)
+        assertTrue(-7.0 - bound <= 1e-7)
     }
 
     @Test
@@ -327,5 +327,38 @@ class NumericalConvexQpSolverTest {
             rowDuals = doubleArrayOf(1.0),
         )
         assertNull(bound)
+    }
+
+    @Test
+    fun `power-of-two row equilibration closes ill-scaled open-sided linear QP`() {
+        // Mirror denominator-cleared rows scaled by 2^52 mixed with unit rows on open-sided linear columns.
+        val scale = (1L shl 52).toDouble()
+        val hessian = SparseSymmetricMatrix.fromUpperEntries(
+            dimension = 3,
+            rows = intArrayOf(0),
+            cols = intArrayOf(0),
+            vals = doubleArrayOf(2.0),
+        )
+        val problem = NumericalQpProblem(
+            numVars = 3,
+            hessian = hessian,
+            linearCosts = doubleArrayOf(0.0, 0.0, -0.4),
+            constant = 0.0,
+            varLower = doubleArrayOf(0.0, 0.0, 0.0),
+            varUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+            rows = listOf(
+                NumericalQpLinearRow(intArrayOf(0, 1), doubleArrayOf(-1.06 * scale, 1.0 * scale), 0.0, 0.0),
+                NumericalQpLinearRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), Double.NEGATIVE_INFINITY, 4.0),
+            ),
+        )
+        val psd = assertIs<NumericalQpPsdCheck.Convex>(NumericalConvexQpSolver.checkConvexity(hessian)).decomposition
+        val sol = assertNotNull(NumericalConvexQpSolver.solve(problem, psd))
+
+        // Optimum: x0 = x1 = 0, x2 = 4 => f* = -1.6.
+        assertTrue(sol.converged)
+        assertTrue(abs(sol.primalObjective - (-1.6)) <= 1e-7)
+        val dual = assertNotNull(sol.certifiedDualBound)
+        assertTrue(dual <= -1.6 + 1e-9)
+        assertTrue(sol.primalObjective - dual <= 1e-7)
     }
 }
