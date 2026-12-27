@@ -37,7 +37,9 @@ private class CpBranchingState(private val session: PropagationSession) : Branch
 private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) :
     VariableSelector,
     SelectorConfigKeyed,
-    SelectorNeeds {
+    SelectorNeeds,
+    PrimitiveUnassignSelector {
+    private val vsids = branching as? NeutralVsids
     override fun configKey(): Any = (branching as? NeutralVsids)?.configKey() ?: branching
     private var view: CpBranchingState? = null
     private var viewOf: PropagationSession? = null
@@ -70,6 +72,16 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
 
     override fun onUnassign(varRef: VarRef) {
         branching.onUnassign(varRef)
+    }
+
+    override fun onUnassignBool(varId: Int) {
+        val v = vsids
+        if (v != null) v.onUnassignBool(varId) else branching.onUnassign(VarRef.Bool(varId))
+    }
+
+    override fun onUnassignInt(varId: Int) {
+        val v = vsids
+        if (v != null) v.onUnassignInt(varId) else branching.onUnassign(VarRef.IntVar(varId))
     }
 
     private fun viewFor(session: PropagationSession): BranchingState {

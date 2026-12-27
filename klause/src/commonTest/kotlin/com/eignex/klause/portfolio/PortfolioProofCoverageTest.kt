@@ -35,7 +35,7 @@ class PortfolioProofCoverageTest {
                 it.runTimeSource = clock
             }.use { it.minimize(ExecutionControl { elapsed.sum() >= 6_400L }) }
 
-            val owed = (elapsed.sum() - 100L) / 4
+            val owed = (elapsed.sum() - 100L) / 6
             for (arm in 1..2) {
                 assertTrue(elapsed[arm] >= owed - 100L,
                     "work=$workDriven arm=$arm received=${elapsed[arm]} owed=$owed")
@@ -76,7 +76,7 @@ class PortfolioProofCoverageTest {
 
         val result = Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).also {
             it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed >= 3_000L }) }
+        }.use { it.minimize(ExecutionControl { elapsed >= 4_500L }) }
 
         assertIs<MinimizeResult.Optimal>(result)
         assertTrue(result.stats.portfolio.arms[0].meanReward > result.stats.portfolio.arms[1].meanReward)
@@ -99,7 +99,7 @@ class PortfolioProofCoverageTest {
             it.runTimeSource = clock
         }.use { it.minimize(ExecutionControl { elapsed.sum() >= 8_000L }) }
 
-        val owed = (elapsed.sum() - costs[0]) / 4
+        val owed = (elapsed.sum() - costs[0]) / 6
         assertTrue(elapsed[1] >= owed - costs.max(), "cheap proof worker received ${elapsed[1]} ms, owed $owed")
         assertTrue(elapsed[2] >= owed - costs.max(), "costly proof worker received ${elapsed[2]} ms, owed $owed")
         assertTrue(elapsed[0] >= (elapsed.sum() - costs[0]) / 2 - costs.max())
@@ -140,7 +140,7 @@ class PortfolioProofCoverageTest {
 
         Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
             it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed >= 600L }) }
+        }.use { it.minimize(ExecutionControl { elapsed >= 900L }) }
 
         assertEquals(listOf(0, 1, 2), visits.take(3))
         assertTrue(visits.drop(3).contains(1))
@@ -197,6 +197,27 @@ class PortfolioProofCoverageTest {
         }.use { it.minimize(ExecutionControl { elapsed.sum() >= 8_000L }) }
 
         assertEquals(1, finished.closes)
-        assertTrue(elapsed[2] >= (elapsed[0] - 500L + elapsed[2]) / 2 - 500L)
+        assertTrue(elapsed[2] >= (elapsed[0] - 500L + elapsed[2]) / 4 - 500L)
+    }
+
+    @Test
+    fun `a single non restarting worker beside restarting proof peers should share the proof allowance`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(4)
+        val workers = List(4) { arm ->
+            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
+                elapsed[arm] += 100L
+                clock += 100.milliseconds
+            }).also { it.restartingSearch = arm != 3 }
+        }
+
+        Portfolio(workers, fixedBandit(4, 0), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 8_000L }) }
+
+        val postIncumbent = elapsed.sum() - 100L
+        val expected = postIncumbent / 8
+        assertTrue(elapsed[3] >= expected - 100L, "retained received ${elapsed[3]}, expected >= $expected")
+        assertTrue(elapsed[3] <= expected + 400L, "retained monopolized ${elapsed[3]} out of $postIncumbent")
     }
 }

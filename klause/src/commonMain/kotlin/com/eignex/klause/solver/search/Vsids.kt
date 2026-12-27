@@ -288,31 +288,34 @@ class Vsids(
     }
 
     override fun onUnassign(varRef: VarRef) {
-        val primary = primaryHeap ?: return
-        val secondary = secondaryHeap
         when (varRef) {
-            is VarRef.Bool -> {
-                val v = varRef.varId
-                if (v < 0 || v >= numBoolCached) return
-                if (secondary == null || v < primaryCountCached) {
-                    if (!primary.contains(v)) primary.restore(v)
-                } else {
-                    val slot = v - primaryCountCached
-                    if (!secondary.contains(slot)) secondary.restore(slot)
-                }
-            }
+            is VarRef.Bool -> onUnassignBool(varRef.varId)
+            is VarRef.IntVar -> onUnassignInt(varRef.varId)
+        }
+    }
 
-            is VarRef.IntVar -> {
-                val v = varRef.varId
-                if (v < 0 || v >= numIntCached) return
-                if (secondary == null) {
-                    val id = numBoolCached + v
-                    if (!primary.contains(id)) primary.restore(id)
-                } else {
-                    val slot = (numBoolCached - primaryCountCached) + v
-                    if (!secondary.contains(slot)) secondary.restore(slot)
-                }
-            }
+    internal fun onUnassignBool(varId: Int) {
+        val primary = primaryHeap ?: return
+        if (varId < 0 || varId >= numBoolCached) return
+        val secondary = secondaryHeap
+        if (secondary == null || varId < primaryCountCached) {
+            if (!primary.contains(varId)) primary.restore(varId)
+        } else {
+            val slot = varId - primaryCountCached
+            if (!secondary.contains(slot)) secondary.restore(slot)
+        }
+    }
+
+    internal fun onUnassignInt(varId: Int) {
+        val primary = primaryHeap ?: return
+        if (varId < 0 || varId >= numIntCached) return
+        val secondary = secondaryHeap
+        if (secondary == null) {
+            val id = numBoolCached + varId
+            if (!primary.contains(id)) primary.restore(id)
+        } else {
+            val slot = (numBoolCached - primaryCountCached) + varId
+            if (!secondary.contains(slot)) secondary.restore(slot)
         }
     }
 

@@ -75,6 +75,16 @@ internal const val CLAUSAL_INPROCESSING_WORK: Long = 100_000L
 internal const val CLAUSAL_INPROCESSING_WARMUP_WORK: Long = 1_000_000L
 internal const val CLAUSAL_INPROCESSING_COOLDOWN: Long = 500_000L
 
+// Learned-clause cap for model-supplied search-annotation arms when the caller did not specify one, matching
+// the curated CDCL presets so conflict-scheduled reductions prune idle clauses without disturbing traversal.
+internal const val ANNOTATION_MAX_LEARNED_CLAUSES: Int = CLAUSAL_MAX_LEARNED_CLAUSES
+
+// Single-core mixed satisfaction default pool sizes for Boolean classes: pure clausal uses one heuristic and
+// one CDCL arm; pseudo-Boolean keeps its four distinct roles (local search, PB cutting planes, LP refutation,
+// and pure CDCL) without spending budget on redundant rank-fill arms.
+internal const val CLAUSAL_CSP_DEFAULT_ARMS: Int = 2
+internal const val PB_CSP_DEFAULT_ARMS: Int = 4
+
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000
 

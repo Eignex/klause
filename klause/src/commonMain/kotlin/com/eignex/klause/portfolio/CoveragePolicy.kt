@@ -151,10 +151,15 @@ internal class CoveragePolicy(
         }
         val free = complete.filter { !roster.busy(it) }
         if (free.isEmpty()) return null
+        val proofPeers = active.count {
+            val worker = workers[it]
+            worker.family == ArmFamily.Backtrack && !worker.improvementOnly && worker.permitsSourceProofs
+        }.coerceAtLeast(complete.size)
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
-        // Retained exhaustive traversal can close a proof without earning a progress signal.
-        // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
-        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / complete.size
+        // Retained exhaustive traversal can close a proof without earning a progress signal. Divide the proof
+        // share across all active complete proof workers so a lone non-restarting arm cannot monopolize half
+        // the run ahead of restarting proof peers.
+        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / proofPeers
         return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
     }
 }

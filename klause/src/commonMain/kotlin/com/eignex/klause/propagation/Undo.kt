@@ -130,12 +130,16 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     currentFactor = -1
 }
 
+internal fun interface VariableUndoListener {
+    fun onVariable(encoded: Int)
+}
+
 // The replay passes of `undoTo` are separate functions: each is a loop over its own log, and one body holding
 // them all is compiled again on-stack for each loop a long backjump enters.
 private fun PropagationState.replayVarUndo(undoSize: Int) {
     // Pickers re-insert unassigned variables into their order heap (bool id `v`, int id `numBoolVars + v`).
     // Captured once so the no-listener case stays a single null check.
-    val unassigned = unassignListener
+    val unassigned = primitiveUnassignListener
     val retracting = retractingListener
     val parities = attachedParities
     val pins = assignments
@@ -147,7 +151,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
         when (val tag = undo.tagAt(i)) {
             0 -> { // bool pin — prior state is always unassigned
                 val v = undo.variableAt(i)
-                retracting?.invoke(v)
+                retracting?.onVariable(v)
                 if (parities != null) {
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
@@ -159,7 +163,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                 }
                 pins.clear(v)
                 reasons.clear(v)
-                unassigned?.invoke(v)
+                unassigned?.onVariable(v)
             }
 
             1, 2 -> replayIntVarUndo(i, tag, numBool, history, retracting, unassigned)
@@ -175,17 +179,17 @@ private fun PropagationState.replayIntVarUndo(
     tag: Int,
     numBool: Int,
     history: BoundHistory,
-    retracting: ((Int) -> Unit)?,
-    unassigned: ((Int) -> Unit)?,
+    retracting: VariableUndoListener?,
+    unassigned: VariableUndoListener?,
 ) {
     when (tag) {
         1 -> { // int change — restore the full recorded prior int-var state
             val v = undo.variableAt(i)
-            retracting?.invoke(numBool + v)
+            retracting?.onVariable(numBool + v)
             recheckRetractedLearning(intMinReason[v])
             recheckRetractedLearning(intMaxReason[v])
             history.popMove(v)
-            unassigned?.invoke(numBool + v)
+            unassigned?.onVariable(numBool + v)
             intDomains[v] = requireNotNull(undo.domain[i])
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]
@@ -201,8 +205,8 @@ private fun PropagationState.replayIntVarUndo(
 
         2 -> { // interior carve — re-insert the carved value
             val v = undo.variableAt(i)
-            retracting?.invoke(numBool + v)
-            unassigned?.invoke(numBool + v)
+            retracting?.onVariable(numBool + v)
+            unassigned?.onVariable(numBool + v)
             intDomains[v] = intDomains[v].includeInteriorValue(undo.carved[i])
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]
