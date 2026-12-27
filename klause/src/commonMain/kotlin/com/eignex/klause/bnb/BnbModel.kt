@@ -348,7 +348,9 @@ internal data class BnbConfig(
 internal class BnbStats {
     var nodesProcessed: Long = 0L
     var nodeLpSolves: Long = 0L
+    var nonRootLpSolves: Long = 0L
     var totalLpIterations: Long = 0L
+    var nonRootLpIterations: Long = 0L
     var probeLpIterations: Long = 0L
     var probeCandidatesEvaluated: Long = 0L
     var probeInfeasibleFixings: Long = 0L
@@ -372,7 +374,9 @@ internal class BnbStats {
     fun addFrom(other: BnbStats) {
         nodesProcessed += other.nodesProcessed
         nodeLpSolves += other.nodeLpSolves
+        nonRootLpSolves += other.nonRootLpSolves
         totalLpIterations += other.totalLpIterations
+        nonRootLpIterations += other.nonRootLpIterations
         probeLpIterations += other.probeLpIterations
         probeCandidatesEvaluated += other.probeCandidatesEvaluated
         probeInfeasibleFixings += other.probeInfeasibleFixings

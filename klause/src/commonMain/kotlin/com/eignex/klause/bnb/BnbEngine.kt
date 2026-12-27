@@ -456,6 +456,7 @@ internal class BnbEngine(
                     val separated = evaluation.adapter.separateNodeCuts(node, evaluation.result, sliceStop)
                     if (separated !== evaluation.result) {
                         stats.totalLpIterations += separated.iterations
+                        if (node.depth > 0) stats.nonRootLpIterations += separated.iterations
                         when (separated) {
                             is BnbNodeLpResult.Infeasible -> {
                                 noteCutoffDependency()
@@ -604,8 +605,10 @@ internal class BnbEngine(
         }
         if (lpResult !is BnbNodeLpResult.Indeterminate || !lpResult.paused) {
             stats.nodeLpSolves++
+            if (node.depth > 0) stats.nonRootLpSolves++
         }
         stats.totalLpIterations += lpResult.iterations
+        if (node.depth > 0) stats.nonRootLpIterations += lpResult.iterations
 
         if (node.depth == 0 && config.rootCutRounds && lpResult is BnbNodeLpResult.Optimal &&
             !lpResult.isFallback

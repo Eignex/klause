@@ -326,7 +326,9 @@ internal class BnbNodeLpDriver(
                     probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                     val term = solver.lastFloatTermination
                     liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                        term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                        term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
+                        ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
+                            solver.hasRetainedFactors)
                 },
             )
         } finally {
@@ -391,7 +393,9 @@ internal class BnbNodeLpDriver(
                 probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                 val term = solver.lastFloatTermination
                 liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                    term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                    term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
+                    ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
+                        solver.hasRetainedFactors)
                 return when (term) {
                     LpFloatTermination.OPTIMAL_CANDIDATE -> attempt?.second?.let(LpDiveStep::Optimal)
                         ?: LpDiveStep.Stopped

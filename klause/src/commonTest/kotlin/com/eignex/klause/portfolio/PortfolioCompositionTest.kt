@@ -358,25 +358,52 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `pure integer rows should seat a second LP emphasis`() {
+    fun `a single-core pure integer linear model should keep one LP arm`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
-        for (facts in listOf(
-            ProblemFacts(profile, integerLinear = true) { true },
-            ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
-        )) {
-            val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+        for (problemClass in listOf(ProblemClass.FiniteCp, ProblemClass.PseudoBoolean)) {
+            val classProfile = profile.copy(problemClass = problemClass)
+            for (facts in listOf(
+                ProblemFacts(classProfile, integerLinear = true) { true },
+                ProblemFacts(classProfile, binaryIntegers = true, binaryEqualityObjective = true) { true },
+            )) {
+                val plan = PortfolioComposition.plan(scenario, facts)
 
-            assertEquals(
-                listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive", "domwdeg"),
-                labels.take(5),
-            )
+                assertEquals(
+                    listOf("lp-default"),
+                    plan.arms.map { it.label }.filter { it.startsWith("lp-") },
+                    "$problemClass integerLinear=${facts.integerLinear}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a multi-core pure integer linear model should seat two LP arms`() {
+        val profile = ProblemFacts.assumed(Kind.COP).profile
+        val scenarios = listOf(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            PortfolioScenario.parallel(4, Kind.COP),
+        )
+        for (scenario in scenarios) {
+            for (facts in listOf(
+                ProblemFacts(profile, integerLinear = true) { true },
+                ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
+            )) {
+                val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+
+                assertEquals(
+                    listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive"),
+                    labels.take(4),
+                    "cores=${scenario.cores} arms=${scenario.arms} integerLinear=${facts.integerLinear}",
+                )
+            }
         }
     }
 
     @Test
     fun `a role needed twice should seat one arm when only one is eligible`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val scenario = PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS)
         val profile = ProblemFacts.assumed(Kind.COP).profile
         val facts = ProblemFacts(profile, integerLinear = true) { it == LpEmphasis.CONSERVATIVE }
 
@@ -476,7 +503,7 @@ class PortfolioCompositionTest {
 
     @Test
     fun `a continuous objective should keep one LP emphasis`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val scenario = PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS)
         val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
         val facts = ProblemFacts(profile, continuousObjective = true, integerLinear = true) { true }
 
@@ -611,7 +638,7 @@ class PortfolioCompositionTest {
         )
         val profile = ProblemFacts.assumed(Kind.COP).profile
         val linear = PortfolioComposition.compose(
-            PortfolioScenario.sequential(Kind.COP),
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
             ProblemFacts(profile, integerLinear = true) { true },
         ).map { it.label }
         val annotated = PortfolioComposition.compose(

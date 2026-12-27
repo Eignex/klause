@@ -344,6 +344,8 @@ internal data class LpFloatAllowance(val work: Long, val iterations: Int, val re
 }
 
 internal interface RetainedLpSolver : LpSolver {
+    val hasRetainedFactors: Boolean get() = false
+
     // A declined adoption requires the caller to discard this owner; a composite may retire partially edited children.
     fun adopt(state: LpExactState, token: ExecutionControl = ExecutionControl.Never): Boolean = false
 

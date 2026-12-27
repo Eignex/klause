@@ -510,6 +510,7 @@ internal class NumericalLinearLp(
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || cancellation()) return null
         val retained = region?.takeIf { it.rows === rows } ?: return null
+        var liveFactors = retained.solver.hasRetainedFactors
         return budget.resumeSparse(retained.admission, cancellation) { _, active ->
             currentStop = active
             retained.solver.probeColumn(
@@ -518,12 +519,23 @@ internal class NumericalLinearLp(
                 iterationLimit,
                 active,
                 nextWitness = { nextCutRowId++ },
-                warmBasis = { model -> parentBasis?.adaptedTo(model) },
+                warmBasis = { model ->
+                    val warm = if (liveFactors) null else parentBasis?.adaptedTo(model)
+                    liveFactors = false
+                    warm
+                },
                 workAllowance = {
                     val available = budget.funding?.availableWork
                     if (available != null && available <= 0L) null else available ?: policy.floating?.work ?: 0L
                 },
-                onSolved = { metrics -> budget.observe(floatWork = metrics.workOps) },
+                onSolved = { metrics ->
+                    budget.observe(floatWork = metrics.workOps)
+                    val term = retained.solver.lastFloatTermination
+                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+                        term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
+                        ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
+                            retained.solver.hasRetainedFactors)
+                },
             )
         }
     }

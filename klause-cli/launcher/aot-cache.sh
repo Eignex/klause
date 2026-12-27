@@ -3,7 +3,7 @@
 # recorded, and a JVM that rejects a cache also drops its default class data archive. The build gives every
 # jar and the recorded JDK's release file the fixed epoch time 946684800 (2000-01-01T00:00:00Z), so the cache
 # is passed only when the cache exists, the running JDK's release file matches, and every jar still carries
-# that recorded time.
+# that recorded time. Training adds `jdk.jfr` so Flight Recorder startup keeps the same module graph.
 aot_cache=$APP_HOME/lib/klause-cli.aot
 aot_release=$aot_cache.release
 if [ -n "$JAVA_HOME" ] ; then
@@ -30,6 +30,6 @@ if [ -f "$aot_cache" ] && [ "$aot_mtime" = 946684800 ] && cmp -s "$aot_java_home
         fi
     done
     if [ "$aot_usable" = true ] ; then
-        DEFAULT_JVM_OPTS="$DEFAULT_JVM_OPTS \"-XX:AOTCache=$aot_cache\" \"-Xlog:aot*=off,cds*=off\""
+        DEFAULT_JVM_OPTS="$DEFAULT_JVM_OPTS \"--add-modules=jdk.jfr\" \"-XX:AOTCache=$aot_cache\" \"-Xlog:aot*=off,cds*=off\""
     fi
 fi

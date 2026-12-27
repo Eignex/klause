@@ -133,6 +133,7 @@ internal class PolynomialFormula private constructor(
         realCount: Int,
         arithmetic: PolynomialArithmetic,
         fixed: Map<Int, BigFraction> = emptyMap(),
+        booleanDefinitions: Map<Int, PolynomialBooleanDefinition> = emptyMap(),
         substitute: ((Polynomial) -> Polynomial)? = null,
     ): PolynomialFormula {
         val polyCache = if (fixed.isEmpty()) null else HashMap<Polynomial, Polynomial>()
@@ -168,6 +169,17 @@ internal class PolynomialFormula private constructor(
         for ((id, value) in condition.bools) {
             arithmetic.step()
             require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
+            val definition = booleanDefinitions[id]
+            if (definition != null) {
+                val defined = if (value == definition.sameTruth) definition.atom else definition.atom.complemented()
+                var polynomial = defined.polynomial
+                if (substitute != null) polynomial = substitute(polynomial)
+                polynomial = specialize(polynomial)
+                nextAtoms.add(PolynomialAtom(polynomial, defined.relation))
+                nextNodes.add(FormulaNode.Atom(nextAtoms.lastIndex))
+                conjuncts.add(nextNodes.lastIndex)
+                continue
+            }
             booleans.add(id)
             var nodeIndex = existingBoolNodes[id] ?: run {
                 nextNodes.add(FormulaNode.BooleanVariable(id))
@@ -219,12 +231,17 @@ internal class PolynomialFormula private constructor(
         return PolynomialFormula(nextNodes, newRoot, nextAtoms, sortedBooleans).sharePredicates(arithmetic)
     }
 
-    fun reduceBooleanDefinitions(arithmetic: PolynomialArithmetic): PolynomialFormula? {
+    fun reduceBooleanDefinitions(arithmetic: PolynomialArithmetic): PolynomialFormula? =
+        reduceBooleanDefinitionsWithMap(arithmetic)?.first
+
+    fun reduceBooleanDefinitionsWithMap(
+        arithmetic: PolynomialArithmetic,
+    ): Pair<PolynomialFormula, Map<Int, PolynomialBooleanDefinition>>? {
         arithmetic.step()
         if (booleanVariables.isEmpty() || atoms.isEmpty()) return null
         val definitions = polynomialBooleanDefinitions(nodes, root, atoms, arithmetic)
         if (definitions.isEmpty()) return null
-        return sharePredicates(arithmetic, definitions)
+        return sharePredicates(arithmetic, definitions) to definitions
     }
 
     private fun sharePredicates(
