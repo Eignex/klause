@@ -220,6 +220,7 @@ class SmtTermModel internal constructor(
     val datatypeSelectors: List<SmtDatatypeSelectorEntry> = emptyList(),
     private val datatypeRepValues: Map<Int, SmtTermValue.Datatype> = emptyMap(),
     private val termBitLiterals: Array<IntArray?> = emptyArray(),
+    private val arrayCanonicalReps: IntArray = IntArray(0),
 ) {
     /** Boolean truth value assigned to a `Bool`-sorted [term]. */
     fun boolValue(term: SmtTerm): Boolean {
@@ -267,6 +268,11 @@ class SmtTermModel internal constructor(
         return if (ccNode >= 0 && ccNode < congruence.termCount) congruence.representative(ccNode) else -1
     }
 
+    private fun canonicalArrayRepresentative(term: SmtTerm): Int {
+        val rep = representative(term)
+        return if (rep in arrayCanonicalReps.indices) arrayCanonicalReps[rep] else rep
+    }
+
     /** True when [a] and [b] evaluate to the same value in this model. */
     fun areEqual(a: SmtTerm, b: SmtTerm): Boolean {
         if (a.sort != b.sort) return false
@@ -275,7 +281,13 @@ class SmtTermModel internal constructor(
             SmtTermSort.Int -> intValue(a) == intValue(b)
             SmtTermSort.Real -> realValue(a) == realValue(b)
             is SmtTermSort.BitVector -> bitVectorValue(a) == bitVectorValue(b)
-            is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
+            is SmtTermSort.Array -> {
+                val repA = canonicalArrayRepresentative(a)
+                val repB = canonicalArrayRepresentative(b)
+                repA >= 0 && repA == repB
+            }
+
+            is SmtTermSort.Uninterpreted, is SmtTermSort.Datatype -> {
                 val repA = representative(a)
                 val repB = representative(b)
                 repA >= 0 && repA == repB
@@ -298,7 +310,7 @@ class SmtTermModel internal constructor(
         SmtTermSort.Real -> SmtTermValue.Real(realValue(term))
         is SmtTermSort.BitVector -> SmtTermValue.BitVector(bitVectorValue(term))
         is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(s, representative(term))
-        is SmtTermSort.Array -> SmtTermValue.Array(s, representative(term))
+        is SmtTermSort.Array -> SmtTermValue.Array(s, canonicalArrayRepresentative(term))
         is SmtTermSort.Datatype -> datatypeValue(term)
     }
 

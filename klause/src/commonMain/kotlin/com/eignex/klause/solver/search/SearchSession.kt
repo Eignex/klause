@@ -607,6 +607,15 @@ class SearchSession(
     internal fun checkForRun(): LeafCheckResult {
         conflictResolver = null
         conflictOwner = null
+        if (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending) {
+            return when (val propagated = propagate()) {
+                ComponentResult.Consistent -> LeafCheckResult.Rebranch
+                is ComponentResult.Conflict -> LeafCheckResult.Check(
+                    ComponentCheck.Infeasible(propagated.explanation),
+                )
+                ComponentResult.Indeterminate -> LeafCheckResult.Check(ComponentCheck.Indeterminate)
+            }
+        }
         inLeafCheck = true
         leafStateChanged = false
         try {

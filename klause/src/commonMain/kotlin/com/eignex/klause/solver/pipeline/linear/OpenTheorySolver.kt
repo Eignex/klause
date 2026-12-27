@@ -12,6 +12,7 @@ import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState

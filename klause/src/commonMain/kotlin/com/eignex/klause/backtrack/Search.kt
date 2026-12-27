@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
@@ -23,7 +22,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.search.AssembledSearchModel
-import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.PreparingSearchComponent
@@ -37,7 +35,6 @@ import com.eignex.klause.solver.search.SearchExecutionAccounting
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
-import com.eignex.klause.solver.search.SearchModelContinuation
 import com.eignex.klause.solver.search.SearchModelDisposition
 import com.eignex.klause.solver.search.SearchModelPolicy
 import com.eignex.klause.solver.search.SearchNodeDisposition
@@ -45,17 +42,14 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchStopCause
-import com.eignex.klause.solver.search.SearchTraversalPolicy
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
@@ -443,7 +437,7 @@ internal class CpSatisfactionTraversal(
         completion.resetQuery()
         rootLp?.engine?.resetRootBoundSearch()
         rootLp?.engine?.resetComponentFragmentEvidence()
-        traversal.abandonRestartImports()
+        traversal.restartImports.abandon()
         traversal.resetScope(querySink, queryParams)
     }
 
@@ -799,16 +793,19 @@ private class CpSatisfactionTraversalPolicy(
     private val scored: ScoredModelRules?,
     private val sampleOf: (AssembledSearchModel) -> Sample,
     tuning: BacktrackTuning,
-) : SearchTraversalPolicy,
-    SearchRunLifecycle {
-    private val restart = ConflictCountingRestart(RestartSchedule.from(params))
+) : FiniteTraversalPolicy(cp, params, sink?.search, tuning, rebindable) {
+    override val lpNogoods get() = lp()?.engine?.lpNogoods
+    override val scopeNogoodsToBinding = false
+    override val sliced get() = slice != null
+    override fun pauses(): Boolean = slice?.pauses?.invoke() == true
+    override fun continueCap(context: SearchContext): Boolean = sliced
+    override fun interruptedCap(): SearchRunDisposition =
+        if (pauses()) SearchRunDisposition.Pause else SearchRunDisposition.Continue
+
     var retainedRoot = false
-    var clauseExchangeEnded = false
     private var activeMaxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private var activeNodeBudget = params.nodeBudget
 
-    // Learned store maintenance reports its sweeps, so it takes the listener of the current query.
-    private var maintenanceParams = params
     private var queryDecisions = 0L
 
     private val session: PropagationSession get() = cp.session
@@ -828,7 +825,6 @@ private class CpSatisfactionTraversalPolicy(
         ),
         restart = restart,
     )
-    override val booleanBranching = BooleanBranching.None
     val executionAccounting: SearchExecutionAccounting = if (rebindable) {
         object : SearchExecutionAccounting {
             override fun canCommitDecision(): Boolean =
@@ -855,8 +851,6 @@ private class CpSatisfactionTraversalPolicy(
         } ?: true
     }
     override val observer: SearchRunObserver = brancher
-    override val modelContinuation = if (rebindable) SearchModelContinuation.Chronological
-    else SearchModelContinuation.BlockAtRoot
     override val modelPolicy: SearchModelPolicy = scored?.let { rules ->
         object : SearchModelPolicy {
             override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
@@ -891,18 +885,6 @@ private class CpSatisfactionTraversalPolicy(
             }
         }
     }
-    override val lifecycle: SearchRunLifecycle get() = this
-
-    private val inprocessing = Inprocessing.from(params, sink?.search, tuning)
-    private val learnedStoreSchedule = LearnedStoreSchedule(tuning)
-    private val restartImports = RestartClauseImports(cp)
-
-    fun releaseRetainedState() {
-        inprocessing?.reset()
-        restartImports.release()
-    }
-
-    fun abandonRestartImports() = restartImports.abandon()
 
     fun resetScope(querySink: SolveStatsSink? = sink, queryParams: BacktrackParams? = null) {
         retainedRoot = false
@@ -911,111 +893,16 @@ private class CpSatisfactionTraversalPolicy(
         if (queryParams != null) {
             activeMaxDecisions = minOf(queryParams.maxDecisions, queryParams.maxInstructions ?: Long.MAX_VALUE)
             activeNodeBudget = queryParams.nodeBudget
-            maintenanceParams = params.copy(onEvent = queryParams.onEvent)
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
-        inprocessing?.reset(sink?.search)
-        learnedStoreSchedule.reset()
+        resetMaintenance(sink?.search, queryParams)
     }
 
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
 
-    override fun onResume(context: SearchContext): SearchRunDisposition {
-        if (restartImports.pending) return finishRestart(context)
-        val cursor = session.nativeCapContinuationCursor
-        val heap = session.nativeCapContinuationHeap
-        val operation = session.nativeCapContinuationOperation
-        if (context.decisionLevel == 0 && slice != null && session.nativeCapWindowPending) {
-            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
-        }
-        val simplified = simplify(context, false)
-        return if (simplified == SearchRunDisposition.Continue) capContinuation(cursor, heap, operation) else simplified
-    }
-
-    // A pending window that advanced takes its next bounded attempt inside the same slice. Yielding the slice at
-    // every restart would split the search into segments too short to earn their share of the schedule.
-    private fun capContinuation(cursor: Long, heap: Long, operation: Long): SearchRunDisposition {
-        var seenCursor = cursor
-        var seenHeap = heap
-        var seenOperation = operation
-        while (session.nativeCapWindowPending && slice != null &&
-            (session.nativeCapContinuationCursor != seenCursor || session.nativeCapContinuationHeap != seenHeap ||
-                session.nativeCapContinuationOperation != seenOperation)
-        ) {
-            if (params.cancellation.pollStop()) {
-                return if (slice.pauses()) SearchRunDisposition.Pause else SearchRunDisposition.Continue
-            }
-            seenCursor = session.nativeCapContinuationCursor
-            seenHeap = session.nativeCapContinuationHeap
-            seenOperation = session.nativeCapContinuationOperation
-            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
-        }
-        return SearchRunDisposition.Continue
-    }
-
-    private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedStoreSchedule.run(session, maintenanceParams, inprocessing?.retainsPublication == true,
-            this.restart.conflicts)
-        if (context.decisionLevel != 0) return SearchRunDisposition.Continue
-        val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
-        if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
-        if (refresh != true) return SearchRunDisposition.Continue
-        val result = checkNotNull(inprocessing).refreshRoot(cp, context, params)
-        if (result == null) {
-            return if (slice != null) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-        }
-        if (result is ComponentResult.Conflict) return SearchRunDisposition.Exhausted
-        if (result == ComponentResult.Indeterminate) {
-            return if (slice?.pauses?.invoke() == true) {
-                SearchRunDisposition.Pause
-            } else {
-                SearchRunDisposition.Indeterminate
-            }
-        }
-        return SearchRunDisposition.Continue
-    }
-
-    internal fun drainLpNogoods(): Boolean {
-        val lpNogoods = lp()?.engine?.lpNogoods ?: return false
-        for (entry in lpNogoods.drain()) {
-            val nogood = entry.literals
-            if (!entry.registered) {
-                val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
-                if (res is PropagationResult.Unsat) return true
-            }
-            if (!session.withholdsExports) {
-                params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
-            }
-        }
-        return false
-    }
-
-    override fun onRestart(context: SearchContext): SearchRunDisposition {
-        if (drainLpNogoods()) return SearchRunDisposition.Exhausted
-        params.clauseExchange?.let { restartImports.exchange(it, context) }
-        return finishRestart(context)
-    }
-
-    private fun finishRestart(context: SearchContext): SearchRunDisposition {
-        val imports = restartImports.advance(context)
-        if (imports == SearchRunDisposition.Pause && slice?.pauses?.invoke() != true) {
-            return SearchRunDisposition.Indeterminate
-        }
-        if (imports != SearchRunDisposition.Continue) return imports
-        val cursor = session.nativeCapContinuationCursor
-        val heap = session.nativeCapContinuationHeap
-        val operation = session.nativeCapContinuationOperation
-        forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
-        val simplified = simplify(context, true)
-        if (simplified != SearchRunDisposition.Continue) return simplified
+    override fun afterRestartMaintenance(): SearchRunDisposition {
         pooledIncumbents?.poll()?.let { brancher.importPooledSolution(it.assignment, replay = true) }
-        return capContinuation(cursor, heap, operation)
-    }
-
-    override fun onCancellation(context: SearchContext): SearchRunDisposition {
-        clauseExchangeEnded = true
-        params.clauseExchange?.onSearchEnd(session)
-        return if (slice?.pauses() == true) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+        return SearchRunDisposition.Continue
     }
 }
 

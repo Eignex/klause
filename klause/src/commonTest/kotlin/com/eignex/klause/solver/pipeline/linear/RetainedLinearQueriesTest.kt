@@ -12,6 +12,9 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.PlannedSearch
+import com.eignex.klause.solver.execution.PreparedSearchRegistration
+import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
@@ -190,7 +193,8 @@ class RetainedLinearQueriesTest {
             }
         }
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { _, _ ->
-            PlannedSearch(SearchSession(listOf(component)), null, null, SearchInvocationResources(),
+            PlannedSearch(SearchSession(listOf(component)), emptyList(), emptyList(),
+                SearchInvocationResources(),
                 SearchCandidateHints { true })
         }
 
@@ -206,7 +210,8 @@ class RetainedLinearQueriesTest {
     fun `fully pinned retained query should not consult component preferences`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { _, _ ->
-            PlannedSearch(SearchSession(emptyList()), null, null, SearchInvocationResources(),
+            PlannedSearch(SearchSession(emptyList()), emptyList(), emptyList(),
+                SearchInvocationResources(),
                 SearchCandidateHints { error("a pinned Boolean has no split") })
         }
 
@@ -238,7 +243,8 @@ class RetainedLinearQueriesTest {
         }
         val resources = SearchInvocationResources().apply { ownComponent(component) }
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            PlannedSearch(SearchSession(listOf(component)), null, null, resources,
+            PlannedSearch(SearchSession(listOf(component)), emptyList(), emptyList(),
+                resources,
                 SearchCandidateHints { true.takeIf { live && !stop() } }).also { search = it }
         }
         assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))

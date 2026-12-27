@@ -18,7 +18,6 @@ import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
@@ -52,7 +51,6 @@ import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.solver.search.AssembledSearchModel
-import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.PreparingSearchComponent
@@ -62,7 +60,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchInvocationResources
-import com.eignex.klause.solver.search.SearchModelContinuation
 import com.eignex.klause.solver.search.SearchModelDisposition
 import com.eignex.klause.solver.search.SearchModelPolicy
 import com.eignex.klause.solver.search.SearchNodeDisposition
@@ -70,10 +67,8 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.search.SearchTraversalPolicy
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -86,7 +81,6 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
-import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
@@ -162,7 +156,6 @@ internal class ResumableMinimize(
     override val canContinuePreparation: Boolean get() = clausePrimalPaused
     private var initialCandidate = initialCandidate
     private var initialPoolVersion = 0L
-    private var clauseExchangeEnded = false
 
     // Unproved leaf coverage cannot become infeasibility or optimality, including under shared cutoffs.
     private var sawIndeterminateLeaf = false
@@ -344,7 +337,6 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
-    private val restart = ConflictCountingRestart(RestartSchedule.from(params))
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
     private lateinit var searchSession: SearchSession
@@ -365,8 +357,6 @@ internal class ResumableMinimize(
     private var rootRoundingAttempted = false
     private var restartRootTargetsPending = false
     private var treeBudgetExhausted = false
-    private val inprocessing = Inprocessing.from(params, sink.search, solver.tuning)
-    private val learnedStoreSchedule = LearnedStoreSchedule(solver.tuning)
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
 
@@ -475,9 +465,8 @@ internal class ResumableMinimize(
             resources.own(AutoCloseable {
                 if (this@ResumableMinimize::run.isInitialized) {
                     run.releasePendingPropagation()
-                    traversal.restartImports.release()
+                    traversal.releaseRetainedState()
                 }
-                inprocessing?.reset()
                 if (::searchSession.isInitialized) searchSession.releaseLearning()
                 it.releaseRetainedState()
             })
@@ -696,7 +685,7 @@ internal class ResumableMinimize(
             }
         }
         rootRoundingAttempted = false
-        clauseExchangeEnded = false
+        traversal.clauseExchangeEnded = false
         // A counted budget only means something if the search polls on a counted cadence: the run stops
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
@@ -711,7 +700,7 @@ internal class ResumableMinimize(
                     is StepEvent.Terminal -> return e.result
 
                     StepEvent.Paused -> {
-                        if (!clauseExchangeEnded) {
+                        if (!traversal.clauseExchangeEnded) {
                             if (sliceCancelled())
                                 params.clauseExchange?.onSearchEnd(session)
                             else
@@ -916,8 +905,7 @@ internal class ResumableMinimize(
         decisionLimit = decisionBudget
         run.resetAtCurrentLevel()
         if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
-        inprocessing?.reset()
-        learnedStoreSchedule.reset()
+        traversal.resetMaintenance(sink.search)
         rootStage = RootStage.Unopened
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
@@ -1451,7 +1439,7 @@ internal class ResumableMinimize(
             return null
         }
         if (initialCandidate == null && pausable && !rebindable && externalShared &&
-            restart.schedule === NoRestartSchedule
+            traversal.restart.schedule === NoRestartSchedule
         ) {
             params.pooledIncumbents?.current()?.takeIf { it.version > initialPoolVersion }?.let {
                 initialPoolVersion = it.version
@@ -1726,32 +1714,6 @@ internal class ResumableMinimize(
         lpEngine.rootWorkSpent() || lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
     }
 
-    private fun drainLpNogoods(): Boolean {
-        val lpNogoods = lpEngine.lpNogoods ?: return false
-        for (entry in lpNogoods.drain()) {
-            val nogood = entry.literals
-            if (session.bindingInForce) {
-                // Conditioned on the binding like any derivation under it: it retires with the binding and is never
-                // published. A registered nogood entered the session that way when it was found.
-                if (entry.registered) continue
-                val scoped = session.bindingScopedClause(nogood) ?: continue
-                if (scoped.isEmpty()) return true
-                val res = session.addLearnedClause(Clause(scoped), lbd = scoped.size)
-                if (res is PropagationResult.Unsat) return true
-                continue
-            }
-            if (!entry.registered) {
-                val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
-                if (res is PropagationResult.Unsat) return true
-            }
-            // Complete source premises make these feasibility clauses independent of the incumbent.
-            if (!session.withholdsExports) {
-                params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
-            }
-        }
-        return false
-    }
-
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private inner class LpGuidedBranching : BacktrackBranching {
         override fun onBranch(variable: VarRef) {
@@ -1792,7 +1754,7 @@ internal class ResumableMinimize(
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
-            when (simplify(context, false)) {
+            when (traversal.simplify(context, false)) {
                 SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
@@ -1960,15 +1922,18 @@ internal class ResumableMinimize(
     }
 
     private inner class OptimizationTraversalPolicy :
-        SearchTraversalPolicy,
-        SearchRunLifecycle {
-        val restartImports = RestartClauseImports(cp)
+        FiniteTraversalPolicy(cp, params, sink.search, solver.tuning, rebindable) {
+        override val lpNogoods get() = lpEngine.lpNogoods
+        override val scopeNogoodsToBinding = true
+        override val sliced get() = pausable
+        override fun pauses(): Boolean = pausable
+        override fun continueCap(context: SearchContext): Boolean = context.decisionLevel == 0
+        override fun interruptedCap(): SearchRunDisposition = interruption()
 
         override val solveParams: SearchSolveParams
             get() = SearchSolveParams(
                 maxDecisions = params.nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE, restart = restart,
             )
-        override val booleanBranching = BooleanBranching.None
 
         // A decision charges both decisionLimit, which bounds one slice and is refilled whenever a driver re-enters,
         // and the solve-spanning nodeBudget.
@@ -1979,34 +1944,17 @@ internal class ResumableMinimize(
             withinSlice && !budget.exhausted()
         }
         override val observer = brancher
-        override val modelContinuation = if (rebindable) {
-            SearchModelContinuation.Chronological
-        } else {
-            SearchModelContinuation.BlockAtRoot
-        }
         override val modelPolicy: SearchModelPolicy = IncumbentPolicy()
         override val pauseBeforeDecision: () -> Boolean = {
             slice.charge()
             pausable && (slice.workExpired() || slicePauseReached())
         }
         override val nodePolicy: SearchNodePolicy = LpNodePolicy()
-        override val lifecycle: SearchRunLifecycle get() = this
 
         // Replaying a peer point bypasses the LP tree's alternative ordering.
         private val replayPooledIncumbent: Boolean get() = !lpEngine.params.lpPlan.lbTreeSearch
 
-        override fun onResume(context: SearchContext): SearchRunDisposition {
-            if (restartImports.pending) return finishRestart(context)
-            val cursor = session.nativeCapContinuationCursor
-            val heap = session.nativeCapContinuationHeap
-            val operation = session.nativeCapContinuationOperation
-            if (context.decisionLevel == 0 && session.nativeCapWindowPending) {
-                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
-            }
-            val simplified = simplify(context, false)
-            if (simplified != SearchRunDisposition.Continue) return simplified
-            val continued = capContinuation(context, cursor, heap, operation)
-            if (continued != SearchRunDisposition.Continue) return continued
+        override fun afterResume(): SearchRunDisposition {
             if (realLeaf.pending) return SearchRunDisposition.Continue
             boundExchange.applySharedFloor()
             val local = incumbents.current()
@@ -2025,89 +1973,27 @@ internal class ResumableMinimize(
             return SearchRunDisposition.Continue
         }
 
-        // A pending window that advanced takes its next bounded attempt inside the same slice so clauses admitted
-        // between restarts cannot outrun a single maintenance window.
-        private fun capContinuation(
-            context: SearchContext,
-            cursor: Long,
-            heap: Long,
-            operation: Long,
-        ): SearchRunDisposition {
-            var seenCursor = cursor
-            var seenHeap = heap
-            var seenOperation = operation
-            while (context.decisionLevel == 0 && session.nativeCapWindowPending &&
-                (session.nativeCapContinuationCursor != seenCursor || session.nativeCapContinuationHeap != seenHeap ||
-                    session.nativeCapContinuationOperation != seenOperation)
-            ) {
-                if (params.cancellation.pollStop()) {
-                    return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-                }
-                seenCursor = session.nativeCapContinuationCursor
-                seenHeap = session.nativeCapContinuationHeap
-                seenOperation = session.nativeCapContinuationOperation
-                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
-            }
-            return SearchRunDisposition.Continue
-        }
-
         override fun onModelBlocked(context: SearchContext): SearchRunDisposition = applyObjectiveBound()
 
-        override fun onRestart(context: SearchContext): SearchRunDisposition {
-            if (drainLpNogoods()) return SearchRunDisposition.Exhausted
-            params.clauseExchange?.let { restartImports.exchange(it, context) }
-            return finishRestart(context)
-        }
-
-        private fun finishRestart(context: SearchContext): SearchRunDisposition {
-            val imports = restartImports.advance(context)
-            if (imports == SearchRunDisposition.Pause && !pausable) return SearchRunDisposition.Indeterminate
-            if (imports != SearchRunDisposition.Continue) return imports
+        override fun beforeRestartMaintenance(): SearchRunDisposition {
             params.cutExchange?.let { lpEngine.exchangeCuts(it) }
             val bound = applyObjectiveBound()
             if (bound != SearchRunDisposition.Continue) return bound
             boundExchange.applySharedFloor()
             boundExchange.publishFloor()
             boundExchange.importGlobalVarBounds()
-            val cursor = session.nativeCapContinuationCursor
-            val heap = session.nativeCapContinuationHeap
-            val operation = session.nativeCapContinuationOperation
-            forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
-            val simplified = simplify(context, true)
-            if (simplified != SearchRunDisposition.Continue) return simplified
+            return SearchRunDisposition.Continue
+        }
+
+        override fun afterRestartMaintenance(): SearchRunDisposition {
             // A restart is a root, so a pooled point replays from a consistent prefix when no local incumbent exists.
             pooledIncumbents?.poll()?.let {
                 val replay = replayPooledIncumbent && incumbents.current() == null
                 brancher.importPooledSolution(it.assignment, replay = replay)
             }
             if (stepClausePrimal()) return SearchRunDisposition.Pause
-            if (solveCancelled()) {
-                return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-            }
-            return capContinuation(context, cursor, heap, operation)
+            return if (solveCancelled()) interruption() else SearchRunDisposition.Continue
         }
-
-        override fun onCancellation(context: SearchContext): SearchRunDisposition {
-            clauseExchangeEnded = true
-            params.clauseExchange?.onSearchEnd(session)
-            return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-        }
-    }
-
-    private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedStoreSchedule.run(session, params, inprocessing?.retainsPublication == true,
-            this@ResumableMinimize.restart.conflicts)
-        if (context.decisionLevel != 0) return SearchRunDisposition.Continue
-        val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
-        if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
-        if (refresh != true) return SearchRunDisposition.Continue
-        val result = checkNotNull(inprocessing).refreshRoot(cp, context, params)
-        if (result == null) return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-        if (result is ComponentResult.Conflict) return SearchRunDisposition.Exhausted
-        if (result == ComponentResult.Indeterminate) {
-            return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
-        }
-        return SearchRunDisposition.Continue
     }
 
     @Suppress("ReturnCount")

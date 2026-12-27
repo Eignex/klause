@@ -94,12 +94,23 @@ class ArmNeedsTest {
         val model = prepared.executableProblem()
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
-        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val multiCore = PortfolioComposition.compose(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            facts,
+        )
 
-        assertTrue(
-            arms.any { it.label == "lp-aggressive" },
+        assertEquals(
+            listOf("lp-default"),
+            singleCore.map { it.label }.filter { it.startsWith("lp-") },
             "integerLinear=${facts.integerLinear}, origin=${prepared.objective?.binaryIntegerSource != null}, " +
-                "arms=${arms.map { it.label }}, factors=${model.factors.map { it::class.simpleName }}",
+                "arms=${singleCore.map { it.label }}, factors=${model.factors.map { it::class.simpleName }}",
+        )
+        assertEquals(
+            listOf("lp-default", "lp-aggressive"),
+            multiCore.map { it.label }.filter { it.startsWith("lp-") },
+            "integerLinear=${facts.integerLinear}, origin=${prepared.objective?.binaryIntegerSource != null}, " +
+                "arms=${multiCore.map { it.label }}, factors=${model.factors.map { it::class.simpleName }}",
         )
     }
 
@@ -117,9 +128,14 @@ class ArmNeedsTest {
         val model = prepared.executableProblem()
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
-        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val multiCore = PortfolioComposition.compose(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            facts,
+        )
 
-        assertTrue(arms.any { it.label == "lp-aggressive" })
+        assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
+        assertEquals(listOf("lp-default", "lp-aggressive"), multiCore.map { it.label }.filter { it.startsWith("lp-") })
         assertTrue(facts.integerLinear)
         assertTrue(objective.binaryIntegerSource == null)
     }
@@ -139,10 +155,16 @@ class ArmNeedsTest {
         val model = prepared.executableProblem()
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
-        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val multiCore = PortfolioComposition.compose(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            facts,
+        )
 
-        assertTrue(arms.any { it.label == "lp-aggressive" })
-        assertTrue(arms.any { it.label == "core-guided" })
+        assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
+        assertTrue(singleCore.any { it.label == "core-guided" })
+        assertEquals(listOf("lp-default", "lp-aggressive"), multiCore.map { it.label }.filter { it.startsWith("lp-") })
+        assertTrue(multiCore.any { it.label == "core-guided" })
     }
 
     @Test
@@ -229,9 +251,18 @@ class ArmNeedsTest {
             val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, factors).bake()
             val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO)
 
-            val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+            val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+            val multiCore = PortfolioComposition.compose(
+                PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+                facts,
+            )
 
-            assertTrue(arms.any { it.label == "lp-aggressive" })
+            assertTrue(facts.integerLinear)
+            assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
+            assertEquals(
+                listOf("lp-default", "lp-aggressive"),
+                multiCore.map { it.label }.filter { it.startsWith("lp-") },
+            )
         }
     }
 
