@@ -535,7 +535,7 @@ class ProbingTest {
             if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
         }.single()
         assertTrue(lifted.hasUpper)
-        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
         val xCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
         val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(0))]
         // Cuts fractional point (x0 = 0.5, y = 10.0) while admitting tolerance-boundary points on both branches.
@@ -592,7 +592,7 @@ class ProbingTest {
         val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
             if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
         }.single()
-        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
         val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
         val zCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
         // Source-feasible point with p = 1, y = 6, 40 contributors at -0.9*tol, and z = 4 + 36*tol must pass.

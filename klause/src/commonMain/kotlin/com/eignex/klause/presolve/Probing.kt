@@ -424,7 +424,6 @@ private class MatrixIntervalProbe(
     // Deduplication and lifting state for single-branch implications.
     private val maxImpliedPerCandidate = matrix.tuning.probeMaxImpliedPerCandidate
     private val maxTotalImplied = matrix.tuning.probeMaxImpliedRows(matrix.liveSlotCount)
-    private val maxImpliedIntCoeff = matrix.tuning.probeMaxImpliedIntCoeff
     private val existingBinaryImplications = LongHashSet()
     private val existingDirectPairs = LongHashSet()
     private val liftedVBounds = LongHashSet()
@@ -1567,10 +1566,13 @@ private class MatrixIntervalProbe(
                 isDiscreteVBoundTagUseful(hTag, col, other, isUpper = true, branchBound = tHi[s])
             ) {
                 val d = subExactOrNull(hi[other], tHi[s])
-                if (d != null && d in 1L..maxImpliedIntCoeff) {
+                if (d != null && d > 0L) {
                     val key = vBoundKey(col, branchVal, other, isUpper = true)
                     if (liftedVBounds.add(key)) {
-                        val row = intVBoundRow(colRef, branchVal, other, isUpper = true, rootBound = hi[other], d = d)
+                        val row = intVBoundRow(
+                            colRef, branchVal, other, isUpper = true,
+                            rootBound = hi[other], branchBound = tHi[s], d = d,
+                        )
                         liftedRowCol.add(col)
                         liftedRowOther.add(other)
                         liftedRows.add(row)
@@ -1584,10 +1586,13 @@ private class MatrixIntervalProbe(
                 isDiscreteVBoundTagUseful(lTag, col, other, isUpper = false, branchBound = tLo[s])
             ) {
                 val d = subExactOrNull(tLo[s], lo[other])
-                if (d != null && d in 1L..maxImpliedIntCoeff) {
+                if (d != null && d > 0L) {
                     val key = vBoundKey(col, branchVal, other, isUpper = false)
                     if (liftedVBounds.add(key)) {
-                        val row = intVBoundRow(colRef, branchVal, other, isUpper = false, rootBound = lo[other], d = d)
+                        val row = intVBoundRow(
+                            colRef, branchVal, other, isUpper = false,
+                            rootBound = lo[other], branchBound = tLo[s], d = d,
+                        )
                         liftedRowCol.add(col)
                         liftedRowOther.add(other)
                         liftedRows.add(row)
@@ -1868,7 +1873,6 @@ private class FiniteProbeLifter private constructor(
     private val numInts: Int,
     private val maxPerCandidate: Int,
     private val maxTotal: Int,
-    private val maxIntCoeff: Long,
     private val hasNonBinaryFactor: Boolean,
     private val existingBinaryImplications: LongHashSet,
     private val existingDirectPairs: LongHashSet,
@@ -1987,12 +1991,17 @@ private class FiniteProbeLifter private constructor(
         }
         if (newMax != null && newMax < domain.max) {
             val d = subExactOrNull(domain.max, newMax)
-            if (d != null && d in 1L..maxIntCoeff) {
+            if (d != null && d > 0L) {
                 val key = vBoundKey(pCol, branchVal, y, isUpper = true)
                 if (liftedVBounds.add(key)) {
                     liftedRowBool.add(pCol - numInts)
                     liftedRowInt.add(y)
-                    liftedRows.add(intVBoundRow(pRef, branchVal, y, isUpper = true, rootBound = domain.max, d = d))
+                    liftedRows.add(
+                        intVBoundRow(
+                            pRef, branchVal, y, isUpper = true,
+                            rootBound = domain.max, branchBound = newMax, d = d,
+                        ),
+                    )
                     totalLifted++
                     emitted++
                 }
@@ -2001,12 +2010,17 @@ private class FiniteProbeLifter private constructor(
         if (emitted >= maxPerCandidate || totalLifted >= maxTotal) return emitted
         if (newMin != null && newMin > domain.min) {
             val d = subExactOrNull(newMin, domain.min)
-            if (d != null && d in 1L..maxIntCoeff) {
+            if (d != null && d > 0L) {
                 val key = vBoundKey(pCol, branchVal, y, isUpper = false)
                 if (liftedVBounds.add(key)) {
                     liftedRowBool.add(pCol - numInts)
                     liftedRowInt.add(y)
-                    liftedRows.add(intVBoundRow(pRef, branchVal, y, isUpper = false, rootBound = domain.min, d = d))
+                    liftedRows.add(
+                        intVBoundRow(
+                            pRef, branchVal, y, isUpper = false,
+                            rootBound = domain.min, branchBound = newMin, d = d,
+                        ),
+                    )
                     totalLifted++
                     emitted++
                 }
@@ -2130,7 +2144,6 @@ private class FiniteProbeLifter private constructor(
                 numInts = numInts,
                 maxPerCandidate = maxPerCand,
                 maxTotal = maxTotal,
-                maxIntCoeff = matrix.tuning.probeMaxImpliedIntCoeff,
                 hasNonBinaryFactor = hasNonBinary,
                 existingBinaryImplications = existingBinary,
                 existingDirectPairs = existingDirect,
@@ -2239,12 +2252,14 @@ private fun binaryImplicationRow(pRef: Int, branchVal: Int, qRef: Int, otherVal:
     )
 }
 
+@Suppress("LongParameterList")
 private fun intVBoundRow(
     pRef: Int,
     branchVal: Int,
     yIntVar: Int,
     isUpper: Boolean,
     rootBound: Long,
+    branchBound: Long,
     d: Long,
 ): MatrixRow {
     val yRef = Term.ofIntVar(yIntVar)
@@ -2252,13 +2267,13 @@ private fun intVBoundRow(
         if (branchVal == 1) {
             MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, d), false, 0L, true, rootBound)
         } else {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, -d), false, 0L, true, rootBound - d)
+            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, -d), false, 0L, true, branchBound)
         }
     } else {
         if (branchVal == 1) {
             MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, -d), true, rootBound, false, 0L)
         } else {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, d), true, rootBound + d, false, 0L)
+            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, d), true, branchBound, false, 0L)
         }
     }
 }

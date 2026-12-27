@@ -87,14 +87,13 @@ internal data class PresolveTuning(
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
     // Implied binary conflict and variable-bound lifting during probing: caps rows/clauses emitted per probed
-    // binary candidate and total lifted rows per pass as `maxOf(floor, slots * ratio)`, caps integer big-M
-    // coefficients, and bounds the AMO-clique width whose pairwise binary exclusions are indexed in finite
-    // probing (avoiding quadratic indexing on wide cliques while preserving soundness). Exceeding any cap
-    // skips further redundant lifted rows while continuing probing for root fixings and common bounds.
+    // binary candidate and total lifted rows per pass as `maxOf(floor, slots * ratio)`, and bounds the
+    // AMO-clique width whose pairwise binary exclusions are indexed in finite probing (avoiding quadratic
+    // indexing on wide cliques while preserving soundness). Exceeding any cap skips further redundant lifted
+    // rows while continuing probing for root fixings and common bounds.
     val probeMaxImpliedPerCandidate: Int = 16,
     val probeMinImpliedRowsFloor: Int = 64,
     val probeMaxImpliedRowsRatio: Double = 0.25,
-    val probeMaxImpliedIntCoeff: Long = 1_000_000_000L,
     val probeMaxAmoPairSize: Int = 32,
     // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
     // per-row fold depth within one pass.
@@ -149,7 +148,6 @@ internal data class PresolveTuning(
         require(probeMaxImpliedRowsRatio.isFinite() && probeMaxImpliedRowsRatio >= 0.0) {
             "probeMaxImpliedRowsRatio must be non-negative"
         }
-        require(probeMaxImpliedIntCoeff >= 1L) { "probeMaxImpliedIntCoeff must be positive" }
         require(probeMaxAmoPairSize >= 0) { "probeMaxAmoPairSize must be non-negative" }
         require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
         require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }

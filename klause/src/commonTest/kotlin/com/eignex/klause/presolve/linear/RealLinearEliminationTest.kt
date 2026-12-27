@@ -660,7 +660,7 @@ class RealLinearEliminationTest {
 
         // Reduced witness at the tolerance boundary of both the replacement ranged row and substituted target:
         // unclamped reconstruction keeps x within [-tol, 4 + tol] without displacing the target row residual.
-        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
         val boundary = Sample(
             bools = BooleanArray(0),
             ints = LongArray(0),
