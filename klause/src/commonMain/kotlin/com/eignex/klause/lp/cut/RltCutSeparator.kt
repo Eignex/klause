@@ -46,10 +46,13 @@ internal class RltProductRep(
 )
 
 // One-sided linear inequality `sum_t coeffs[t] * x[cols[t]] <= rhs` eligible for RLT multiplication.
+// Optional `coeffBoxes` and `rhsBox` carry outward binary64 enclosures of non-dyadic rational source values.
 internal class RltLinearRow(
     val cols: IntArray,
     val coeffs: DoubleArray,
     val rhs: Double,
+    val coeffBoxes: Array<RealBox>? = null,
+    val rhsBox: RealBox? = null,
     val exactCoeffs: List<BigFraction>? = null,
     val exactRhs: BigFraction? = null,
     val intCoeffs: LongArray? = null,
@@ -128,10 +131,6 @@ internal class RltSystem(
         val tol = cutViolationTolerance(feasibilityTolerance)
         val efficacyFloor = minCutEfficacy(feasibilityTolerance, tuning.minCutEfficacy)
         val maxCandidates = maxOf(maxCuts * 2, tuning.modelCutMaxCandidates)
-        val maxWidth = tuning.rltMaxRowWidth
-        val maxRows = tuning.rltMaxRows
-        val maxMults = tuning.rltMaxMultipliersPerRow
-        if (maxWidth <= 0 || maxRows <= 0 || maxMults <= 0) return emptyList()
 
         var spent = 0L
         var pending = 0L
@@ -153,7 +152,7 @@ internal class RltSystem(
         for (rIdx in rows.indices) {
             if (!charge(1L)) break
             val row = rows[rIdx]
-            if (row.cols.size !in 2..maxWidth) continue
+            if (row.cols.size < 2) continue
             var act = 0.0
             var finite = true
             var hasProductCol = false
@@ -178,7 +177,6 @@ internal class RltSystem(
         val rowOrder = argsortBy(eligibleIndices.size) { a, b ->
             eligibleSlacks[a].compareTo(eligibleSlacks[b])
         }
-        val scanRows = minOf(rowOrder.size, maxRows)
 
         val candidates = ArrayList<RltCut>()
         val localSeen = HashSet<String>()
@@ -205,7 +203,7 @@ internal class RltSystem(
                 0.0
             }
             val boundBox = RealBox.point(boundVal)
-            val rhsValBox = RealBox.point(row.rhs)
+            val rhsValBox = row.rhsBox ?: RealBox.point(row.rhs)
             coeffBoxes.clear()
             var rhsBox = if (fromUpper) {
                 addCoeffBox(k, rhsValBox)
@@ -217,9 +215,8 @@ internal class RltSystem(
             var representedProducts = 0
             for (t in row.cols.indices) {
                 val j = row.cols[t]
-                val a = row.coeffs[t]
-                if (a == 0.0) continue
-                val aBox = RealBox.point(a)
+                val aBox = row.coeffBoxes?.get(t) ?: RealBox.point(row.coeffs[t])
+                if (aBox.isPoint && aBox.lower == 0.0) continue
                 if (j == k && isBinary[k]) {
                     representedProducts++
                     if (!fromUpper) {
@@ -254,11 +251,26 @@ internal class RltSystem(
                         }
                     }
                 } else {
-                    // Sound relaxation of missing term `a * x_j * h(x_k) >= a * B_j * h(x_k)`.
-                    val bj = if (a > 0.0) lowerBounds[j] else upperBounds[j]
-                    if (!bj.isFinite()) return
-                    if (bj == 0.0) continue
-                    val abj = aBox.timesOutward(RealBox.point(bj))
+                    // Sound relaxation of missing term `a * x_j * h(x_k) >= min(a * x_j) * h(x_k)`.
+                    val jLo = lowerBounds[j]
+                    val jHi = upperBounds[j]
+                    val prodMin = when {
+                        aBox.lower >= 0.0 -> {
+                            if (!jLo.isFinite()) return
+                            aBox.timesOutward(RealBox.point(jLo)).lower
+                        }
+                        aBox.upper <= 0.0 -> {
+                            if (!jHi.isFinite()) return
+                            aBox.timesOutward(RealBox.point(jHi)).lower
+                        }
+                        else -> {
+                            if (!jLo.isFinite() || !jHi.isFinite()) return
+                            aBox.timesOutward(RealBox(jLo, jHi)).lower
+                        }
+                    }
+                    if (!prodMin.isFinite()) return
+                    if (prodMin == 0.0) continue
+                    val abj = RealBox.point(prodMin)
                     if (!fromUpper) {
                         addCoeffBox(k, abj)
                         rhsBox = rhsBox.plusOutward(abj.timesOutward(boundBox))
@@ -331,7 +343,7 @@ internal class RltSystem(
             )
         }
 
-        outer@ for (idx in 0 until scanRows) {
+        outer@ for (idx in rowOrder.indices) {
             if (candidates.size >= maxCandidates) break
             val row = rows[eligibleIndices[rowOrder[idx]]]
             if (!charge(1L + row.cols.size)) break
@@ -353,8 +365,7 @@ internal class RltSystem(
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
                 if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
-            val limit = minOf(multOrder.size, maxMults)
-            for (mIdx in 0 until limit) {
+            for (mIdx in multOrder.indices) {
                 if (candidates.size >= maxCandidates || !charge(row.cols.size.toLong())) break@outer
                 val k = multList[multOrder[mIdx]]
                 if (lowerBounds[k].isFinite()) tryMultiplyNumerical(row, k, fromUpper = false)
@@ -390,10 +401,6 @@ internal class RltSystem(
         val tol = cutViolationTolerance()
         val efficacyFloor = minCutEfficacy(minEfficacy = tuning.minCutEfficacy)
         val maxCandidates = maxOf(maxCuts * 2, tuning.modelCutMaxCandidates)
-        val maxWidth = tuning.rltMaxRowWidth
-        val maxRows = tuning.rltMaxRows
-        val maxMults = tuning.rltMaxMultipliersPerRow
-        if (maxWidth <= 0 || maxRows <= 0 || maxMults <= 0) return emptyList()
 
         var spent = 0L
         var pending = 0L
@@ -414,7 +421,7 @@ internal class RltSystem(
         for (rIdx in rows.indices) {
             if (!charge(1L)) break
             val row = rows[rIdx]
-            if (row.cols.size !in 2..maxWidth || row.exactCoeffs == null || row.exactRhs == null) continue
+            if (row.cols.size < 2 || row.exactCoeffs == null || row.exactRhs == null) continue
             var act = 0.0
             var finite = true
             var hasProductCol = false
@@ -438,7 +445,6 @@ internal class RltSystem(
         val rowOrder = argsortBy(eligibleIndices.size) { a, b ->
             eligibleSlacks[a].compareTo(eligibleSlacks[b])
         }
-        val scanRows = minOf(rowOrder.size, maxRows)
 
         val candidates = ArrayList<RltCut>()
         val localSeen = HashSet<String>()
@@ -556,7 +562,7 @@ internal class RltSystem(
             )
         }
 
-        outer@ for (idx in 0 until scanRows) {
+        outer@ for (idx in rowOrder.indices) {
             if (candidates.size >= maxCandidates) break
             val row = rows[eligibleIndices[rowOrder[idx]]]
             if (!charge(1L + row.cols.size)) break
@@ -578,8 +584,7 @@ internal class RltSystem(
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
                 if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
-            val limit = minOf(multOrder.size, maxMults)
-            for (mIdx in 0 until limit) {
+            for (mIdx in multOrder.indices) {
                 if (candidates.size >= maxCandidates || !charge(row.cols.size.toLong())) break@outer
                 val k = multList[multOrder[mIdx]]
                 if (lowerBounds[k] != null) tryMultiplyExact(row, k, fromUpper = false)
@@ -616,12 +621,8 @@ internal class RltSystem(
         val tol = cutViolationTolerance(feasibilityTolerance)
         val efficacyFloor = minCutEfficacy(feasibilityTolerance, tuning.minCutEfficacy)
         val maxCandidates = maxOf(maxCuts * 2, tuning.modelCutMaxCandidates)
-        val maxWidth = tuning.rltMaxRowWidth
-        val maxRows = tuning.rltMaxRows
-        val maxMults = tuning.rltMaxMultipliersPerRow
         val maxCoeff = tuning.modelCutMaxIntCoeff
         val maxRhs = tuning.modelCutMaxIntRhs
-        if (maxWidth <= 0 || maxRows <= 0 || maxMults <= 0) return emptyList()
 
         var spent = 0L
         var pending = 0L
@@ -642,7 +643,7 @@ internal class RltSystem(
         for (rIdx in rows.indices) {
             if (!charge(1L)) break
             val row = rows[rIdx]
-            if (row.cols.size !in 2..maxWidth || row.intCoeffs == null) continue
+            if (row.cols.size < 2 || row.intCoeffs == null) continue
             var act = 0.0
             var finite = true
             var hasProductCol = false
@@ -666,7 +667,6 @@ internal class RltSystem(
         val rowOrder = argsortBy(eligibleIndices.size) { a, b ->
             eligibleSlacks[a].compareTo(eligibleSlacks[b])
         }
-        val scanRows = minOf(rowOrder.size, maxRows)
 
         val candidates = ArrayList<RltCut>()
         val localSeen = HashSet<String>()
@@ -783,7 +783,7 @@ internal class RltSystem(
             candidates.add(RltCut(cols, dbls, rhsD, efficacy, intCut = cut))
         }
 
-        outer@ for (idx in 0 until scanRows) {
+        outer@ for (idx in rowOrder.indices) {
             if (candidates.size >= maxCandidates) break
             val row = rows[eligibleIndices[rowOrder[idx]]]
             if (!charge(1L + row.cols.size)) break
@@ -805,8 +805,7 @@ internal class RltSystem(
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
                 if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
-            val limit = minOf(multOrder.size, maxMults)
-            for (mIdx in 0 until limit) {
+            for (mIdx in multOrder.indices) {
                 if (candidates.size >= maxCandidates || !charge(row.cols.size.toLong())) break@outer
                 val k = multList[multOrder[mIdx]]
                 if (hasLower[k]) tryMultiplyLong(row, k, fromUpper = false)
@@ -840,7 +839,7 @@ internal class RltCutSeparator : CutSeparator {
         val state = if (cachedRelaxation === ctx.relaxation) {
             cachedState
         } else {
-            val built = buildFiniteRltState(ctx.problem, ctx.relaxation, ctx.tuning)
+            val built = buildFiniteRltState(ctx.problem, ctx.relaxation)
             cachedRelaxation = ctx.relaxation
             cachedState = built
             built
@@ -866,7 +865,6 @@ internal class RltCutSeparator : CutSeparator {
     private fun buildFiniteRltState(
         problem: Problem,
         relaxation: LpRelaxation,
-        tuning: CutTuning,
     ): FiniteRltState? {
         val extracted = extractFiniteQuadraticProducts(problem, relaxation)
         if (extracted.productMap.isEmpty()) return null
@@ -905,12 +903,11 @@ internal class RltCutSeparator : CutSeparator {
             if (problem.statesUpperBound(v)) tightenHi(col, dom.max)
         }
 
-        val maxWidth = tuning.rltMaxRowWidth
         val rows = ArrayList<RltLinearRow>()
         val merged = MutableIntLongMap()
 
         fun emitRow(rhs: Long, flip: Boolean) {
-            if (merged.size !in 2..maxWidth) return
+            if (merged.size < 2) return
             val cols = IntArray(merged.size)
             var out = 0
             merged.forEach { c, _ -> cols[out++] = c }
@@ -945,7 +942,7 @@ internal class RltCutSeparator : CutSeparator {
 
         for (factor in problem.factors) {
             if (factor is Linear && factor.isUnconditional && factor.isSingleComparison &&
-                factor.realVars.isEmpty() && !factor.hasRealStorage && factor.size in 2..maxWidth
+                factor.realVars.isEmpty() && !factor.hasRealStorage && factor.size >= 2
             ) {
                 val constants = factor.integerConstants ?: continue
                 merged.clear()
@@ -987,7 +984,7 @@ internal class RltCutSeparator : CutSeparator {
                 if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) emitRow(rhs, flip = false)
                 if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) emitRow(rhs, flip = true)
             } else if (factor is PseudoBoolean && permitsLongPseudoBoolean(factor.constants) &&
-                factor.literals.size in 2..maxWidth
+                factor.literals.size >= 2
             ) {
                 merged.clear()
                 var rhs = factor.bound

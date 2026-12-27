@@ -251,47 +251,65 @@ internal class SpatialQuadraticCuts private constructor(
                     cols.sort()
                     val exactList = ArrayList<BigFraction>(cols.size)
                     val dblCoeffs = DoubleArray(cols.size)
+                    val coeffBoxes = Array(cols.size) { RealBox.ENTIRE }
                     var finite = true
                     for (i in cols.indices) {
                         val v = mergedExact.getValue(cols[i])
+                        val loD = v.toOutwardLowerDouble()
+                        val hiD = v.toOutwardUpperDouble()
                         val d = v.toDouble()
-                        if (!d.isFinite()) {
+                        if (!d.isFinite() || !loD.isFinite() || !hiD.isFinite()) {
                             finite = false
                             break
                         }
                         exactList.add(v)
                         dblCoeffs[i] = d
+                        coeffBoxes[i] = RealBox(loD, hiD)
                     }
                     if (!finite) continue
                     val hi = row.exactUpper
                     if (hi != null && !row.strictUpper && row.upper.isFinite()) {
-                        rltRows.add(
-                            RltLinearRow(
-                                cols = cols,
-                                coeffs = dblCoeffs,
-                                rhs = row.upper,
-                                exactCoeffs = exactList,
-                                exactRhs = hi,
-                                readsSlack = row.readsSlack,
-                                rowSource = row,
-                            ),
-                        )
+                        val hiLo = hi.toOutwardLowerDouble()
+                        val hiHi = hi.toOutwardUpperDouble()
+                        if (hiLo.isFinite() && hiHi.isFinite()) {
+                            rltRows.add(
+                                RltLinearRow(
+                                    cols = cols,
+                                    coeffs = dblCoeffs,
+                                    rhs = row.upper,
+                                    coeffBoxes = coeffBoxes,
+                                    rhsBox = RealBox(hiLo, hiHi),
+                                    exactCoeffs = exactList,
+                                    exactRhs = hi,
+                                    readsSlack = row.readsSlack,
+                                    rowSource = row,
+                                ),
+                            )
+                        }
                     }
                     val lo = row.exactLower
                     if (lo != null && !row.strictLower && row.lower.isFinite()) {
-                        val negDbl = DoubleArray(cols.size) { -dblCoeffs[it] }
-                        val negExact = exactList.map { it.negated() }
-                        rltRows.add(
-                            RltLinearRow(
-                                cols = cols,
-                                coeffs = negDbl,
-                                rhs = -row.lower,
-                                exactCoeffs = negExact,
-                                exactRhs = lo.negated(),
-                                readsSlack = row.readsSlack,
-                                rowSource = row,
-                            ),
-                        )
+                        val negLo = lo.negated()
+                        val negHiLo = negLo.toOutwardLowerDouble()
+                        val negHiHi = negLo.toOutwardUpperDouble()
+                        if (negHiLo.isFinite() && negHiHi.isFinite()) {
+                            val negDbl = DoubleArray(cols.size) { -dblCoeffs[it] }
+                            val negBoxes = Array(cols.size) { coeffBoxes[it].negate() }
+                            val negExact = exactList.map { it.negated() }
+                            rltRows.add(
+                                RltLinearRow(
+                                    cols = cols,
+                                    coeffs = negDbl,
+                                    rhs = -row.lower,
+                                    coeffBoxes = negBoxes,
+                                    rhsBox = RealBox(negHiLo, negHiHi),
+                                    exactCoeffs = negExact,
+                                    exactRhs = negLo,
+                                    readsSlack = row.readsSlack,
+                                    rowSource = row,
+                                ),
+                            )
+                        }
                     }
                 }
             }

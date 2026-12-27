@@ -20,6 +20,9 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.subExact
 import kotlin.math.sqrt
 
 // Affine representation of `y = x_u * x_v` in terms of an LP product column `wCol` and binary columns
@@ -315,14 +318,12 @@ internal class BqpProductGraph(
         }
 
         // Phase 2: Bipartite double-cover Dijkstra shortest paths for violated odd cycles (|C| >= 4).
-        val maxSources = tuning.bqpMaxOddCycleSources
-        if (maxSources > 0 && candidates.size < maxCandidates && !stop() && spent < workLimit) {
+        if (candidates.size < maxCandidates && !stop() && spent < workLimit) {
             separateOddCycles(
                 w0 = w0,
                 w1 = w1,
                 edgeValid = edgeValid,
                 cutoff = 1.0 - 2.0 * tol,
-                maxSources = maxSources,
                 maxCandidates = maxCandidates,
                 candidatesSize = { candidates.size },
                 charge = ::charge,
@@ -349,7 +350,6 @@ internal class BqpProductGraph(
         w1: DoubleArray,
         edgeValid: BooleanArray,
         cutoff: Double,
-        maxSources: Int,
         maxCandidates: Int,
         candidatesSize: () -> Int,
         charge: (Long) -> Boolean,
@@ -375,7 +375,6 @@ internal class BqpProductGraph(
         val order = argsortBy(activeVerts.size) { a, b ->
             minIncident[activeVerts[a]].compareTo(minIncident[activeVerts[b]])
         }
-        val numSources = minOf(order.size, maxSources)
         val totalNodes = 2 * n
         val dist = DoubleArray(totalNodes)
         val prevNode = IntArray(totalNodes)
@@ -385,7 +384,7 @@ internal class BqpProductGraph(
         var stamp = 0
         val heap = BqpMinHeap(totalNodes.coerceAtLeast(16))
 
-        for (sIdx in 0 until numSources) {
+        for (sIdx in order.indices) {
             if (candidatesSize() >= maxCandidates || !charge(1L)) break
             val src = activeVerts[order[sIdx]]
             val startNode = src shl 1
@@ -660,44 +659,51 @@ internal fun extractFiniteQuadraticProducts(
         var rhs = constants.bound
         var idx = 0
         var ok = true
-        for (lit in factor.boolLits) {
-            val col = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
-            if (col < 0) {
-                ok = false
-                break
+        try {
+            for (lit in factor.boolLits) {
+                val col = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
+                if (col < 0) {
+                    ok = false
+                    break
+                }
+                val raw = constants.coeff(idx)
+                val coeff = if (Lit.isPositive(lit)) raw else {
+                    rhs = subExact(rhs, raw)
+                    mulExact(-1L, raw)
+                }
+                if (idx == 0) {
+                    c0 = col
+                    a0 = coeff
+                } else {
+                    c1 = col
+                    a1 = coeff
+                }
+                idx++
             }
-            val raw = constants.coeff(idx)
-            val coeff = if (Lit.isPositive(lit)) raw else {
-                rhs -= raw
-                -raw
+            if (ok) {
+                for (v in factor.vars) {
+                    val col = relaxation.intColOf.getOrElse(v) { -1 }
+                    if (col < 0) {
+                        ok = false
+                        break
+                    }
+                    val raw = constants.coeff(idx)
+                    if (idx == 0) {
+                        c0 = col
+                        a0 = raw
+                    } else {
+                        c1 = col
+                        a1 = raw
+                    }
+                    idx++
+                }
             }
-            if (idx == 0) {
-                c0 = col
-                a0 = coeff
-            } else {
-                c1 = col
-                a1 = coeff
-            }
-            idx++
+        } catch (_: CheckedLongOverflowException) {
+            ok = false
         }
-        if (!ok) continue
-        for (v in factor.vars) {
-            val col = relaxation.intColOf.getOrElse(v) { -1 }
-            if (col < 0) {
-                ok = false
-                break
-            }
-            val raw = constants.coeff(idx)
-            if (idx == 0) {
-                c0 = col
-                a0 = raw
-            } else {
-                c1 = col
-                a1 = raw
-            }
-            idx++
-        }
-        if (ok && idx == 2 && rhs == 0L && a0 != 0L && a0 == -a1 && c0 != c1) {
+        if (ok && idx == 2 && rhs == 0L && a0 != 0L &&
+            a0 != Long.MIN_VALUE && a1 != Long.MIN_VALUE && a0 == -a1 && c0 != c1
+        ) {
             union(c0, c1)
         }
     }

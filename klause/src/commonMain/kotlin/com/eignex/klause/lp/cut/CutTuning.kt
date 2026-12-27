@@ -65,17 +65,6 @@ internal data class CutTuning(
     val maxRootCuts: Int = 128,
     val rootCutWorkLimit: Long = 2_000_000L,
 
-    // Boolean Quadric Polytope (BQP) odd-cycle separation: caps Dijkstra source vertices per separation pass;
-    // exceeding skips remaining sources and returns the violated triangles and odd cycles already found.
-    val bqpMaxOddCycleSources: Int = 64,
-
-    // Reformulation-Linearization Technique (RLT) separation: caps rows scanned (ordered tightest-first), row width
-    // (wider rows are skipped to keep RLT cuts sparse), and multiplier variables tested per row; exceeding any cap
-    // stops that loop for the current round and returns cuts already found.
-    val rltMaxRows: Int = 256,
-    val rltMaxRowWidth: Int = 64,
-    val rltMaxMultipliersPerRow: Int = 32,
-
     // Measured cut separation float margins; defaults live in `CutMargins.kt`.
     val minCutEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
     val cutTailingOffRelative: Double = DEFAULT_CUT_TAILING_OFF_RELATIVE,
@@ -126,10 +115,6 @@ internal data class CutTuning(
         require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
         require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
         require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
-        require(bqpMaxOddCycleSources >= 0) { "bqpMaxOddCycleSources must be >= 0" }
-        require(rltMaxRows >= 0) { "rltMaxRows must be >= 0" }
-        require(rltMaxRowWidth >= 0) { "rltMaxRowWidth must be >= 0" }
-        require(rltMaxMultipliersPerRow >= 0) { "rltMaxMultipliersPerRow must be >= 0" }
         require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }
         require(cutTailingOffRelative.isFinite() && cutTailingOffRelative >= 0.0) {
             "cutTailingOffRelative must be >= 0"

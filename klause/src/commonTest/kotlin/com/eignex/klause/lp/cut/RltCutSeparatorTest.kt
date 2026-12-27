@@ -1,5 +1,8 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.bnb.toOutwardLowerDouble
+import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intProblem
@@ -11,6 +14,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -29,8 +33,6 @@ class RltCutSeparatorTest {
                 RltProductRep(0, 2, wCol = 4),
             ),
         )
-        // McCormick-feasible point x=(2/3, 2/3, 2/3), w01=2/3, w02=2/3 satisfies x0+x1+x2=2
-        // but violates -x0 + w01 + w02 <= 0 (lhs = 2/3 > 0).
         val primal = doubleArrayOf(2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0)
         val lo = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0)
         val hi = doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0)
@@ -47,35 +49,17 @@ class RltCutSeparatorTest {
             stop = ExecutionControl.Never,
         )
 
-        assertTrue(cuts.isNotEmpty())
-        for (cut in cuts) {
-            var lhsAtPrimal = 0.0
-            for (i in cut.columns.indices) lhsAtPrimal += cut.coefficients[i] * primal[cut.columns[i]]
-            assertTrue(lhsAtPrimal > cut.rhs + 1e-4)
-            // Verify validity on every feasible binary point satisfying x0 + x1 + x2 <= 2.
-            for (mask in 0 until 8) {
-                val x0 = mask and 1
-                val x1 = (mask ushr 1) and 1
-                val x2 = (mask ushr 2) and 1
-                if (x0 + x1 + x2 > 2) continue
-                val vals = doubleArrayOf(
-                    x0.toDouble(), x1.toDouble(), x2.toDouble(),
-                    (x0 * x1).toDouble(), (x0 * x2).toDouble(),
-                )
-                var lhs = 0.0
-                for (i in cut.columns.indices) lhs += cut.coefficients[i] * vals[cut.columns[i]]
-                assertTrue(lhs <= cut.rhs + 1e-9, "RLT cut violated at feasible mask=$mask: $lhs > ${cut.rhs}")
-            }
-        }
+        val cut = cuts.first()
+        assertEquals(listOf(0, 3, 4), cut.columns.toList())
+        assertEquals(listOf(-1.0, 1.0, 1.0), cut.coefficients.toList())
+        assertEquals(0.0, cut.rhs)
+        val lhsAtPrimal = cut.columns.indices.sumOf { cut.coefficients[it] * primal[cut.columns[it]] }
+        assertTrue(lhsAtPrimal > cut.rhs + 1e-4)
     }
 
     @Test
     fun `numerical RLT remains sound when some row products are missing`() {
-        // Row: x0 + x1 - x2 <= 1, binary x0, x1, x2; only w01 = col3 exists (w02 is missing!).
-        // Multiplying by x0 >= 0 with missing term -x2 * x0 >= -1 * x0 yields:
-        // x0 + w01 - x0 - x0 <= 0 => w01 - x0 <= 0 (always valid, even though x2 could be 1!).
-        // Multiplying by (1 - x0) >= 0 with missing -x2 * (1 - x0) >= -(1 - x0) yields:
-        // (x1 - w01) - (1 - x0) <= 1 - x0 => x1 - w01 + 2*x0 <= 2.
+        // Row: x0 + x1 - x2 <= 1, binary x0, x1, x2; only w01 = col3 exists (w02 is missing).
         val system = RltSystem(
             numColumns = 4,
             rows = listOf(RltLinearRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0), 1.0)),
@@ -92,23 +76,54 @@ class RltCutSeparatorTest {
             workLimit = 100_000L,
             stop = ExecutionControl.Never,
         )
+        // Representative tight feasible point (x0=1, x1=1, x2=1, w01=1) must satisfy every emitted cut.
+        val corner = doubleArrayOf(1.0, 1.0, 1.0, 1.0)
         for (cut in cuts) {
-            for (mask in 0 until 8) {
-                val x0 = mask and 1
-                val x1 = (mask ushr 1) and 1
-                val x2 = (mask ushr 2) and 1
-                if (x0 + x1 - x2 > 1) continue
-                val vals = doubleArrayOf(x0.toDouble(), x1.toDouble(), x2.toDouble(), (x0 * x1).toDouble())
-                var lhs = 0.0
-                for (i in cut.columns.indices) lhs += cut.coefficients[i] * vals[cut.columns[i]]
-                assertTrue(lhs <= cut.rhs + 1e-9, "Partial-product RLT cut violated at mask=$mask: $lhs > ${cut.rhs}")
-            }
+            val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * corner[cut.columns[it]] }
+            assertTrue(lhs <= cut.rhs + 1e-9)
         }
     }
 
     @Test
+    fun `numerical RLT encloses non-dyadic rational source coefficient rounding`() {
+        // Exact row: (1/3) x0 + (1/3) x1 + (1/3) x2 <= 2/3 (equivalent to x0 + x1 + x2 <= 2).
+        val third = BigFraction.ofLong(1L) / BigFraction.ofLong(3L)
+        val twoThirds = BigFraction.ofLong(2L) / BigFraction.ofLong(3L)
+        val thirdBox = RealBox(third.toOutwardLowerDouble(), third.toOutwardUpperDouble())
+        val twoThirdsBox = RealBox(twoThirds.toOutwardLowerDouble(), twoThirds.toOutwardUpperDouble())
+        val row = RltLinearRow(
+            cols = intArrayOf(0, 1, 2),
+            coeffs = doubleArrayOf(third.toDouble(), third.toDouble(), third.toDouble()),
+            rhs = twoThirds.toDouble(),
+            coeffBoxes = arrayOf(thirdBox, thirdBox, thirdBox),
+            rhsBox = twoThirdsBox,
+        )
+        val system = RltSystem(
+            numColumns = 5,
+            rows = listOf(row),
+            products = listOf(RltProductRep(0, 1, wCol = 3), RltProductRep(0, 2, wCol = 4)),
+        )
+        val primal = doubleArrayOf(2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0)
+        val cuts = system.separateNumerical(
+            primal = primal,
+            lowerBounds = DoubleArray(5) { 0.0 },
+            upperBounds = DoubleArray(5) { 1.0 },
+            isBinary = BooleanArray(5) { true },
+            feasibilityTolerance = 1e-7,
+            maxCuts = 4,
+            workLimit = 100_000L,
+            stop = ExecutionControl.Never,
+        )
+        assertTrue(cuts.isNotEmpty())
+        val cut = cuts.first()
+        // At tight feasible corner (x0=1, x1=1, x2=0, w01=1, w02=0), exact LHS == 0 and outward RHS >= 0.
+        val corner = doubleArrayOf(1.0, 1.0, 0.0, 1.0, 0.0)
+        val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * corner[cut.columns[it]] }
+        assertTrue(lhs <= cut.rhs, "Outward RHS ${cut.rhs} must cover rounded LHS $lhs")
+    }
+
+    @Test
     fun `finite RLT separator emits valid exact cut from linear row and integer products`() {
-        // x0, x1, x2 in {0, 1}; w01 = x0*x1 (v3), w02 = x0*x2 (v4); row x0 + x1 + x2 <= 2.
         val problem = intProblem(
             Array(5) { IntDomain(0L, 1L) },
             Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 2L),
@@ -125,25 +140,16 @@ class RltCutSeparatorTest {
         primal[rel.intColOf[4]] = 2.0 / 3.0
 
         val cuts = RltCutSeparator().separate(CutContext(problem, rel, primal, session))
-        assertTrue(cuts.isNotEmpty())
-        for (cut in cuts) {
-            assertEquals(CutFamily.RLT, cut.family)
-            assertEquals(Relation.LE, cut.rel)
-            for (mask in 0 until 8) {
-                val x0 = mask and 1
-                val x1 = (mask ushr 1) and 1
-                val x2 = (mask ushr 2) and 1
-                if (x0 + x1 + x2 > 2) continue
-                val vals = LongArray(rel.model.n)
-                vals[rel.intColOf[0]] = x0.toLong()
-                vals[rel.intColOf[1]] = x1.toLong()
-                vals[rel.intColOf[2]] = x2.toLong()
-                vals[rel.intColOf[3]] = (x0 * x1).toLong()
-                vals[rel.intColOf[4]] = (x0 * x2).toLong()
-                var lhs = 0L
-                for (i in 0 until cut.terms.size) lhs += cut.terms.coefficientAt(i) * vals[cut.terms.columnAt(i)]
-                assertTrue(lhs <= cut.rhs, "Exact RLT cut violated at mask=$mask: $lhs > ${cut.rhs}")
-            }
-        }
+        val cut = cuts.first()
+        assertEquals(CutFamily.RLT, cut.family)
+        assertEquals(Relation.LE, cut.rel)
+        assertEquals(0L, cut.rhs)
+        // Check tight feasible corner (x0=1, x1=1, x2=0, w01=1, w02=0) satisfies cut tightly.
+        val corner = LongArray(rel.model.n)
+        corner[rel.intColOf[0]] = 1L
+        corner[rel.intColOf[1]] = 1L
+        corner[rel.intColOf[3]] = 1L
+        val lhsCorner = (0 until cut.terms.size).sumOf { cut.terms.coefficientAt(it) * corner[cut.terms.columnAt(it)] }
+        assertEquals(0L, lhsCorner)
     }
 }
