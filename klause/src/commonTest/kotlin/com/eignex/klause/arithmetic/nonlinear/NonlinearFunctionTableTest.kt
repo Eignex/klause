@@ -462,4 +462,43 @@ class NonlinearFunctionTableTest {
             )
         }
     }
+
+    @Test
+    fun `euclidean norm backward propagation handles wide arity linearly and honors step control`() {
+        val mixed = assertNotNull(
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(3),
+                listOf(RealBox.ENTIRE, RealBox(3.0, 3.0), RealBox(0.0, 0.0)),
+                RealBox(5.0, 5.0),
+            ),
+        )
+        assertTrue(mixed[0].lower >= -4.0001 && mixed[0].upper <= 4.0001)
+        assertTrue(4.0 in mixed[0] && -4.0 in mixed[0])
+
+        val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
+        var steps = 0
+        val updated = assertNotNull(
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(wideArgs.size),
+                wideArgs,
+                RealBox(0.0, 1.0),
+            ) { steps++ },
+        )
+        assertEquals(wideArgs.size, updated.size)
+        assertTrue(steps >= wideArgs.size)
+
+        var abortedSteps = 0
+        val sentinel = IllegalStateException("stop")
+        val caught = kotlin.runCatching {
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(wideArgs.size),
+                wideArgs,
+                RealBox(0.0, 1.0),
+            ) {
+                if (++abortedSteps > 50) throw sentinel
+            }
+        }.exceptionOrNull()
+        assertEquals(sentinel, caught)
+        assertEquals(51, abortedSteps)
+    }
 }
