@@ -32,6 +32,7 @@ import kotlin.test.assertTrue
 
 class BooleanProofSchedulerTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
+
     // PHP(4, 3) on variables 2..13 leaves variables 0 and 1 free and requires branching (no parity refutation at root).
     private val contradiction = Problem(14, 0, emptyArray(), buildList {
         for (p in 0 until 4) {

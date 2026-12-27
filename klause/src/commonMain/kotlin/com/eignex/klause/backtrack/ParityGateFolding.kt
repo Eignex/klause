@@ -312,7 +312,7 @@ internal class ParityGateFolder(
                 val raw = remTable.masks[id].toInt() and 0xF
                 val effPos = effectivePosMask(id, raw, posBits) and 0xF
                 if ((effPos and posBits) == posBits) posCount++
-                if (raw == negBit || (raw == 0xF && (remTable.bothBits[id].toInt() and negBit) != 0)) negCount++
+                if ((remTable.bothBits[id].toInt() and negBit) != 0) negCount++
             }
             if (posCount == 0 || negCount == 0) continue
             val minSide = minOf(posCount, negCount)
@@ -492,6 +492,7 @@ internal class ParityGateFolder(
     ): Boolean {
         val negBit = 1 shl gate.polarity
         val posBits = 0xF xor negBit
+        val posEmitted = BooleanArray(remTable.entryCount)
         var anyFolded = false
         for (id in 0 until remTable.entryCount) {
             val raw = remTable.masks[id].toInt() and 0xF
@@ -499,19 +500,113 @@ internal class ParityGateFolder(
             val effPos = packedPos and 0xF
             val subsetNew = (packedPos and 0x10) != 0
             val emitPos = (effPos and posBits) == posBits
-            val emitNeg = raw == negBit || (raw == 0xF && (remTable.bothBits[id].toInt() and negBit) != 0)
-            if (!emitPos && !emitNeg) continue
+            val hasNeg = (remTable.bothBits[id].toInt() and negBit) != 0
+            if (emitPos) posEmitted[id] = true
+            if (!emitPos && !hasNeg) continue
             if (!remTable.hasNew[id] && !subsetNew) continue
             if (!ctx.budget.visit(1)) return false
-            entryEmitted[id] = true
+            val posCovered = (raw and posBits) == 0 || emitPos
+            if (posCovered) entryEmitted[id] = true
             val remLen = remTable.lengths[id]
             val remStart = remTable.offsets[id]
             if (emitPos && emitPositiveFold(gate, localGateCol, remStart, remLen, state, ctx)) anyFolded = true
             if (ctx.budget.stopped()) return false
-            if (emitNeg && emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)) anyFolded = true
+            if (hasNeg && emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)) anyFolded = true
             if (ctx.budget.stopped()) return false
         }
+        if (emitGateUnionRemainders(localGateCol, posBits, posEmitted, state, ctx)) anyFolded = true
         return anyFolded
+    }
+
+    // Recovers irredundant partially-subsumed multi-gate covers such as (a|c|~z) and (b|d|~z):
+    // when two un-emitted remainders R1, R2 jointly cover posBits and differ only on variables of other
+    // verified gates, (R1 | A1) && (R2 | A2) soundly implies (R1 | R2 | +g).
+    private fun emitGateUnionRemainders(
+        localGateCol: Int,
+        posBits: Int,
+        posEmitted: BooleanArray,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        val n = remTable.entryCount
+        if (n < 2 || n > sampleClauses * 2) return false
+        var anyFolded = false
+        val maxRemLen = maxWidth - 1
+        val posGateLit = Lit.make(localGateCol, true)
+        for (i in 0 until n) {
+            if (posEmitted[i]) continue
+            val m1 = remTable.masks[i].toInt() and posBits
+            if (m1 == 0 || m1 == posBits) continue
+            for (j in i + 1 until n) {
+                if (posEmitted[j]) continue
+                if (!remTable.hasNew[i] && !remTable.hasNew[j]) continue
+                val m2 = remTable.masks[j].toInt() and posBits
+                if (m2 == 0 || (m1 or m2) != posBits) continue
+                val unionLen = tryMergeGateRemainders(
+                    remTable.offsets[i], remTable.lengths[i],
+                    remTable.offsets[j], remTable.lengths[j],
+                    state.varToGates, state.unionBuf, maxRemLen,
+                )
+                if (unionLen <= 0) continue
+                if (!ctx.budget.visit(1)) return false
+                if (tryEmitFoldedClause(state.unionBuf, 0, unionLen, posGateLit, state, ctx)) anyFolded = true
+                if (ctx.budget.stopped()) return false
+            }
+        }
+        return anyFolded
+    }
+
+    @Suppress("LongParameterList")
+    private fun tryMergeGateRemainders(
+        s1: Int,
+        l1: Int,
+        s2: Int,
+        l2: Int,
+        varToGates: Array<IntArrayList?>,
+        out: IntArray,
+        maxRemLen: Int,
+    ): Int {
+        val pool = remTable.pool
+        var i = 0
+        var j = 0
+        var outLen = 0
+        while (i < l1 && j < l2) {
+            val a = pool[s1 + i]
+            val b = pool[s2 + j]
+            val va = Lit.variable(a)
+            val vb = Lit.variable(b)
+            when {
+                va == vb -> {
+                    if (a != b || outLen >= maxRemLen) return -1
+                    out[outLen++] = a
+                    i++
+                    j++
+                }
+                va < vb -> {
+                    if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
+                    out[outLen++] = a
+                    i++
+                }
+                else -> {
+                    if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
+                    out[outLen++] = b
+                    j++
+                }
+            }
+        }
+        while (i < l1) {
+            val a = pool[s1 + i++]
+            val va = Lit.variable(a)
+            if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
+            out[outLen++] = a
+        }
+        while (j < l2) {
+            val b = pool[s2 + j++]
+            val vb = Lit.variable(b)
+            if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
+            out[outLen++] = b
+        }
+        return outLen
     }
 
     private fun emitPositiveFold(
@@ -527,7 +622,7 @@ internal class ParityGateFolder(
             ctx.directPins.add(Lit.make(buffer.localToVar[gate.hi], (gate.polarity and 1) != 0))
             return false
         }
-        return tryEmitFoldedClause(remStart, remLen, Lit.make(localGateCol, true), state, ctx)
+        return tryEmitFoldedClause(remTable.pool, remStart, remLen, Lit.make(localGateCol, true), state, ctx)
     }
 
     private fun emitNegativeFold(
@@ -543,10 +638,11 @@ internal class ParityGateFolder(
             ctx.rowsBuilder.markGateAlreadyBinaryZero(globalGateCol)
             return false
         }
-        return tryEmitFoldedClause(remStart, remLen, Lit.make(localGateCol, false), state, ctx)
+        return tryEmitFoldedClause(remTable.pool, remStart, remLen, Lit.make(localGateCol, false), state, ctx)
     }
 
     private fun tryEmitFoldedClause(
+        remSource: IntArray,
         remStart: Int,
         remLen: Int,
         localGateLit: Int,
@@ -558,7 +654,7 @@ internal class ParityGateFolder(
         if (state.foldedBytes + addBytes > state.maxFoldedBytes) return false
         state.foldedBytes += addBytes
         val width = remLen + 1
-        for (i in 0 until remLen) state.emitLocal[i] = remTable.pool[remStart + i]
+        for (i in 0 until remLen) state.emitLocal[i] = remSource[remStart + i]
         state.emitLocal[remLen] = localGateLit
         sortByVar(state.emitLocal, width)
 
@@ -686,6 +782,7 @@ internal class ParityGateFolder(
         val touched = IntArrayList()
         val touchedEntries = IntArrayList()
         val remBuf = IntArray(maxWidth)
+        val unionBuf = IntArray(maxWidth)
         val emitLocal = IntArray(maxWidth)
         val emitGlobal = IntArray(maxWidth)
         val colsScratch = IntArray(maxWidth)

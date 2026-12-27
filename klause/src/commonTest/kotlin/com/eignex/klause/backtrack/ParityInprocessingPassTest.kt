@@ -298,23 +298,21 @@ class ParityInprocessingPassTest {
 
     @Test
     fun `camouflaged wide xor system should prove root unsat for both unsubsumed and subsumed forms`() {
-        val g1 = intArrayOf(Lit.make(4, true), Lit.make(5, true))
-        val g2 = intArrayOf(Lit.make(6, false), Lit.make(7, true))
-        val g3 = intArrayOf(Lit.make(8, true), Lit.make(9, false))
+        val g1 = intArrayOf(Lit.make(3, true), Lit.make(4, true))
+        val g2 = intArrayOf(Lit.make(5, false), Lit.make(6, true))
+        val g3 = intArrayOf(Lit.make(7, true), Lit.make(8, false))
         val x0 = intArrayOf(Lit.make(0, true))
         val x1 = intArrayOf(Lit.make(1, true))
         val x2 = intArrayOf(Lit.make(2, true))
-        val x3 = intArrayOf(Lit.make(3, true))
 
         for (subsumed in listOf(false, true)) {
-            // Mixes 1-, 2-, and 3-camouflaged equations (widths 4, 5, and 6) whose GF(2) sum is 0 == 1.
+            // Mixes 0-, 1-, 2-, and 3-camouflaged equations (widths 3..6) whose GF(2) sum is 0 == 1.
             val problem = parityProblem(
-                10,
+                9,
                 camouflagedXorClauses(listOf(x0, x1, g1), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(x2, g1, g2), rhs = 0, subsumed = subsumed),
+                camouflagedXorClauses(listOf(x2, g2, g3), rhs = 0, subsumed = subsumed),
                 camouflagedXorClauses(listOf(g1, g2, g3), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(x0, x1, x3), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(x2, x3, g3), rhs = 1, subsumed = subsumed),
+                camouflagedXorClauses(listOf(x0, x1, x2), rhs = 1, subsumed = subsumed),
             )
             val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
             assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
@@ -420,6 +418,35 @@ class ParityInprocessingPassTest {
         val problem = parityProblem(
             5,
             partialTwoGate,
+            camouflagedXorClauses(listOf(z, g1, g2), rhs = 1, subsumed = true),
+        )
+        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
+        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+    }
+
+    @Test
+    fun `irredundant partially subsumed two gate cover should recover via gate remainder union`() {
+        val g1 = intArrayOf(Lit.make(1, true), Lit.make(2, true))
+        val g2 = intArrayOf(Lit.make(3, true), Lit.make(4, true))
+        val z = intArrayOf(Lit.make(0, true))
+        // Irredundant cover of (g1=0, g2=0, z=1): {1|3|~0, 2|4|~0, 1|~2|~3|4|~0, ~1|2|3|~4|~0}.
+        val irredundantTwoGate = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
+                Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
+                Lit.make(3, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
+                Lit.make(3, true), Lit.make(4, false))),
+        )
+        val problem = parityProblem(
+            5,
+            irredundantTwoGate,
             camouflagedXorClauses(listOf(z, g1, g2), rhs = 1, subsumed = true),
         )
         val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
