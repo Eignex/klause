@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 @Suppress("LongParameterList", "ReturnCount")
 internal fun runNumericalSpatialBnb(
@@ -22,6 +23,8 @@ internal fun runNumericalSpatialBnb(
     extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
     stop: ExecutionControl,
     maxNodes: Long = Long.MAX_VALUE,
+    externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
+    externalExactCutoff: () -> BigFraction? = { null },
 ): BnbTerminal? {
     val nodeBudget = backtrack.nodeBudget
     val remaining = minOf(maxNodes, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
@@ -53,6 +56,8 @@ internal fun runNumericalSpatialBnb(
         rootCpLevel = rootCpLevel,
         checkUnboundedRay = checkUnboundedRay,
         extraPrimalProposals = extraPrimalProposals,
+        externalCutoff = externalCutoff,
+        externalExactCutoff = externalExactCutoff,
         stop = stop,
     ) ?: run {
         session?.releaseRetainedState()
