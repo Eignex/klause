@@ -52,7 +52,7 @@ class FactorProjectionProviders(
     }
 
     /** Capture selected descriptors for this immutable source, before opening mutable engine state. */
-    fun prepare(problem: Problem): PreparedFactorProjections = PreparedFactorProjections(problem, this)
+    fun prepare(problem: Problem): PreparedFactorProjections = PreparedFactorProjections.create(problem, this)
 
     internal fun capabilities(factor: Factor): FactorExecutionCapabilities =
         describeRoles(propagation.select(factor), scoring.select(factor), relaxation.select(factor))

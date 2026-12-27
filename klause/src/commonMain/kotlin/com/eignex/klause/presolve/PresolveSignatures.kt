@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
@@ -56,6 +57,7 @@ internal fun presolvedModelSignature(
     val keys = StreamingKeySink(hasher::updateLong)
     for (factor in problem.factors) {
         when (factor) {
+            is Clause -> factor.writeStructuralKey(keys)
             is Table -> factor.writeStructuralKey(keys)
             is Mdd -> factor.writeStructuralKey(keys)
             else -> factor.structuralKey().writeTo(hasher::updateLong)

@@ -1,5 +1,6 @@
 package com.eignex.klause.projection
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
@@ -64,6 +65,7 @@ class PreparedFactorProjections internal constructor(
         },
     // LP template retention, shared with the compatible views this selection was derived from.
     internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
+    private val uniformClauseModel: Boolean = false,
 ) {
     /** Immutable whole-relation selection in this canonical source's factor namespace. */
     fun encoder(factorId: Int, target: EncodingTarget): Encoder = encoders.getValue(target)[factorId]
@@ -107,7 +109,13 @@ class PreparedFactorProjections internal constructor(
     private fun declaration(id: Int) = describeRoles(propagation[id], scoring[id], relaxation[id])
 
     internal val supportsPropagation: Boolean = declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }
+    internal val uniformDeclarations: Boolean get() = declarations.isUniform
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
+    internal val allBuiltInClauses: Boolean =
+        uniformClauseModel || (nativePropagation && problem.factors.all { it is Clause })
+    internal val hasEncoderRequirements: Boolean = encoders.values.any { table ->
+        !table.all { it.requiredBooleans.isEmpty() && it.requiredIntegers.isEmpty() }
+    }
     internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
     internal val uniformExactScoring: Boolean
         get() = builtInScoring && declarations.isUniform &&
@@ -134,7 +142,7 @@ class PreparedFactorProjections internal constructor(
     internal fun forEngineView(view: Problem): PreparedFactorProjections = when {
         view === problem -> this
         hasSameOrderedFactors(view) -> bindOrderedView(view, lpPreparation.inheritedForIdenticalFactors())
-        else -> PreparedFactorProjections(view, providers, lpPreparation = lpPreparation.inherited())
+        else -> create(view, providers, lpPreparation = lpPreparation.inherited())
     }
 
     internal fun projectedOnSameFactors(view: Problem): PreparedFactorProjections {
@@ -150,7 +158,9 @@ class PreparedFactorProjections internal constructor(
             (view.factors === problem.factors || view.factors.indices.all { view.factors[it] === problem.factors[it] })
 
     private fun bindOrderedView(view: Problem, preparation: LpPreparationCache): PreparedFactorProjections =
-        PreparedFactorProjections(view, providers, propagation, scoring, relaxation, encoders, preparation)
+        PreparedFactorProjections(
+            view, providers, propagation, scoring, relaxation, encoders, preparation, uniformClauseModel,
+        )
 
     internal fun projected(
         view: Problem,
@@ -191,19 +201,36 @@ class PreparedFactorProjections internal constructor(
         return appendSelections(view)
     }
 
-    private fun appendSelections(view: Problem): PreparedFactorProjections =
-        PreparedFactorProjections(view, providers,
-            view.captureRole(providers.propagation === BuiltInPropagationProjectionProvider,
-                providers.propagation::select, propagation),
-            view.captureRole(providers.scoring === BuiltInScoringProjectionProvider,
-                providers.scoring::select, scoring),
-            view.captureRole(providers.relaxation === BuiltInRelaxationProjectionProvider,
-                providers.relaxation::select, relaxation),
+    private fun appendSelections(view: Problem): PreparedFactorProjections {
+        if (uniformClauseModel &&
+            providers.usesBuiltInRoleProviders &&
+            providers.encoder === BuiltInEncoderProvider &&
+            problem.numFactors > 0 &&
+            (problem.numFactors until view.numFactors).all { view.factors[it] is Clause }
+        ) {
+            return uniformClauses(view, providers, LpPreparationCache())
+        }
+        return PreparedFactorProjections(
+            view, providers,
+            view.captureRole(
+                providers.propagation === BuiltInPropagationProjectionProvider,
+                providers.propagation::select, propagation,
+            ),
+            view.captureRole(
+                providers.scoring === BuiltInScoringProjectionProvider,
+                providers.scoring::select, scoring,
+            ),
+            view.captureRole(
+                providers.relaxation === BuiltInRelaxationProjectionProvider,
+                providers.relaxation::select, relaxation,
+            ),
             encoders.mapValues { (target, selected) ->
                 selected.reselect(view.numFactors) {
                     if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
                 }
-            })
+            },
+        )
+    }
 
     internal fun requireSource(problem: Problem) {
         require(this.problem === problem) { "projection selection belongs to a different canonical source" }
@@ -276,6 +303,46 @@ class PreparedFactorProjections internal constructor(
 
     internal fun emitRelaxation(factorId: Int, builder: RelaxationBuilder, linear: LinearLpProjection?) {
         relaxation[factorId]?.emit(problem.factors[factorId], builder, linear)
+    }
+
+    internal companion object {
+        // Built-in providers select identical descriptors for every Clause; scanning once avoids
+        // six full factor passes across large SAT/MaxSAT models.
+        fun create(
+            problem: Problem,
+            providers: FactorProjectionProviders,
+            lpPreparation: LpPreparationCache = LpPreparationCache(),
+        ): PreparedFactorProjections {
+            if (providers.usesBuiltInRoleProviders &&
+                providers.encoder === BuiltInEncoderProvider &&
+                problem.numFactors > 0 &&
+                problem.factors.all { it is Clause }
+            ) {
+                return uniformClauses(problem, providers, lpPreparation)
+            }
+            return PreparedFactorProjections(problem, providers, lpPreparation = lpPreparation)
+        }
+
+        private fun uniformClauses(
+            problem: Problem,
+            providers: FactorProjectionProviders,
+            lpPreparation: LpPreparationCache,
+        ): PreparedFactorProjections {
+            val sample = problem.factors[0]
+            val count = problem.numFactors
+            return PreparedFactorProjections(
+                problem = problem,
+                providers = providers,
+                propagation = ProjectionTable.uniform(count, compact = true, providers.propagation.select(sample)),
+                scoring = ProjectionTable.uniform(count, compact = true, providers.scoring.select(sample)),
+                relaxation = ProjectionTable.uniform(count, compact = true, providers.relaxation.select(sample)),
+                encoders = providers.encodingTargets.associateWith { target ->
+                    ProjectionTable.uniform(count, compact = true, providers.encoder.select(sample, target))
+                },
+                lpPreparation = lpPreparation,
+                uniformClauseModel = true,
+            )
+        }
     }
 }
 

@@ -368,6 +368,9 @@ private fun Problem.nativeFiniteSource(projections: PreparedFactorProjections, s
         for (variable in 0 until numIntVars) {
             if (!scan.visit(1) || !intBounds.hasLower(variable) || !intBounds.hasUpper(variable)) return false
         }
+        if (projections.supportsPropagation) {
+            return scan.visit(factors.size.toLong()) && scan.check()
+        }
         for (index in factors.indices) {
             if (!scan.visit(1) || !finiteRealFactorSupported(index, projections)) return false
         }

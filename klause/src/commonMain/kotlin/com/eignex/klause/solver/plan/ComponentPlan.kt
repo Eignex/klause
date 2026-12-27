@@ -82,6 +82,8 @@ class ComponentPlan internal constructor(
     /** Owner of integer column [v]. */
     fun intOwner(v: Int): IntVariableOwner = intOwners[v]
 
+    internal val hasExplicitFactorOwners: Boolean get() = factorOwners != null
+
     /** Primary enforcing owner of source factor [i]; encoding participation is separate. */
     fun factorOwner(i: Int): FactorOwner = factorOwners?.get(i) ?: if (
         source.factors[i] is Clause && factorProjections.usesBuiltInPropagation(i)
