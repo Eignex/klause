@@ -1,6 +1,8 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.ResumableMinimize
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
@@ -175,6 +177,25 @@ class BnbEngineTest {
             // Switching back to root pops both the real box update and the local linear row.
             driver.assertOptimum(-4.0, root, rootRes.basis)
         }
+    }
+
+    @Test
+    fun `the trailed and best bound frontiers prove the same integer optimum`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 4) },
+            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 7),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(3, 4))
+
+        val trailed = ResumableMinimize(BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 0L)).use {
+            assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+        }
+        val explicit = finiteSearch(problem, objective, numerical = false).use { it.optimum() }
+
+        assertEquals(10.0, trailed.objective)
+        assertEquals(trailed.objective, explicit.objective)
+        assertEquals(listOf(2L, 1L), trailed.assignment.ints.toList())
+        assertEquals(trailed.assignment.ints.toList(), explicit.assignment.ints.toList())
     }
 
     @Test

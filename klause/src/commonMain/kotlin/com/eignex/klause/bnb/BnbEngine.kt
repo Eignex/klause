@@ -2,6 +2,8 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.search.SearchEngine
+import com.eignex.klause.solver.search.SearchStep
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.withStopFlag
@@ -13,7 +15,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-// Modular branch-and-bound engine.
+// Explicit-frontier worker for the common search engine.
 //
 // Owns:
 // - open-node tree (`BnbTree` via `BnbSharedTree`) with persistent global dual bound across restarts,
@@ -127,7 +129,6 @@ internal class BnbEngine(
 
     // Advance up to `sliceNodes` processed nodes or `sliceMillis` ms (whichever comes first),
     // pausing cleanly while preserving the open-node tree, dual bound, and pseudocost store.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     fun runSlice(
         stop: ExecutionControl,
         sliceMillis: Long = Long.MAX_VALUE,
@@ -136,13 +137,24 @@ internal class BnbEngine(
         workExpired: (() -> Boolean)? = null,
     ): BnbTerminal? {
         shared.terminal?.let { return it }
-        val sliceDeadline = if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
-        val sliceStop = if (sliceDeadline == null || !config.preemptOnSliceDeadline) {
+        return BoundSearch(stop, sliceMillis, sliceNodes, lpPause, workExpired).drive()
+    }
+
+    private inner class BoundSearch(
+        private val stop: ExecutionControl,
+        sliceMillis: Long,
+        private val sliceNodes: Long,
+        private val lpPause: (() -> Boolean)?,
+        private val workExpired: (() -> Boolean)?,
+    ) : SearchEngine<BnbTerminal>() {
+        private val sliceDeadline =
+            if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
+        private val sliceStop = if (sliceDeadline == null || !config.preemptOnSliceDeadline) {
             stop
         } else {
             stop.includingStop(ExecutionControl.until(sliceDeadline))
         }
-        val shouldPauseLp: (() -> Boolean)? = when {
+        private val shouldPauseLp: (() -> Boolean)? = when {
             !config.preemptOnSliceDeadline -> null
             sliceDeadline != null && lpPause != null -> {
                 { sliceDeadline.hasPassedNow() || lpPause() }
@@ -152,144 +164,226 @@ internal class BnbEngine(
             }
             else -> lpPause
         }
-        var sliceProcessed = 0L
+        private var sliceProcessed = 0L
+        private var charged = false
+        private lateinit var node: BnbNode
+        private val evaluated = EvaluatedPoint()
+        private lateinit var check: BnbIncumbentCheck
 
-        fun pauseSlice(): BnbTerminal? {
+        override fun admit(): SearchStep {
+            shared.terminal?.let { return emit(it) }
+            if (stop()) {
+                frontier.pause()
+                return emit(shared.finishStopped(TerminationReason.Cancelled))
+            }
+            if (sliceProcessed > 0L) {
+                if (sliceNodes >= 0L && sliceProcessed >= sliceNodes) return SearchStep.Pause
+                if (workExpired?.invoke() == true || sliceDeadline?.hasPassedNow() == true) return SearchStep.Pause
+            }
+            if (shared.concurrent) adapter.syncFromSharedTree(shared, frontier.workerId, sliceStop)
+            val interval = config.restartNodeInterval
+            if (interval > 0L && nodesSinceRestart >= interval) return SearchStep.Restart
+            if (config.inRootRestarts && autoInRootRestarts < config.tuning.inRootRestartMaxCount &&
+                nodesSinceRestart >= nextInRootRestartNodes && adapter.shouldTriggerInRootRestart()
+            ) {
+                autoInRootRestarts++
+                val growth = config.tuning.inRootRestartGrowth.toLong()
+                nextInRootRestartNodes = if (nextInRootRestartNodes > Long.MAX_VALUE / growth) {
+                    Long.MAX_VALUE
+                } else {
+                    nextInRootRestartNodes * growth
+                }
+                return SearchStep.Restart
+            }
+            if (adapter.hasPendingRootReprocess()) reprocessAtRoot(sliceStop, fullInRoot = false)
+            return SearchStep.Select
+        }
+
+        override fun restart(): SearchStep {
+            this@BnbEngine.restart(sliceStop)
+            return SearchStep.Select
+        }
+
+        override fun select(): SearchStep {
+            if (adapter.isRootInfeasible()) return emit(shared.finishRootInfeasible(adapter))
+            checkGapClosed()?.let { return emit(it) }
+            val cutoff = shared.effectiveCutoffInfo(adapter)
+            if (shared.shouldPruneOpenTree(cutoff)) pruneOpenTree(cutoff)
+            return when (val claim = frontier.claim()) {
+                is BnbClaimResult.Terminated -> emit(claim.terminal)
+                BnbClaimResult.Exhausted -> SearchStep.Exhausted
+                BnbClaimResult.Wait -> waitForSibling()
+                is BnbClaimResult.Node -> {
+                    node = claim.node
+                    SearchStep.Evaluate
+                }
+            }
+        }
+
+        private fun waitForSibling(): SearchStep {
+            if (sliceProcessed > 0L || sliceDeadline?.hasPassedNow() == true ||
+                workExpired?.invoke() == true || lpPause?.invoke() == true
+            ) return SearchStep.Pause
+            var yielded = 0
+            while (yielded < config.tuning.parallelWaitYieldAttempts && !stop() && shared.terminal == null &&
+                !shared.hasStealableWork() && !shared.isExhaustedIdle()
+            ) {
+                if (sliceDeadline?.hasPassedNow() == true) return SearchStep.Pause
+                yieldWorker()
+                yielded++
+            }
+            shared.terminal?.let { return emit(it) }
+            return if (shared.hasStealableWork() || shared.isExhaustedIdle()) SearchStep.Next else SearchStep.Pause
+        }
+
+        override fun evaluate(): SearchStep {
+            val cutoff = shared.effectiveCutoffInfo(adapter)
+            val dominated = isBoundPruned(
+                node.dualBound, node.exactDualBound, cutoff.cutoff, cutoff.exactCutoff, config.boundPruningTolerance,
+            )
+            val gap = !dominated && (cutoff.cutoff.isFinite() || cutoff.exactCutoff != null) &&
+                adapter.closesGap(cutoff.cutoff, cutoff.exactCutoff, node.dualBound, node.exactDualBound)
+            if (dominated || gap) {
+                shared.recordPrune(cutoff, node.dualBound, node.exactDualBound, viaGapOnly = gap)
+                stats.prunedByCutoffBeforeSolve++
+                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
+                return SearchStep.Next
+            }
+
+            frontier.updateBound(node.dualBound, node.exactDualBound)
+            refreshDualBound()
+            checkGapClosed()?.let { return emit(it) }
+            charged = true
+            stats.nodesProcessed++
+            sliceProcessed++
+            nodesSinceRestart++
+            if (node.depth > stats.maxDepth) stats.maxDepth = node.depth
+            return transition(processNode(node, stop, sliceStop, shouldPauseLp, evaluated))
+        }
+
+        private fun transition(outcome: NodeOutcome): SearchStep = when (outcome) {
+            NodeOutcome.Continue -> SearchStep.Next
+            NodeOutcome.PauseSlice -> SearchStep.Pause
+            NodeOutcome.Check -> inspect(evaluated.point.check(node, sliceStop))
+            is NodeOutcome.Done -> emit(outcome.terminal)
+        }
+
+        private fun inspect(result: BnbIncumbentCheck): SearchStep {
+            check = result
+            return when (result) {
+                is BnbIncumbentCheck.Feasible -> SearchStep.Candidate
+                BnbIncumbentCheck.Infeasible -> SearchStep.Refuted
+                is BnbIncumbentCheck.Unbounded -> emit(shared.finishDirect(BnbTerminal.Unbounded(result.witness)))
+                BnbIncumbentCheck.Paused -> SearchStep.Pause
+                is BnbIncumbentCheck.Indeterminate -> transition(interruptNode(result.reason, stop, sliceStop))
+                is BnbIncumbentCheck.UnresolvedLeaf -> SearchStep.Unresolved
+                is BnbIncumbentCheck.NeedsBranching -> SearchStep.Split
+            }
+        }
+
+        override fun accept(): SearchStep {
+            val candidate = check as BnbIncumbentCheck.Feasible
+            acceptIncumbent(candidate.objective, candidate.exactObjective, candidate.witness)
+            if (adapter.isSatisfactionComplete()) {
+                return emit(
+                    shared.finishDirect(
+                        BnbTerminal.Optimal(
+                            objective = candidate.objective,
+                            exactObjective = candidate.exactObjective,
+                            witness = candidate.witness,
+                            dualBound = candidate.objective,
+                            exactDualBound = candidate.exactObjective,
+                            gapClosed = false,
+                        ),
+                    ),
+                )
+            }
+            val cutoff = shared.effectiveCutoffInfo(adapter)
+            if (pruneByBound(node, evaluated.point, evaluated.bound, evaluated.exactBound, cutoff)) {
+                return SearchStep.Next
+            }
+            if (candidate.canCloseLeaf) {
+                adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = evaluated.point.exactEvidence)
+                return SearchStep.Next
+            }
+            return candidate.followUp?.let(::inspect) ?: SearchStep.Split
+        }
+
+        override fun split(): SearchStep {
+            val point = evaluated.point
+            val branch = (check as? BnbIncumbentCheck.NeedsBranching)?.branch
+            if (branch != null) {
+                if (branch.children.isEmpty()) {
+                    stats.unresolvedLeaves++
+                    return emit(shared.finishStopped(TerminationReason.BudgetExhausted))
+                }
+                stats.adapterDecisions++
+                enqueueBranch(
+                    node, branch, evaluated.bound, evaluated.exactBound,
+                    point.warmBasis, point.objective, evaluated.cap,
+                )
+                return SearchStep.Next
+            }
+            val selection = if (point.isFallback || adapter !is BnbBranchColumns) {
+                BranchSelection.None
+            } else {
+                brancher.select(node, point, adapter, stats, sliceStop)
+            }
+            return transition(
+                applySelection(
+                    node, point, evaluated.bound, evaluated.exactBound, evaluated.cap, selection, stop, sliceStop,
+                ),
+            )
+        }
+
+        override fun refuted(): SearchStep {
+            noteCutoffDependency()
+            stats.prunedByInfeasibility++
+            adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+            return SearchStep.Next
+        }
+
+        override fun unresolved(): SearchStep {
+            val leaf = check as BnbIncumbentCheck.UnresolvedLeaf
+            return transition(
+                leaveUnresolved(
+                    node, minOf(evaluated.bound, leaf.bound), leaf.exactBound ?: evaluated.exactBound, leaf.reason,
+                ),
+            )
+        }
+
+        override fun release(retry: Boolean) {
+            if (retry && charged) {
+                stats.nodesProcessed--
+                sliceProcessed--
+                nodesSinceRestart--
+            }
+            charged = false
+            frontier.release(if (retry) node else null)
+        }
+
+        override fun afterNode(): SearchStep {
+            refreshDualBound()
+            return checkGapClosed()?.let(::emit) ?: SearchStep.Next
+        }
+
+        override fun exhausted(): BnbTerminal = shared.finishExhausted(adapter)
+
+        override fun pause(): BnbTerminal? {
             frontier.pause()
             return null
         }
+    }
 
-        while (true) {
-            shared.terminal?.let { return it }
-            if (stop()) {
-                frontier.pause()
-                return shared.finishStopped(TerminationReason.Cancelled)
-            }
-            if (sliceProcessed > 0L) {
-                if (sliceNodes >= 0L && sliceProcessed >= sliceNodes) return pauseSlice()
-                if (workExpired?.invoke() == true) return pauseSlice()
-                if (sliceDeadline != null && sliceDeadline.hasPassedNow()) return pauseSlice()
-            }
-
-            if (shared.concurrent) {
-                adapter.syncFromSharedTree(shared, frontier.workerId, sliceStop)
-            }
-
-            val triggerInterval = config.restartNodeInterval > 0L && nodesSinceRestart >= config.restartNodeInterval
-            val triggerAutoInRoot = !triggerInterval &&
-                config.inRootRestarts &&
-                autoInRootRestarts < config.tuning.inRootRestartMaxCount &&
-                nodesSinceRestart >= nextInRootRestartNodes &&
-                adapter.shouldTriggerInRootRestart()
-            if (triggerInterval || triggerAutoInRoot) {
-                if (triggerAutoInRoot) {
-                    autoInRootRestarts++
-                    val growth = config.tuning.inRootRestartGrowth.toLong()
-                    nextInRootRestartNodes = if (nextInRootRestartNodes > Long.MAX_VALUE / growth) {
-                        Long.MAX_VALUE
-                    } else {
-                        nextInRootRestartNodes * growth
-                    }
-                }
-                restart(sliceStop)
-            } else if (adapter.hasPendingRootReprocess()) {
-                reprocessAtRoot(sliceStop, fullInRoot = false)
-            }
-
-            if (adapter.isRootInfeasible()) {
-                return shared.finishRootInfeasible(adapter)
-            }
-            checkGapClosed()?.let { return it }
-
-            val cutoffBeforePop = shared.effectiveCutoffInfo(adapter)
-            if (shared.shouldPruneOpenTree(cutoffBeforePop)) {
-                pruneOpenTree(cutoffBeforePop)
-            }
-
-            val claimed = when (val claim = frontier.claim()) {
-                is BnbClaimResult.Terminated -> return claim.terminal
-                BnbClaimResult.Exhausted -> return shared.finishExhausted(adapter)
-                BnbClaimResult.Wait -> {
-                    if (sliceProcessed > 0L || (sliceDeadline != null && sliceDeadline.hasPassedNow()) ||
-                        workExpired?.invoke() == true || lpPause?.invoke() == true
-                    ) {
-                        return pauseSlice()
-                    }
-                    // Yield briefly while a sibling expands the root or current frontier node,
-                    // returning to the caller if no stealable work arrives within a few yields.
-                    var yielded = 0
-                    val maxYields = config.tuning.parallelWaitYieldAttempts
-                    while (yielded < maxYields && !stop() && shared.terminal == null &&
-                        !shared.hasStealableWork() && !shared.isExhaustedIdle()
-                    ) {
-                        if (sliceDeadline != null && sliceDeadline.hasPassedNow()) return pauseSlice()
-                        yieldWorker()
-                        yielded++
-                    }
-                    if (shared.terminal != null) return shared.terminal
-                    if (shared.hasStealableWork() || shared.isExhaustedIdle()) continue
-                    return pauseSlice()
-                }
-                is BnbClaimResult.Node -> claim
-            }
-
-            val node = claimed.node
-            var requeueOnFailure: BnbNode? = node
-            try {
-                val cutoffInfo = shared.effectiveCutoffInfo(adapter)
-                val boundPruned = isBoundPruned(
-                    node.dualBound,
-                    node.exactDualBound,
-                    cutoffInfo.cutoff,
-                    cutoffInfo.exactCutoff,
-                    config.boundPruningTolerance,
-                )
-                val gapPruned = !boundPruned && (cutoffInfo.cutoff.isFinite() || cutoffInfo.exactCutoff != null) &&
-                    adapter.closesGap(cutoffInfo.cutoff, cutoffInfo.exactCutoff, node.dualBound, node.exactDualBound)
-                if (boundPruned || gapPruned) {
-                    shared.recordPrune(cutoffInfo, node.dualBound, node.exactDualBound, viaGapOnly = gapPruned)
-                    stats.prunedByCutoffBeforeSolve++
-                    adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
-                    requeueOnFailure = null
-                    frontier.release()
-                    refreshDualBound()
-                    checkGapClosed()?.let { return it }
-                    continue
-                }
-
-                frontier.updateBound(node.dualBound, node.exactDualBound)
-                refreshDualBound()
-                checkGapClosed()?.let { done ->
-                    requeueOnFailure = null
-                    return done
-                }
-
-                stats.nodesProcessed++
-                sliceProcessed++
-                nodesSinceRestart++
-                if (node.depth > stats.maxDepth) stats.maxDepth = node.depth
-
-                val outcome = processNode(node, stop, sliceStop, shouldPauseLp)
-                requeueOnFailure = null
-                when (outcome) {
-                    NodeOutcome.Continue -> Unit
-                    NodeOutcome.PauseSlice -> {
-                        stats.nodesProcessed--
-                        sliceProcessed--
-                        nodesSinceRestart--
-                        return pauseSlice()
-                    }
-                    is NodeOutcome.Done -> return outcome.terminal
-                }
-            } finally {
-                frontier.release(requeueOnFailure)
-            }
-            refreshDualBound()
-            checkGapClosed()?.let { return it }
-        }
+    private class EvaluatedPoint {
+        lateinit var point: BnbNodePoint
+        var bound = Double.NEGATIVE_INFINITY
+        var exactBound: BigFraction? = null
+        var cap = Double.POSITIVE_INFINITY
     }
 
     private sealed interface NodeOutcome {
+        data object Check : NodeOutcome
         data object Continue : NodeOutcome
         data object PauseSlice : NodeOutcome
         data class Done(val terminal: BnbTerminal) : NodeOutcome
@@ -301,6 +395,7 @@ internal class BnbEngine(
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
         shouldPauseLp: (() -> Boolean)?,
+        evaluated: EvaluatedPoint,
     ): NodeOutcome {
         // Propagation can cap the bound a cutoff-dependent relaxation may publish.
         var syncDualBoundCap = node.dualBoundCap
@@ -311,8 +406,8 @@ internal class BnbEngine(
                 adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = prop.evidence)
                 return NodeOutcome.Continue
             }
-            BnbPropagationOutcome.Paused -> return pauseNode(node)
-            is BnbPropagationOutcome.Indeterminate -> return interruptNode(node, prop.reason, stop, sliceStop)
+            BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
+            is BnbPropagationOutcome.Indeterminate -> return interruptNode(prop.reason, stop, sliceStop)
             is BnbPropagationOutcome.Consistent -> {
                 if (prop.dualBoundCap.isFinite()) {
                     syncDualBoundCap = minOf(syncDualBoundCap, prop.dualBoundCap)
@@ -323,14 +418,15 @@ internal class BnbEngine(
         // Some Boolean guards must be decided before the theory can evaluate this node.
         adapter.beforeEvaluation(node, sliceStop)?.let { branch ->
             if (branch.children.isEmpty()) {
-                return interruptNode(node, TerminationReason.BudgetExhausted, stop, sliceStop)
+                return interruptNode(TerminationReason.BudgetExhausted, stop, sliceStop)
             }
             return branchUnsolved(node, branch, node.warmBasis)
         }
 
         val evaluation = when (adapter) {
             is BnbTheoryAdapter -> adapter.evaluateNode(node, stop, shouldPauseLp)
-            is BnbLpAdapter -> evaluateLp(adapter, node, stop, sliceStop, shouldPauseLp) ?: return pauseNode(node)
+            is BnbLpAdapter ->
+                evaluateLp(adapter, node, stop, sliceStop, shouldPauseLp) ?: return NodeOutcome.PauseSlice
         }
         when (evaluation) {
             is BnbNodeEvaluation.Refuted -> {
@@ -349,13 +445,13 @@ internal class BnbEngine(
             is BnbLpRay -> return resolveRay(node, evaluation, node.dualBound, node.exactDualBound, stop, sliceStop)
 
             is BnbNodeEvaluation.Paused -> {
-                if (!stop()) return pauseNode(node)
+                if (!stop()) return NodeOutcome.PauseSlice
                 stats.unresolvedLeaves++
                 return NodeOutcome.Done(shared.finishStopped(evaluation.reason))
             }
 
             is BnbNodeEvaluation.Stopped -> {
-                if (!stop() && (sliceStop() || shouldPauseLp?.invoke() == true)) return pauseNode(node)
+                if (!stop() && (sliceStop() || shouldPauseLp?.invoke() == true)) return NodeOutcome.PauseSlice
                 stats.unresolvedLeaves++
                 return NodeOutcome.Done(shared.finishStopped(evaluation.reason))
             }
@@ -407,8 +503,8 @@ internal class BnbEngine(
                             return NodeOutcome.Continue
                         }
                         is BnbPropagationOutcome.Indeterminate ->
-                            return interruptNode(node, imported.reason, stop, sliceStop)
-                        BnbPropagationOutcome.Paused -> return pauseNode(node)
+                            return interruptNode(imported.reason, stop, sliceStop)
+                        BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
                         is BnbPropagationOutcome.Consistent -> Unit
                     }
                 }
@@ -426,8 +522,8 @@ internal class BnbEngine(
                             return NodeOutcome.Continue
                         }
                         is BnbPropagationOutcome.Indeterminate ->
-                            return interruptNode(node, fix.reason, stop, sliceStop)
-                        BnbPropagationOutcome.Paused -> return pauseNode(node)
+                            return interruptNode(fix.reason, stop, sliceStop)
+                        BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
                         is BnbPropagationOutcome.Consistent -> {
                             if (fix.boundChanges.isNotEmpty() && cutoffInfo.externalTighter) {
                                 shared.recordExternalPrune(cutoffInfo)
@@ -458,7 +554,7 @@ internal class BnbEngine(
                             )
                             is BnbNodeLpResult.Indeterminate -> {
                                 if (!stop() && (separated.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
-                                    return pauseNode(node)
+                                    return NodeOutcome.PauseSlice
                                 }
                                 stats.unresolvedLeaves++
                                 return NodeOutcome.Done(shared.finishStopped(separated.reason))
@@ -499,82 +595,11 @@ internal class BnbEngine(
                     }
                 }
 
-                var check = point.check(node, sliceStop)
-                while (check is BnbIncumbentCheck.Feasible) {
-                    acceptIncumbent(check.objective, check.exactObjective, check.witness)
-                    if (adapter.isSatisfactionComplete()) {
-                        return NodeOutcome.Done(
-                            shared.finishDirect(
-                                BnbTerminal.Optimal(
-                                    objective = check.objective,
-                                    exactObjective = check.exactObjective,
-                                    witness = check.witness,
-                                    dualBound = check.objective,
-                                    exactDualBound = check.exactObjective,
-                                    gapClosed = false,
-                                ),
-                            ),
-                        )
-                    }
-                    if (pruneByBound(node, point, nodeBound, nodeExactBound, shared.effectiveCutoffInfo(adapter))) {
-                        return NodeOutcome.Continue
-                    }
-                    if (check.canCloseLeaf) {
-                        adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = point.exactEvidence)
-                        return NodeOutcome.Continue
-                    }
-                    val followUp = check.followUp ?: break
-                    check = followUp
-                }
-                when (check) {
-                    is BnbIncumbentCheck.Feasible -> Unit
-
-                    BnbIncumbentCheck.Infeasible -> {
-                        noteCutoffDependency()
-                        stats.prunedByInfeasibility++
-                        adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
-                        return NodeOutcome.Continue
-                    }
-
-                    is BnbIncumbentCheck.Unbounded ->
-                        return NodeOutcome.Done(shared.finishDirect(BnbTerminal.Unbounded(check.witness)))
-
-                    BnbIncumbentCheck.Paused -> return pauseNode(node)
-
-                    is BnbIncumbentCheck.Indeterminate -> return interruptNode(node, check.reason, stop, sliceStop)
-
-                    is BnbIncumbentCheck.UnresolvedLeaf -> return leaveUnresolved(
-                        node, minOf(nodeBound, check.bound), check.exactBound ?: nodeExactBound, check.reason,
-                    )
-
-                    is BnbIncumbentCheck.NeedsBranching -> {
-                        if (check.branch != null) {
-                            if (check.branch.children.isEmpty()) {
-                                stats.unresolvedLeaves++
-                                return NodeOutcome.Done(shared.finishStopped(TerminationReason.BudgetExhausted))
-                            }
-                            stats.adapterDecisions++
-                            enqueueBranch(
-                                node,
-                                check.branch,
-                                nodeBound,
-                                nodeExactBound,
-                                point.warmBasis,
-                                point.objective,
-                                nodeDualBoundCap,
-                            )
-                            return NodeOutcome.Continue
-                        }
-                    }
-                }
-                val selection = if (point.isFallback || adapter !is BnbBranchColumns) {
-                    BranchSelection.None
-                } else {
-                    brancher.select(node, point, adapter, stats, sliceStop)
-                }
-                return applySelection(
-                    node, point, nodeBound, nodeExactBound, nodeDualBoundCap, selection, stop, sliceStop,
-                )
+                evaluated.point = point
+                evaluated.bound = nodeBound
+                evaluated.exactBound = nodeExactBound
+                evaluated.cap = nodeDualBoundCap
+                return NodeOutcome.Check
             }
         }
     }
@@ -633,23 +658,17 @@ internal class BnbEngine(
         if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
             return branchUnsolved(node, relaxationBranch, warmBasis = null)
         }
-        if (sliceStop() && !stop()) return pauseNode(node)
+        if (sliceStop() && !stop()) return NodeOutcome.PauseSlice
         return leaveUnresolved(node, bound, exactBound, TerminationReason.Unsupported)
-    }
-
-    private fun pauseNode(node: BnbNode): NodeOutcome {
-        shared.pushOpen(node)
-        return NodeOutcome.PauseSlice
     }
 
     // The node waits for the next slice when only this one ran out, and ends the search otherwise.
     private fun interruptNode(
-        node: BnbNode,
         reason: TerminationReason,
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
     ): NodeOutcome {
-        if (sliceStop() && !stop()) return pauseNode(node)
+        if (sliceStop() && !stop()) return NodeOutcome.PauseSlice
         stats.unresolvedLeaves++
         return NodeOutcome.Done(shared.finishStopped(reason))
     }
@@ -707,7 +726,7 @@ internal class BnbEngine(
                 )
                 NodeOutcome.Continue
             } else if (sliceStop() && !stop()) {
-                pauseNode(node)
+                NodeOutcome.PauseSlice
             } else if (stop()) {
                 stats.unresolvedLeaves++
                 NodeOutcome.Done(shared.finishStopped(TerminationReason.RepresentationDeclined))
