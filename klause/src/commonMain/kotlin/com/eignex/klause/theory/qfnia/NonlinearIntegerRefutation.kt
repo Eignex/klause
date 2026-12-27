@@ -34,7 +34,7 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal class NonlinearIntegerRefutationResult(
+internal class NonlinearIntegerRefutation(
     val infeasible: Boolean,
     val lower: Map<Int, BigInt> = emptyMap(),
     val upper: Map<Int, BigInt> = emptyMap(),
@@ -66,9 +66,9 @@ internal fun refuteAndTightenNonlinearIntegers(
     integerCoordinates: Set<Int>,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
-): NonlinearIntegerRefutationResult {
+): NonlinearIntegerRefutation {
     if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
-        return NonlinearIntegerRefutationResult(infeasible = false)
+        return NonlinearIntegerRefutation(infeasible = false)
     }
     val varToLocal = MutableIntIntMap()
     val localToVar = IntArrayList()
@@ -88,7 +88,7 @@ internal fun refuteAndTightenNonlinearIntegers(
         val atom = when (val step = tightenPureIntegerAtom(
             rawAtom, integerCoordinates, arithmetic, INTEGER_INTERVAL_MAX_BITS,
         )) {
-            PureIntegerAtomTightening.Infeasible -> return NonlinearIntegerRefutationResult(infeasible = true)
+            PureIntegerAtomTightening.Infeasible -> return NonlinearIntegerRefutation(infeasible = true)
             PureIntegerAtomTightening.Tautology -> continue
             PureIntegerAtomTightening.Unchanged -> rawAtom
             is PureIntegerAtomTightening.Tightened -> step.atom
@@ -140,7 +140,7 @@ internal fun refuteAndTightenNonlinearIntegers(
                 PolynomialRelation.LT -> constant.signum() < 0
                 PolynomialRelation.NE -> true
             }
-            if (!holds) return NonlinearIntegerRefutationResult(infeasible = true)
+            if (!holds) return NonlinearIntegerRefutation(infeasible = true)
             continue
         }
         val activeVars = IntArray(polyVars.size) { localVar(polyVars[it]) }
@@ -149,7 +149,7 @@ internal fun refuteAndTightenNonlinearIntegers(
 
     val numVars = localToVar.size
     if (pureAtoms.isEmpty() || numVars == 0) {
-        return NonlinearIntegerRefutationResult(infeasible = false)
+        return NonlinearIntegerRefutation(infeasible = false)
     }
 
     val lo = arrayOfNulls<BigInt>(numVars)
@@ -161,7 +161,7 @@ internal fun refuteAndTightenNonlinearIntegers(
         val coord = localToVar[lv]
         val l = condition.lower[coord]?.ceilInteger()
         val u = condition.upper[coord]?.floorInteger()
-        if (l != null && u != null && l > u) return NonlinearIntegerRefutationResult(infeasible = true)
+        if (l != null && u != null && l > u) return NonlinearIntegerRefutation(infeasible = true)
         lo[lv] = l
         hi[lv] = u
         origLo[lv] = l
@@ -222,7 +222,7 @@ internal fun refuteAndTightenNonlinearIntegers(
         val atom = pureAtoms[aIdx]
         if (atom.relation == PolynomialRelation.EQ) {
             if (!applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)) {
-                return NonlinearIntegerRefutationResult(infeasible = true)
+                return NonlinearIntegerRefutation(infeasible = true)
             }
         }
         enqueueAtom(aIdx)
@@ -236,11 +236,11 @@ internal fun refuteAndTightenNonlinearIntegers(
         arithmetic.step()
         val atom = pureAtoms[aIdx]
         if (!propagatePureIntAtom(atom, lo, hi, ::tightenVar, arithmetic)) {
-            return NonlinearIntegerRefutationResult(infeasible = true)
+            return NonlinearIntegerRefutation(infeasible = true)
         }
         if (atom.relation == PolynomialRelation.EQ) {
             if (!applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)) {
-                return NonlinearIntegerRefutationResult(infeasible = true)
+                return NonlinearIntegerRefutation(infeasible = true)
             }
         }
     }
@@ -261,7 +261,7 @@ internal fun refuteAndTightenNonlinearIntegers(
             tightenedHi[coord] = curHi
         }
     }
-    return NonlinearIntegerRefutationResult(
+    return NonlinearIntegerRefutation(
         infeasible = false,
         lower = tightenedLo,
         upper = tightenedHi,

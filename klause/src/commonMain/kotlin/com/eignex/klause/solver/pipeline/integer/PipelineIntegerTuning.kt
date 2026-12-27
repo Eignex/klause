@@ -28,4 +28,4 @@ internal const val NONLINEAR_NODE_CAD_INITIAL_WORK: Long = 262_144L
 
 // Multiplicative CAD work growth on children created by a CAD-cutoff fallback split, funding deeper CAD progressively
 // from the solve's work while letting easy branches prune cheaply.
-internal const val NONLINEAR_NODE_CAD_WORK_GROWTH: Long = 4L
+internal const val NONLINEAR_NODE_CAD_WORK_GROWTH: Long = 2L

@@ -60,7 +60,7 @@ class NonlinearIntegerRefutationTest {
         val impossible = listOf(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
-            "(declare-const x Int) (assert (and (> (* 2 x) 0) (<= x 0)))",
+            "(declare-const x Int) (assert (and (> (* 2 x) 0) (< x 1)))",
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 2) (>= y 2) (<= (* x y) 3)))",
         )
@@ -123,7 +123,7 @@ class NonlinearIntegerRefutationTest {
     private fun refute(
         smt: String,
         condition: PolynomialCondition = PolynomialCondition(),
-    ): NonlinearIntegerRefutationResult {
+    ): NonlinearIntegerRefutation {
         val problem = integerProblem(smt)
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(problem.formula, arithmetic)

@@ -130,18 +130,27 @@ internal fun tightenPureIntegerAtom(
         }
         return PureIntegerAtomTightening.Tightened(PolynomialAtom(Polynomial.of(reducedTerms), PolynomialRelation.EQ))
     }
-    val nextRel = when (atom.relation) {
-        PolynomialRelation.GE, PolynomialRelation.GT -> PolynomialRelation.GE
-        PolynomialRelation.LE, PolynomialRelation.LT -> PolynomialRelation.LE
-        else -> return PureIntegerAtomTightening.Unchanged
-    }
     // `constant + content * Q rel 0`: round the constant term inward over Z so `rel` becomes non-strict.
-    val tightenedConst: BigInt = when (atom.relation) {
-        PolynomialRelation.GE -> BigFraction.of(constant, content).floorInteger()
-        PolynomialRelation.GT -> BigFraction.of(constant - BIG_ONE, content).floorInteger()
-        PolynomialRelation.LE -> BigFraction.of(constant, content).ceilInteger()
-        PolynomialRelation.LT -> BigFraction.of(constant + BIG_ONE, content).ceilInteger()
-        else -> constant
+    val nextRel: PolynomialRelation
+    val tightenedConst: BigInt
+    when (atom.relation) {
+        PolynomialRelation.GE -> {
+            nextRel = PolynomialRelation.GE
+            tightenedConst = BigFraction.of(constant, content).floorInteger()
+        }
+        PolynomialRelation.GT -> {
+            nextRel = PolynomialRelation.GE
+            tightenedConst = BigFraction.of(constant - BIG_ONE, content).floorInteger()
+        }
+        PolynomialRelation.LE -> {
+            nextRel = PolynomialRelation.LE
+            tightenedConst = BigFraction.of(constant, content).ceilInteger()
+        }
+        PolynomialRelation.LT -> {
+            nextRel = PolynomialRelation.LE
+            tightenedConst = BigFraction.of(constant + BIG_ONE, content).ceilInteger()
+        }
+        PolynomialRelation.EQ, PolynomialRelation.NE -> return PureIntegerAtomTightening.Unchanged
     }
     if (lcm == BIG_ONE && content == BIG_ONE && nextRel == atom.relation && tightenedConst == constant) {
         return PureIntegerAtomTightening.Unchanged
