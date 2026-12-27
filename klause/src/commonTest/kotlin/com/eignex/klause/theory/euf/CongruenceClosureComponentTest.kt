@@ -312,6 +312,6 @@ class CongruenceClosureComponentTest {
         assertFalse(cc.areEqual(a, b))
 
         budget = Long.MAX_VALUE
-        assertIs<SearchResult.Unsatisfiable>(session.solve(0))
+        assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 }
