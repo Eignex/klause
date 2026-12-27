@@ -872,4 +872,57 @@ class SourceExecutionTest {
         assertEquals(mapOf("polynomial" to "Sat", "open reals" to "Sat", "open integers" to "Optimal",
             "infeasible open integers" to "Refuted"), verdicts)
     }
+
+    @Test
+    fun `numerical FlatZinc with bool_eq_reif and continuous objective should prove unbounded`() {
+        val fzn = """
+            var float: S;
+            var float: P;
+            var bool: b0;
+            var bool: b1;
+            var bool: b2;
+            constraint float_le_reif(0.0, S, b0);
+            constraint float_le_reif(P, S, b1);
+            constraint bool_eq_reif(b0, b1, b2);
+            constraint bool_clause([b2], []);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(
+            fzn,
+            SemanticOverrides(),
+            NodeBudget(64),
+            LinearObjective(realCoefficients = doubleArrayOf(0.0, -1.0)),
+        )
+
+        val linear = assertIs<OpenTheoryExecution.Optimize>(assertLinear(execution))
+        assertIs<OpenTheoryOptimum.Unbounded>(linear.result)
+    }
+
+    @Test
+    fun `numerical FlatZinc with bool_eq_reif and bounded continuous objective should prove optimal`() {
+        val fzn = """
+            var float: x;
+            var bool: b0;
+            var bool: b1;
+            var bool: b2;
+            constraint float_le_reif(2.0, x, b0);
+            constraint float_le_reif(5.0, x, b1);
+            constraint bool_eq_reif(b0, b1, b2);
+            constraint bool_clause([], [b2]);
+            constraint float_le(0.0, x);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(
+            fzn,
+            SemanticOverrides(),
+            NodeBudget(64),
+            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
+        )
+
+        val linear = assertIs<OpenTheoryExecution.Optimize>(assertLinear(execution))
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(linear.result)
+        assertEquals(BigFraction.ofLong(2), optimal.value)
+    }
 }

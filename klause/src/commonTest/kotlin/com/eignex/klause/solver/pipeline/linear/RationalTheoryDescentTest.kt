@@ -5,8 +5,12 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpCertificationPolicy
@@ -25,7 +29,11 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.neighborhood.minimizedSource
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -278,5 +286,79 @@ class RationalTheoryDescentTest {
 
         val candidate = assertNotNull(published)
         assertWitness(source, firstColumn, candidate.sample, candidate.objective)
+    }
+
+    @Test
+    fun `exact continuous objective with xor and reified rows should prove unbounded`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 0.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(-1.0, 1.0),
+                LinearOp.LE, 0.0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false)), targetParity = 0),
+            Clause(intArrayOf(Lit.make(2, true))),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
+        val request = OpenTheoryRequest(source, objective, maximize = true)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+        )
+
+        val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(execution.result)
+        assertWitness(source, objective.negated(), unbounded.witness.toSample(source), unbounded.value.toDouble())
+    }
+
+    @Test
+    fun `exact bounded continuous objective with xor should prove optimal`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 2.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 5.0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 1),
+            numBoolVars = 2,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val request = OpenTheoryRequest(source, objective)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+        )
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(execution.result)
+        assertEquals(BigFraction.ofLong(2), optimal.value)
+        assertWitness(source, objective, optimal.assignment.toSample(source), optimal.value.toDouble())
+    }
+
+    @Test
+    fun `exact strict continuous objective with xor should report unattained limit`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 1.0, strict = true),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 3.0, strict = true),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 1),
+            numBoolVars = 2,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val request = OpenTheoryRequest(source, objective)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+        )
+
+        val bounded = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
+        assertEquals(BigFraction.ONE, execution.evidence.limitBound)
+        val value = assertNotNull(bounded.value)
+        assertTrue(value > BigFraction.ONE)
+        assertWitness(source, objective, assertNotNull(bounded.incumbent).toSample(source), value.toDouble())
     }
 }

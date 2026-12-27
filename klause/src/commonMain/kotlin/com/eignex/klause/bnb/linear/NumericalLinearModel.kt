@@ -9,6 +9,7 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -45,6 +46,7 @@ internal class NumericalLinearModel private constructor(
     private val groups: List<RowGroup>,
     private val clauses: List<Clause>,
     private val cardinalities: List<Cardinality>,
+    private val xors: List<Xor>,
     private val columnModel: BooleanColumnModel?,
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
@@ -72,6 +74,20 @@ internal class NumericalLinearModel private constructor(
                 }
             }
             if (definiteTrue > cardinality.max || possibleTrue < cardinality.min) return true
+        }
+        for (xor in xors) {
+            var parity = 0
+            var complete = true
+            for (literal in xor.literals) {
+                if (stop()) return null
+                val assigned = truth[Lit.variable(literal)]
+                if (assigned == null) {
+                    complete = false
+                    break
+                }
+                if (Lit.evaluate(literal, assigned)) parity = parity xor 1
+            }
+            if (complete && parity != xor.targetParity) return true
         }
         return false
     }
@@ -140,6 +156,14 @@ internal class NumericalLinearModel private constructor(
             if (stop()) return false
             val count = cardinality.literals.count { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
             if (count !in cardinality.min..cardinality.max) return false
+        }
+        for (xor in xors) {
+            if (stop()) return false
+            var parity = 0
+            for (literal in xor.literals) {
+                if (Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))) parity = parity xor 1
+            }
+            if (parity != xor.targetParity) return false
         }
         val point = ExactRealPoint(sample, checkNotNull(sample.exactReals))
         for (group in groups) {
@@ -222,6 +246,7 @@ internal class NumericalLinearModel private constructor(
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
             val cardinalities = ArrayList<Cardinality>()
+            val xors = ArrayList<Xor>()
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
@@ -243,6 +268,10 @@ internal class NumericalLinearModel private constructor(
                 }
                 if (factor is Cardinality) {
                     cardinalities += factor
+                    continue
+                }
+                if (factor is Xor) {
+                    xors += factor
                     continue
                 }
                 val implied = factor is Linear && factor.isImplied && (rangedIndicators || !factor.isRange)
@@ -334,7 +363,7 @@ internal class NumericalLinearModel private constructor(
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
             return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities,
-                columnModel)
+                xors, columnModel)
         }
     }
 }

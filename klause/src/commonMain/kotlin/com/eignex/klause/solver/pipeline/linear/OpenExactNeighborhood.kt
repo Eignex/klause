@@ -202,7 +202,11 @@ internal class OpenExactNeighborhood(
     }
 }
 
-internal fun LinearObjective.below(value: BigFraction): ExactSearchRow {
+internal fun LinearObjective.below(value: BigFraction): ExactSearchRow = objectiveBoundRow(value, strict = true)
+
+internal fun LinearObjective.atMost(value: BigFraction): ExactSearchRow = objectiveBoundRow(value, strict = false)
+
+private fun LinearObjective.objectiveBoundRow(value: BigFraction, strict: Boolean): ExactSearchRow {
     val refs = ArrayList<Int>()
     val coefficients = ArrayList<BigFraction>()
     for (id in boolWeightValues.indices) {
@@ -224,7 +228,7 @@ internal fun LinearObjective.below(value: BigFraction): ExactSearchRow {
         }
     }
     return ExactSearchRow.of(refs.toIntArray(), coefficients, LinearOp.LE,
-        value - BigFraction.ofLong(constant), strict = true)
+        value - BigFraction.ofLong(constant), strict = strict)
 }
 
 private fun greater(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right

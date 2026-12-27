@@ -13,6 +13,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -128,9 +129,9 @@ internal object OpenTheoryPipeline {
             localSearchTuning = localSearchTuning, lpTuning = lpTuning)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-        return OpenTheoryExecution.Optimize(
-            portfolio.minimize(objective, integralMinimizer(request, objective, lpTuning), stop),
-        )
+        val optimum = portfolio.minimize(objective, integralMinimizer(request, objective, lpTuning), stop)
+        val evidence = portfolio.provedLimit?.let { OpenEvidence(limitBound = it) } ?: OpenEvidence()
+        return OpenTheoryExecution.Optimize(optimum, evidence)
     }
 
     // Search model, an open model no theory decides as a whole. Independent complete fragments can refute it;
@@ -482,11 +483,15 @@ internal object OpenTheoryPipeline {
                 params.cancellation.includingStop( params.timeout), Long.MAX_VALUE, -1,
             ) { incumbent -> values?.publish(incumbent.sample, publication) })
             val authority = descent.linearResult
-            val folded = if (authority == null) result.openOptimum(objective, descent.objectiveGapBound)
-            else requireNotNull(values).completed(
+            val folded = if (authority == null) {
+                result.openOptimum(objective, descent.objectiveGapBound, descent.unboundedWitness)
+            } else requireNotNull(values).completed(
                 authority, params.cancellation.includingStop( params.timeout),
                 if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled)
-            OpenTheoryExecution.Optimize(folded)
+            val evidence = if (authority == null && descent.provedLimit != null) {
+                OpenEvidence(limitBound = descent.provedLimit)
+            } else OpenEvidence()
+            OpenTheoryExecution.Optimize(folded, evidence)
         }
     }
 
