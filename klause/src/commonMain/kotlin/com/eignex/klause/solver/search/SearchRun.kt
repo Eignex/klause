@@ -498,13 +498,12 @@ class SearchRun internal constructor(
             ?: finish(SearchRunEvent.Indeterminate.Cancelled)
     }
 
-    private fun alternatives(): List<SearchDecision>? {
-        return if (branchSources == null) {
+    private fun alternatives(): List<SearchDecision>? =
+        if (branchSources == null) {
             booleanBranching.alternatives(session) ?: session.unassignedLemmaBranch() ?: session.branchAlternatives()
         } else {
             branchSelection.alternatives(branchSources)
         }
-    }
 
     private fun advanceFrontier(fresh: Boolean = false): TrailAdvance =
         frontier.advance(fresh, ::beforeDecision, ::enterDecision)
