@@ -365,15 +365,11 @@ internal class LpScopedSolver(
         // When maximizing an auxiliary strict-feasibility margin yields zero in float, certify the dual bound
         // directly from this float solve instead of certifying a zero-margin primal and re-solving.
         val floatRes = attempt.second
-        val effectiveClaim = if (strictMarginColumn >= 0 && claim == LpClaim.FEASIBLE_COMPLETION &&
+        val escalatedMarginBound = strictMarginColumn >= 0 && claim == LpClaim.FEASIBLE_COMPLETION &&
             floatRes != null && floatRes.optimal &&
             strictMarginColumn < floatRes.primal.size &&
             floatRes.primal[strictMarginColumn] <= lpIntegralityTolerance(context.feasibilityTolerance)
-        ) {
-            LpClaim.BOUND
-        } else {
-            claim
-        }
+        val effectiveClaim = if (escalatedMarginBound) LpClaim.BOUND else claim
         val working = requireNotNull(state.ownerWorkingModel())
         val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
         val certified = certifyLpResult(
@@ -392,7 +388,7 @@ internal class LpScopedSolver(
             refinement = refinementRequest(refinementLimits ?: context.refinementLimits(certWork)),
             reconstructionLimits = context.reconstructionLimits(working, certWork),
             basisLimits = context.basisLimits.fundedFor(certWork),
-            boundTarget = if (effectiveClaim == LpClaim.BOUND) boundTarget ?: BigFraction.ZERO else boundTarget,
+            boundTarget = if (escalatedMarginBound) boundTarget ?: BigFraction.ZERO else boundTarget,
             tuning = context.tuning,
         )
         observation?.finish(certified, certified.certificationReused)

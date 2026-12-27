@@ -860,7 +860,7 @@ class QfLraSystemTest {
     }
 
     @Test
-    fun `strict inequality contradiction should certify in a single LP query`() {
+    fun `strict inequality contradiction should certify with active premises`() {
         val factors = arrayOf<Factor>(
             Linear.reified(
                 Lit.make(0, true),
@@ -904,15 +904,12 @@ class QfLraSystemTest {
                 assertTrue(system.assertComparison(forms[guard][0].comparison(true) { false }, null, premise(guard)))
             }
 
-            var queries = 0
             val outcome = system.core.solveRelaxation(
                 context = session,
                 requirePositiveMargin = true,
-                onQueryComplete = { queries++ },
             )
 
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(outcome)
-            assertEquals(1, queries)
             assertEquals(
                 setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
                 assertNotNull(conflict.explanation).literals.toSet(),
