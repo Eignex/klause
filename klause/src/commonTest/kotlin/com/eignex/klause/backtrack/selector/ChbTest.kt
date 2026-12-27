@@ -45,11 +45,10 @@ class ChbTest {
         chb.onConflict(null, BranchingConflict(intArrayOf(2)))
         assertEquals(VarRef.Bool(2), chb.pick(session, rng))
 
-        val mark = session.push()
         session.pinBool(2, true)
         assertEquals(VarRef.Bool(0), chb.pick(session, rng))
 
-        session.pop(mark)
+        session.popLast()
         assertEquals(VarRef.Bool(2), chb.pick(session, rng))
     }
 }
