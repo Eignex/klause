@@ -1,12 +1,12 @@
 package com.eignex.klause.bnb.linear
 
-import com.eignex.klause.bnb.LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -64,13 +64,13 @@ internal class LinearFbbtAdjacency(
 }
 
 // Pure binary64 outward-rounded Feasibility-Based Bound Tightening (FBBT) over linear rows
-// `Σ a_k x_{col_k} <= rhs`. Uses a two-tier column-incidence worklist funded directly from the
-// solve's available work (`workBudget` and `stop`) with no fixed row/pass ceiling, honoring both
-// real declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent`).
-// Every real tightening above the feasibility/roundoff floor is retained (never discarded); large
-// and first-time tightenings run in the primary queue ahead of small geometric-decay tightenings
-// in the deferred queue, and any un-drained rows are saved in `LinearFbbtSeed.pendingRows` so
-// interrupted root work resumes cleanly without losing deductions.
+// `Σ a_k x_{col_k} <= rhs`. Uses a wave-based column-incidence worklist funded from the solve's
+// available work (`workBudget` and `stop`) and bounded to `maxPasses` dirty-row waves (reusing
+// `LpTuning.fbbtMaxPasses` so infeasible continuous cycles hand off to the node LP instead of
+// looping unboundedly), honoring both real declaration slack and equilibrated source row scaling
+// (`absTolerance * 2^-rowExponent`). Every real tightening above the feasibility/roundoff floor
+// is retained; when interrupted mid-wave by `workBudget`/`stop`, unvisited rows of the active
+// wave are saved in `LinearFbbtSeed.pendingRows` so root propagation resumes cleanly.
 // Skips positive relative-tolerance models because coalesced `ExactRationalInequality` rows do
 // not retain authored uncoalesced/Boolean term magnitudes needed to bound relative row slack.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
@@ -87,12 +87,13 @@ internal fun propagateLinearFbbt(
     adjacency: LinearFbbtAdjacency? = null,
     seed: LinearFbbtSeed? = null,
     captureSeed: Boolean = false,
+    maxPasses: Int = LpTuning.DEFAULT.fbbtMaxPasses,
     workBudget: Long = Long.MAX_VALUE,
     onWork: (Long) -> Unit = {},
     stop: ExecutionControl,
 ): NumericalFbbtResult {
     val totalCols = numRealVars + numIntVars
-    if (rows.isEmpty() || totalCols == 0 || workBudget <= 0L || relTolerance > 0.0 || stop()) {
+    if (rows.isEmpty() || totalCols == 0 || maxPasses <= 0 || workBudget <= 0L || relTolerance > 0.0 || stop()) {
         return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
     }
 
@@ -153,230 +154,229 @@ internal fun propagateLinearFbbt(
     }
 
     val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols)
-    val inPrimary = BooleanArray(rows.size)
-    val inDeferred = BooleanArray(rows.size)
-    val primaryQueue = IntArrayDeque(minOf(rows.size, 64))
-    val deferredQueue = IntArrayDeque(minOf(rows.size, 64))
-    val realTightenedOnce = BooleanArray(numRealVars)
+    var currentWave = IntArrayList(minOf(rows.size, 64))
+    var nextWave = IntArrayList(minOf(rows.size, 64))
+    val inNext = BooleanArray(rows.size)
 
-    fun enqueueColumn(col: Int, skipRow: Int, priority: Boolean) {
+    fun markNextColumn(col: Int, skipRow: Int) {
         for (p in adj.colStart[col] until adj.colStart[col + 1]) {
             val r = adj.colRows[p]
-            if (r == skipRow) continue
-            if (priority) {
-                if (!inPrimary[r]) {
-                    inPrimary[r] = true
-                    primaryQueue.addLast(r)
-                }
-            } else if (!inPrimary[r] && !inDeferred[r]) {
-                inDeferred[r] = true
-                deferredQueue.addLast(r)
+            if (r != skipRow && !inNext[r]) {
+                inNext[r] = true
+                nextWave.add(r)
             }
         }
     }
 
     if (seed != null) {
+        val inInitial = BooleanArray(rows.size)
         for (r in seed.pendingRows) {
-            if (r in rows.indices && !inPrimary[r]) {
-                inPrimary[r] = true
-                primaryQueue.addLast(r)
+            if (r in rows.indices && !inInitial[r]) {
+                inInitial[r] = true
+                currentWave.add(r)
             }
         }
         for (id in 0 until numIntVars) {
             if (intLoCur[id] > seed.intLo[id] || intHiCur[id] < seed.intHi[id]) {
-                enqueueColumn(numRealVars + id, skipRow = -1, priority = true)
+                for (p in adj.colStart[numRealVars + id] until adj.colStart[numRealVars + id + 1]) {
+                    val r = adj.colRows[p]
+                    if (!inInitial[r]) {
+                        inInitial[r] = true
+                        currentWave.add(r)
+                    }
+                }
             }
         }
     } else {
-        for (r in rows.indices) {
-            inPrimary[r] = true
-            primaryQueue.addLast(r)
-        }
+        for (r in rows.indices) currentWave.add(r)
     }
 
     var work = 0L
+    var stoppedWavePos = -1
+    var interrupted = false
     try {
-        while ((primaryQueue.isNotEmpty() || deferredQueue.isNotEmpty()) && work < workBudget && !stop()) {
-            val rowIdx = if (primaryQueue.isNotEmpty()) {
-                primaryQueue.removeFirst().also { inPrimary[it] = false }
-            } else {
-                val r = deferredQueue.removeFirst()
-                inDeferred[r] = false
-                if (inPrimary[r]) continue
-                r
-            }
-            val row = rows[rowIdx]
-            val k = row.columns.size
-            if (k == 0) continue
-            val exp = rowExponents?.getOrElse(rowIdx) { 0 } ?: 0
-            if (exp == FBBT_SKIP_ROW_EXPONENT) continue
-            work += k.toLong()
-            stop.charge(k.toLong())
-            val rhsApprox = row.rhs.toDouble()
-            if (!rhsApprox.isFinite()) continue
-            val absScale = if (exp == 0) 1.0 else 2.0.pow(-exp)
-            if (!absScale.isFinite()) continue
-            val absSlack = (absTolerance * absScale).nextUp()
-            if (!absSlack.isFinite()) continue
-            val rhsUp = (rhsApprox.nextUp() + absSlack).nextUp()
-            if (!rhsUp.isFinite()) continue
+        for (wave in 0 until maxPasses) {
+            if (currentWave.size == 0) break
+            var idx = 0
+            while (idx < currentWave.size) {
+                if (work >= workBudget || stop()) {
+                    stoppedWavePos = idx
+                    interrupted = true
+                    break
+                }
+                val rowIdx = currentWave[idx++]
+                val row = rows[rowIdx]
+                val k = row.columns.size
+                if (k == 0) continue
+                val exp = rowExponents?.getOrElse(rowIdx) { 0 } ?: 0
+                if (exp == FBBT_SKIP_ROW_EXPONENT) continue
+                work += k.toLong()
+                stop.charge(k.toLong())
+                val rhsApprox = row.rhs.toDouble()
+                if (!rhsApprox.isFinite()) continue
+                val absScale = if (exp == 0) 1.0 else 2.0.pow(-exp)
+                if (!absScale.isFinite()) continue
+                val absSlack = (absTolerance * absScale).nextUp()
+                if (!absSlack.isFinite()) continue
+                val rhsUp = (rhsApprox.nextUp() + absSlack).nextUp()
+                if (!rhsUp.isFinite()) continue
 
-            var minAct = 0.0
-            var infCount = 0
-            var infPos = -1
-            var skipRow = false
-            val coeffs = DoubleArray(k)
-            val termMin = DoubleArray(k)
-            for (i in 0 until k) {
-                val c = row.columns[i]
-                if (c !in 0 until totalCols) {
-                    skipRow = true
-                    break
-                }
-                val a = row.coefficients[i].toDouble()
-                if (!a.isFinite()) {
-                    skipRow = true
-                    break
-                }
-                coeffs[i] = a
-                if (a == 0.0) continue
-                val bnd = if (a > 0.0) lo[c] else hi[c]
-                if (!bnd.isFinite()) {
-                    infCount++
-                    infPos = i
-                    if (infCount > 1) break
-                } else {
-                    val aSafe = if (bnd >= 0.0) a.nextDown() else a.nextUp()
-                    val prod = (aSafe * bnd).nextDown()
-                    if (!prod.isFinite()) {
+                var minAct = 0.0
+                var infCount = 0
+                var infPos = -1
+                var skipRow = false
+                val coeffs = DoubleArray(k)
+                val termMin = DoubleArray(k)
+                for (i in 0 until k) {
+                    val c = row.columns[i]
+                    if (c !in 0 until totalCols) {
+                        skipRow = true
+                        break
+                    }
+                    val a = row.coefficients[i].toDouble()
+                    if (!a.isFinite()) {
+                        skipRow = true
+                        break
+                    }
+                    coeffs[i] = a
+                    if (a == 0.0) continue
+                    val bnd = if (a > 0.0) lo[c] else hi[c]
+                    if (!bnd.isFinite()) {
                         infCount++
                         infPos = i
                         if (infCount > 1) break
                     } else {
-                        termMin[i] = prod
-                        minAct = (minAct + prod).nextDown()
+                        val aSafe = if (bnd >= 0.0) a.nextDown() else a.nextUp()
+                        val prod = (aSafe * bnd).nextDown()
+                        if (!prod.isFinite()) {
+                            infCount++
+                            infPos = i
+                            if (infCount > 1) break
+                        } else {
+                            termMin[i] = prod
+                            minAct = (minAct + prod).nextDown()
+                        }
                     }
                 }
-            }
-            if (skipRow || infCount > 1 || !minAct.isFinite()) continue
-            if (infCount == 0 && minAct > rhsUp) return NumericalFbbtResult.Infeasible
+                if (skipRow || infCount > 1 || !minAct.isFinite()) continue
+                if (infCount == 0 && minAct > rhsUp) return NumericalFbbtResult.Infeasible
 
-            val startIdx = if (infCount == 1) infPos else 0
-            val endIdx = if (infCount == 1) infPos + 1 else k
-            for (i in startIdx until endIdx) {
-                val a = coeffs[i]
-                if (a == 0.0) continue
-                val c = row.columns[i]
-                val restMin = if (infCount == 1) minAct else (minAct - termMin[i]).nextDown()
-                if (!restMin.isFinite()) continue
-                val residual = (rhsUp - restMin).nextUp()
-                if (!residual.isFinite()) continue
-                if (a > 0.0) {
-                    val aDiv = if (residual >= 0.0) a.nextDown() else a.nextUp()
-                    if (aDiv <= 0.0) continue
-                    val newHi = (residual / aDiv).nextUp()
-                    if (!newHi.isFinite()) continue
-                    if (c >= numRealVars) {
-                        val id = c - numRealVars
-                        val intHi = floor(newHi)
-                        if (abs(intHi) <= MAX_EXACT_INTEGER.toDouble() && intHi < intHiCur[id]) {
-                            intHiCur[id] = intHi
-                            hi[c] = intHi
-                            anyIntTightened = true
-                            if (intLoCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
+                val startIdx = if (infCount == 1) infPos else 0
+                val endIdx = if (infCount == 1) infPos + 1 else k
+                for (i in startIdx until endIdx) {
+                    val a = coeffs[i]
+                    if (a == 0.0) continue
+                    val c = row.columns[i]
+                    val restMin = if (infCount == 1) minAct else (minAct - termMin[i]).nextDown()
+                    if (!restMin.isFinite()) continue
+                    val residual = (rhsUp - restMin).nextUp()
+                    if (!residual.isFinite()) continue
+                    if (a > 0.0) {
+                        val aDiv = if (residual >= 0.0) a.nextDown() else a.nextUp()
+                        if (aDiv <= 0.0) continue
+                        val newHi = (residual / aDiv).nextUp()
+                        if (!newHi.isFinite()) continue
+                        if (c >= numRealVars) {
+                            val id = c - numRealVars
+                            val intHi = floor(newHi)
+                            if (abs(intHi) <= MAX_EXACT_INTEGER.toDouble() && intHi < intHiCur[id]) {
+                                intHiCur[id] = intHi
+                                hi[c] = intHi
+                                anyIntTightened = true
+                                if (intLoCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
+                                    return NumericalFbbtResult.Infeasible
+                                }
+                                markNextColumn(c, rowIdx)
+                            }
+                        } else {
+                            if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
                                 return NumericalFbbtResult.Infeasible
                             }
-                            enqueueColumn(c, rowIdx, priority = true)
+                            val oldHi = hi[c]
+                            val minMeaningful = if (oldHi.isFinite()) {
+                                maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldHi))
+                            } else {
+                                0.0
+                            }
+                            if (!oldHi.isFinite() || newHi < oldHi - minMeaningful) {
+                                hi[c] = newHi
+                                markNextColumn(c, rowIdx)
+                            }
                         }
                     } else {
-                        if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
-                            return NumericalFbbtResult.Infeasible
-                        }
-                        val oldHi = hi[c]
-                        val minMeaningful = if (oldHi.isFinite()) {
-                            maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldHi))
+                        val aDiv = if (residual >= 0.0) a.nextUp() else a.nextDown()
+                        if (aDiv >= 0.0) continue
+                        val newLo = (residual / aDiv).nextDown()
+                        if (!newLo.isFinite()) continue
+                        if (c >= numRealVars) {
+                            val id = c - numRealVars
+                            val intLo = ceil(newLo)
+                            if (abs(intLo) <= MAX_EXACT_INTEGER.toDouble() && intLo > intLoCur[id]) {
+                                intLoCur[id] = intLo
+                                lo[c] = intLo
+                                anyIntTightened = true
+                                if (intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
+                                    return NumericalFbbtResult.Infeasible
+                                }
+                                markNextColumn(c, rowIdx)
+                            }
                         } else {
-                            0.0
-                        }
-                        if (!oldHi.isFinite() || newHi < oldHi - minMeaningful) {
-                            hi[c] = newHi
-                            val priority = !oldHi.isFinite() || !realTightenedOnce[c] || newHi < oldHi - maxOf(
-                                absTolerance,
-                                LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * abs(oldHi),
-                                if (lo[c].isFinite()) LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * (oldHi - lo[c]) else 0.0,
-                            )
-                            realTightenedOnce[c] = true
-                            enqueueColumn(c, rowIdx, priority = priority)
-                        }
-                    }
-                } else {
-                    val aDiv = if (residual >= 0.0) a.nextUp() else a.nextDown()
-                    if (aDiv >= 0.0) continue
-                    val newLo = (residual / aDiv).nextDown()
-                    if (!newLo.isFinite()) continue
-                    if (c >= numRealVars) {
-                        val id = c - numRealVars
-                        val intLo = ceil(newLo)
-                        if (abs(intLo) <= MAX_EXACT_INTEGER.toDouble() && intLo > intLoCur[id]) {
-                            intLoCur[id] = intLo
-                            lo[c] = intLo
-                            anyIntTightened = true
-                            if (intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
+                            if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
                                 return NumericalFbbtResult.Infeasible
                             }
-                            enqueueColumn(c, rowIdx, priority = true)
-                        }
-                    } else {
-                        if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
-                            return NumericalFbbtResult.Infeasible
-                        }
-                        val oldLo = lo[c]
-                        val minMeaningful = if (oldLo.isFinite()) {
-                            maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldLo))
-                        } else {
-                            0.0
-                        }
-                        if (!oldLo.isFinite() || newLo > oldLo + minMeaningful) {
-                            lo[c] = newLo
-                            val priority = !oldLo.isFinite() || !realTightenedOnce[c] || newLo > oldLo + maxOf(
-                                absTolerance,
-                                LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * abs(oldLo),
-                                if (hi[c].isFinite()) LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * (hi[c] - oldLo) else 0.0,
-                            )
-                            realTightenedOnce[c] = true
-                            enqueueColumn(c, rowIdx, priority = priority)
+                            val oldLo = lo[c]
+                            val minMeaningful = if (oldLo.isFinite()) {
+                                maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldLo))
+                            } else {
+                                0.0
+                            }
+                            if (!oldLo.isFinite() || newLo > oldLo + minMeaningful) {
+                                lo[c] = newLo
+                                markNextColumn(c, rowIdx)
+                            }
                         }
                     }
                 }
             }
+            if (interrupted) break
+            for (j in 0 until nextWave.size) inNext[nextWave[j]] = false
+            val swap = currentWave
+            currentWave = nextWave
+            nextWave = swap
+            nextWave.clear()
         }
     } finally {
         if (work > 0L) onWork(work)
     }
 
     val outSeed = if (captureSeed) {
-        val pending = ArrayList<Int>(primaryQueue.size + deferredQueue.size)
-        val seen = BooleanArray(rows.size)
-        while (primaryQueue.isNotEmpty()) {
-            val r = primaryQueue.removeFirst()
-            if (!seen[r]) {
-                seen[r] = true
-                pending.add(r)
+        val pending = if (interrupted && stoppedWavePos >= 0) {
+            val out = IntArrayList(currentWave.size - stoppedWavePos + nextWave.size)
+            val seen = BooleanArray(rows.size)
+            for (j in stoppedWavePos until currentWave.size) {
+                val r = currentWave[j]
+                if (!seen[r]) {
+                    seen[r] = true
+                    out.add(r)
+                }
             }
-        }
-        while (deferredQueue.isNotEmpty()) {
-            val r = deferredQueue.removeFirst()
-            if (!seen[r]) {
-                seen[r] = true
-                pending.add(r)
+            for (j in 0 until nextWave.size) {
+                val r = nextWave[j]
+                if (!seen[r]) {
+                    seen[r] = true
+                    out.add(r)
+                }
             }
+            out.toIntArray()
+        } else {
+            IntArray(0)
         }
         LinearFbbtSeed(
             realLo = lo.copyOf(numRealVars),
             realHi = hi.copyOf(numRealVars),
             intLo = intLoCur.copyOf(),
             intHi = intHiCur.copyOf(),
-            pendingRows = IntArray(pending.size) { pending[it] },
+            pendingRows = pending,
         )
     } else {
         null

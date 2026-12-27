@@ -260,4 +260,32 @@ class NumericalLinearFbbtTest {
         assertEquals(1, tightened.tightenedCount)
         assertEquals(BigFraction.ofLong(9L), tightened.intUpper[0])
     }
+
+    @Test
+    fun `propagateLinearFbbt terminates within pass cap on open continuous difference cycles`() {
+        // Real y0, y1 <= 0 (open below): y0 - y1 <= -1 and y1 - y0 <= 0 form an infeasible cycle that
+        // drifts monotonically toward -Infinity; pass cap hands residual cleanly to the node LP.
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(null, side(0L)), integral = false),
+            ExactLpColumn(ExactLpBounds(null, side(0L)), integral = false),
+        )
+        val rows = listOf(
+            row(BigFraction.MINUS_ONE, 0 to BigFraction.ONE, 1 to BigFraction.MINUS_ONE),
+            row(BigFraction.ZERO, 0 to BigFraction.MINUS_ONE, 1 to BigFraction.ONE),
+        )
+
+        val result = propagateLinearFbbt(
+            rows = rows,
+            numRealVars = 2,
+            numIntVars = 0,
+            columns = columns,
+            intLower = emptyArray(),
+            intUpper = emptyArray(),
+            absTolerance = 1e-6,
+            maxPasses = 8,
+            stop = ExecutionControl.Never,
+        )
+
+        assertIs<NumericalFbbtResult.Tightened>(result)
+    }
 }

@@ -227,6 +227,7 @@ internal class NumericalLinearSearch(
             adjacency = activeRegion.adjacency,
             seed = activeRegion.rootFbbtSeed,
             captureSeed = isRegionRoot && activeRegion.rootFbbtSeed?.complete != true,
+            maxPasses = budget.lpTuning.fbbtMaxPasses,
             workBudget = budget.funding?.availableWork ?: Long.MAX_VALUE,
             onWork = { units -> budget.observe(floatWork = units) },
             stop = stop,
