@@ -42,7 +42,12 @@ internal class BestBoundFrontier(
         }
         register(nodes)
 
-        val plungeCandidate = if (plungeDepth < config.plungeLimit || shared.openCount >= config.maxOpenNodes) {
+        val effectivePlungeLimit = if (!shared.incumbentObjective.isFinite()) {
+            maxOf(config.plungeLimit, config.preIncumbentPlungeLimit)
+        } else {
+            config.plungeLimit
+        }
+        val plungeCandidate = if (plungeDepth < effectivePlungeLimit || shared.openCount >= config.maxOpenNodes) {
             preferredChild ?: nodes.first()
         } else null
         if (plungeCandidate != null) plungeDepth++
