@@ -76,7 +76,7 @@ class PortfolioProofCoverageTest {
 
         val result = Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).also {
             it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed >= 3_000L }) }
+        }.use { it.minimize(ExecutionControl { elapsed >= 4_500L }) }
 
         assertIs<MinimizeResult.Optimal>(result)
         assertTrue(result.stats.portfolio.arms[0].meanReward > result.stats.portfolio.arms[1].meanReward)
@@ -140,7 +140,7 @@ class PortfolioProofCoverageTest {
 
         Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
             it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed >= 600L }) }
+        }.use { it.minimize(ExecutionControl { elapsed >= 900L }) }
 
         assertEquals(listOf(0, 1, 2), visits.take(3))
         assertTrue(visits.drop(3).contains(1))

@@ -1606,4 +1606,32 @@ class PropagationState private constructor(
         intEvents.dirtyMark[factorId]?.clear()
         return out
     }
+
+    internal fun clearIntEventDirtyVars(factorId: Int) {
+        if (intEvents.dirtyVars.isEmpty()) return
+        val list = intEvents.dirtyVars[factorId] ?: return
+        if (list.size == 0) return
+        list.clear()
+        intEvents.dirtyMark[factorId]?.clear()
+    }
+
+    internal inline fun anyIntEventDirtyVar(factorId: Int, predicate: (Int) -> Boolean): Boolean {
+        if (intEvents.dirtyVars.isEmpty()) return false
+        val list = intEvents.dirtyVars[factorId] ?: return false
+        val size = list.size
+        if (size == 0) return false
+        var matched = false
+        try {
+            for (i in 0 until size) {
+                if (predicate(list[i])) {
+                    matched = true
+                    break
+                }
+            }
+        } finally {
+            list.clear()
+            intEvents.dirtyMark[factorId]?.clear()
+        }
+        return matched
+    }
 }
