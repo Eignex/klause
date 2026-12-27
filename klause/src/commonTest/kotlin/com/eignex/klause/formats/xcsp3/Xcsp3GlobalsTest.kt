@@ -151,6 +151,28 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `strict bin packing conditions should preserve negative limits without wrapping`() {
+        val parsed = parse(
+            "<binPacking><list>x y</list><sizes>1 1</sizes>" +
+                "<condition>(lt,-2147483648)</condition></binPacking>",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+
+        assertEquals(emptySet(), solutions(parsed, 2))
+    }
+
+    @Test
+    fun `strict bin packing condition overflowing signed 64-bit bounds should be rejected`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(
+                "<binPacking><list>x y</list><sizes>1 1</sizes>" +
+                    "<condition>(lt,-9223372036854775808)</condition></binPacking>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+            )
+        }
+    }
+
+    @Test
     fun `three dimensional no overlap should ignore boxes only when a length vanishes`() {
         val parsed = parse(
             """

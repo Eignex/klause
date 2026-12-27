@@ -15523,6 +15523,7 @@ final class com.eignex.klause.solver.search/ClauseSearchComponent : com.eignex.k
     constructor <init>(kotlin.collections/Iterable<com.eignex.klause.factor.bool/Clause>) // com.eignex.klause.solver.search/ClauseSearchComponent.<init>|<init>(kotlin.collections.Iterable<com.eignex.klause.factor.bool.Clause>){}[0]
 
     final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/ClauseSearchComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.solver.search/ClauseSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun conflicted(kotlin/Int): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/ClauseSearchComponent.conflicted|conflicted(kotlin.Int){}[0]
     final fun implied(kotlin/Int, kotlin/Int): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/ClauseSearchComponent.implied|implied(kotlin.Int;kotlin.Int){}[0]
     final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/ClauseSearchComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
