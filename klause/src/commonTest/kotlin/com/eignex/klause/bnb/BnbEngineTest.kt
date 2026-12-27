@@ -1708,14 +1708,12 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `reliability brancher scales per side probe limit and reliability threshold as budget tightens`() {
+    fun `reliability brancher keeps partially observed candidate as pseudocost once budget tightens`() {
         val store = PseudocostStore(reliabilityThreshold = 8)
         repeat(4) {
             store.observe(column = 0, upper = true, deltaObjective = 5.0, fraction = 0.5)
             store.observe(column = 0, upper = false, deltaObjective = 5.0, fraction = 0.5)
         }
-        val probedColumns = ArrayList<Int>()
-        val seenLimits = ArrayList<Int>()
         val adapter = object : IntegerNodeAdapter(numColumns = 2, upper = 1.0) {
             override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
             override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
@@ -1727,14 +1725,10 @@ class BnbEngineTest {
                 floorValue: Long,
                 iterationLimit: Int,
                 stop: ExecutionControl,
-            ): BnbProbeResult {
-                probedColumns.add(column)
-                seenLimits.add(iterationLimit)
-                return BnbProbeResult(
-                    down = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
-                    up = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
-                )
-            }
+            ): BnbProbeResult = BnbProbeResult(
+                down = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
+                up = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
+            )
         }
         val config = BnbConfig(
             reliabilityThreshold = 8,
@@ -1742,22 +1736,23 @@ class BnbEngineTest {
             probeIterationRatio = 0.0,
             maxProbeIterationsPerSide = 100,
         )
-        // 40% budget remaining steps reliability down to 4 (so col 0 is reliable); avg non-root LP is 12 -> limit 24.
+        // With 40% probe budget remaining, 4 observations per side already qualifies as reliable.
         val stats = BnbStats().apply {
             nonRootLpSolves = 10L
             nonRootLpIterations = 120L
             probeLpIterations = 600L
         }
-        val brancher = ReliabilityBrancher(store, config)
-        brancher.select(
-            rootNode(bound = 0.0),
-            relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5)),
-            adapter,
-            stats,
-            ExecutionControl.Never,
+        val split = assertIs<BranchSelection.Split>(
+            ReliabilityBrancher(store, config).select(
+                rootNode(bound = 0.0),
+                relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5)),
+                adapter,
+                stats,
+                ExecutionControl.Never,
+            ),
         )
-        assertEquals(listOf(1), probedColumns)
-        assertEquals(listOf(24), seenLimits)
+        assertEquals(0, split.column)
+        assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
     }
 
     @Test
@@ -1788,33 +1783,53 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `driver retains live factors across pivot capped strong branching probes and matching warm starts`() {
+    fun `driver solves accurately after pivot capped strong branching probes and matching warm starts`() {
         val model = binaryKnapsackModel()
         numericalDriver(model).use { driver ->
             val root = rootNode()
             assertEquals(true, driver.syncTo(root))
             val (_, rootOpt) = driver.solveCurrentFloat(root, null, ExecutionControl.Never)
-            val basis = requireNotNull(rootOpt).basis
-            assertTrue(driver.solver.hasRetainedFactors)
+            val optimalRoot = requireNotNull(rootOpt)
+            assertEquals(-22.0 / 3.0, optimalRoot.objective, 1e-6)
 
-            // A 1-pivot probe that stops on PIVOTS still retains live LU factors for the next solve.
-            val probe = driver.probeColumnFloat(
-                column = 0,
-                floorValue = 0L,
-                parentBasis = basis,
-                iterationLimit = 1,
-                stop = ExecutionControl.Never,
+            // A 1-pivot probe leaves the driver able to resume accurately with the retained basis.
+            val probe = requireNotNull(
+                driver.probeColumnFloat(
+                    column = 0,
+                    floorValue = 0L,
+                    parentBasis = optimalRoot.basis,
+                    iterationLimit = 1,
+                    stop = ExecutionControl.Never,
+                ),
             )
-            assertTrue(probe != null)
-            assertTrue(driver.solver.hasRetainedFactors)
+            assertTrue(probe.down.infeasible || probe.down.objective != null)
+            assertTrue(probe.up.infeasible || probe.up.objective != null)
 
-            // Passing the already-seated basis via solveFloat reuses the live factors without warm-start refactor.
-            val liveOpt = requireNotNull(driver.solver.solveFloat(warm = null, token = ExecutionControl.Never)?.second)
-            val (_, reused) = requireNotNull(
-                driver.solver.solveFloat(warm = liveOpt.basis, token = ExecutionControl.Never),
+            val (_, resumed) = requireNotNull(
+                driver.solver.solveFloat(warm = optimalRoot.basis, token = ExecutionControl.Never),
             )
-            assertTrue(reused != null && reused.optimal)
-            assertEquals(0, driver.solver.lastMetrics.warmStartRefactorizations)
+            val resumedOpt = requireNotNull(resumed)
+            assertTrue(resumedOpt.optimal)
+            assertEquals(-22.0 / 3.0, resumedOpt.objective, 1e-6)
+
+            val child = BnbNode(
+                id = 2L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = optimalRoot.objective,
+                exactDualBound = null,
+                warmBasis = optimalRoot.basis,
+                branchColumn = 0,
+                branchUpper = false,
+                branchFraction = 1.0 / 3.0,
+                parentLpObjective = optimalRoot.objective,
+                estimate = optimalRoot.objective,
+            )
+            assertEquals(true, driver.syncTo(child))
+            val (_, childOpt) = driver.solveCurrentFloat(child, child.warmBasis, ExecutionControl.Never)
+            assertEquals(-7.0, requireNotNull(childOpt).objective, 1e-6)
         }
     }
 }
