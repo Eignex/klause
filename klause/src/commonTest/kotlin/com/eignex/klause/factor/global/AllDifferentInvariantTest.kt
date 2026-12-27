@@ -120,28 +120,26 @@ class AllDifferentInvariantTest {
     }
 
     @Test
-    fun `walking through distinct values should evict departed keys from the count map`() {
+    fun `walking through distinct values should preserve violation grading across departures and collisions`() {
         val problem = intProblem(AllDifferent(intArrayOf(0, 1)), IntDomain(0, 1000), IntDomain(0, 0))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignAndRecompute(1L, 0L)
-        val counts = (state.refPayload[0] as AllDifferentState).counts
 
         for (value in 2L..200L) state.apply(IntSet(0, value))
 
-        assertEquals(2, counts.size)
         assertEquals(0L, state.cost)
+        assertEquals(1L, state.netDelta(IntSet(0, 0L)))
 
         state.apply(IntSet(0, 0L))
-        assertEquals(1, counts.size)
         assertEquals(1L, state.cost)
+        assertEquals(-1L, state.netDelta(IntSet(0, 50L)))
 
-        state.apply(IntSet(0, 201L))
-        assertEquals(2, counts.size)
+        state.apply(IntSet(0, 50L))
         assertEquals(0L, state.cost)
     }
 
     @Test
-    fun `optional presence flips and probes should not retain departed zero counts`() {
+    fun `optional presence flips and probes should preserve violation grading across distinct values`() {
         val factor = AllDifferent(
             vars = intArrayOf(0, 1),
             presents = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
@@ -151,16 +149,20 @@ class AllDifferentInvariantTest {
         state.assignment.setBool(0, false)
         state.assignment.setBool(1, true)
         state.assignAndRecompute(1L, 0L)
-        val counts = (state.refPayload[0] as AllDifferentState).counts
 
         for (value in 1L..50L) {
             state.apply(IntSet(0, value))
             assertEquals(0L, state.netDelta(BoolFlip(0)))
             state.apply(BoolFlip(0))
+            assertEquals(0L, state.cost)
             state.apply(BoolFlip(0))
         }
 
-        assertEquals(1, counts.size)
+        state.apply(IntSet(0, 0L))
+        assertEquals(1L, state.netDelta(BoolFlip(0)))
+        state.apply(BoolFlip(0))
+        assertEquals(1L, state.cost)
+        state.apply(BoolFlip(0))
         assertEquals(0L, state.cost)
     }
 
