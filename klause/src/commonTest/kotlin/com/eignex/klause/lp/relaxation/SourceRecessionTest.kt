@@ -236,6 +236,7 @@ class SourceRecessionTest {
     private val lowerRow = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.05)
     private val strictRow = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, strict = true)
     private val disequality = realRow(intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, 5.0)
+    private val crossedDisequality = realRow(intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, -5.0)
 
     @Test
     fun `provesUnboundedWithinTolerance should accept only a ray that keeps every residual within the slack`() {
@@ -248,12 +249,14 @@ class SourceRecessionTest {
             "row residual grows" to provesWithinTenth(listOf(lowerRow), origin, listOf(-1L, 0L)),
             "absolute value sign flips" to provesWithinTenth(listOf(Abs.real(0, 1)), unit, listOf(-1L, 1L)),
             "strict row on its boundary" to provesWithinTenth(listOf(strictRow), origin, diagonal),
-            "disequality moved" to provesWithinTenth(listOf(disequality), origin, diagonal),
+            "disequality moved away" to provesWithinTenth(listOf(disequality), origin, diagonal),
+            "disequality crossed" to provesWithinTenth(listOf(crossedDisequality), origin, diagonal),
             "toward a declared bound" to provesWithinTenth(emptyList(), origin, listOf(-1L, 0L), lower = -10.0),
         )
 
         assertEquals(mapOf("slack row kept" to true, "row residual grows" to false,
-            "absolute value sign flips" to false, "strict row on its boundary" to false, "disequality moved" to false,
+            "absolute value sign flips" to false, "strict row on its boundary" to false,
+            "disequality moved away" to true, "disequality crossed" to false,
             "toward a declared bound" to false), cases)
     }
 
@@ -419,5 +422,32 @@ class SourceRecessionTest {
             false,
             problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(2.0.pow(-474)), tol),
         )
+    }
+
+    @Test
+    fun `numerical ray check should accept a real disequality moving away and reject one crossing`() {
+        val tol = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
+        val origin = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 0.0))
+        fun check(factor: Factor): Boolean {
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 0,
+                intDomains = emptyArray(),
+                factors = arrayOf(factor),
+                numRealVars = 2,
+                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+                semantics = SourceSemantics(
+                    SourceFormat.IR,
+                    floats = FloatSemantics.Continuous,
+                    feasibilityTolerance = tol,
+                ).resolve(),
+            )
+            return problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(-1.0, -1.0), tol)
+        }
+
+        assertEquals(true, check(disequality))
+        assertEquals(false, check(crossedDisequality))
     }
 }
