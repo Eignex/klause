@@ -1,10 +1,11 @@
 package com.eignex.klause.bnb.linear
 
-import com.eignex.klause.bnb.LINEAR_FBBT_MIN_REAL_IMPROVEMENT
+import com.eignex.klause.bnb.LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -22,8 +23,10 @@ internal class LinearFbbtSeed(
     val realHi: DoubleArray,
     val intLo: DoubleArray,
     val intHi: DoubleArray,
-    val complete: Boolean,
-)
+    val pendingRows: IntArray = IntArray(0),
+) {
+    val complete: Boolean get() = pendingRows.isEmpty()
+}
 
 internal sealed interface NumericalFbbtResult {
     data object Infeasible : NumericalFbbtResult
@@ -61,13 +64,15 @@ internal class LinearFbbtAdjacency(
 }
 
 // Pure binary64 outward-rounded Feasibility-Based Bound Tightening (FBBT) over linear rows
-// `Σ a_k x_{col_k} <= rhs`. Uses a column-incidence worklist funded directly from the solve's
-// available work (`workBudget` and `stop`) with no fixed row/pass ceiling, honoring both real
-// declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent`).
+// `Σ a_k x_{col_k} <= rhs`. Uses a two-tier column-incidence worklist funded directly from the
+// solve's available work (`workBudget` and `stop`) with no fixed row/pass ceiling, honoring both
+// real declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent`).
+// Every real tightening above the feasibility/roundoff floor is retained (never discarded); large
+// and first-time tightenings run in the primary queue ahead of small geometric-decay tightenings
+// in the deferred queue, and any un-drained rows are saved in `LinearFbbtSeed.pendingRows` so
+// interrupted root work resumes cleanly without losing deductions.
 // Skips positive relative-tolerance models because coalesced `ExactRationalInequality` rows do
 // not retain authored uncoalesced/Boolean term magnitudes needed to bound relative row slack.
-// When `seed` holds a completed root fixpoint for the same active row set, child nodes start from
-// the root-tightened box and enqueue only rows incident to integer columns narrowed below root.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 internal fun propagateLinearFbbt(
     rows: List<ExactRationalInequality>,
@@ -148,37 +153,58 @@ internal fun propagateLinearFbbt(
     }
 
     val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols)
-    val inQueue = BooleanArray(rows.size)
-    val queue = IntArrayDeque(minOf(rows.size, 64))
+    val inPrimary = BooleanArray(rows.size)
+    val inDeferred = BooleanArray(rows.size)
+    val primaryQueue = IntArrayDeque(minOf(rows.size, 64))
+    val deferredQueue = IntArrayDeque(minOf(rows.size, 64))
+    val realTightenedOnce = BooleanArray(numRealVars)
 
-    fun enqueueColumn(col: Int, skipRow: Int) {
+    fun enqueueColumn(col: Int, skipRow: Int, priority: Boolean) {
         for (p in adj.colStart[col] until adj.colStart[col + 1]) {
             val r = adj.colRows[p]
-            if (r != skipRow && !inQueue[r]) {
-                inQueue[r] = true
-                queue.addLast(r)
+            if (r == skipRow) continue
+            if (priority) {
+                if (!inPrimary[r]) {
+                    inPrimary[r] = true
+                    primaryQueue.addLast(r)
+                }
+            } else if (!inPrimary[r] && !inDeferred[r]) {
+                inDeferred[r] = true
+                deferredQueue.addLast(r)
             }
         }
     }
 
-    if (seed != null && seed.complete) {
+    if (seed != null) {
+        for (r in seed.pendingRows) {
+            if (r in rows.indices && !inPrimary[r]) {
+                inPrimary[r] = true
+                primaryQueue.addLast(r)
+            }
+        }
         for (id in 0 until numIntVars) {
             if (intLoCur[id] > seed.intLo[id] || intHiCur[id] < seed.intHi[id]) {
-                enqueueColumn(numRealVars + id, skipRow = -1)
+                enqueueColumn(numRealVars + id, skipRow = -1, priority = true)
             }
         }
     } else {
         for (r in rows.indices) {
-            inQueue[r] = true
-            queue.addLast(r)
+            inPrimary[r] = true
+            primaryQueue.addLast(r)
         }
     }
 
     var work = 0L
     try {
-        while (queue.isNotEmpty() && work < workBudget && !stop()) {
-            val rowIdx = queue.removeFirst()
-            inQueue[rowIdx] = false
+        while ((primaryQueue.isNotEmpty() || deferredQueue.isNotEmpty()) && work < workBudget && !stop()) {
+            val rowIdx = if (primaryQueue.isNotEmpty()) {
+                primaryQueue.removeFirst().also { inPrimary[it] = false }
+            } else {
+                val r = deferredQueue.removeFirst()
+                inDeferred[r] = false
+                if (inPrimary[r]) continue
+                r
+            }
             val row = rows[rowIdx]
             val k = row.columns.size
             if (k == 0) continue
@@ -260,20 +286,27 @@ internal fun propagateLinearFbbt(
                             if (intLoCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
                                 return NumericalFbbtResult.Infeasible
                             }
-                            enqueueColumn(c, rowIdx)
+                            enqueueColumn(c, rowIdx, priority = true)
                         }
                     } else {
                         if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
-                        val improved = !hi[c].isFinite() || newHi < hi[c] - maxOf(
-                            absTolerance,
-                            LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(hi[c]),
-                            if (lo[c].isFinite()) LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c]) else 0.0,
-                        )
-                        if (improved) {
+                        val oldHi = hi[c]
+                        val minMeaningful = if (oldHi.isFinite()) {
+                            maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldHi))
+                        } else {
+                            0.0
+                        }
+                        if (!oldHi.isFinite() || newHi < oldHi - minMeaningful) {
                             hi[c] = newHi
-                            enqueueColumn(c, rowIdx)
+                            val priority = !oldHi.isFinite() || !realTightenedOnce[c] || newHi < oldHi - maxOf(
+                                absTolerance,
+                                LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * abs(oldHi),
+                                if (lo[c].isFinite()) LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * (oldHi - lo[c]) else 0.0,
+                            )
+                            realTightenedOnce[c] = true
+                            enqueueColumn(c, rowIdx, priority = priority)
                         }
                     }
                 } else {
@@ -291,20 +324,27 @@ internal fun propagateLinearFbbt(
                             if (intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
                                 return NumericalFbbtResult.Infeasible
                             }
-                            enqueueColumn(c, rowIdx)
+                            enqueueColumn(c, rowIdx, priority = true)
                         }
                     } else {
                         if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
-                        val improved = !lo[c].isFinite() || newLo > lo[c] + maxOf(
-                            absTolerance,
-                            LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(lo[c]),
-                            if (hi[c].isFinite()) LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c]) else 0.0,
-                        )
-                        if (improved) {
+                        val oldLo = lo[c]
+                        val minMeaningful = if (oldLo.isFinite()) {
+                            maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldLo))
+                        } else {
+                            0.0
+                        }
+                        if (!oldLo.isFinite() || newLo > oldLo + minMeaningful) {
                             lo[c] = newLo
-                            enqueueColumn(c, rowIdx)
+                            val priority = !oldLo.isFinite() || !realTightenedOnce[c] || newLo > oldLo + maxOf(
+                                absTolerance,
+                                LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * abs(oldLo),
+                                if (hi[c].isFinite()) LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT * (hi[c] - oldLo) else 0.0,
+                            )
+                            realTightenedOnce[c] = true
+                            enqueueColumn(c, rowIdx, priority = priority)
                         }
                     }
                 }
@@ -315,12 +355,28 @@ internal fun propagateLinearFbbt(
     }
 
     val outSeed = if (captureSeed) {
+        val pending = ArrayList<Int>(primaryQueue.size + deferredQueue.size)
+        val seen = BooleanArray(rows.size)
+        while (primaryQueue.isNotEmpty()) {
+            val r = primaryQueue.removeFirst()
+            if (!seen[r]) {
+                seen[r] = true
+                pending.add(r)
+            }
+        }
+        while (deferredQueue.isNotEmpty()) {
+            val r = deferredQueue.removeFirst()
+            if (!seen[r]) {
+                seen[r] = true
+                pending.add(r)
+            }
+        }
         LinearFbbtSeed(
             realLo = lo.copyOf(numRealVars),
             realHi = hi.copyOf(numRealVars),
             intLo = intLoCur.copyOf(),
             intHi = intHiCur.copyOf(),
-            complete = queue.isEmpty(),
+            pendingRows = IntArray(pending.size) { pending[it] },
         )
     } else {
         null

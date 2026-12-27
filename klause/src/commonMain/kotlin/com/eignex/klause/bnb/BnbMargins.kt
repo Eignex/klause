@@ -116,8 +116,8 @@ internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
 // (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied verdicts and objectives).
 internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
 
-// Numerical linear FBBT re-enqueues a real column only when its bound tightens by at least this share of its
-// magnitude or finite span (above feasibility tolerance), avoiding slow geometric decay on coupled blending rows
-// while always accepting infinite-to-finite transitions, checking real bound crossings immediately, and keeping
-// all integer deductions exact.
-internal const val LINEAR_FBBT_MIN_REAL_IMPROVEMENT: Double = 0.25
+// Numerical linear FBBT priority share: real tightenings moving a finite bound by at least this share (or from an
+// infinite endpoint, or a column's first tightening in a pass) enqueue into the primary queue; smaller tightenings
+// above the feasibility/roundoff floor are still retained and queued in the deferred queue, which drains from
+// remaining solve work and resumes via the root seed when interrupted so no valid deduction is ever discarded.
+internal const val LINEAR_FBBT_PRIORITY_REAL_IMPROVEMENT: Double = 0.25
