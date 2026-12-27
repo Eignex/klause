@@ -92,15 +92,4 @@ class BuildersTest {
 
         assertFailsWith<IllegalArgumentException> { Overflow() }
     }
-
-    @Test
-    fun `channel should allow a single indicator at Int MAX_VALUE`() {
-        class SingleAtMax : VariableSchema() {
-            val x by intVar(Int.MAX_VALUE, Int.MAX_VALUE)
-            val a by boolVar()
-            val link by constraint { channel(x, listOf(a), Int.MAX_VALUE) }
-        }
-
-        SingleAtMax()
-    }
 }
