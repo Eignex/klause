@@ -22,6 +22,7 @@ internal sealed interface PolynomialLpStep {
 }
 
 /** Cooperative exact spatial B&B pruner over [BnbEngine] + exact [SpatialBnbAdapter]. */
+@Suppress("LongParameterList")
 internal class PolynomialLpPruning(
     private val atoms: List<PolynomialAtom>,
     private val variables: Int,
@@ -29,6 +30,7 @@ internal class PolynomialLpPruning(
     private val work: QfNraWork,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val integerColumns: Set<Int> = emptySet(),
 ) : AutoCloseable {
     private var adapter: SpatialBnbAdapter? = null
     private var engine: BnbEngine? = null
@@ -64,7 +66,9 @@ internal class PolynomialLpPruning(
         check(!closed)
         if (!initialized) {
             initialized = true
-            when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
+            when (val built = buildExactPolynomialGraph(
+                atoms, variables, arithmetic, integerColumns = integerColumns,
+            )) {
                 is ExactPolynomialGraphBuild.Infeasible -> {
                     work.envelopeRefutations++
                     close()

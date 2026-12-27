@@ -116,12 +116,14 @@ When nothing limits the variables, the same process may go on forever, and no me
 remove that risk in general. Klause does not hide the problem behind an artificial range.
 It searches until the caller's [budget](12-budgets-and-sessions.md) ends and then answers
 `UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
-divisibility alone, so each node tightens bounds through exact interval and LP reasoning
-(rounding integer bounds inward), reuses polynomial subresultants and root reductions
-across the tree, excludes integer-empty real gaps directly inside single-cell algebraic
-search, and runs work-funded modular and congruence refutation — using greatest common
-divisors, squeezed inequalities and prime-power residues interleaved with the real
-solver.
+divisibility alone, so each node tightens pure-integer inequalities inward, runs exact
+interval, power-root, factor-divisibility and LP bound reasoning, reuses polynomial
+subresultants and root reductions across the tree, excludes integer-empty real gaps directly
+inside single-cell algebraic search, and runs work-funded modular and congruence refutation —
+using greatest common divisors, squeezed inequalities and prime-power residues interleaved with
+the real solver. When exact algebraic search stalls on a node, a work-funded cutoff falls back
+to an exact Boolean, finite-domain, or sign partition split and grows the allowance on the
+resulting children so no deduction is lost given enough budget.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
 branching, rounding a real solution or running concurrent exact neighborhood arms in a

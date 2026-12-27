@@ -26,3 +26,19 @@ internal const val CONGRUENCE_INITIAL_QUANTUM: Long = 4_096L
 // Share of node CAD work (`cadWork / CONGRUENCE_WORK_SHARE_DIVISOR`) granted to resume an unfinished modular refuter
 // alongside CAD, bounding modular overhead while ensuring every finite modular search completes given enough budget.
 internal const val CONGRUENCE_WORK_SHARE_DIVISOR: Long = 4L
+
+// Maximum worklist pops in cheap nonlinear-integer interval and bound propagation per node or region check;
+// exceeding returns the bounds already tightened and falls through to exact LP and CAD without losing soundness.
+internal const val INTEGER_INTERVAL_PROP_STEPS: Int = 256
+
+// Widest integer bound bit length maintained by cheap nonlinear-integer interval propagation;
+// wider bounds widen to unbounded and fall through to exact LP and CAD without losing soundness.
+internal const val INTEGER_INTERVAL_MAX_BITS: Int = 512
+
+// Widest finite integer domain width scanned exhaustively for exact divisors of a nonzero constant in factorable
+// integer equations; wider domains retain the exact `|v|^e <= |c|` bound without losing deductions.
+internal const val INTEGER_DIVISOR_SCAN_SPAN: Long = 64L
+
+// Highest monomial power inverted by exact integer root extraction in cheap nonlinear-integer interval propagation;
+// higher powers skip root inversion and fall through to exact CAD.
+internal const val INTEGER_ROOT_MAX_DEGREE: Int = 64

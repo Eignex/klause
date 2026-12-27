@@ -245,6 +245,39 @@ internal class PolynomialFormula private constructor(
         return state.assignedAtoms(atoms)
     }
 
+    // Returns the highest-impact unassigned Boolean variable id after unit propagation,
+    // `NO_BOOLEAN_DECISION` when none remain, or `BOOLEAN_DECISION_CONFLICT` on conflict.
+    @Suppress("ReturnCount")
+    fun unassignedBooleanDecision(arithmetic: PolynomialArithmetic): Int {
+        if (booleanVariables.isEmpty()) return NO_BOOLEAN_DECISION
+        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
+        if (!state.initialize() || !state.assignConstantAtoms(atoms) || !state.propagate()) {
+            return BOOLEAN_DECISION_CONFLICT
+        }
+        val refCounts = IntArray(nodes.size)
+        for (node in nodes) {
+            arithmetic.step()
+            when (node) {
+                is FormulaNode.Not -> refCounts[node.child]++
+                is FormulaNode.Junction -> for (c in node.children) refCounts[c]++
+                else -> Unit
+            }
+        }
+        var bestVar = NO_BOOLEAN_DECISION
+        var bestCount = -1
+        for (i in nodes.indices) {
+            arithmetic.step()
+            val node = nodes[i] as? FormulaNode.BooleanVariable ?: continue
+            if (state.value(i) != UNASSIGNED) continue
+            val count = refCounts[i]
+            if (count > bestCount || (count == bestCount && (bestVar < 0 || node.variable < bestVar))) {
+                bestCount = count
+                bestVar = node.variable
+            }
+        }
+        return bestVar
+    }
+
     fun refuteBooleans(
         arithmetic: PolynomialArithmetic,
         maximumAtoms: Int,
@@ -479,6 +512,8 @@ internal class PolynomialFormula private constructor(
         const val ASSUMPTION_BOOL: Int = 0
         const val ASSUMPTION_LOWER: Int = 1
         const val ASSUMPTION_UPPER: Int = 2
+        const val NO_BOOLEAN_DECISION: Int = -1
+        const val BOOLEAN_DECISION_CONFLICT: Int = -2
         private val EMPTY_INT_ARRAY = IntArray(0)
 
         fun conjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
