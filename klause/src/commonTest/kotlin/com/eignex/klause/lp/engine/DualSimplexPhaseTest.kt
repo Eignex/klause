@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.test.Test
@@ -544,6 +545,144 @@ class DualSimplexPhaseTest {
             assertTrue(result.optimal)
             assertTrue(result.primal[x] >= 2.0 - 1e-7)
             assertTrue(result.primal[x] + result.primal[y] >= 7.0 - 1e-7)
+        }
+    }
+
+    @Test
+    fun `sparse and dense pivot row formation should agree on exact optimum`() {
+        val builder = LpBuilder()
+        val vars = IntArray(40) { i -> builder.addVar(0L, 1L, cost = ((i * 7) % 13 + 1).toLong()) }
+        for (row in 0 until 12) {
+            val cols = IntArray(10) { k -> vars[(row * 3 + k) % vars.size] }
+            val coeffs = LongArray(10) { 1L }
+            builder.addRow(cols, coeffs, Relation.GE, 2L)
+        }
+        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        val forcedSparse = RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            tuning = LpEngineTuning.DEFAULT.copy(dualPivotRowDenseRatio = 100.0),
+        ).use { assertNotNull(it.solve()) }
+        val forcedDense = RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            tuning = LpEngineTuning.DEFAULT.copy(dualPivotRowDenseRatio = 0.01),
+        ).use { assertNotNull(it.solve()) }
+        val defaultResult = RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { assertNotNull(it.solve()) }
+
+        val sparseChecked = verifyExactBasis(model, forcedSparse.basis)
+        val denseChecked = verifyExactBasis(model, forcedDense.basis)
+        val defaultChecked = verifyExactBasis(model, defaultResult.basis)
+        assertTrue(forcedSparse.optimal && forcedDense.optimal && defaultResult.optimal)
+        assertTrue(sparseChecked.complementary && denseChecked.complementary && defaultChecked.complementary)
+        assertEquals(assertNotNull(sparseChecked.bound).value, assertNotNull(denseChecked.bound).value)
+        assertEquals(assertNotNull(sparseChecked.bound).value, assertNotNull(defaultChecked.bound).value)
+    }
+
+    @Test
+    fun `negligible btran residue should be skipped during pivot row formation`() {
+        val builder = LpBuilder()
+        val numCols = 48
+        val vars = IntArray(numCols) { i -> builder.addVar(0L, 10L, cost = (i + 1).toLong()) }
+        builder.addRow(intArrayOf(vars[0], vars[1]), longArrayOf(1L, 1L), Relation.GE, 3L)
+        val allCols = IntArray(numCols) { vars[it] }
+        val ones = LongArray(numCols) { 1L }
+        repeat(20) { builder.addRow(allCols, ones, Relation.LE, 500L + it) }
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        val unitRhs = x.count == 1
+                        delegate.btran(x, expectedDensity)
+                        if (unitRhs) {
+                            val dense = x.toDoubleArray()
+                            for (row in 1 until dense.size) {
+                                if (dense[row] == 0.0) dense[row] = 1e-16
+                            }
+                            x.scatter(dense)
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertEquals(3.0, result.objective, 1e-9)
+            assertTrue(
+                solver.lastMetrics.dualPivotRowEntries < 200L,
+                "expected noisy padding rows to be skipped, scanned ${solver.lastMetrics.dualPivotRowEntries}",
+            )
+        }
+    }
+
+    @Test
+    fun `partitioned bound flipping ratio test should handle many unsorted and tied ratios`() {
+        val builder = LpBuilder()
+        val numBounded = 40
+        // Deliberately unsorted costs with repeated ties (including zero-cost degenerate columns).
+        val costs = LongArray(numBounded) { i ->
+            when {
+                i % 10 == 0 -> 0L
+                else -> ((i * 11) % 7 + 1).toLong()
+            }
+        }
+        val bounded = IntArray(numBounded) { i -> builder.addVar(0L, 1L, cost = costs[i]) }
+        val unbounded = builder.addVar(0L, 100L, cost = 10L)
+        val allCols = IntArray(numBounded + 1) { if (it < numBounded) bounded[it] else unbounded }
+        val ones = LongArray(numBounded + 1) { 1L }
+        builder.addRow(allCols, ones, Relation.GE, 25L)
+        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val checked = verifyExactBasis(model, result.basis)
+
+            assertTrue(result.optimal)
+            assertTrue(checked.complementary)
+            val expectedMin = costs.sorted().take(25).sum().toDouble()
+            assertEquals(expectedMin, result.objective, 1e-9)
+            assertEquals(expectedMin, assertNotNull(checked.bound).value.toDouble(), 1e-9)
+        }
+    }
+
+    @Test
+    fun `cached fixed column presence should track bound adoptions and pops`() {
+        val base = LpBuilder().apply {
+            val cheap = addVar(0L, 10L, cost = 1L)
+            val alt = addVar(0L, 10L, cost = 5L)
+            addRow(intArrayOf(cheap, alt), longArrayOf(1L, 1L), Relation.GE, 4L)
+        }.build(Sense.MINIMIZE)
+        val trail = LpBoundTrail(assertNotNull(base.authoritativeModel()))
+
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            val initial = assertNotNull(solver.solve())
+            assertEquals(4.0, initial.objective, 1e-9)
+
+            trail.push()
+            assertTrue(trail.assertBound(column = 0, upper = true, side = ExactLpSide(ExactLpNumber.of(0L)), witness = 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val fixed = assertNotNull(solver.resolveBounds())
+            val fixedChecked = verifyExactBasis(assertNotNull(trail.state.toWorkingModel()), fixed.basis)
+            assertTrue(fixed.optimal && fixedChecked.complementary)
+            assertEquals(0.0, fixed.primal[0], 1e-9)
+            assertEquals(20.0, fixed.objective, 1e-9)
+
+            assertTrue(trail.pop(0))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val restored = assertNotNull(solver.resolveBounds())
+            val restoredChecked = verifyExactBasis(assertNotNull(trail.state.toWorkingModel()), restored.basis)
+            assertTrue(restored.optimal && restoredChecked.complementary)
+            assertEquals(4.0, restored.objective, 1e-9)
         }
     }
 

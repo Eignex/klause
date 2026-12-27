@@ -49,6 +49,7 @@ internal class DualReducedCostPricing(
 
     // y' = y + step * rho, with step = d(entering) / (rho * A(entering)). Keep the same
     // update on known reduced costs. A column first priced after this pivot can use y' directly.
+    // A negative `touched` signals a dense `pivotRowEntries` array spanning all `status.size` columns.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     fun advance(
         row: IndexedVector,
@@ -72,38 +73,81 @@ internal class DualReducedCostPricing(
             abs(step) * rowNorm * ROUNDING_MARGIN
         if (!step.isFinite() || !spikePivot.isFinite() ||
             pivotError > abs(alpha) * pivotRelativeError(tolerance) ||
-            workspace.columnEpochs[leaving] != epoch ||
+            (touched >= 0 && workspace.columnEpochs[leaving] != epoch) ||
             !baseDrift.isFinite() || baseDrift > remainingDrift
         ) return clear()
 
-        work.add(touched.toLong() + 2L * row.count)
+        if (step == 0.0) {
+            // Dual-degenerate pivot: y' = y and every nonbasic reduced cost is unchanged.
+            work.add(1L)
+            cache.set(leaving, 0.0)
+            cache.set(entering, 0.0)
+            accumulatedDrift += baseDrift
+            updates++
+            return
+        }
+
+        val dense = touched < 0
+        val columnCount = if (dense) status.size else touched
+        work.add(columnCount.toLong() + 2L * row.count)
         var maxBasicLeak = 0.0
         var maxColumnDrift = 0.0
-        for (i in 0 until touched) {
-            val column = workspace.touchedColumns[i]
-            if (column == leaving || column == entering) continue
-            val change = step * entries[column]
-            if (!change.isFinite()) return clear()
-            if (status[column] == VarStatus.BASIC) {
-                val leak = abs(change) / stepScale
-                if (leak > maxBasicLeak) {
-                    maxBasicLeak = leak
-                    if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+        val cacheValues = cache.values
+        if (dense) {
+            for (column in status.indices) {
+                if (column == leaving || column == entering) continue
+                val entry = entries[column]
+                if (entry == 0.0) continue
+                val change = step * entry
+                if (!change.isFinite()) return clear()
+                if (status[column] == VarStatus.BASIC) {
+                    val absChange = abs(change)
+                    if (absChange > maxBasicLeak * stepScale) {
+                        maxBasicLeak = absChange / stepScale
+                        if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+                    }
+                } else if (cache.contains(column)) {
+                    val value = cacheValues[column]
+                    val reduced = value - change
+                    if (!reduced.isFinite()) return clear()
+                    if (change != 0.0) {
+                        val scale = maxOf(1.0, abs(reduced))
+                        val numer = maxOf(abs(value), abs(change)) * ROUNDING_MARGIN
+                        if (numer > maxColumnDrift * scale) {
+                            maxColumnDrift = numer / scale
+                            if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+                        }
+                    }
+                    cacheValues[column] = reduced
                 }
-            } else if (cache.contains(column)) {
-                val value = cache.values[column]
-                val reduced = value - change
-                if (!reduced.isFinite()) return clear()
-                val round = if (change == 0.0) {
-                    0.0
-                } else {
-                    maxOf(abs(value), abs(change)) * ROUNDING_MARGIN / maxOf(1.0, abs(reduced))
+            }
+        } else {
+            val touchedCols = workspace.touchedColumns
+            for (i in 0 until touched) {
+                val column = touchedCols[i]
+                if (column == leaving || column == entering) continue
+                val change = step * entries[column]
+                if (!change.isFinite()) return clear()
+                if (status[column] == VarStatus.BASIC) {
+                    val absChange = abs(change)
+                    if (absChange > maxBasicLeak * stepScale) {
+                        maxBasicLeak = absChange / stepScale
+                        if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+                    }
+                } else if (cache.contains(column)) {
+                    val value = cacheValues[column]
+                    val reduced = value - change
+                    if (!reduced.isFinite()) return clear()
+                    if (change != 0.0) {
+                        val scale = maxOf(1.0, abs(reduced))
+                        val numer = maxOf(abs(value), abs(change)) * ROUNDING_MARGIN
+                        if (numer > maxColumnDrift * scale) {
+                            maxColumnDrift = numer / scale
+                            if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+                        }
+                    }
+                    cacheValues[column] = reduced
                 }
-                if (round > maxColumnDrift) {
-                    maxColumnDrift = round
-                    if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
-                }
-                cache.values[column] = reduced
             }
         }
         val y = checkNotNull(duals)
@@ -114,15 +158,14 @@ internal class DualReducedCostPricing(
             val change = step * rho
             val value = y[i] + change
             if (!value.isFinite()) return clear()
-            val round = if (change == 0.0) {
-                0.0
-            } else {
-                maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN / maxOf(1.0, abs(value))
-            }
-            if (round > maxDualDrift) {
-                maxDualDrift = round
-                if (baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift) > remainingDrift) {
-                    return clear()
+            if (change != 0.0) {
+                val scale = maxOf(1.0, abs(value))
+                val numer = maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN
+                if (numer > maxDualDrift * scale) {
+                    maxDualDrift = numer / scale
+                    if (baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift) > remainingDrift) {
+                        return clear()
+                    }
                 }
             }
             next[i] = value

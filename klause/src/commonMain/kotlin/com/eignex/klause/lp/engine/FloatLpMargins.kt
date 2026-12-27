@@ -93,6 +93,12 @@ internal fun integralObjectiveRelativeSlack(feasibilityTolerance: Double = SIMPL
 // Duals this far below the largest (~9 * UNIT_ROUNDOFF) carry no information a binary64 basis solve resolves.
 internal const val NEGLIGIBLE_DUAL: Double = 1e-15
 
+// Per-row contribution ceiling below which a BTRAN entry in the dual pivot row is binary64 cancellation noise.
+// Summed across `supportCount` skipped rows, the total omitted perturbation stays at most `1e-4 * tolerance`,
+// four orders of magnitude below the dual eligibility and pivot acceptance floor.
+internal fun dualPivotRowAbsoluteDropLimit(tolerance: Double, supportCount: Int): Double =
+    1e-4 * tolerance / maxOf(1, supportCount)
+
 // Multiplier support for exact-mode dual/ray reconstruction: sparse LU residue relative to largest entry is
 // near u * cond(B) (~1e-9), and column cancellation follows the simplex tolerance (1e-7).
 internal const val MULTIPLIER_SUPPORT_TOLERANCE: Double = 1e-9
