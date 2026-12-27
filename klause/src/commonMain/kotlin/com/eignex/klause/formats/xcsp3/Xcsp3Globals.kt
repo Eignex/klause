@@ -628,11 +628,11 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
             for (s in sizes) {
                 if (s < 0) throw UnsupportedXcsp3Exception("binPacking: negative sizes are unsupported")
             }
-            if (cap < 0) {
+            if (cap < 0L) {
                 factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
                 return
             }
-            factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, cap.toLong()))
+            factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, cap))
         }
 
         else -> throw UnsupportedXcsp3Exception("binPacking: neither <condition> nor <loads>")

@@ -85,4 +85,23 @@ class CumulativeFlowBoundTest {
         assertFalse(outcome.infeasible)
         assertFalse(outcome.completed)
     }
+
+    @Test
+    fun `flow bound should accept a deep feasible augmenting chain without overflowing the stack`() {
+        val chain = 12_000
+        val n = chain + 1
+        val domains = Array(n) { i ->
+            if (i < chain) IntDomain(i.toLong(), i.toLong() + 1L) else IntDomain(0L, 1L)
+        }
+        val p = intProblem(
+            domains,
+            Cumulative(IntArray(n) { it }, LongArray(n) { 1L }, LongArray(n) { 1L }, capacity = 1L),
+        )
+        val session = PropagationSession(Problem(0, n, domains.copyOf(), emptyArray()))
+
+        val outcome = CumulativeFlowBound(p).check(session)
+
+        assertFalse(outcome.infeasible)
+        assertTrue(outcome.completed)
+    }
 }
