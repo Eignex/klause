@@ -640,7 +640,7 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("sat", "((y #x0f))", "sat", "((y #x08))"), replies)
+        assertEquals(listOf("sat", "((y #b00001111))", "sat", "((y #b00001000))"), replies)
     }
 
     @Test

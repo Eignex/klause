@@ -38,6 +38,8 @@ internal class BitVectorDomainComponent(
     private val sharedEqLiterals = MutableLongIntMap()
     private val pendingClauses = ArrayDeque<IntArray>()
     private val pendingMerges = ArrayList<PendingBvMerge>()
+    private val checkByRep = MutableIntObjectMap<Pair<BvEntry, BvKey>>()
+    private val checkByValue = HashMap<BvKey, BvEntry>()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
@@ -232,28 +234,33 @@ internal class BitVectorDomainComponent(
     }
 
     private fun checkArrangement(context: SearchContext): ComponentCheck {
-        val byRep = HashMap<Int, Pair<BvEntry, BvKey>>(entries.size * 2)
-        val byValue = HashMap<BvKey, BvEntry>(entries.size * 2)
-        for (i in entries.indices) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val entry = entries[i]
-            val value = evalBvKey(context, entry)
-            val rep = cc.representative(entry.ccNode)
-            val existingRep = byRep[rep]
-            if (existingRep == null) {
-                byRep[rep] = entry to value
-            } else if (existingRep.second != value) {
-                return reconcileSameClassMismatch(context, existingRep.first, entry)
+        checkByRep.clear()
+        checkByValue.clear()
+        try {
+            for (i in entries.indices) {
+                context.executionControls.cancellation.charge(1L)
+                if (context.cancelled()) return ComponentCheck.Indeterminate
+                val entry = entries[i]
+                val value = evalBvKey(context, entry)
+                val rep = cc.representative(entry.ccNode)
+                val existingRep = checkByRep[rep]
+                if (existingRep == null) {
+                    checkByRep.put(rep, entry to value)
+                } else if (existingRep.second != value) {
+                    return reconcileSameClassMismatch(context, existingRep.first, entry)
+                }
+                val sameVal = checkByValue[value]
+                if (sameVal == null) {
+                    checkByValue[value] = entry
+                } else if (!cc.areEqual(sameVal.ccNode, entry.ccNode)) {
+                    return reconcileSameValueSplit(context, sameVal, entry)
+                }
             }
-            val sameVal = byValue[value]
-            if (sameVal == null) {
-                byValue[value] = entry
-            } else if (!cc.areEqual(sameVal.ccNode, entry.ccNode)) {
-                return reconcileSameValueSplit(context, sameVal, entry)
-            }
+            return ComponentCheck.Feasible
+        } finally {
+            checkByRep.clear()
+            checkByValue.clear()
         }
-        return ComponentCheck.Feasible
     }
 
     private fun reconcileSameClassMismatch(
