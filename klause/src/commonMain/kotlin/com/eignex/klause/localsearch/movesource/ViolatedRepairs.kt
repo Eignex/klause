@@ -28,7 +28,13 @@ class ViolatedRepairs(
         val count = if (useTuningDefault) state.tuning.defaultViolatedSample else sampleCount
         repeat(minOf(count, state.violated.size)) {
             val fid = state.violated.random(state.rng)
-            state.factors[fid].proposeRepairMoves(state, fid, sink)
+            val previous = sink.proposer
+            sink.proposer = fid
+            try {
+                state.factors[fid].proposeRepairMoves(state, fid, sink)
+            } finally {
+                sink.proposer = previous
+            }
         }
     }
 
