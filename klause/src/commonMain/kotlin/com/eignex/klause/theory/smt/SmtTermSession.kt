@@ -13,6 +13,7 @@ import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
@@ -189,11 +190,8 @@ class SmtTermSession(
 
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
-        search = SearchSession(
-            components = listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain),
-            cancellation = combinedControl,
-            atoms = atoms,
-        )
+        search = SearchComponentSet(listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain))
+            .session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
             ComponentResult.Indeterminate -> {
