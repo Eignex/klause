@@ -5,12 +5,23 @@ import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
+import com.eignex.klause.presolve.PreparedSource
+import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -33,10 +44,11 @@ import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
+import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
-import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
@@ -53,10 +65,40 @@ internal fun executeNumericalOpenLinear(
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
     val retained = params.copy(cancellation = params.cancellation.retainStop(), timeout = params.timeout.retainStop())
     val stop = retained.cancellation.includingStop(retained.timeout)
-    val selection = request.componentPlan.factorProjections.forEngineView(model)
+    val presolveStop = request.presolveCancellation.includingStop(stop)
+    val prepared = if (invocation.request.engine != FiniteEngine.LOCAL_SEARCH &&
+        invocation.request.engine != FiniteEngine.ALNS
+    ) {
+        PresolvePipeline.prepareSource(
+            problem = model,
+            config = request.presolveConfig,
+            linearObjective = request.minimizedObjective,
+            solutionSetSensitive = request.solutionSetSensitive,
+            cancellation = presolveStop,
+            presolveBudget = request.presolveBudget,
+            allowRealColumnReductions = !request.solutionSetSensitive && linear?.quadratic == null,
+        )
+    } else {
+        PreparedSource.unchanged(model, request.presolveBudget)
+    }
+    if (prepared.infeasible) {
+        val stats = SolveStats(presolve = prepared.stats)
+        return if (request.objective == null) {
+            OpenTheoryExecution.Satisfy(OpenTheoryResult.Unsat(stats, invocation.source.semantics))
+        } else {
+            OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(stats, semantics = invocation.source.semantics))
+        }
+    }
+    val workingModel = prepared.problem
+    val selection = if (prepared.changed) {
+        FactorProjectionProviders.Default.prepare(workingModel)
+    } else {
+        request.componentPlan.factorProjections.forEngineView(model)
+    }
     val layout = selection.independentLayout(stop, request.presolveBudget)
-    // Auxiliary columns and extension rows require the source owner's coordinate checks and ranged-indicator capture.
-    if (layout.groups.size > 1 && model === request.model &&
+    val presolveStats = prepared.stats.copy(components = layout.stats)
+    // Auxiliary columns, extension rows, and presolve reconstructions require the source owner's coordinate checks.
+    if (!prepared.changed && layout.groups.size > 1 && model === request.model &&
         linear?.quadratic == null &&
         linear?.view?.source?.extensions.isNullOrEmpty() &&
         (linear == null || model.numIntVars == 0) &&
@@ -71,16 +113,18 @@ internal fun executeNumericalOpenLinear(
             return publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
                     numericalLinearSearch(
-                        invocation, request, controls, null, blocks[index], bnbTuning, lpTuning,
+                        invocation, request, controls, null, blocks[index], null, bnbTuning, lpTuning,
                     )
                 }.withSourceSemantics(invocation.source.semantics)
+            }.mapComponentStats {
+                it.copy(presolve = presolveStats)
             }
         }
     }
     return numericalLinearSearch(
-        invocation, request, retained, onAccepted, null, bnbTuning, lpTuning,
+        invocation, request, retained, onAccepted, null, prepared, bnbTuning, lpTuning,
     ).mapComponentStats {
-        it.copy(presolve = (it.presolve ?: PresolveStats()).copy(components = layout.stats))
+        it.copy(presolve = presolveStats)
     }
 }
 
@@ -90,6 +134,7 @@ private fun numericalLinearSearch(
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     block: IndependentSourceProjection?,
+    prepared: PreparedSource?,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpTuning: LpTuning = LpTuning.DEFAULT,
 ): OpenTheoryExecution {
@@ -101,16 +146,31 @@ private fun numericalLinearSearch(
     val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     funding.grant(funding.remainingWork)
     val linear = invocation.linearSource.takeIf { block == null }
-    val objective = request.minimizedObjective?.let { block?.objective(it) ?: it }
-    val problem = block?.selection?.problem ?: linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
+    val activePrepared = prepared.takeIf { block == null }
+    val hasPresolveChange = activePrepared?.changed == true
+    val originalProblem = block?.selection?.problem ?: linear?.view?.model ?: request.preparedPlan.sourceModel
+        ?: request.model
+    val problem = if (hasPresolveChange) checkNotNull(activePrepared).problem else originalProblem
+    val objective = if (block != null) {
+        request.minimizedObjective?.let { block.objective(it) }
+    } else {
+        activePrepared?.objective ?: request.minimizedObjective
+    }
+    val objectiveOffset = if (hasPresolveChange) {
+        checkNotNull(activePrepared).mapping.objectiveAdjustment.offset
+    } else {
+        BigFraction.ZERO
+    }
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
     if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
         return incomplete(TerminationReason.Unsupported)
     }
+    val rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true
     val source = NumericalLinearModel.capture(
         problem, objective, funding, stop,
-        rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true,
+        rangedIndicators = rangedIndicators,
+        objectiveOffset = objectiveOffset,
     ) ?: return incomplete(when {
         timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
@@ -118,36 +178,65 @@ private fun numericalLinearSearch(
         else -> TerminationReason.Unsupported
     })
     val tolerance = linear?.workingGapTolerance() ?: request.gapTolerance
-    fun accepted(sample: Sample, checking: ExecutionControl): Boolean = if (linear != null) {
-        linear.check(sample, checking) is LinearSourceCheck.Accepted
-    } else {
-        source.checksDiscreteRows(sample, checking) &&
-            verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is Verification.Accepted
+    fun liftSample(sample: Sample): Sample =
+        if (hasPresolveChange) checkNotNull(activePrepared).mapping.reconstructFrom(problem, sample) else sample
+    fun accepted(sample: Sample, checking: ExecutionControl): Boolean {
+        val lifted = liftSample(sample)
+        return when {
+            linear != null -> linear.check(lifted, checking) is LinearSourceCheck.Accepted
+            hasPresolveChange -> checksOriginalDiscreteFactors(originalProblem, lifted, checking) &&
+                (verifyCapturedRealTolerance(originalProblem, lifted, policy, checking, integerRows = false) is
+                    Verification.Accepted)
+            else -> source.checksDiscreteRows(sample, checking) &&
+                (verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is
+                    Verification.Accepted)
+        }
+    }
+    fun liftDirection(direction: List<BigFraction>): List<BigFraction>? {
+        if (!hasPresolveChange || activePrepared.rebuild.isEmpty) return direction
+        val nReal = problem.numRealVars
+        val nInt = problem.numIntVars
+        if (direction.size != nReal + nInt) return null
+        val (liftedReals, liftedInts) = activePrepared.rebuild.liftDirection(
+            realDirection = direction.take(nReal),
+            intDirection = direction.drop(nReal),
+            numSourceReals = originalProblem.numRealVars,
+            numSourceInts = originalProblem.numIntVars,
+        ) ?: return null
+        return liftedReals + liftedInts
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
             when {
                 Term.isBool(reference) -> BigFraction.ZERO
                 Term.isReal(reference) -> direction[Term.realVar(reference)]
-                else -> direction[problem.numRealVars + Term.intVar(reference)]
+                else -> direction[originalProblem.numRealVars + Term.intVar(reference)]
             }
         }
-    fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean =
-        if (linear != null) {
-            val base = (linear.check(sample, checking) as? LinearSourceCheck.Accepted)?.witness
+    fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean {
+        val lifted = liftSample(sample)
+        val liftedDir = liftDirection(direction) ?: return false
+        return if (linear != null) {
+            val base = (linear.check(lifted, checking) as? LinearSourceCheck.Accepted)?.witness
             base != null && checkLinearSourceRecession(
-                base, originalDirection(direction), checking, withinRounding = true,
+                base, originalDirection(liftedDir), checking, withinRounding = true,
             )
         } else {
-            objective?.let {
-                problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
-                    checking, integers = direction.drop(problem.numRealVars))
+            val originalObj = if (block != null) objective else request.minimizedObjective
+            originalObj?.let {
+                originalProblem.provesUnboundedWithinTolerance(
+                    it, lifted, liftedDir.take(originalProblem.numRealVars), policy,
+                    checking, integers = liftedDir.drop(originalProblem.numRealVars),
+                )
             } == true
         }
+    }
 
     val publication = SourcePublicationObserver(onAccepted)
-    fun originalSample(sample: Sample): Sample =
-        (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
+    fun originalSample(sample: Sample): Sample {
+        val lifted = liftSample(sample)
+        return (linear?.originalNumericalSample(lifted) ?: lifted).withSourceSemantics(semantics)
+    }
     val numericalContext = LpSolveContext.finite(
         numerical = true,
         feasibilityTolerance = policy.simplexFeasibilityTolerance(),
@@ -201,12 +290,57 @@ private fun numericalLinearSearch(
             }
             OpenTheoryExecution.Optimize(optimum, OpenEvidence(
                 publication = publication.latest,
-                recessionDirection = recession?.direction?.let {
-                    if (linear != null) originalDirection(it) else it.takeIf { block != null }
+                recessionDirection = recession?.direction?.let { rawDir ->
+                    val liftedDir = liftDirection(rawDir)
+                    when {
+                        liftedDir == null -> null
+                        linear != null -> originalDirection(liftedDir)
+                        else -> liftedDir.takeIf { block != null }
+                    }
                 },
             ))
         }
     }
+}
+
+private fun checksOriginalDiscreteFactors(
+    original: Problem,
+    lifted: Sample,
+    stop: ExecutionControl,
+): Boolean {
+    val exactReals = lifted.exactReals ?: return false
+    val point = ExactRealPoint(lifted, exactReals)
+    for (factor in original.factors) {
+        if (stop()) return false
+        when (factor) {
+            is Clause -> if (factor.literals.none { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }) return false
+            is Cardinality -> {
+                val count = factor.literals.count { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }
+                if (count !in factor.min..factor.max) return false
+            }
+            else -> {
+                if (factor.variables.reals.isNotEmpty()) continue
+                if (factor is Linear && factor.isImplied &&
+                    !Lit.evaluate(factor.activatorLit, lifted.boolValue(Lit.variable(factor.activatorLit)))
+                ) {
+                    continue
+                }
+                val form = (if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm)
+                    ?: return false
+                if (form is LinearForm.Relaxation) return false
+                fun holds(row: LinearRow): Boolean {
+                    val active = row.activator == LinearRow.ALWAYS || lifted.boolValue(row.activator)
+                    return row.exactForm(original.numRealVars).comparison(active, lifted::boolValue).holdsAt(point)
+                }
+                when (form) {
+                    is LinearForm.Conjunction -> if (!form.rows.all(::holds)) return false
+                    is LinearForm.Disjunction -> if (!form.rows.any(::holds)) return false
+                    is LinearForm.Relaxation -> return false
+                }
+            }
+        }
+    }
+    return true
 }
 
 private fun ExecutionControl.retainStop(): ExecutionControl {

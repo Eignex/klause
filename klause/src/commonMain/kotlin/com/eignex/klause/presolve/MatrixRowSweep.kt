@@ -858,9 +858,14 @@ internal object MatrixRowSweep {
         val max = NumericalEnd(n)
         for (k in 0 until n) {
             if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return RowOutcome.Interrupted
-            val rising = coeffs[k] > 0.0
-            min.add(k, coeffs[k] * columns.binary64End(row.refs[k], lower = rising))
-            max.add(k, coeffs[k] * columns.binary64End(row.refs[k], lower = !rising))
+            val ref = row.refs[k]
+            val c = coeffs[k]
+            val rising = c > 0.0
+            val loEnd = columns.binary64End(ref, lower = rising)
+            val hiEnd = columns.binary64End(ref, lower = !rising)
+            val isReal = Term.isReal(ref)
+            min.add(k, c * loEnd, if (isReal && loEnd.isFinite()) abs(c) * columns.boundSlack(loEnd) else 0.0)
+            max.add(k, c * hiEnd, if (isReal && hiEnd.isFinite()) abs(c) * columns.boundSlack(hiEnd) else 0.0)
         }
         scan.charge(n.toLong())
 
@@ -880,12 +885,20 @@ internal object MatrixRowSweep {
         val hasHi = hi.isFinite()
         val canRefuteRel = relTol < 0.5
 
+        val leastFeasible = min.outwardWithBoundSlack(gamma, sign = -1.0)
+        val greatestFeasible = max.outwardWithBoundSlack(gamma, sign = 1.0)
         val lowerSlack = maxOf(absTol * effLowerScale, relTol * abs(lo))
         val upperSlack = maxOf(absTol * effUpperScale, relTol * abs(hi))
-        val lowerViolated = hasLo && canRefuteRel &&
-            if (row.lowerStrict) greatest <= lo else greatest < lo - (lowerSlack + relTol * max.magnitude)
-        val upperViolated = hasHi && canRefuteRel &&
-            if (row.upperStrict) least >= hi else least > hi + (upperSlack + relTol * min.magnitude)
+        val lowerViolated = hasLo && canRefuteRel && if (row.lowerStrict) {
+            greatestFeasible <= lo
+        } else {
+            greatestFeasible < lo - (lowerSlack + relTol * max.magnitude)
+        }
+        val upperViolated = hasHi && canRefuteRel && if (row.upperStrict) {
+            leastFeasible >= hi
+        } else {
+            leastFeasible > hi + (upperSlack + relTol * min.magnitude)
+        }
         if (lowerViolated || upperViolated) return handleViolatedRow(matrix, row, scan)
 
         // Vacuousness uses zero slack so nominal constraints are never weakened.
@@ -895,14 +908,23 @@ internal object MatrixRowSweep {
 
         if (!row.isUnconditional || !canRefuteRel) return RowOutcome.Keep(row)
 
+        val remainder = DoubleArray(4)
+
         // A lower side is tightened as the upper side of the negated row, whose rounding mirrors it exactly.
         fun tightenSide(end: NumericalEnd, bound: Double, slack: Double, isUpper: Boolean): Boolean {
             val sign = if (isUpper) 1.0 else -1.0
             for (k in end.tightenable) {
                 if (matrix.infeasible) return false
-                val magnitude = end.magnitudeWithout(k)
-                val error = gamma * (magnitude + abs(bound)) + 1e-300
-                val raw = ((sign * bound + slack) - sign * end.sumWithout(k) + relTol * magnitude + error).nextUp()
+                end.remainderWithout(k, remainder)
+                val sumWithout = remainder[0]
+                val magWithout = remainder[1]
+                val slackWithout = remainder[2]
+                val errMag = remainder[3]
+                if (!sumWithout.isFinite() || !magWithout.isFinite() || !slackWithout.isFinite()) continue
+                val error = gamma * (errMag + abs(bound)) + RELAXED_ROUNDING_ERROR_FLOOR
+                val boundSlackPart = slackWithout * (1.0 + gamma)
+                val shiftedBound = sign * bound + slack + boundSlackPart
+                val raw = (shiftedBound - sign * sumWithout + relTol * magWithout + error).nextUp()
                 if (!raw.isFinite()) continue
                 val rhs = sign * adjustForRelTol(raw, relTol)
                 if (!rhs.isFinite()) continue
@@ -920,22 +942,27 @@ internal object MatrixRowSweep {
         return RowOutcome.Keep(if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row)
     }
 
-    // One end of a row's activity in binary64, with the summed term magnitudes that its rounding error grows with.
+    // One end of a row's activity in binary64, with the summed term magnitudes and real column bound slacks
+    // that its rounding error and source-feasible envelope grow with.
     private class NumericalEnd(size: Int) {
         private val terms = DoubleArray(size)
+        private val boundSlacks = DoubleArray(size)
         private var sum = 0.0
+        private var boundSlackSum = 0.0
         private var infCount = 0
         private var infIdx = -1
         var magnitude = 0.0
             private set
 
-        private val overflows: Boolean get() = !sum.isFinite() || !magnitude.isFinite()
+        private val overflows: Boolean get() = !sum.isFinite() || !magnitude.isFinite() || !boundSlackSum.isFinite()
 
-        fun add(k: Int, term: Double) {
+        fun add(k: Int, term: Double, boundSlack: Double) {
             if (term.isFinite()) {
                 terms[k] = term
+                boundSlacks[k] = boundSlack
                 sum += term
                 magnitude += abs(term)
+                boundSlackSum += boundSlack
             } else {
                 infCount++
                 infIdx = k
@@ -945,7 +972,13 @@ internal object MatrixRowSweep {
         // This end moved outward by its rounding error, or infinite when it has no finite sum.
         fun outward(gamma: Double, sign: Double): Double {
             if (infCount > 0 || overflows) return sign * Double.POSITIVE_INFINITY
-            return sum + sign * (gamma * magnitude + 1e-300)
+            return sum + sign * (gamma * magnitude + RELAXED_ROUNDING_ERROR_FLOOR)
+        }
+
+        // This end moved outward by both rounding error and every finite real column's bound slack.
+        fun outwardWithBoundSlack(gamma: Double, sign: Double): Double {
+            if (infCount > 0 || overflows) return sign * Double.POSITIVE_INFINITY
+            return sum + sign * (boundSlackSum * (1.0 + gamma) + gamma * magnitude + RELAXED_ROUNDING_ERROR_FLOOR)
         }
 
         // The terms that the others leave a finite remainder for.
@@ -956,10 +989,39 @@ internal object MatrixRowSweep {
                 else -> terms.indices
             }
 
-        fun sumWithout(k: Int): Double = if (infCount == 1) sum else sum - terms[k]
-
-        fun magnitudeWithout(k: Int): Double =
-            if (infCount == 1) magnitude else (magnitude - abs(terms[k])).coerceAtLeast(0.0)
+        // Writes [sumWithout, magWithout, slackWithout, errMag] for all terms except k.
+        // Recomputes directly when term k dominates the sum or bound-slack sum (at most twice per row, so O(n)
+        // total across the row), eliminating catastrophic cancellation when a real column carries a huge bound.
+        fun remainderWithout(k: Int, out: DoubleArray) {
+            if (infCount == 1) {
+                out[0] = sum
+                out[1] = magnitude
+                out[2] = boundSlackSum
+                out[3] = magnitude
+                return
+            }
+            if (abs(terms[k]) <= 0.5 * magnitude && boundSlacks[k] <= 0.5 * boundSlackSum) {
+                out[0] = sum - terms[k]
+                out[1] = (magnitude - abs(terms[k])).coerceAtLeast(0.0)
+                out[2] = (boundSlackSum - boundSlacks[k]).coerceAtLeast(0.0)
+                out[3] = magnitude
+                return
+            }
+            var s = 0.0
+            var m = 0.0
+            var b = 0.0
+            for (j in terms.indices) {
+                if (j == k) continue
+                val t = terms[j]
+                s += t
+                m += abs(t)
+                b += boundSlacks[j]
+            }
+            out[0] = s
+            out[1] = m
+            out[2] = b
+            out[3] = m
+        }
     }
 
     private fun tightenNumericalTerm(
@@ -975,25 +1037,22 @@ internal object MatrixRowSweep {
                 matrix, ref, if (isUpper) 0.0 <= rhs else 0.0 >= rhs, if (isUpper) c <= rhs else c >= rhs, scan,
             )
         }
+        // Multi-variable implied bounds on continuous real columns are redundant for the LP polytope and
+        // inject tight artificial box bounds that hurt simplex conditioning and free-column elimination;
+        // single-variable real rows still fold directly into column bounds via foldSingleReal.
+        if (Term.isReal(ref)) return true
         val tightenUpperSide = (c > 0.0) == isUpper
         val raw = rhs / c
         if (!raw.isFinite()) return true
         val safe = if (tightenUpperSide) raw.nextUp() else raw.nextDown()
-        if (!safe.isFinite()) return true
-        if (Term.isInt(ref)) {
-            if (abs(safe) > SAFE_INT_DOUBLE_LIMIT) return true
-            val v = Term.intVar(ref)
-            if (tightenUpperSide) {
-                matrix.tightenIntUpper(v, floor(safe).toLong(), scan)
-            } else {
-                matrix.tightenIntLower(v, ceil(safe).toLong(), scan)
-            }
-            return !matrix.infeasible
+        if (!safe.isFinite() || abs(safe) > SAFE_INT_DOUBLE_LIMIT) return true
+        val v = Term.intVar(ref)
+        if (tightenUpperSide) {
+            matrix.tightenIntUpper(v, floor(safe).toLong(), scan)
+        } else {
+            matrix.tightenIntLower(v, ceil(safe).toLong(), scan)
         }
-        // Numerical mode leaves real column boxes untouched during activity tightening: rows stay live
-        // for the LP engine, and outward-rounded binary64 endpoints inject 53-bit denominators that can
-        // trigger scalar representation declines without shrinking the LP relaxation.
-        return true
+        return !matrix.infeasible
     }
 
     private fun handleViolatedRow(matrix: PresolveMatrix, row: MatrixRow, scan: PresolveScan): RowOutcome {

@@ -199,6 +199,7 @@ internal class NumericalLinearModel private constructor(
             stop: ExecutionControl,
             rangedIndicators: Boolean,
             columnModel: BooleanColumnModel? = null,
+            objectiveOffset: BigFraction = BigFraction.ZERO,
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
@@ -305,7 +306,7 @@ internal class NumericalLinearModel private constructor(
                     SourceCoordinate.Kind.Real -> costs[coordinate.id]
                 }
             }.filterValues { !it.isZero }
-            val constant = BigFraction.ofLong(objective?.constant ?: 0L)
+            val constant = BigFraction.ofLong(objective?.constant ?: 0L) + objectiveOffset
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
             return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities,

@@ -71,10 +71,11 @@ object PresolvePipeline {
         presolveBudget: PresolveBudget? = null,
         finiteLane: Boolean = false,
         solutionCoverage: Boolean = false,
+        allowRealColumnReductions: Boolean = finiteLane && !solutionSetSensitive && !solutionCoverage,
     ): PreparedSource {
         // An already-baked model reached this boundary through a finite preparation that ran the phase,
         // so running it again would re-derive the same fixpoint at full cost.
-        val rewriteObjective = finiteLane && !solutionSetSensitive
+        val rewriteObjective = (finiteLane || allowRealColumnReductions) && !solutionSetSensitive
         if (problem is BakedProblem) {
             return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective, solutionCoverage)
         }
@@ -88,10 +89,15 @@ object PresolvePipeline {
             transformObjective = rewriteObjective,
             solutionCoverage = solutionCoverage,
         )
+            .withRealColumnReductions(
+                allow = allowRealColumnReductions && !solutionSetSensitive && !solutionCoverage,
+                realCoeffs = linearObjective?.realCoefficientValues?.takeIf { it.isNotEmpty() },
+            )
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = phaseCancellation(cancellation, presolveBudget)
-        val sourceControl = if (finiteLane && presolveBudget != null) {
+        val hasDiscrete = problem.numBoolVars > 0 || problem.numIntVars > 0
+        val sourceControl = if (finiteLane && hasDiscrete && presolveBudget != null) {
             val remaining = presolveBudget.remaining()
             // Reserve at least half the presolve budget for the finite root bake and finite rounds so a
             // heavy source pass cannot starve root propagation; unspent source allowance remains available.
@@ -114,6 +120,7 @@ object PresolvePipeline {
             transformObjective = rewriteObjective,
             solutionCoverage = solutionCoverage,
             sourceFactorIds = presolved.sourceFactorIds,
+            objectiveAdjustment = presolved.objectiveAdjustment,
         )
     }
 
@@ -250,6 +257,24 @@ object PresolvePipeline {
         }
         val prebaked = rootBounds.problem
         val prebakeLpStats = rootInfeasible.stats.mergedWith(rootBounds.stats)
+
+        // A pure-real model has no finite variables for root propagation, binary substitution, or
+        // finite-only passes, so the completed source fixpoint already ran every eligible pass.
+        if (problem !is BakedProblem &&
+            prebaked === sourceProblem &&
+            prebaked.numBoolVars == 0 &&
+            prebaked.numIntVars == 0 &&
+            config.overrides[PresolvePass.LP_HARVEST] != true
+        ) {
+            val mapping = prepared.mapping
+            return PresolveOutcome(
+                prebaked,
+                { mapping.reconstructFrom(prebaked, it) },
+                prepared.snapshotStats(captureSourceSignature).copy(lpStats = prebakeLpStats),
+                changed = prebaked !== problem,
+                objective = refit(currentObjective, prebaked),
+            ).also { it.mapping = mapping }
+        }
 
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
         // reusable baked projection.

@@ -25,8 +25,21 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val bnbTuning = request.tuning.bnb
         val lpTuning = request.tuning.lp
         if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
+            val effectivePresolve = (request.presolveConfig ?: route.request.presolveConfig)
+                .withTuning(request.tuning.presolve)
+            val prepared = route.request.withPresolve(
+                effectivePresolve,
+                cancellation = route.request.presolveCancellation.withAccounting(
+                    if (request.presolveBudget != null) {
+                        request.presolveCancellation
+                    } else {
+                        route.request.presolveCancellation
+                    },
+                ).includingStop(request.presolveCancellation).includingStop(invocation.cancellation),
+                budget = request.presolveBudget ?: route.request.presolveBudget,
+            )
             val result = executeNumericalOpenLinear(
-                invocation, route.request, params, callbacks.onLinearIncumbent, bnbTuning, lpTuning,
+                invocation, prepared, params, callbacks.onLinearIncumbent, bnbTuning, lpTuning,
             )
             return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
         }

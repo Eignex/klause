@@ -18,6 +18,7 @@ import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 
 /**
  * Cost tier of a presolve pass. A [PresolveEmphasis] enables a set of tiers, so the level dial is "how
@@ -569,6 +570,7 @@ object Presolver {
             infeasible = infeasible,
             rebuild = host.composedRebuilds(),
             objective = host.ctx.linearObjective,
+            objectiveAdjustment = m?.objectiveAdjustment() ?: ObjectiveAdjustment(),
             sourceFactorIds = sourceIds?.toIntArray(),
         )
     }
@@ -722,6 +724,7 @@ object Presolver {
             transformed,
             firedList.transformationGuarantees(context),
             host.composedRebuilds(),
+            objectiveAdjustment = m.objectiveAdjustment(),
             liftDescribedByRebuild = host.liftDescribedByRebuild,
             lift = host.composedLift(),
         )
@@ -735,4 +738,10 @@ object Presolver {
             it.objective = host.ctx.linearObjective
         }
     }
+}
+
+private fun PresolveMatrix.objectiveAdjustment(): ObjectiveAdjustment {
+    val offset = objectiveOffset
+    if (offset == 0.0 || !offset.isFinite()) return ObjectiveAdjustment()
+    return ObjectiveAdjustment(offset = BigFraction.ofDouble(offset) ?: BigFraction.ZERO)
 }

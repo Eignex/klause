@@ -35,13 +35,30 @@ class PresolveContext(
     // Carried internally so real objective variables stay protected across copy() without altering the public ABI.
     private var protectedRealVars: Set<Int> = emptySet()
 
+    internal var objectiveRealCoeffs: DoubleArray? = null
+        private set
+
+    internal var allowRealColumnReductions: Boolean = false
+        private set
+
     internal fun withObjective(objective: LinearObjective?): PresolveContext {
         if (objective == null || linearObjective == null || objective === linearObjective) return this
         return copy(
             objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
             objectiveBoolCoeffs = booleanObjectiveWeights(objective),
             linearObjective = objective,
-        ).also { it.protectedRealVars = objective.presolveRealVars() }
+        ).also {
+            it.protectedRealVars = objective.presolveRealVars()
+            it.objectiveRealCoeffs = objective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
+        }
+    }
+
+    internal fun withRealColumnReductions(
+        allow: Boolean,
+        realCoeffs: DoubleArray? = objectiveRealCoeffs,
+    ): PresolveContext = copy().apply {
+        allowRealColumnReductions = allow
+        objectiveRealCoeffs = realCoeffs
     }
 
     /** Integer variables read by the objective. */
@@ -135,6 +152,12 @@ class PresolveContext(
         } else {
             this.protectedRealVars
         }
+        it.objectiveRealCoeffs = if (linearObjective !== this.linearObjective && linearObjective != null) {
+            linearObjective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
+        } else {
+            this.objectiveRealCoeffs
+        }
+        it.allowRealColumnReductions = this.allowRealColumnReductions
     }
 
     override fun equals(other: Any?): Boolean = this === other || (
@@ -195,7 +218,9 @@ class PresolveContext(
                     solutionSetSensitive = solutionSetSensitive,
                     modelBreaksSymmetry = modelBreaksSymmetry,
                     solutionCoverage = solutionCoverage,
-                )
+                ).apply {
+                    allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
+                }
             }
             return PresolveContext(
                 solutionSetSensitive,
@@ -204,7 +229,11 @@ class PresolveContext(
                 modelBreaksSymmetry,
                 linearObjective = objective.takeIf { transformObjective },
                 solutionCoverage = solutionCoverage,
-            ).also { it.protectedRealVars = objective.presolveRealVars() }
+            ).apply {
+                protectedRealVars = objective.presolveRealVars()
+                objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
+                allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
+            }
         }
     }
 }

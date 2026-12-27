@@ -2,10 +2,12 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -18,6 +20,7 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 
 private class WideIntegerReconstruction : ArithmeticException("reconstructed integer exceeds Long")
@@ -78,6 +81,18 @@ internal sealed interface RebuildStep {
         val roundDown: Boolean,
         val clamp: Long?,
     ) : RebuildStep
+
+    // Numerical binary64 recovery for an eliminated real column:
+    // `((constTerm + Σ termCoeffs·val(termRefs)) / divisor).coerceIn(clampLower, clampUpper)`.
+    class RealAffineValue(
+        val variable: Int,
+        val constTerm: Double,
+        val termRefs: IntArray,
+        val termCoeffs: DoubleArray,
+        val divisor: Double,
+        val clampLower: Double = Double.NEGATIVE_INFINITY,
+        val clampUpper: Double = Double.POSITIVE_INFINITY,
+    ) : RebuildStep
 }
 
 // The Boolean column this step writes, or -1.
@@ -86,7 +101,8 @@ internal val RebuildStep.writtenBool: Int get() = when (this) {
     is RebuildStep.ComparisonValue -> variable
     is RebuildStep.SatisfyClauses -> variable
     is RebuildStep.RepairClause -> Lit.variable(literal)
-    is RebuildStep.IntegerFromLiteral, is RebuildStep.AffineValue, is RebuildStep.QuotientValue -> -1
+    is RebuildStep.IntegerFromLiteral, is RebuildStep.AffineValue, is RebuildStep.QuotientValue,
+    is RebuildStep.RealAffineValue, -> -1
 }
 
 // The integer column this step writes, or -1.
@@ -95,11 +111,21 @@ internal val RebuildStep.writtenInt: Int get() = when (this) {
     is RebuildStep.AffineValue -> variable
     is RebuildStep.QuotientValue -> variable
     is RebuildStep.CopyLiteral, is RebuildStep.ComparisonValue, is RebuildStep.SatisfyClauses,
-    is RebuildStep.RepairClause -> -1
+    is RebuildStep.RepairClause, is RebuildStep.RealAffineValue, -> -1
+}
+
+// The real column this step writes, or -1.
+internal val RebuildStep.writtenReal: Int get() = when (this) {
+    is RebuildStep.RealAffineValue -> variable
+    else -> -1
 }
 
 // Every other column this step reads.
 internal inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> Unit) {
+    forEachRead(bool, int) {}
+}
+
+internal inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> Unit, real: (Int) -> Unit) {
     when (this) {
         is RebuildStep.CopyLiteral -> bool(Lit.variable(source))
         is RebuildStep.IntegerFromLiteral -> bool(Lit.variable(literal))
@@ -110,6 +136,13 @@ internal inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> U
             for (l in clause) if (Lit.variable(l) != Lit.variable(literal)) bool(Lit.variable(l))
         is RebuildStep.AffineValue -> for (v in termVars) int(v)
         is RebuildStep.QuotientValue -> for (v in termVars) int(v)
+        is RebuildStep.RealAffineValue -> for (ref in termRefs) {
+            when {
+                Term.isBool(ref) -> bool(Lit.variable(Term.lit(ref)))
+                Term.isInt(ref) -> int(Term.intVar(ref))
+                else -> real(Term.realVar(ref))
+            }
+        }
     }
 }
 
@@ -148,6 +181,13 @@ internal class SourceRebuilds(
                     step.divisor, step.roundDown, step.clamp,
                 )
             }
+            is RebuildStep.RealAffineValue -> {
+                require(step.divisor.isFinite() && step.divisor != 0.0 && step.termRefs.size == step.termCoeffs.size)
+                RebuildStep.RealAffineValue(
+                    step.variable, step.constTerm, step.termRefs.copyOf(), step.termCoeffs.copyOf(),
+                    step.divisor, step.clampLower, step.clampUpper,
+                )
+            }
         }
     }
 
@@ -159,7 +199,115 @@ internal class SourceRebuilds(
             it is RebuildStep.IntegerFromLiteral
     }
 
-    fun rebuildInto(bools: BooleanArray, ints: LongArray) {
+    val touchesReals: Boolean get() = steps.any { it is RebuildStep.RealAffineValue }
+
+    // Lifts a reduced recession direction asymptotically through linear and clamped elimination steps.
+    // Real elimination steps run strictly in binary64 (no exact rational arithmetic in numerical mode);
+    // one-sided clamps zero out movement into the finite bound, two-sided finite bounds require zero
+    // movement along the ray, and Boolean-comparison steps reject rays that move their tested integer.
+    fun liftDirection(
+        realDirection: List<BigFraction>,
+        intDirection: List<BigFraction> = emptyList(),
+        numSourceReals: Int = sourceRealVars ?: realDirection.size,
+        numSourceInts: Int = sourceIntVars ?: intDirection.size,
+    ): Pair<List<BigFraction>, List<BigFraction>>? {
+        val reals = DoubleArray(maxOf(numSourceReals, realDirection.size)) { i ->
+            if (i < realDirection.size) {
+                val d = realDirection[i].toDouble()
+                if (!d.isFinite()) return null
+                d
+            } else {
+                0.0
+            }
+        }
+        val ints = Array(maxOf(numSourceInts, intDirection.size)) { i ->
+            if (i < intDirection.size) intDirection[i] else BigFraction.ZERO
+        }
+        for (step in steps) {
+            when (step) {
+                is RebuildStep.RealAffineValue -> {
+                    if (!step.divisor.isFinite() || step.divisor == 0.0) return null
+                    var numerator = 0.0
+                    for (k in step.termRefs.indices) {
+                        val ref = step.termRefs[k]
+                        val dirVal = when {
+                            Term.isBool(ref) -> 0.0
+                            Term.isInt(ref) -> {
+                                val v = Term.intVar(ref)
+                                if (v < ints.size) ints[v].toDouble() else 0.0
+                            }
+                            else -> {
+                                val r = Term.realVar(ref)
+                                if (r < reals.size) reals[r] else 0.0
+                            }
+                        }
+                        if (!dirVal.isFinite()) return null
+                        numerator += step.termCoeffs[k] * dirVal
+                    }
+                    val raw = numerator / step.divisor
+                    if (!raw.isFinite()) return null
+                    val loFinite = step.clampLower.isFinite()
+                    val hiFinite = step.clampUpper.isFinite()
+                    val lifted = when {
+                        loFinite && hiFinite -> if (raw == 0.0) 0.0 else return null
+                        loFinite -> if (raw < 0.0) 0.0 else raw
+                        hiFinite -> if (raw > 0.0) 0.0 else raw
+                        else -> raw
+                    }
+                    if (step.variable in reals.indices) reals[step.variable] = MatrixColumns.normalizeZero(lifted)
+                }
+                is RebuildStep.AffineValue -> {
+                    val divisor = BigFraction.ofLong(step.divisor)
+                    if (divisor.isZero) return null
+                    var numerator = BigFraction.ZERO
+                    for (k in step.termVars.indices) {
+                        val v = step.termVars[k]
+                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
+                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
+                    }
+                    if (step.variable in ints.indices) ints[step.variable] = numerator * divisor.reciprocal()
+                }
+                is RebuildStep.QuotientValue -> {
+                    val divisor = BigFraction.ofLong(step.divisor)
+                    if (divisor.isZero) return null
+                    var numerator = BigFraction.ZERO
+                    for (k in step.termVars.indices) {
+                        val v = step.termVars[k]
+                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
+                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
+                    }
+                    val raw = numerator * divisor.reciprocal()
+                    val lifted = when {
+                        step.clamp == null -> raw
+                        step.roundDown -> if (raw.signum() > 0) BigFraction.ZERO else raw
+                        else -> if (raw.signum() < 0) BigFraction.ZERO else raw
+                    }
+                    if (step.variable in ints.indices) ints[step.variable] = lifted
+                }
+                is RebuildStep.IntegerFromLiteral -> {
+                    if (step.variable in ints.indices) ints[step.variable] = BigFraction.ZERO
+                }
+                is RebuildStep.ComparisonValue -> {
+                    if (step.intVar in ints.indices && !ints[step.intVar].isZero) return null
+                }
+                is RebuildStep.CopyLiteral, is RebuildStep.SatisfyClauses, is RebuildStep.RepairClause -> Unit
+            }
+        }
+        val liftedReals = List(numSourceReals) { i -> BigFraction.ofDouble(reals[i]) ?: return null }
+        return liftedReals to List(numSourceInts) { ints[it] }
+    }
+
+    fun liftRealDirection(
+        realDirection: List<BigFraction>,
+        intDirection: List<BigFraction> = emptyList(),
+        numSourceReals: Int = sourceRealVars ?: realDirection.size,
+    ): List<BigFraction>? = liftDirection(
+        realDirection = realDirection,
+        intDirection = intDirection,
+        numSourceReals = numSourceReals,
+    )?.first
+
+    fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) {
         for (step in steps) {
             if (step is RebuildStep.IntegerFromLiteral) {
                 ints[step.variable] = if (Lit.evaluate(step.literal, bools[Lit.variable(step.literal)])) 1L else 0L
@@ -177,11 +325,16 @@ internal class SourceRebuilds(
                 ints[step.variable] = quotientValue(step, ints)
                 continue
             }
+            if (step is RebuildStep.RealAffineValue) {
+                val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
+                target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
+                continue
+            }
             rebuildBool(step, bools)
         }
     }
 
-    fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>) {
+    fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray? = null) {
         for (step in steps) {
             if (step is RebuildStep.IntegerFromLiteral) {
                 ints[step.variable] = bigIntOf(
@@ -201,8 +354,36 @@ internal class SourceRebuilds(
                 ints[step.variable] = exactQuotientValue(step) { ints[it] }
                 continue
             }
+            if (step is RebuildStep.RealAffineValue) {
+                val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
+                target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
+                continue
+            }
             rebuildBool(step, bools)
         }
+    }
+
+    private inline fun realAffineValue(
+        step: RebuildStep.RealAffineValue,
+        bools: BooleanArray,
+        reals: DoubleArray,
+        intAsDouble: (Int) -> Double,
+    ): Double {
+        var numerator = step.constTerm
+        val refs = step.termRefs
+        val coeffs = step.termCoeffs
+        for (k in refs.indices) {
+            val ref = refs[k]
+            val value = when {
+                Term.isBool(ref) -> if (Lit.evaluate(Term.lit(ref), bools[Lit.variable(Term.lit(ref))])) 1.0 else 0.0
+                Term.isInt(ref) -> intAsDouble(Term.intVar(ref))
+                else -> reals[Term.realVar(ref)]
+            }
+            numerator += coeffs[k] * value
+        }
+        val raw = numerator / step.divisor
+        val clamped = raw.coerceIn(step.clampLower, step.clampUpper)
+        return MatrixColumns.normalizeZero(clamped)
     }
 
     private fun quotientValue(step: RebuildStep.QuotientValue, ints: LongArray): Long {
@@ -273,7 +454,7 @@ internal class SourceRebuilds(
                     }
 
                 // Recovered by the value evaluators, which alone know the width to compute it at.
-                is RebuildStep.AffineValue, is RebuildStep.QuotientValue -> Unit
+                is RebuildStep.AffineValue, is RebuildStep.QuotientValue, is RebuildStep.RealAffineValue -> Unit
 
                 is RebuildStep.ComparisonValue, is RebuildStep.IntegerFromLiteral ->
                     error("literal and comparison reconstruction requires integer coordinates")
@@ -339,26 +520,67 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         val sourceInts = sourceIntVars ?: sample.numIntVars
         require(sourceInts <= sample.numIntVars) { "reconstruction cannot extend the reduced integer namespace" }
         val sourceBoolsEqual = sourceBools == bools.size
+        val hasRealSteps = touchesReals
+        val reals = if (hasRealSteps) sample.reals.copyOf() else null
+        fun updatedExactReals(rebuilt: DoubleArray?): List<BigFraction>? {
+            val baseExact = sample.exactReals ?: return null
+            if (rebuilt == null) return baseExact
+            val updated = baseExact.toMutableList()
+            for (step in steps) {
+                if (step is RebuildStep.RealAffineValue && step.variable in updated.indices) {
+                    // Nonfinite overflow drops exact authority so verification rejects the witness cleanly.
+                    val exact = BigFraction.ofDouble(rebuilt[step.variable]) ?: return null
+                    updated[step.variable] = exact
+                }
+            }
+            return updated
+        }
         val exact = sample.exactInts
         if (exact == null) {
             val ints = sample.ints
             try {
-                rebuildInto(bools, ints)
-                return@lift sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-                    ints = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts))
+                rebuildInto(bools, ints, reals)
+                val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
+                val outInts = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts)
+                return@lift if (reals != null) {
+                    sample.copy(
+                        bools = outBools,
+                        ints = outInts,
+                        reals = reals,
+                        exactReals = updatedExactReals(reals),
+                    )
+                } else {
+                    sample.copy(bools = outBools, ints = outInts)
+                }
             } catch (_: WideIntegerReconstruction) {
                 // Earlier steps may have run before a value exceeded the finite representation.
                 bools = sample.bools
+                if (reals != null) sample.reals.copyInto(reals)
             }
         }
         val ints = exact?.toTypedArray() ?: Array(sample.numIntVars, sample::exactIntValue)
-        rebuildInto(bools, ints)
+        rebuildInto(bools, ints, reals)
         val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
             LongArray(sourceInts) { ints[it].toLongExact() }
         } else {
             emptyLongArray()
         }
-        sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-            ints = finite, exactInts = ints.asList().take(sourceInts))
+        val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
+        val outExactInts = ints.asList().take(sourceInts)
+        if (reals != null) {
+            sample.copy(
+                bools = outBools,
+                ints = finite,
+                reals = reals,
+                exactInts = outExactInts,
+                exactReals = updatedExactReals(reals),
+            )
+        } else {
+            sample.copy(
+                bools = outBools,
+                ints = finite,
+                exactInts = outExactInts,
+            )
+        }
     }
 }

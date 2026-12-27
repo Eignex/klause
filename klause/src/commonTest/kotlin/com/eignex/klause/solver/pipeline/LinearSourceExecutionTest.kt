@@ -1183,6 +1183,168 @@ class LinearSourceExecutionTest {
         assertEquals(BigFraction.ofLong(-2L), outcome.incumbent?.objective)
     }
 
+    @Test
+    fun `open numerical linear optimization runs presolve and reconstructs eliminated real columns`() {
+        val source = checkNotNull(
+            Mps.parse(
+                """
+                NAME          OPENPRESOLVE
+                ROWS
+                 N  OBJ
+                 E  EQ1
+                 L  CAP
+                 G  OPENINT
+                COLUMNS
+                 X0 OBJ 3 EQ1 1
+                 X1 OBJ 1 EQ1 2 CAP 1
+                 X2 OBJ 2 CAP 1
+                 M0 'MARKER' 'INTORG'
+                 Z OBJ 1 OPENINT 1
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS EQ1 6 CAP 4 OPENINT 1
+                BOUNDS
+                 FR B X0
+                 LO B X1 1
+                 LO B X2 0
+                 UP B X2 5
+                 LI B Z 0
+                ENDATA
+                """.trimIndent(),
+            ).toLinearSourceProblem(),
+        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation,
+                ExecutionOptions(),
+                presolveConfig = PresolveConfig.DEFAULT,
+            ),
+        )
+
+        assertLinear(result)
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val incumbent = assertNotNull(outcome.incumbent)
+        assertEquals(BigFraction.ofLong(-1L), incumbent.objective)
+        assertEquals(BigFraction.ofLong(-2L), incumbent.values[0])
+        assertEquals(BigFraction.ofLong(4L), incumbent.values[1])
+        assertEquals(BigFraction.ZERO, incumbent.values[2])
+        assertEquals(BigFraction.ONE, incumbent.values[3])
+    }
+
+    @Test
+    fun `open numerical linear presolve proves infeasibility and respects presolve off`() {
+        val source = checkNotNull(
+            Mps.parse(
+                """
+                NAME          OPENINFEAS
+                ROWS
+                 N  OBJ
+                 G  R1
+                 L  R2
+                COLUMNS
+                 X OBJ 1 R1 1 R2 1
+                 M0 'MARKER' 'INTORG'
+                 Z OBJ 0 R1 0 R2 0
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS R1 5 R2 2
+                BOUNDS
+                 FR B X
+                 LI B Z 0
+                ENDATA
+                """.trimIndent(),
+            ).toLinearSourceProblem(),
+        )
+        for (cfg in listOf(PresolveConfig.DEFAULT, PresolveConfig.NONE)) {
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+            val result = SourceSetup.execute(
+                SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = cfg),
+            )
+            assertLinear(result)
+            val outcome = assertNotNull(result.linearSource)
+            assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion)
+        }
+    }
+
+    @Test
+    fun `open numerical linear presolve lifts unbounded recession ray through real elimination`() {
+        val source = checkNotNull(
+            Mps.parse(
+                """
+                NAME          OPENUNB
+                ROWS
+                 N  OBJ
+                 E  LINK
+                COLUMNS
+                 X0 OBJ -1 LINK 1
+                 X1 OBJ 0 LINK -1
+                 M0 'MARKER' 'INTORG'
+                 Z OBJ 1 LINK 0
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS LINK 2
+                BOUNDS
+                 FR B X0
+                 LO B X1 0
+                 LI B Z 0
+                ENDATA
+                """.trimIndent(),
+            ).toLinearSourceProblem(),
+        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.DEFAULT),
+        )
+
+        assertLinear(result)
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.UNBOUNDED, outcome.conclusion)
+    }
+
+    @Test
+    fun `finite pure real LP presolve eliminates columns and preserves objective optimum`() {
+        val source = checkNotNull(
+            Mps.parse(
+                """
+                NAME          FINITEPRESOLVE
+                ROWS
+                 N  OBJ
+                 E  EQ1
+                 L  CAP
+                COLUMNS
+                 X0 OBJ 3 EQ1 1
+                 X1 OBJ 1 EQ1 2 CAP 1
+                 X2 OBJ 2 CAP 1
+                RHS
+                 RHS EQ1 6 CAP 4
+                BOUNDS
+                 FR B X0
+                 LO B X1 1
+                 LO B X2 0
+                 UP B X2 5
+                ENDATA
+                """.trimIndent(),
+            ).toLinearSourceProblem(),
+        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.DEFAULT),
+        )
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val incumbent = assertNotNull(outcome.incumbent)
+        assertEquals(BigFraction.ofLong(-2L), incumbent.objective)
+        assertEquals(BigFraction.ofLong(-2L), incumbent.values[0])
+        assertEquals(BigFraction.ofLong(4L), incumbent.values[1])
+        assertEquals(BigFraction.ZERO, incumbent.values[2])
+    }
+
     private fun openMpsResult(text: String): SourceExecutionResult {
         val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             .toLinearSourceProblem())

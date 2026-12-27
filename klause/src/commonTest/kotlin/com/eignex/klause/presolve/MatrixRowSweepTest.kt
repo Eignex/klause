@@ -356,4 +356,64 @@ class MatrixRowSweepTest {
 
         assertFalse(res.infeasible)
     }
+
+    @Test
+    fun `numerical multi-variable sweep leaves real column boxes unchanged while respecting real bound slack`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            realLower = doubleArrayOf(2.0, 0.0),
+            realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
+
+        assertFalse(res.infeasible)
+        assertEquals(Double.POSITIVE_INFINITY, matrix.columns.realUpper(1))
+
+        // x0..x4 = -1e-7 satisfies every real bound within mpsSemantics absTolerance = 1e-7 and sums to -5e-4 <= -4e-4.
+        val slackFeasible = realProblem(
+            realRow(
+                intArrayOf(0, 1, 2, 3, 4),
+                doubleArrayOf(1000.0, 1000.0, 1000.0, 1000.0, 1000.0),
+                LinearOp.LE,
+                -4e-4,
+            ),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val mSlack = assertNotNull(PresolveMatrixCodec.load(slackFeasible, foldSingleVar = false))
+
+        val rSlack = MatrixRowSweep.sweep(mSlack, mSlack.newCursor())
+
+        assertFalse(rSlack.infeasible)
+    }
+
+    @Test
+    fun `numerical activity sweep avoids cancellation when tightening an integer column beside a huge real bound`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1000L), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(1.0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 0.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(-1e18, -100.0),
+            realUpper = doubleArrayOf(0.0, 0.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
+
+        assertFalse(res.infeasible)
+        assertEquals(1000L, matrix.columns.intUpper(0))
+    }
 }
