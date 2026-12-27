@@ -105,8 +105,11 @@ internal data class BnbTuning(
     // Spatial point polish: polishMaxRounds caps Newton rounds (returning the point reached so far or null if
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
-    // residual stops early; polishObjectiveSteps caps projected objective-descent steps after reaching
-    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
+    // residual stops early unless damped backtracking succeeds; polishLineSearchBacktracks caps step-size
+    // halvings (up to 4, matching polishObjectiveBacktracks down to 1/16 step length) when a full Newton step
+    // overshoots curved nonconvex constraints (exhausting the backtracks abandons that Newton advance and lets
+    // other repairs or branching proceed); polishObjectiveSteps caps projected objective-descent steps after
+    // reaching feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
     // polishObjectiveReprojRounds Newton re-projection rounds per trial step (when exhausted, the trial is
     // accepted only if its residual stays within max(feasLimit, current.error), else the step is halved).
     val polishMaxRounds: Int = 12,
